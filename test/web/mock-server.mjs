@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+// mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
+// also serves web/, so the frontend can be exercised without the Haskell server.
+//
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1]
+//
+// DEV / TEST TOOL ONLY. Its small rules model (R01–R07, R12) exists so the mock
+// can answer like the server; it is NOT the engine and the browser never sees
+// it. The bot is trivial: it scores when it can, avoids its own goal when it
+// can, and otherwise picks a random legal pass.
+//
+// Extra, mock-only endpoints (outside /api/, never used by the app):
+//   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
+//     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
+//       Play the `hint` points (in order) to reach it; the bot then follows a script.
+//   GET  /__mock/log → the last 200 API requests (method, path, status).
+import { createServer } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { dirname, extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const WEB = normalize(join(here, "..", "..", "web"));
+const arg = (name, def) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : def; };
+const PORT = Number(arg("port", process.env.PORT || 8787));
+const HOST = arg("host", "127.0.0.1");
+let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
+function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+
+const CONFIG = {
+  sizes: [{ id: "10x8", length: 10, width: 8 }, { id: "8x8", length: 8, width: 8 }],
+  levels: [
+    { id: "ab2", rank: 1, algorithm: "alpha-beta", depth: 2 },
+    { id: "ab4", rank: 2, algorithm: "alpha-beta", depth: 4 },
+    { id: "mcts", rank: 3, algorithm: "mcts", iterations: 20000 }
+  ],
+  defaults: { size: "10x8", level: "ab2", first: "human" }
+};
+
+/* ---------- A small rules model (mock only) ---------- */
+const key = (p) => p.x + "," + p.y;
+const seg = (a, b) => { const ka = key(a), kb = key(b); return ka < kb ? ka + "|" + kb : kb + "|" + ka; };
+
+function model(size) {
+  const W = size.width, L = size.length, gl = W / 2 - 1, gh = W / 2 + 1;
+  const goalOf = (p) => (p.x < gl || p.x > gh ? null : p.y === -1 ? "top" : p.y === L + 1 ? "bottom" : null);
+  const onField = (p) => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= L;
+  const inMouth = (p) => p.x > gl && p.x < gh; // between the posts (R12)
+  const onSide = (p) => onField(p) && (p.x === 0 || p.x === W || ((p.y === 0 || p.y === L) && !inMouth(p)));
+  function reason(st, to) {
+    const a = st.ball, dx = Math.abs(a.x - to.x), dy = Math.abs(a.y - to.y);
+    if (!Number.isInteger(to.x) || !Number.isInteger(to.y) || dx > 1 || dy > 1 || dx + dy === 0) return "not-neighbour";
+    if (!onField(to) && !goalOf(to)) return "off-board";
+    if (goalOf(to) && ((a.y !== 0 && a.y !== L) || a.x < gl || a.x > gh)) return "off-board";
+    // Along a side: both ends on the same side line; the goal line runs free between the posts (R12).
+    if (a.x === to.x && (a.x === 0 || a.x === W)) return "along-side";
+    if (a.y === to.y && (a.y === 0 || a.y === L) && !(a.x >= gl && a.x <= gh && to.x >= gl && to.x <= gh)) return "along-side";
+    if (goalOf(to) && a.x === to.x && (a.x === gl || a.x === gh)) return "along-side"; // along a goal post's net
+    if (st.used.has(seg(a, to))) return "segment-used";
+    return null;
+  }
+  function legal(st) {
+    const out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const p = { x: st.ball.x + dx, y: st.ball.y + dy };
+      if ((dx || dy) && reason(st, p) === null) out.push(p);
+    }
+    return out;
+  }
+  const occupied = (st, p) => onSide(p) || st.touched.has(key(p));
+  return { W, L, goalOf, reason, legal, occupied };
+}
+
+/* A game: seat 0 moves first and attacks the top goal. */
+function newGame(size, level, first) {
+  const M = model(size);
+  return {
+    id: randomBytes(8).toString("hex"), size, level, human: first === "human" ? 0 : 1, M,
+    st: { ball: { x: size.width / 2, y: size.length / 2 }, used: new Set(), touched: new Set() },
+    toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null
+  };
+}
+const sideName = (g, seat) => (seat === g.human ? "human" : "bot");
+
+function applyPass(g, to) {
+  const { M, st } = g, from = st.ball, seat = g.toMove, by = sideName(g, seat);
+  const goal = M.goalOf(to), bounce = !goal && M.occupied(st, to);
+  st.used.add(seg(from, to)); st.touched.add(key(from)); st.touched.add(key(to));
+  st.ball = { x: to.x, y: to.y };
+  g.passes.push({ from, to: st.ball, by, move: g.move, bounce });
+  if (goal) {
+    const attacks = seat === 0 ? "top" : "bottom";
+    g.result = goal === attacks ? { kind: "goal", by, winner: by, rule: "R04" } : { kind: "own-goal", by, winner: sideName(g, 1 - seat), rule: "R04" };
+    return;
+  }
+  if (bounce) g.inMove = true;
+  else { g.inMove = false; g.move++; g.toMove = 1 - seat; }
+  if (!M.legal(st).length) {
+    const stuck = sideName(g, g.toMove);
+    g.result = { kind: "stuck", by: stuck, winner: stuck === "human" ? "bot" : "human", rule: "R07" };
+  }
+}
+
+function botChoice(g) {
+  if (g.script && g.script.length) return g.script.shift();
+  const opts = g.M.legal(g.st), seat = g.toMove, attacks = seat === 0 ? "top" : "bottom";
+  const score = opts.find((p) => g.M.goalOf(p) === attacks);
+  if (score) return score;
+  const safe = opts.filter((p) => !g.M.goalOf(p));
+  const pool = safe.length ? safe : opts;
+  return pool[Math.floor(rnd() * pool.length)];
+}
+function botMove(g) {
+  const start = g.passes.length;
+  while (!g.result && g.toMove !== g.human) applyPass(g, botChoice(g));
+  return g.passes.slice(start);
+}
+
+function view(g, bot) {
+  const on = !g.result;
+  return {
+    id: g.id, size: g.size, level: g.level, human: g.human === 0 ? "first" : "second",
+    turn: on ? sideName(g, g.toMove) : null, inMove: on && g.inMove, ball: g.st.ball,
+    legal: on && g.toMove === g.human ? g.M.legal(g.st) : [],
+    passes: g.passes, botMove: bot || [], result: g.result
+  };
+}
+
+/* ---------- Scenarios (mock only): random playouts until the wanted end ---------- */
+function scenario(size, level, first, outcome) {
+  for (let tries = 0; tries < 20000; tries++) {
+    const g = newGame(size, level, first);
+    while (!g.result) { const o = g.M.legal(g.st); applyPass(g, o[Math.floor(rnd() * o.length)]); }
+    const r = g.result;
+    const want = { goal: ["goal", "human"], "own-goal": ["own-goal", "human"], stuck: ["stuck", "human"],
+      "bot-goal": ["goal", "bot"], "bot-own-goal": ["own-goal", "bot"], "bot-stuck": ["stuck", "bot"] }[outcome];
+    if (!want || r.kind !== want[0] || r.by !== want[1]) continue;
+    // The human's last move: the hint. Everything after it is the bot's script.
+    let i = g.passes.length - 1;
+    while (i >= 0 && g.passes[i].by !== "human") i--;
+    if (i < 0) continue;
+    const mv = g.passes[i].move;
+    let s = i;
+    while (s > 0 && g.passes[s - 1].move === mv) s--;
+    const re = newGame(size, level, first);
+    for (let k = 0; k < s; k++) applyPass(re, g.passes[k].to);
+    if (re.result || re.toMove !== re.human) continue;
+    re.script = g.passes.slice(i + 1).map((p) => p.to);
+    return { game: re, hint: g.passes.slice(s, i + 1).map((p) => p.to) };
+  }
+  return null;
+}
+
+/* ---------- HTTP ---------- */
+const games = new Map();
+const log = [];
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2",
+  ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8" };
+
+function send(res, status, body) {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+const fail = (res, status, code, message, reason) => send(res, status, { error: Object.assign({ code }, reason ? { reason } : {}, { message }) });
+
+async function body(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const s = Buffer.concat(chunks).toString("utf8").trim();
+  if (!s) return {};
+  return JSON.parse(s);
+}
+const isPoint = (p) => p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y);
+const MESSAGES = { "not-neighbour": "you can only pass to a neighbouring point (R02)", "off-board": "that point is off the board (R02)",
+  "along-side": "a pass may not run along a side (R02)", "segment-used": "that segment is already used (R02)" };
+
+function setupFrom(b) {
+  const size = CONFIG.sizes.find((z) => z.id === (b.size ?? CONFIG.defaults.size));
+  const level = CONFIG.levels.find((l) => l.id === (b.level ?? CONFIG.defaults.level));
+  const first = b.first ?? CONFIG.defaults.first;
+  if (!size || !level || (first !== "human" && first !== "bot")) return null;
+  return { size, level, first };
+}
+function remember(g) {
+  games.set(g.id, g);
+  if (games.size > 1000) games.delete(games.keys().next().value);
+}
+
+async function api(req, res, path) {
+  const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign)?$/);
+  if (req.method === "GET" && path === "/api/v1/config") return send(res, 200, CONFIG);
+  if (req.method === "POST" && path === "/api/v1/games") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const s = b && typeof b === "object" ? setupFrom(b) : null;
+    if (!s) return fail(res, 400, "bad-request", "unknown size, level or first");
+    const g = newGame(s.size, s.level.id, s.first);
+    remember(g);
+    const bm = botMove(g);
+    return send(res, 201, view(g, bm));
+  }
+  if (m) {
+    const g = games.get(m[1]);
+    if (!g) return fail(res, 404, "not-found", "no such game");
+    if (!m[2] && req.method === "GET") return send(res, 200, view(g));
+    if (m[2] === "/resign" && req.method === "POST") {
+      if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
+      g.result = { kind: "resign", by: "human", winner: "bot", rule: null };
+      return send(res, 200, view(g));
+    }
+    if (m[2] === "/passes" && req.method === "POST") {
+      let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+      if (!b || !isPoint(b.to)) return fail(res, 400, "bad-request", "missing or malformed to");
+      if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
+      if (g.toMove !== g.human) return fail(res, 409, "not-your-turn", "the bot is to move");
+      const why = g.M.reason(g.st, b.to);
+      if (why) return fail(res, 409, "illegal-pass", MESSAGES[why], why);
+      applyPass(g, { x: b.to.x, y: b.to.y });
+      const bm = !g.result && g.toMove !== g.human ? botMove(g) : [];
+      return send(res, 200, view(g, bm));
+    }
+  }
+  return fail(res, 404, "not-found", "unknown API path");
+}
+
+async function mock(req, res, path) {
+  if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
+  if (req.method === "POST" && path === "/__mock/scenario") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const s = setupFrom(b || {});
+    if (!s) return fail(res, 400, "bad-request", "unknown size, level or first");
+    const found = scenario(s.size, s.level.id, s.first, b.outcome);
+    if (!found) return fail(res, 404, "not-found", "no such scenario found");
+    remember(found.game);
+    return send(res, 201, { id: found.game.id, hint: found.hint });
+  }
+  return fail(res, 404, "not-found", "unknown mock path");
+}
+
+async function file(req, res, path) {
+  if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); return res.end(); }
+  let rel;
+  try { rel = decodeURIComponent(path); } catch { res.writeHead(400); return res.end(); }
+  if (rel === "/" || rel === "") rel = "/index.html";
+  const full = normalize(join(WEB, rel));
+  if (full !== WEB && !full.startsWith(WEB + sep)) { res.writeHead(403); return res.end(); }
+  try {
+    const st = await stat(full);
+    if (!st.isFile()) throw new Error("not a file");
+    const data = await readFile(full);
+    res.writeHead(200, { "Content-Type": TYPES[extname(full)] || "application/octet-stream", "Cache-Control": "no-cache" });
+    res.end(req.method === "HEAD" ? undefined : data);
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("not found");
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://mock.invalid").pathname;
+  res.on("finish", () => {
+    if (path.startsWith("/api/")) { log.push({ method: req.method, path, status: res.statusCode }); if (log.length > 200) log.shift(); }
+  });
+  try {
+    if (path.startsWith("/api/")) return await api(req, res, path);
+    if (path.startsWith("/__mock/")) return await mock(req, res, path);
+    return await file(req, res, path);
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) fail(res, 500, "internal", String(e && e.message || e));
+  }
+});
+server.listen(PORT, HOST, () => console.log(`mock API + web/ on http://${HOST}:${PORT}/`));

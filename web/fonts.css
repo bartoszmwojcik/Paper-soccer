@@ -1,0 +1,16 @@
+/* fonts.css — the two hand fonts, vendored in web/fonts/ (SIL OFL 1.1, licences beside the files).
+ * Served by our own server: no CDN and no Google Fonts at runtime (ADR 0001 §4). */
+@font-face {
+  font-family: "Caveat";
+  src: url("fonts/Caveat-wght.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Patrick Hand";
+  src: url("fonts/PatrickHand-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

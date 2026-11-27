@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Paper Soccer — the web app (start → game → result). Plain ES modules and SVG,
+     no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
+<html lang="pl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Piłkarzyki na kartce</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/Caveat-wght.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="fonts/PatrickHand-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body class="notebook">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="app is-start" id="app">
+    <header class="masthead">
+      <div>
+        <h1 class="t-display" data-i18n="title">Piłkarzyki na kartce</h1>
+        <p class="subtitle" id="subtitle"></p>
+      </div>
+      <details class="settings" id="settings">
+        <summary data-i18n="settings">Ustawienia</summary>
+        <div class="panel">
+          <div class="row" role="group" aria-labelledby="lbl-theme">
+            <span class="lbl" id="lbl-theme" data-i18n="theme">Motyw</span>
+            <button type="button" class="chip" data-set-theme="light" data-i18n="light">jasny</button>
+            <button type="button" class="chip" data-set-theme="dark" data-i18n="night">noc</button>
+          </div>
+          <div class="row" role="group" aria-labelledby="lbl-lang">
+            <span class="lbl" id="lbl-lang" data-i18n="language">Język</span>
+            <button type="button" class="chip" data-set-lang="pl" lang="pl">polski</button>
+            <button type="button" class="chip" data-set-lang="en" lang="en">English</button>
+          </div>
+          <label class="check"><input type="checkbox" id="opt-dots"> <span data-i18n="dots">Zaznaczaj zajęte punkty</span></label>
+        </div>
+      </details>
+    </header>
+
+    <!-- ===== Screen: start ===== -->
+    <section class="screen main start-form" id="start" data-screen="start" aria-labelledby="start-h">
+      <h2 class="t-title" id="start-h" data-i18n="newGameH">Nowa gra</h2>
+      <p class="t-soft" data-i18n="startIntro">Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.</p>
+      <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
+
+      <fieldset class="choices">
+        <legend data-i18n="boardSize">Boisko</legend>
+        <div class="opts" id="sizes"></div>
+      </fieldset>
+
+      <fieldset class="choices">
+        <legend data-i18n="botLevel">Poziom bota</legend>
+        <div class="opts" id="levels"></div>
+      </fieldset>
+
+      <fieldset class="choices">
+        <legend data-i18n="whoFirst">Kto zaczyna</legend>
+        <div class="opts">
+          <label class="choice wide"><input type="radio" name="first" value="human"><span class="face"><span class="name" data-i18n="firstYou">Ty</span><span class="hint" data-i18n="firstYouHint">rysujesz niebieskim, grubą kreską</span></span></label>
+          <label class="choice wide"><input type="radio" name="first" value="bot"><span class="face"><span class="name" data-i18n="firstBot">Bot</span><span class="hint" data-i18n="firstBotHint">ty rysujesz czerwonym, cienką kreską</span></span></label>
+        </div>
+        <p class="note" data-i18n="firstNote">Niebieski długopis zawsze należy do tego, kto zaczyna.</p>
+      </fieldset>
+
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame" disabled>Zacznij grę</button>
+        <button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry" hidden>Spróbuj jeszcze raz</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: game (also the result screen's board) ===== -->
+    <aside class="margin screen" id="margin" aria-labelledby="moves-h" hidden>
+      <h2 id="moves-h" data-i18n="moves">Ruchy</h2>
+      <ol class="moves" id="moves"></ol>
+    </aside>
+
+    <main class="main screen" id="board-col" hidden>
+      <div class="sheet">
+        <span class="tape tape-l" aria-hidden="true"></span>
+        <span class="tape tape-r" aria-hidden="true"></span>
+        <svg id="board"></svg>
+      </div>
+    </main>
+
+    <section class="side screen" id="game" data-screen="game" aria-live="polite" hidden>
+      <p class="turn" id="turn"></p>
+      <p class="explain" id="explain"></p>
+      <div class="warn" id="warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="warn-msg"></span></div>
+    </section>
+    <section class="tools screen" id="game-tools" hidden>
+      <ul class="legend" id="legend"></ul>
+      <div class="actions">
+        <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: result ===== -->
+    <section class="side screen" id="result" data-screen="result" aria-live="polite" hidden>
+      <div class="result-card" id="result-card">
+        <h2 class="t-title" id="result-h"></h2>
+        <p class="verdict" id="result-verdict"></p>
+        <p id="result-why"></p>
+        <dl id="result-facts"></dl>
+      </div>
+      <ul class="legend" id="legend-r"></ul>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-again" data-i18n="again">Zagraj jeszcze raz</button>
+        <button type="button" class="btn-doodle" id="btn-change" data-i18n="change">Zmień ustawienia</button>
+      </div>
+    </section>
+  </div>
+  <noscript><p class="noscript">Ta gra wymaga JavaScriptu. · This game needs JavaScript.</p></noscript>
+</body>
+</html>
