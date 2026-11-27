@@ -1,0 +1,100 @@
+/* tokens.css — GENERATED from tokens.json by build-tokens.mjs. Do not edit. */
+/* paper-soccer-notebook 0.1.0 — proposal — not yet accepted by the owner */
+:root {
+  --paper: #fdfdfa;
+  --paper-sheet: #fefefb;
+  --grid: #c8d5e2;
+  --margin-line: #efa9a9;
+  --ink: #26282d;
+  --ink-soft: #5b5f66;
+  --pen-blue: #2340a8;
+  --pen-red: #c4241c;
+  --highlighter: rgba(255, 214, 10, 0.5);
+  --highlighter-blend: multiply;
+  --warn-mark: rgba(255, 140, 0, 0.36);
+  --warn-ink: #9a4700;
+  --sticky: #ffeb6e;
+  --sticky-edge: #e2c93c;
+  --sticky-ink: #26282d;
+  --selected-fill: #dbe5ef;
+  --tape: rgba(214, 196, 150, 0.6);
+  --shadow: rgba(40, 40, 30, 0.18);
+  --color-scheme: light;
+  --font-hand: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  --font-text: "Patrick Hand", "Segoe Print", "Comic Sans MS", cursive;
+  --size-display: 3.2rem;
+  --size-title: 2rem;
+  --size-heading: 1.6rem;
+  --size-body: 1.2rem;
+  --size-small: 1rem;
+  --leading: 1.35;
+  --cell: 20px;
+  --cell-phone: 18px;
+  --margin-x: 11rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.8rem;
+  --space-4: 1.2rem;
+  --space-5: 1.6rem;
+  --space-6: 2.5rem;
+  --radius-doodle: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  --board-unit: 40;
+  --stroke-pen-blue: 4;
+  --stroke-pen-red: 1.6;
+  --stroke-outline: 2.4;
+  --underline-pen-blue: 3px;
+  --underline-pen-red: 1px;
+  --wobble: 1;
+  --highlighter-width: 14;
+  --ball-radius: 7.5;
+  --occupied-dot-radius: 3.2;
+  --target-radius: 5;
+  --target-hit-radius: 17;
+  --motion-pen: 220ms;
+  --motion-pen-stagger: 260ms;
+  --motion-theme: 200ms;
+  --motion-bot-think: 700ms;
+}
+
+/* Themes also apply to any element, so the guide can show both side by side. */
+[data-theme="light"] {
+  --paper: #fdfdfa;
+  --paper-sheet: #fefefb;
+  --grid: #c8d5e2;
+  --margin-line: #efa9a9;
+  --ink: #26282d;
+  --ink-soft: #5b5f66;
+  --pen-blue: #2340a8;
+  --pen-red: #c4241c;
+  --highlighter: rgba(255, 214, 10, 0.5);
+  --highlighter-blend: multiply;
+  --warn-mark: rgba(255, 140, 0, 0.36);
+  --warn-ink: #9a4700;
+  --sticky: #ffeb6e;
+  --sticky-edge: #e2c93c;
+  --selected-fill: #dbe5ef;
+  --tape: rgba(214, 196, 150, 0.6);
+  --shadow: rgba(40, 40, 30, 0.18);
+  --color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --paper: #23262b;
+  --paper-sheet: #292c32;
+  --grid: #3a4350;
+  --margin-line: #6e4040;
+  --ink: #e6e4dc;
+  --ink-soft: #a9adb4;
+  --pen-blue: #8ea6ff;
+  --pen-red: #ff8a7d;
+  --highlighter: rgba(255, 214, 10, 0.3);
+  --highlighter-blend: screen;
+  --warn-mark: rgba(255, 150, 40, 0.3);
+  --warn-ink: #ffb466;
+  --sticky: #e3cc4f;
+  --sticky-edge: #b09c2c;
+  --selected-fill: #3c4757;
+  --tape: rgba(150, 138, 105, 0.45);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --color-scheme: dark;
+}

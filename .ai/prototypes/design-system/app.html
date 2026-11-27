@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- Connected screens of the Paper Soccer notebook design system: start → game → result.
+     Design prototype, not product code. The bot is simulated locally. See README.md. -->
+<html lang="pl" data-theme="light" data-prototype-id="paper-soccer-design-system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Piłkarzyki na kartce</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Patrick+Hand&display=swap">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="ds.css">
+  <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"
+          integrity="sha384-1NLkwxMO2sOqcq7rQkFBhIAUJtbt8ziLxhVKVgKfFGMEU8pF+GEq5LVogviveup6"
+          crossorigin="anonymous"></script>
+  <script src="rules.js"></script>
+  <script src="game.js"></script>
+  <script src="board.js"></script>
+  <script src="strings.js"></script>
+  <script src="../notebook-look/game.js"></script>
+</head>
+<body class="notebook">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="app" id="app">
+    <header class="masthead">
+      <div>
+        <h1 class="t-display" data-i18n="title">Piłkarzyki na kartce</h1>
+        <p class="subtitle" id="subtitle"></p>
+      </div>
+      <details class="settings" id="settings">
+        <summary data-i18n="settings">Ustawienia</summary>
+        <div class="panel">
+          <div class="row" role="group" aria-labelledby="lbl-theme">
+            <span class="lbl" id="lbl-theme" data-i18n="theme">Motyw</span>
+            <button type="button" class="chip" data-set-theme="light" data-i18n="light">jasny</button>
+            <button type="button" class="chip" data-set-theme="dark" data-i18n="night">noc</button>
+          </div>
+          <div class="row" role="group" aria-labelledby="lbl-lang">
+            <span class="lbl" id="lbl-lang" data-i18n="language">Język</span>
+            <button type="button" class="chip" data-set-lang="pl">polski</button>
+            <button type="button" class="chip" data-set-lang="en">English</button>
+          </div>
+          <label class="check"><input type="checkbox" id="opt-dots"> <span data-i18n="dots">Zaznaczaj zajęte punkty</span></label>
+        </div>
+      </details>
+    </header>
+
+    <!-- ===== Screen: start ===== -->
+    <section class="screen main start-form" id="start" data-screen="start" aria-labelledby="start-h" hidden>
+      <h2 class="t-title" id="start-h" data-i18n="newGameH">Nowa gra</h2>
+      <p class="t-soft" data-i18n="startIntro">Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.</p>
+
+      <fieldset class="choices">
+        <legend data-i18n="boardSize">Boisko</legend>
+        <div class="opts">
+          <label class="choice"><input type="radio" name="size" value="10"><span class="face"><svg class="thumb" id="thumb-10" aria-hidden="true"></svg><span class="name">10 × 8</span><span class="hint" data-i18n="size10">dłuższe</span></span></label>
+          <label class="choice"><input type="radio" name="size" value="8"><span class="face"><svg class="thumb" id="thumb-8" aria-hidden="true"></svg><span class="name">8 × 8</span><span class="hint" data-i18n="size8">kwadratowe, krótsza gra</span></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="choices">
+        <legend data-i18n="botLevel">Poziom bota</legend>
+        <div class="opts" id="levels"></div>
+        <p class="proposal" data-i18n="levelsProposal">Propozycja: liczba poziomów i ich nazwy nie są jeszcze ustalone (R11, Q03).</p>
+      </fieldset>
+
+      <fieldset class="choices">
+        <legend data-i18n="whoFirst">Kto zaczyna</legend>
+        <div class="opts">
+          <label class="choice wide"><input type="radio" name="first" value="human"><span class="face"><span class="name" data-i18n="firstYou">Ty</span><span class="hint" data-i18n="firstYouHint">rysujesz niebieskim, grubą kreską</span></span></label>
+          <label class="choice wide"><input type="radio" name="first" value="bot"><span class="face"><span class="name" data-i18n="firstBot">Bot</span><span class="hint" data-i18n="firstBotHint">ty rysujesz czerwonym, cienką kreską</span></span></label>
+        </div>
+        <p class="proposal" data-i18n="firstProposal">Propozycja: kto zaczyna jest otwarte (Q04). Niebieski długopis zawsze należy do tego, kto zaczyna.</p>
+      </fieldset>
+
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame">Zacznij grę</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: game (also the result screen's board) ===== -->
+    <aside class="margin screen" id="margin" aria-labelledby="moves-h" hidden>
+      <h2 id="moves-h" data-i18n="moves">Ruchy</h2>
+      <ol class="moves" id="moves"></ol>
+    </aside>
+
+    <main class="main screen" id="board-col" hidden>
+      <div class="sheet">
+        <span class="tape tape-l" aria-hidden="true"></span>
+        <span class="tape tape-r" aria-hidden="true"></span>
+        <svg id="board"></svg>
+      </div>
+    </main>
+
+    <section class="side screen" id="game" data-screen="game" aria-live="polite" hidden>
+      <p class="turn" id="turn"></p>
+      <p class="explain" id="explain"></p>
+      <div class="warn" id="warn" role="alert" hidden><svg class="icon"><use href="#ic-warn"/></svg><span class="msg" id="warn-msg"></span></div>
+    </section>
+    <section class="tools screen" id="game-tools" hidden>
+      <ul class="legend" id="legend"></ul>
+      <div class="actions">
+        <button type="button" class="btn-doodle" id="btn-undo" data-i18n="undo">Cofnij ruch</button>
+        <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: result ===== -->
+    <section class="side screen" id="result" data-screen="result" aria-live="polite" hidden>
+      <div class="result-card">
+        <h2 class="t-title" id="result-h"></h2>
+        <p class="verdict" id="result-verdict"></p>
+        <p id="result-why"></p>
+        <dl id="result-facts"></dl>
+      </div>
+      <ul class="legend" id="legend-r"></ul>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-again" data-i18n="again">Zagraj jeszcze raz</button>
+        <button type="button" class="btn-doodle" id="btn-change" data-i18n="change">Zmień ustawienia</button>
+      </div>
+    </section>
+
+    <!-- Review jumps: prototype only, outside the product. -->
+    <fieldset class="proto" id="proto" style="grid-column: 1 / -1; margin: 2rem 0 0 calc(var(--margin-x) + 1rem); max-width: 60rem;">
+      <legend data-i18n="protoOnly">Tylko w prototypie</legend>
+      <span data-i18n="jump">Skocz do stanu:</span>
+      <a href="#start">start</a> ·
+      <a href="#game">gra (nowa)</a> ·
+      <a href="#game-sample">gra (rozegrana, 10 × 8)</a> ·
+      <a href="#game-sample-bot">gra (bot myśli)</a> ·
+      <a href="#game-warn">gra (ostrzeżenie)</a> ·
+      <a href="#result-goal">wynik: gol</a> ·
+      <a href="#result-bot-goal">wynik: gol bota</a> ·
+      <a href="#result-own-goal">wynik: samobój</a> ·
+      <a href="#result-stuck">wynik: brak ruchu</a> ·
+      <a href="#result-bot-stuck">wynik: bot utknął</a> ·
+      <a href="#result-resign">wynik: poddanie</a>
+      <p class="t-small t-soft" style="margin:0.4rem 0 0" data-i18n="simNote">Bot jest symulowany w przeglądarce (losowy z ciągiem do bramki), nie jest to bot R11. Stany wyników to deterministycznie wylosowane partie.</p>
+    </fieldset>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
