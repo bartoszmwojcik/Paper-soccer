@@ -21,7 +21,7 @@
       you: "Ty", bot: "Bot · poziom 1",
       bluePen: "niebieski długopis, pojedyncza linia",
       redPen: "czerwony długopis, podwójna linia",
-      newGame: "Nowa gra", undo: "Cofnij ruch", resign: "Poddaj partię",
+      newGame: "Nowa gra", undo: "Cofnij ruch", resign: "Poddaj partię", inert: "prototyp — nie działa",
       protoOnly: "Tylko w prototypie", theme: "Motyw", light: "jasny", dark: "przyciemniony",
       language: "Język", wobble: "Drżenie ręki", dots: "Zaznacz zajęte punkty",
       replay: "Narysuj ostatni ruch jeszcze raz",
@@ -45,7 +45,7 @@
       you: "You", bot: "Bot · level 1",
       bluePen: "blue pen, single line",
       redPen: "red pen, double line",
-      newGame: "New game", undo: "Undo move", resign: "Resign",
+      newGame: "New game", undo: "Undo move", resign: "Resign", inert: "prototype — does nothing",
       protoOnly: "Prototype only", theme: "Theme", light: "light", dark: "dimmed",
       language: "Language", wobble: "Hand wobble", dots: "Mark occupied points",
       replay: "Draw the last move again",
@@ -231,6 +231,9 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"), function (n) {
       var v = t[n.getAttribute("data-i18n")];
       if (typeof v === "string") n.textContent = v;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-i18n-title]"), function (n) {
+      n.title = t[n.getAttribute("data-i18n-title")];
     });
     document.getElementById("turn").innerHTML = replayed.nextPlayer === 0 ? t.turnBlue : t.turnRed;
     var last = passes.filter(function (p) { return p.move === lastMoveIndex; });

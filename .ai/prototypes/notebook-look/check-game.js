@@ -24,6 +24,8 @@ check("the rule replay rejects an illegal game (self-test)", function () {
   assert.throws(function () { R.replay([[[4, 4]], [[4, 5]]]); }, /already used/);
   assert.throws(function () { R.replay([[[4, 4], [4, 3]]]); }, /free point/);
   assert.throws(function () { R.replay([[[5, 5]], [[5, 4]], [[4, 5]]]); }, /occupied point/);
+  var st = R.newState(); st.ball = [2, 0];
+  assert.ok(R.legalPass(st, [3, -1]), "a pass into the goal from outside the goal mouth must be illegal");
 });
 
 if (result) {

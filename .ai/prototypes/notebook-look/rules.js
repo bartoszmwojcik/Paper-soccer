@@ -49,7 +49,7 @@
     var from = state.ball;
     if (!isNeighbour(from, to)) return "not a neighbouring point";
     if (!onField(to) && !isGoalPoint(to)) return "off the board";
-    if (isGoalPoint(to) && from[1] !== 0 && from[1] !== L) return "not from the goal line";
+    if (isGoalPoint(to) && (from[1] !== 0 && from[1] !== L || from[0] < GOAL_LO || from[0] > GOAL_HI)) return "not from the goal mouth";
     if (isSideSegment(from, to)) return "along a board side";
     if (state.used[segKey(from, to)]) return "segment already used";
     return null;
