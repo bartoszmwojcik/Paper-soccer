@@ -77,4 +77,4 @@ Exceptions the brief records on purpose:
 
 ### Phase 3: Verification
 
-- [ ] 3.1 Take browser screenshots at phone and desktop width, light and dark, in Polish and English
+- [x] 3.1 Take browser screenshots at phone and desktop width, light and dark, in Polish and English — evidence on branch qa-evidence-pr-3 (no code commit)
