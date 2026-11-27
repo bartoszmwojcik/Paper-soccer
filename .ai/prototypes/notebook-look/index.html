@@ -1,0 +1,88 @@
+<!doctype html>
+<!-- Throwaway prototype of the squared-notebook look (brief:
+     .ai/specs/briefs/2026-11-27-notebook-look-prototype.md). Not product code. -->
+<html lang="pl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Piłkarzyki — prototyp wyglądu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Patrick+Hand&display=swap">
+  <link rel="stylesheet" href="notebook.css">
+  <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"
+          integrity="sha384-1NLkwxMO2sOqcq7rQkFBhIAUJtbt8ziLxhVKVgKfFGMEU8pF+GEq5LVogviveup6"
+          crossorigin="anonymous"></script>
+  <script src="rules.js"></script>
+  <script src="game.js"></script>
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <h1 data-i18n="title">Piłkarzyki na kartce</h1>
+      <p class="subtitle" data-i18n="subtitle">Ty kontra bot · boisko 10 × 8</p>
+    </header>
+
+    <!-- The left margin of the notebook page: the move list is written here. -->
+    <aside class="margin" aria-labelledby="moves-h">
+      <h2 id="moves-h" data-i18n="moves">Ruchy</h2>
+      <ol class="moves" id="moves"></ol>
+    </aside>
+
+    <main class="pitch">
+      <div class="sheet">
+        <span class="tape tape-l" aria-hidden="true"></span>
+        <span class="tape tape-r" aria-hidden="true"></span>
+        <svg id="board" role="img" viewBox="-48 -76 416 552" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+    </main>
+
+    <section class="status" aria-live="polite">
+      <p class="turn" id="turn"></p>
+      <p class="explain" id="explain"></p>
+
+      <ul class="players">
+        <li><svg class="pen-sample" id="sample-blue" viewBox="0 0 60 14" aria-hidden="true"></svg>
+          <span><strong data-i18n="you">Ty</strong> — <span data-i18n="bluePen">niebieski długopis, pojedyncza linia</span></span></li>
+        <li><svg class="pen-sample" id="sample-red" viewBox="0 0 60 14" aria-hidden="true"></svg>
+          <span><strong data-i18n="bot">Bot · poziom 1</strong> — <span data-i18n="redPen">czerwony długopis, podwójna linia</span></span></li>
+      </ul>
+    </section>
+
+    <section class="notes">
+      <div class="actions">
+        <button type="button" class="sticky" data-i18n="newGame" title="prototyp">Nowa gra</button>
+        <button type="button" class="doodle" data-i18n="undo" title="prototyp">Cofnij ruch</button>
+        <button type="button" class="doodle" data-i18n="resign" title="prototyp">Poddaj partię</button>
+      </div>
+
+      <fieldset class="proto">
+        <legend data-i18n="protoOnly">Tylko w prototypie</legend>
+        <div class="row" role="group" aria-labelledby="lbl-theme">
+          <span id="lbl-theme" data-i18n="theme">Motyw</span>
+          <button type="button" class="chip" data-set-theme="light" data-i18n="light">jasny</button>
+          <button type="button" class="chip" data-set-theme="dark" data-i18n="dark">przyciemniony</button>
+        </div>
+        <div class="row" role="group" aria-labelledby="lbl-lang">
+          <span id="lbl-lang" data-i18n="language">Język</span>
+          <button type="button" class="chip" data-set-lang="pl">polski</button>
+          <button type="button" class="chip" data-set-lang="en">English</button>
+        </div>
+        <label class="row">
+          <span data-i18n="wobble">Drżenie ręki</span>
+          <input type="range" id="wobble" min="0" max="2.5" step="0.1" value="1">
+          <output id="wobble-out">1.0</output>
+        </label>
+        <label class="row">
+          <input type="checkbox" id="dots">
+          <span data-i18n="dots">Zaznacz zajęte punkty</span>
+        </label>
+        <div class="row">
+          <button type="button" class="chip" id="replay" data-i18n="replay">Narysuj ostatni ruch jeszcze raz</button>
+        </div>
+      </fieldset>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
