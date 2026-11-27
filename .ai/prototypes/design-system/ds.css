@@ -1,0 +1,256 @@
+/* ds.css — components and layouts of the Paper Soccer notebook design system.
+ * Uses only custom properties from tokens.css (generated from tokens.json).
+ *
+ * Rules carried into every component:
+ * - The whole page is a notebook sheet; the night theme darkens it, never inverts hues.
+ * - Colour is never the only cue. Pens differ by line width (blue thick, red thin);
+ *   a selected choice has a tick; a warning has an icon and words.
+ * - Red belongs to a player's pen. Warnings use the orange highlighter.
+ * - One sticky note (the accent) per screen, for its single main action.
+ */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+html { color-scheme: var(--color-scheme); }
+
+body.notebook {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, transparent calc(var(--margin-x) - 2px), var(--margin-line) calc(var(--margin-x) - 2px), var(--margin-line) var(--margin-x), transparent var(--margin-x)),
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: 100% 100%, var(--cell) var(--cell), var(--cell) var(--cell);
+  background-attachment: local;
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--size-body);
+  line-height: var(--leading);
+  transition: background-color var(--motion-theme) ease, color var(--motion-theme) ease;
+}
+
+/* ---------- Type ---------- */
+.t-display, .t-title, .t-heading { font-family: var(--font-hand); font-weight: 700; line-height: 1.05; margin: 0; }
+.t-display { font-size: var(--size-display); }
+.t-title { font-size: var(--size-title); }
+.t-heading { font-size: var(--size-heading); }
+.t-soft { color: var(--ink-soft); }
+.t-small { font-size: var(--size-small); }
+p { margin: 0 0 var(--space-3); }
+
+/* A word that stands for a pen: its colour plus its line width as underline. */
+.pen-word { text-decoration-line: underline; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.pen-word.p0 { color: var(--pen-blue); text-decoration-thickness: var(--underline-pen-blue); }
+.pen-word.p1 { color: var(--pen-red); text-decoration-thickness: var(--underline-pen-red); }
+
+/* ---------- Actions ---------- */
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+
+/* The single main action of a screen: a sticky note (the only accent colour). */
+.btn-sticky {
+  background: var(--sticky);
+  color: var(--sticky-ink);
+  border: 0;
+  border-bottom: 3px solid var(--sticky-edge);
+  padding: 0.7rem 1.3rem 0.6rem;
+  font-family: var(--font-hand);
+  font-size: var(--size-heading);
+  font-weight: 700;
+  line-height: 1;
+  transform: rotate(-1.5deg);
+  box-shadow: 0 2px 6px var(--shadow);
+}
+/* Secondary actions: a box drawn in pencil. */
+.btn-doodle {
+  background: transparent;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-doodle);
+  padding: 0.35rem 0.9rem;
+  min-height: 2.75rem;
+}
+.btn-sticky:hover, .btn-doodle:hover { transform: rotate(0deg) translateY(-1px); }
+.btn-doodle:disabled { border-style: dashed; color: var(--ink-soft); border-color: var(--ink-soft); cursor: not-allowed; transform: none; }
+
+/* A small toggle chip (settings). Pressed = pencil shading + tick. */
+.chip {
+  background: transparent;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 999px;
+  padding: 0.1rem 0.75rem;
+  font-size: var(--size-small);
+  min-height: 2rem;
+}
+.chip[aria-pressed="true"] { background: var(--selected-fill); border-color: var(--ink); }
+.chip[aria-pressed="true"]::before { content: "✓ "; }
+
+/* ---------- Form: circled choices (radio group) ---------- */
+.choices { border: 0; padding: 0; margin: 0 0 var(--space-5); min-width: 0; }
+.choices legend { font-family: var(--font-hand); font-weight: 700; font-size: var(--size-heading); padding: 0; margin-bottom: var(--space-2); }
+.choices .opts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.choice { position: relative; display: inline-flex; }
+.choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.choice .face {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  border: 2px solid transparent;
+  border-radius: var(--radius-doodle);
+  padding: var(--space-2) var(--space-3);
+  min-height: 2.75rem; min-width: 2.75rem;
+}
+.choice:hover .face { border-color: var(--ink-soft); border-style: dashed; }
+.choice input:checked + .face { border: 2px solid var(--ink); background: var(--selected-fill); }
+.choice input:checked + .face .name::before { content: "✓ "; }
+.choice input:focus-visible + .face { outline: 2px dashed var(--ink); outline-offset: 3px; }
+.choice .name { font-weight: 700; }
+.choice .hint { font-size: var(--size-small); color: var(--ink-soft); text-align: center; }
+.choice svg.thumb { width: 4.2rem; height: auto; display: block; }
+.choice.wide .face { align-items: flex-start; text-align: left; }
+.choice.wide .hint { text-align: left; }
+
+/* A checkbox setting. */
+.check { display: flex; gap: var(--space-2); align-items: center; min-height: 2.75rem; }
+.check input { width: 1.2rem; height: 1.2rem; accent-color: var(--ink); margin: 0; }
+
+/* ---------- Feedback ---------- */
+/* Rule reference: a rule id circled in pencil. */
+.rule-badge {
+  display: inline-block;
+  font-family: var(--font-hand);
+  font-weight: 700;
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-doodle);
+  padding: 0 0.35rem;
+  margin-left: 0.2rem;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+/* Warning: orange highlighter over the words, a warn icon, and the reason.
+ * Never red (red is a pen), never colour alone. */
+.warn {
+  display: flex; gap: var(--space-2); align-items: flex-start;
+  margin: 0 0 var(--space-3);
+}
+.warn .icon { flex: none; width: 1.3rem; height: 1.3rem; margin-top: 0.15rem; color: var(--warn-ink); }
+.warn .msg {
+  background: linear-gradient(transparent 12%, var(--warn-mark) 12%, var(--warn-mark) 92%, transparent 92%);
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  padding: 0 0.2rem;
+}
+.warn[hidden] { display: none; }
+
+/* The last move in text: yellow highlighter. */
+.mark-last { background: linear-gradient(transparent 35%, var(--highlighter) 35%, var(--highlighter) 90%, transparent 90%); }
+
+/* Bot thinking: the pen taps the paper (three dots). */
+.thinking { display: inline-flex; gap: 0.2rem; margin-left: 0.3rem; vertical-align: middle; }
+.thinking i { width: 0.35rem; height: 0.35rem; border-radius: 50%; background: currentColor; animation: tap 900ms infinite ease-in-out; }
+.thinking i:nth-child(2) { animation-delay: 150ms; }
+.thinking i:nth-child(3) { animation-delay: 300ms; }
+@keyframes tap { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+
+/* ---------- Game pieces ---------- */
+.turn { font-family: var(--font-hand); font-size: var(--size-title); font-weight: 700; line-height: 1.1; margin: 0 0 var(--space-2); }
+.explain { color: var(--ink-soft); }
+
+.legend { list-style: none; padding: 0; margin: 0 0 var(--space-4); }
+.legend li { display: flex; gap: var(--space-3); align-items: center; margin-bottom: var(--space-1); }
+.pen-sample { width: 3.2rem; height: 1rem; flex: none; }
+
+/* The move list, written in the page margin. Pen cue = underline width. */
+.moves { list-style: none; margin: 0; padding: 0; font-family: var(--font-hand); font-size: 1.4rem; line-height: calc(var(--cell) * 1.5); }
+.moves li { display: flex; gap: 0.4rem; align-items: baseline; min-height: calc(var(--cell) * 1.5); break-inside: avoid; }
+.moves .n { color: var(--ink-soft); min-width: 1.8rem; text-align: right; }
+.moves .arrows { letter-spacing: 0.08em; font-family: var(--font-text); font-size: 1.35rem; font-weight: 700; text-decoration-line: underline; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.moves .p0 .arrows { color: var(--pen-blue); text-decoration-thickness: var(--underline-pen-blue); }
+.moves .p1 .arrows { color: var(--pen-red); text-decoration-thickness: var(--underline-pen-red); }
+.moves .empty { color: var(--ink-soft); font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading); }
+
+/* The board sheet, taped to the page. */
+.sheet { position: relative; background: var(--paper-sheet); box-shadow: 0 1px 2px var(--shadow), 0 6px 18px var(--shadow); padding: 0.25rem; }
+.sheet svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 9rem); }
+.tape { position: absolute; top: -0.7rem; width: 5.5rem; height: 1.5rem; background: var(--tape); }
+.tape-l { left: 1.2rem; transform: rotate(-4deg); }
+.tape-r { right: 1.2rem; transform: rotate(3deg); }
+
+/* Board targets (SVG). */
+.target { cursor: pointer; outline: none; }
+.target .focus { opacity: 0; }
+.target:focus-visible .focus { opacity: 1; }
+.target:hover .ring, .target:focus-visible .ring { stroke-width: 3.5; }
+
+/* Pen drawing animation of the latest move. */
+@keyframes pen-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.draw-in path, .draw-in line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pen-draw var(--motion-pen) ease-out forwards; }
+
+/* Result note: a torn-out card with the outcome and the rule. */
+.result-card { border: 2px solid var(--ink); border-radius: var(--radius-doodle); padding: var(--space-4) var(--space-4) var(--space-3); margin-bottom: var(--space-4); background: var(--paper-sheet); box-shadow: 0 3px 10px var(--shadow); transform: rotate(-0.6deg); }
+.result-card .t-title { margin-bottom: var(--space-2); }
+.result-card .verdict { font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; margin-bottom: var(--space-2); }
+.result-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-3); margin: var(--space-3) 0 0; font-size: var(--size-small); }
+.result-card dt { color: var(--ink-soft); }
+.result-card dd { margin: 0; }
+
+/* Settings: a folded note in the header. */
+.settings { position: relative; }
+.settings > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); border: 2px solid var(--ink); border-radius: var(--radius-doodle); padding: 0.3rem 0.8rem; min-height: 2.75rem; }
+.settings > summary::-webkit-details-marker { display: none; }
+.settings .panel { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 5; width: 17rem; background: var(--paper-sheet); box-shadow: 0 4px 16px var(--shadow); padding: var(--space-3) var(--space-4); }
+.settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.settings .row > .lbl { min-width: 5rem; }
+
+/* Prototype-only controls: dashed frame, never part of the product. */
+.proto { border: 2px dashed var(--ink-soft); border-radius: 6px; padding: var(--space-2) var(--space-3) var(--space-3); font-size: var(--size-small); }
+.proto legend { font-family: var(--font-hand); font-size: 1.3rem; font-weight: 700; padding: 0 0.3rem; }
+.proto a { color: inherit; }
+
+.proposal { font-size: var(--size-small); color: var(--ink-soft); }
+.proposal::before { content: "✎ "; }
+
+/* ---------- App layout ---------- */
+.app { display: grid; column-gap: var(--space-6); padding: var(--space-4) var(--space-5) var(--space-6) 0; min-height: 100vh;
+  grid-template-columns: var(--margin-x) minmax(0, 34rem) minmax(16rem, 22rem);
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas: ".      head  head" "margin main  side" "margin main  tools"; }
+.masthead { grid-area: head; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); margin-bottom: var(--space-4); }
+.masthead .subtitle { margin: var(--space-1) 0 0; color: var(--ink-soft); }
+.app > .margin { grid-area: margin; padding: 0 var(--space-3) 0 var(--space-4); }
+.margin h2 { font-family: var(--font-hand); font-size: var(--size-heading); margin: 0 0 var(--space-1); }
+.app > .main { grid-area: main; min-width: 0; }
+.app > .side { grid-area: side; min-width: 0; }
+.app > .tools { grid-area: tools; min-width: 0; }
+.app .side .actions { margin-bottom: var(--space-5); }
+.screen[hidden] { display: none !important; }
+
+/* Start screen: the form takes main+side. */
+.app.is-start { grid-template-areas: ".      head  head" "margin main  main" "margin main  main"; }
+.start-form { max-width: 40rem; }
+.start-form .actions { margin-top: var(--space-4); }
+
+/* Tablet: side column goes under the board. */
+@media (max-width: 1100px) {
+  :root { --margin-x: 9.5rem; }
+  .app { grid-template-columns: var(--margin-x) minmax(0, 34rem); grid-template-rows: auto; grid-template-areas: ".      head" "margin side" "margin main" "margin tools"; row-gap: var(--space-4); }
+  .app.is-start { grid-template-areas: ".      head" "margin main"; }
+  .app .side .actions { margin-bottom: 0; }
+}
+
+/* Phone: one column; the margin line runs at the left edge and the move list goes under the board. */
+@media (max-width: 720px) {
+  :root { --margin-x: 1.6rem; --cell: var(--cell-phone); --size-display: 2.4rem; --size-title: 1.7rem; --size-body: 1.1rem; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "side" "main" "tools" "margin"; padding: var(--space-3) var(--space-3) var(--space-5) calc(var(--margin-x) + 0.7rem); row-gap: var(--space-4); column-gap: 0; }
+  .app.is-start { grid-template-areas: "head" "main"; }
+  .app > .margin { padding: 0; }
+  .masthead { margin-bottom: 0; }
+  .moves { columns: 2; column-gap: var(--space-4); }
+  .sheet { margin: 0 -0.2rem; }
+  .sheet svg { max-height: none; }
+  .settings .panel { width: min(17rem, 80vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw-in path, .draw-in line { animation: none; stroke-dashoffset: 0; }
+  .thinking i { animation: none; opacity: 0.7; }
+  body.notebook { transition: none; }
+  .btn-sticky:hover, .btn-doodle:hover { transform: none; }
+}

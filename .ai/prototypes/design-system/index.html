@@ -1,0 +1,217 @@
+<!doctype html>
+<!-- Living guide of the Paper Soccer notebook design system. Proposal, not yet accepted.
+     Tokens: tokens.json → tokens.css (node build-tokens.mjs). Components: ds.css, board.js.
+     Connected screens: app.html. Handoff: README.md. -->
+<html lang="en" data-theme="light" data-prototype-id="paper-soccer-design-system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Soccer — notebook design system</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Patrick+Hand&display=swap">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="ds.css">
+  <link rel="stylesheet" href="guide.css">
+  <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"
+          integrity="sha384-1NLkwxMO2sOqcq7rQkFBhIAUJtbt8ziLxhVKVgKfFGMEU8pF+GEq5LVogviveup6"
+          crossorigin="anonymous"></script>
+  <script src="rules.js"></script>
+  <script src="game.js"></script>
+  <script src="board.js"></script>
+</head>
+<body class="notebook">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="guide">
+    <header class="guide-head">
+      <div>
+        <h1 class="t-display">Notebook design system</h1>
+        <p class="t-soft" style="margin:0.3rem 0 0">Paper Soccer · v0.1.0 · proposal, not yet accepted · source: <code>.ai/prototypes/notebook-look</code></p>
+        <ul class="toc">
+          <li><a href="#principles">Principles</a></li><li><a href="#colour">Colour</a></li><li><a href="#pens">Pens</a></li>
+          <li><a href="#type">Type</a></li><li><a href="#paper">Paper &amp; layout</a></li><li><a href="#components">Components</a></li>
+          <li><a href="#board">Board</a></li><li><a href="#writing">Writing</a></li><li><a href="#screens">Screens</a></li><li><a href="#tokens">Tokens</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="row" role="group" aria-label="Page theme"><span class="lbl">Theme</span>
+          <button type="button" class="chip" data-page-theme="light">light</button>
+          <button type="button" class="chip" data-page-theme="dark">night</button></div>
+        <div class="row"><span class="lbl">Check</span>
+          <button type="button" class="chip" id="greyscale" aria-pressed="false">greyscale</button></div>
+      </div>
+    </header>
+
+    <section class="g-sec" id="principles">
+      <h2>Principles</h2>
+      <div class="g-grid">
+        <div class="g-card"><h3>The whole page is a notebook</h3><p>White squared paper, a red margin line, pencil text, ballpoint pens on the board. Headings and the move list are handwritten. This is deliberate: it replaces the owner's older "material board, flat chrome" rule.</p></div>
+        <div class="g-card"><h3>Colour is never alone</h3><p>Every colour cue has a second cue: the pens differ by <strong>line width</strong> (blue thick, red thin), a selected choice has a tick, a warning has an icon and words, the last move has a highlighter <em>and</em> its own place in the list.</p></div>
+        <div class="g-card"><h3>Red is a pen</h3><p>Red belongs to the second player. Errors and warnings use the <strong>orange highlighter</strong>. The margin line is always paler than the red pen.</p></div>
+        <div class="g-card"><h3>One sticky note per screen</h3><p>The yellow sticky note is the only accent and marks the single main action: <em>Start the game</em>, <em>Play again</em>. During play the main action is a move on the board, so the game screen has no sticky note.</p></div>
+        <div class="g-card"><h3>The game explains itself</h3><p>The status says what just happened, the move list records every pass, and a result names the rule that decided it (R03, R04, R06, R07).</p></div>
+        <div class="g-card"><h3>Stable hand, calm motion</h3><p>Hand wobble is seeded per segment, so a line never changes shape. The pen animation draws only new passes and is skipped under reduced motion.</p></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="colour">
+      <h2>Colour</h2>
+      <p class="lead">Two themes. <strong>Light</strong> is the default. <strong>Night</strong> is a darker sheet with brightened pens: every hue keeps its meaning, nothing is inverted. Contrast is measured live against the paper: text needs 4.5:1, pen lines and other graphics 3:1.</p>
+      <div class="g-pair">
+        <div class="themed" data-theme="light"><h3>Light</h3><table class="swatches" data-swatches></table></div>
+        <div class="themed" data-theme="dark"><h3>Night</h3><table class="swatches" data-swatches></table></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="pens">
+      <h2>Pens</h2>
+      <p class="lead">The pen follows move order, not who plays: <strong>blue</strong> is whoever moves first, <strong>red</strong> the second player. The cue that does not rely on colour is the line width: blue is the <strong>thick</strong> pen (<code>stroke-pen-blue</code>), red the <strong>thin</strong> pen (<code>stroke-pen-red</code>). Keep the ratio at 2.5× or more. Text that stands for a pen uses the same rule as its underline.</p>
+      <div class="g-pair">
+        <div class="themed" data-theme="light"><h3>Light</h3><div class="strip"><svg data-strip aria-label="Sample board in the light theme" role="img"></svg></div>
+          <p style="margin-top:0.6rem"><span class="pen-word p0">niebieski długopis</span> · <span class="pen-word p1">czerwony długopis</span></p></div>
+        <div class="themed" data-theme="dark"><h3>Night</h3><div class="strip"><svg data-strip aria-label="Sample board in the night theme" role="img"></svg></div>
+          <p style="margin-top:0.6rem"><span class="pen-word p0">niebieski długopis</span> · <span class="pen-word p1">czerwony długopis</span></p></div>
+      </div>
+      <div class="g-pair" style="margin-top:1rem">
+        <div class="themed grey" data-theme="light"><h3>Light, greyscale</h3><div class="strip"><svg data-strip aria-hidden="true"></svg></div></div>
+        <div class="themed grey" data-theme="dark"><h3>Night, greyscale</h3><div class="strip"><svg data-strip aria-hidden="true"></svg></div></div>
+      </div>
+      <div class="dodont" style="margin-top:1rem">
+        <div><strong>Do</strong>: keep both pens single lines. Show the width difference in the legend sample, the move-list underline and the turn line.</div>
+        <div class="dont"><strong>Don't</strong>: draw a double line (retired on 2026-11-27), dash a pen, or use red for anything that is not the second player.</div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="type">
+      <h2>Type</h2>
+      <p class="lead">Two handwritten families, both with Polish letters. <strong>Caveat</strong> for what is written by hand on the page (headings, turn line, move list, board labels, sticky notes). <strong>Patrick Hand</strong> for reading text and controls. Fallbacks are system handwriting fonts.</p>
+      <div class="g-card">
+        <div class="type-row"><span class="meta">display · Caveat 700 · <code>size-display</code></span><span class="t-display">Piłkarzyki na kartce</span></div>
+        <div class="type-row"><span class="meta">title · Caveat 700 · <code>size-title</code></span><span class="t-title">Twój ruch — <span class="pen-word p0">niebieski długopis</span></span></div>
+        <div class="type-row"><span class="meta">heading · Caveat 700 · <code>size-heading</code></span><span class="t-heading">Poziom bota</span></div>
+        <div class="type-row"><span class="meta">body · Patrick Hand · <code>size-body</code></span><span>Zażółć gęślą jaźń. Piłka trafiła na zajęty punkt, więc podajesz dalej.</span></div>
+        <div class="type-row"><span class="meta">small · Patrick Hand · <code>size-small</code></span><span class="t-small">Propozycja: liczba poziomów nie jest jeszcze ustalona.</span></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="paper">
+      <h2>Paper &amp; layout</h2>
+      <div class="g-grid">
+        <div class="g-card"><h3>The squared sheet</h3><p>One paper square (<code>cell</code>) is 20 px, about 5 mm; 18 px on a phone. On the board, one paper square is one board square (<code>board-unit</code> = 40 SVG units).</p></div>
+        <div class="g-card"><h3>The margin</h3><p>The margin line runs at <code>margin-x</code>: 11rem on desktop, 9.5rem on tablet, 1.6rem on a phone. The move list is written in the margin on desktop and tablet, and under the board on a phone.</p></div>
+        <div class="g-card"><h3>Breakpoints</h3><p><strong>≥ 1100 px</strong>: margin · board · status column. <strong>721–1100 px</strong>: status above the board. <strong>≤ 720 px</strong>: one column. Status, then board, then controls, then moves.</p></div>
+        <div class="g-card"><h3>Spacing</h3><div class="scale" id="space-scale"></div></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="components">
+      <h2>Components</h2>
+      <p class="lead">Every component works in both themes and in Polish and English. Touch targets are at least 44 px. Focus is a dashed pencil ring.</p>
+      <div class="g-grid">
+        <div class="g-card"><h3>Sticky note — main action</h3>
+          <div class="demo"><button type="button" class="btn-sticky">Zacznij grę</button></div>
+          <p class="use"><code>.btn-sticky</code>. One per screen, only for the main action. Start: "Zacznij grę". Result: "Zagraj jeszcze raz".</p></div>
+        <div class="g-card"><h3>Doodle — secondary action</h3>
+          <div class="demo actions"><button type="button" class="btn-doodle">Cofnij ruch</button><button type="button" class="btn-doodle" disabled>Cofnij ruch</button></div>
+          <p class="use"><code>.btn-doodle</code>, a box drawn in pencil. Disabled: dashed and soft, with no colour change only.</p></div>
+        <div class="g-card"><h3>Circled choice</h3>
+          <div class="demo"><fieldset class="choices" style="margin:0"><legend>Kto zaczyna</legend><div class="opts">
+            <label class="choice wide"><input type="radio" name="g-first" checked><span class="face"><span class="name">Ty</span><span class="hint">grubą kreską</span></span></label>
+            <label class="choice wide"><input type="radio" name="g-first"><span class="face"><span class="name">Bot</span><span class="hint">cienką kreską</span></span></label></div></fieldset></div>
+          <p class="use"><code>.choices</code> + <code>.choice</code>, native radio buttons. Selected = pencil frame + shading + tick.</p></div>
+        <div class="g-card"><h3>Chip &amp; checkbox — settings</h3>
+          <div class="demo"><div class="actions"><button type="button" class="chip" aria-pressed="true">jasny</button><button type="button" class="chip" aria-pressed="false">noc</button></div>
+            <label class="check"><input type="checkbox"> <span>Zaznaczaj zajęte punkty</span></label></div>
+          <p class="use"><code>.chip[aria-pressed]</code> for theme and language, <code>.check</code> for on/off settings. Both live in the Settings note in the header.</p></div>
+        <div class="g-card"><h3>Turn line</h3>
+          <div class="demo"><p class="turn">Twój ruch — <span class="pen-word p0">niebieski długopis</span></p>
+            <p class="turn">Ruch bota — <span class="pen-word p1">czerwony długopis</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></p></div>
+          <p class="use"><code>.turn</code>. Names the pen in its colour and its underline width. The bot shows the tapping-pen dots while it thinks (at least <code>motion-bot-think</code>).</p></div>
+        <div class="g-card"><h3>Explanation &amp; rule badge</h3>
+          <div class="demo"><p class="explain">Bot zagrał 2 podania i odbił się 1 raz — zajęty punkt oznacza kolejne podanie.<span class="rule-badge">R03</span></p></div>
+          <p class="use"><code>.explain</code> + <code>.rule-badge</code>. Each explanation that applies a rule cites its id.</p></div>
+        <div class="g-card"><h3>Warning — orange highlighter</h3>
+          <div class="demo"><div class="warn" role="note"><svg class="icon"><use href="#ic-warn"/></svg><span class="msg">Tą kreską już grano — każdy odcinek tylko raz.<span class="rule-badge">R02</span></span></div></div>
+          <p class="use"><code>.warn</code>: icon + highlighted words + rule. Shown when the player taps a point the ball cannot reach. Never red.</p></div>
+        <div class="g-card"><h3>Legend</h3>
+          <div class="demo"><ul class="legend" style="margin:0"><li><svg class="pen-sample" data-pen="0" aria-hidden="true"></svg><span><strong>Ty</strong> — niebieski długopis, gruba kreska</span></li>
+            <li><svg class="pen-sample" data-pen="1" aria-hidden="true"></svg><span><strong>Bot · poziom 1</strong> — czerwony długopis, cienka kreska</span></li></ul></div>
+          <p class="use"><code>.legend</code>. Says who holds which pen in words, colour and width.</p></div>
+        <div class="g-card"><h3>Move list</h3>
+          <div class="demo"><ol class="moves"><li class="p0"><span class="n">7.</span><span class="arrows">←</span></li><li class="p1"><span class="n">8.</span><span class="arrows">←↗↓↙→</span></li><li class="p0 mark-last"><span class="n">9.</span><span class="arrows">↓</span></li></ol></div>
+          <p class="use"><code>.moves</code>, written in the margin. One arrow per pass, underlined with the pen's width. The latest move is under the yellow highlighter.</p></div>
+        <div class="g-card"><h3>Result note</h3>
+          <div class="demo"><div class="result-card" style="margin:0"><h2 class="t-title">Gol!</h2><p class="verdict">Wygrywasz.</p><p style="margin:0">Piłka wpadła do bramki bota.<span class="rule-badge">R04</span><span class="rule-badge">R06</span></p></div></div>
+          <p class="use"><code>.result-card</code>: outcome, verdict for the player, reason with rule ids, then facts. Wording stays gender-neutral in Polish.</p></div>
+        <div class="g-card"><h3>Settings note</h3>
+          <div class="demo"><details class="settings"><summary>Ustawienia</summary><div class="panel" style="position:static;width:auto;margin-top:0.5rem"><div class="row"><span class="lbl">Motyw</span><button type="button" class="chip" aria-pressed="true">jasny</button><button type="button" class="chip" aria-pressed="false">noc</button></div><label class="check"><input type="checkbox"> <span>Zaznaczaj zajęte punkty</span></label></div></details></div>
+          <p class="use"><code>.settings</code> (native <code>details</code>), top-right of every screen: theme, language, occupied-point dots (off by default). Escape closes it.</p></div>
+        <div class="g-card"><h3>Prototype-only frame</h3>
+          <div class="demo"><fieldset class="proto"><legend>Tylko w prototypie</legend>Skocz do stanu …</fieldset></div>
+          <p class="use"><code>.proto</code>: dashed frame for review controls. Never ships.</p></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="board">
+      <h2>Board</h2>
+      <p class="lead">The board is a separate squared sheet taped to the page (<code>.sheet</code> + <code>.tape</code>), drawn by <code>board.js</code> from the tokens. Below: an 8 × 8 board in play with occupied-point dots on, then a decided game.</p>
+      <div class="g-pair">
+        <div class="g-card"><div class="sheet"><span class="tape tape-l" aria-hidden="true"></span><span class="tape tape-r" aria-hidden="true"></span><svg id="anatomy"></svg></div></div>
+        <div class="g-card">
+          <h3>Pieces</h3>
+          <ul>
+            <li><strong>Pitch outline</strong>: pencil, <code>stroke-outline</code>, goals cross-hatched. Goal width = 2 segments (R05).</li>
+            <li><strong>Centre spot</strong>: where the ball starts (R01).</li>
+            <li><strong>Pen lines</strong>: one per pass, blue thick / red thin, seeded wobble.</li>
+            <li><strong>Highlighter</strong>: under every pass of the latest move.</li>
+            <li><strong>Ball</strong>: inked dot (<code>ball-radius</code>) in a pencil ring. A stuck ball gets a second, dashed ring (R07).</li>
+            <li><strong>Targets</strong>: small rings in the pen of the player on turn on every legal point. Each is a keyboard button ("Podaj w górę w prawo") with a 44 px tap area (<code>target-hit-radius</code>).</li>
+            <li><strong>Occupied-point dots</strong>: optional setting, off by default (<code>occupied-dot-radius</code>).</li>
+            <li><strong>Goal circle</strong>: the goal that decided the game is circled in pencil on the result screen.</li>
+            <li><strong>Goal labels</strong>: "tu strzelasz ty" / "tu strzela bot", written by hand at each end.</li>
+          </ul>
+          <div class="sheet" style="margin-top:1rem"><svg id="anatomy-result"></svg></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="writing">
+      <h2>Writing</h2>
+      <div class="g-grid">
+        <div class="g-card"><h3>Two languages</h3><p>Polish (default) and English from the start. Every string exists in both; layouts are checked in both, because Polish strings run longer.</p></div>
+        <div class="g-card"><h3>Gender-neutral Polish</h3><p>Address the player without past-tense verbs that mark gender. Write "Twój ostatni ruch: 2 podania" and "Nie masz ruchu", not "Zagrałeś" or "Utknąłeś".</p></div>
+        <div class="g-card"><h3>Say what happened, then why</h3><p>"Bot zagrał 2 podania i odbił się 1 raz — zajęty punkt oznacza kolejne podanie. <span class="rule-badge">R03</span>" The rule id lets the player check it.</p></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="screens">
+      <h2>Screens</h2>
+      <p class="lead">Connected flow in <a href="app.html#start"><code>app.html</code></a>: start → game → result, with a simulated bot. Each state has a stable link:</p>
+      <ul class="screens">
+        <li><a href="app.html#start">start</a>: pitch, bot level, who starts</li>
+        <li><a href="app.html#game">game</a>: a new game against the simulated bot</li>
+        <li><a href="app.html#game-sample">game-sample</a>: 22 moves played, your turn</li>
+        <li><a href="app.html#game-sample-bot">game-sample-bot</a>: the bot is thinking</li>
+        <li><a href="app.html#game-warn">game-warn</a>: warning after an impossible tap</li>
+        <li><a href="app.html#result-goal">result-goal</a>: you score (R04, R06)</li>
+        <li><a href="app.html#result-bot-goal">result-bot-goal</a>: the bot scores</li>
+        <li><a href="app.html#result-own-goal">result-own-goal</a>: own goal</li>
+        <li><a href="app.html#result-stuck">result-stuck</a>: no move left (R07)</li>
+        <li><a href="app.html#result-bot-stuck">result-bot-stuck</a>: the bot is stuck</li>
+        <li><a href="app.html#result-resign">result-resign</a>: resigned</li>
+      </ul>
+    </section>
+
+    <section class="g-sec" id="tokens">
+      <h2>Tokens</h2>
+      <p class="lead">Source of truth: <code>tokens.json</code>. <code>node build-tokens.mjs</code> writes <code>tokens.css</code>; <code>--check</code> fails when it is out of date. Every value below is read live from the page.</p>
+      <div class="g-card" style="overflow-x:auto"><table class="tokens-table" id="tokens-table"></table></div>
+    </section>
+  </div>
+
+  <script src="guide.js"></script>
+</body>
+</html>
