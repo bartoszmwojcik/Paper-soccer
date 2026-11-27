@@ -1,0 +1,3 @@
+# Vendored third-party files stay byte-for-byte as published.
+web/fonts/** -whitespace
+*.ttf binary
