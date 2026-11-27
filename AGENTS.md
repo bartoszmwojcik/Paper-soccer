@@ -22,7 +22,7 @@ and `skills-lock.json`. Update this file once the first code lands.
 | Tests | TODO — expected `test/` with a cabal `test-suite` | Every rule change carries a regression test; prefer property tests for move legality where practical. |
 | Specs and design | `.ai/specs/`, `SDLC.md` | Specs are named `{YYYY-MM-DD}-{kebab-case-title}.md`. |
 | Pipeline / process | `SDLC.md`, `.ai/agentic.config.json`, `.ai/trackers/github.md`, `.ai/browsers/agent-browser.md` | Change the config and `SDLC.md` together; re-run `om-setup-agent-pipeline` when the toolchain changes. |
-| CI | TODO — no `.github/workflows/` yet | CI should mirror the validation commands below. |
+| CI | `.github/workflows/ci.yml`, `.github/scripts/` | Two routes: a docs-only change (Markdown, `docs/`, `.ai/specs/`, screenshots) runs only the light `docs` job; any other change also runs the full gate (`haskell`: the validation commands below; `web`: frontend checks). Branch protection requires `ci-ok`. Change the docs path list in `classify-changes.sh` and `SDLC.md` together. |
 
 ## Validation commands
 

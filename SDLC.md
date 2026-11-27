@@ -34,6 +34,17 @@ Before intake, the work is shaped: `om-brainstorm` turns a single idea or questi
 
 After merge, this process stops. Deployment, smoke tests, monitoring, and rollback belong to the repository's release process, not to this document: the Maintainer — or a release manager, when the team names one — drafts the changelog with `om-auto-update-changelog` and reconciles the tracker with `om-close-fixed-issues`, and `om-pipeline-retro` reads finished runs to rank what second passes cost. Merge is where this document ends; delivering the change to users is a separate process the team owns.
 
+## CI routes
+
+`.github/workflows/ci.yml` picks a route from the files a change touches (`.github/scripts/classify-changes.sh`):
+
+| Route | When | Jobs |
+|---|---|---|
+| docs (light) | every changed file is documentation: `*.md`, `*.txt`, `docs/`, `.ai/specs/`, `.ai/runs/`, `.ai/analysis/`, `.ai/qa/`, images | `docs`: relative links resolve, no conflict markers, no whitespace errors (`node .github/scripts/check-docs.mjs`) |
+| code (full) | any other file, every push to `main`, manual runs | `docs` plus `haskell` (`cabal build all`, `cabal test all`) and `web` (`node web/check.mjs`, design-system checks) |
+
+The single required check is `ci-ok`: it fails when a job the route needs failed, and accepts the skipped full-gate jobs on the docs route. A docs-only PR still follows the review flow; it usually carries `skip-qa` and `risk-low`.
+
 ## Label state machine
 
 Pipeline labels are mutually exclusive: a PR carries at most one, and it names where the PR sits in the flow.

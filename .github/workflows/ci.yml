@@ -1,0 +1,172 @@
+# CI for Paper-soccer. Two routes, chosen per change by classify-changes.sh:
+#
+#   docs — documentation only (Markdown, docs/, .ai/specs, screenshots):
+#          the light `docs` job only (links, conflict markers, whitespace).
+#   code — anything else: `docs` plus the full gate, `haskell` (cabal build
+#          all, cabal test all) and `web` (frontend checks).
+#
+# Pushes to main always take the code route. Branch protection should require
+# the single `ci-ok` job: it passes when every job the route needs passed.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GHC_VERSION: "9.10.1"
+  CABAL_VERSION: "3.12.1.0"
+
+jobs:
+  changes:
+    name: classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: classify
+        name: docs-only or code?
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="$(git merge-base "$PR_BASE" HEAD)"
+          elif [ "$EVENT" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            base="$PUSH_BEFORE"
+          else
+            base=""   # main and manual runs: always the full gate
+          fi
+          bash .github/scripts/classify-changes.sh "$base" HEAD >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  docs:
+    name: docs (light)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: relative links and conflict markers
+        run: node .github/scripts/check-docs.mjs
+      - name: whitespace errors in the change
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: git diff --check "$(git merge-base "$PR_BASE" HEAD)" HEAD
+
+  haskell:
+    name: haskell (cabal build + test)
+    needs: changes
+    if: needs.changes.outputs.kind == 'code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - id: pkg
+        name: is there a cabal package yet?
+        run: |
+          if ls ./*.cabal >/dev/null 2>&1 || [ -f cabal.project ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No cabal package in the repository yet; the Haskell gate has nothing to build."
+          fi
+      - id: setup
+        if: steps.pkg.outputs.present == 'true'
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: ${{ env.GHC_VERSION }}
+          cabal-version: ${{ env.CABAL_VERSION }}
+      - name: resolve the build plan
+        if: steps.pkg.outputs.present == 'true'
+        run: |
+          cabal update
+          cabal build all --enable-tests --dry-run
+      - name: cache the cabal store
+        if: steps.pkg.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-${{ runner.os }}-ghc-${{ env.GHC_VERSION }}-
+      - name: dependencies
+        if: steps.pkg.outputs.present == 'true'
+        run: cabal build all --enable-tests --only-dependencies
+      - name: cabal build all
+        if: steps.pkg.outputs.present == 'true'
+        run: cabal build all --enable-tests
+      - name: cabal test all
+        if: steps.pkg.outputs.present == 'true'
+        run: cabal test all --test-show-details=direct
+
+  web:
+    name: web (frontend checks)
+    needs: changes
+    if: needs.changes.outputs.kind == 'code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: frontend checks
+        run: |
+          if [ -f web/check.mjs ]; then
+            node web/check.mjs
+          else
+            echo "::notice::No frontend yet (web/check.mjs); nothing to check."
+          fi
+      - name: design-system prototype checks
+        run: |
+          if [ -f .ai/prototypes/design-system/check-ds.mjs ]; then
+            (cd .ai/prototypes/design-system && node check-ds.mjs)
+          fi
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, docs, haskell, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: every job the route needs passed
+        env:
+          KIND: ${{ needs.changes.outputs.kind }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "route: ${KIND:-unknown}"
+          echo "$RESULTS"
+          fail=0
+          for job in changes docs; do
+            r="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
+            [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }
+          done
+          for job in haskell web; do
+            r="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
+            if [ "$KIND" = code ]; then
+              [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }
+            else
+              [ "$r" = skipped ] || [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }
+            fi
+          done
+          exit $fail
