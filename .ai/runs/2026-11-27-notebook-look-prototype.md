@@ -50,7 +50,7 @@ Exceptions the brief records on purpose:
 
 ### Phase 2: Prototype
 
-- 2.1 Write the game data and a rule check (`game.js`, `check-game.mjs`).
+- 2.1 Write the game data and a rule check (`rules.js`, `game.js`, `check-game.js`).
 - 2.2 Build the page, styles, themes and languages (`index.html`, `notebook.css`, `app.js`, `README.md`).
 
 ### Phase 3: Verification
@@ -59,7 +59,7 @@ Exceptions the brief records on purpose:
 
 ## Risks
 
-- The repository's validation gate (`cabal build all`, `cabal test all`) is not applicable: there is no Haskell package yet, and `cabal` is not installed on this machine. The prototype is checked with `node check-game.mjs` and browser screenshots instead.
+- The repository's validation gate (`cabal build all`, `cabal test all`) is not applicable: there is no Haskell package yet, and `cabal` is not installed on this machine. The prototype is checked with `node check-game.js` and browser screenshots instead.
 - CDN fonts and scripts need network access when the page is opened. If they fail to load, the page falls back to system fonts and straight lines.
 
 ## Progress
@@ -68,11 +68,11 @@ Exceptions the brief records on purpose:
 
 ### Phase 1: Plan
 
-- [ ] 1.1 Commit the execution plan and the brief
+- [x] 1.1 Commit the execution plan and the brief — 99e1c75
 
 ### Phase 2: Prototype
 
-- [ ] 2.1 Write the game data and a rule check
+- [x] 2.1 Write the game data and a rule check — e176569
 - [ ] 2.2 Build the page, styles, themes and languages
 
 ### Phase 3: Verification
