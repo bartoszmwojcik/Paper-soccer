@@ -1,0 +1,1 @@
+module PaperSoccer.Server () where

@@ -1,0 +1,77 @@
+cabal-version:      3.0
+name:               paper-soccer
+version:            0.1.0.0
+synopsis:           Paper soccer against a bot: rules engines, bot and web server
+description:
+  A readable reference rules engine, a bitboard engine that must agree with it
+  (R10), a bot with several strength levels (R11) and a small web server that
+  serves the plain-JS frontend in @web/@. Rules come from
+  @.ai/specs/product-brief.md@ (R01–R07, R12).
+license:            NONE
+author:             bartoszmwojcik
+build-type:         Simple
+tested-with:        GHC == 9.10.1
+extra-doc-files:    README.md
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
+  build-depends:    base >= 4.18 && < 5
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    PaperSoccer.Board
+    PaperSoccer.Readable
+    PaperSoccer.Bitboard
+    PaperSoccer.Engine
+    PaperSoccer.Bot
+    PaperSoccer.Api
+    PaperSoccer.Server
+  build-depends:
+      containers   >= 0.6  && < 0.8
+    , array        >= 0.5  && < 0.6
+    , splitmix     >= 0.1  && < 0.2
+    , text         >= 2.0  && < 2.2
+    , bytestring   >= 0.11 && < 0.13
+    , aeson        >= 2.1  && < 2.3
+    , http-types   >= 0.12 && < 0.13
+    , wai          >= 3.2  && < 3.3
+    , filepath     >= 1.4  && < 1.6
+    , directory    >= 1.3  && < 1.4
+
+executable paper-soccer-server
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      paper-soccer
+    , warp >= 3.3 && < 3.5
+
+test-suite paper-soccer-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  other-modules:
+    RulesSpec
+    AgreementSpec
+    BotSpec
+    ApiSpec
+  ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      paper-soccer
+    , containers
+    , splitmix
+    , aeson
+    , bytestring
+    , text
+    , http-types
+    , wai
+    , wai-extra        >= 3.1  && < 3.2
+    , tasty            >= 1.4  && < 1.6
+    , tasty-hunit      >= 0.10 && < 0.11
+    , tasty-quickcheck >= 0.10 && < 0.12
+    , QuickCheck       >= 2.14 && < 2.19
