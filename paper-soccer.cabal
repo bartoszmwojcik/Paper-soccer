@@ -16,7 +16,7 @@ extra-doc-files:    README.md
 common shared
   default-language: GHC2021
   ghc-options:      -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
-  build-depends:    base >= 4.18 && < 5
+  build-depends:    base >= 4.20 && < 5
 
 library
   import:           shared
@@ -36,6 +36,7 @@ library
     , text         >= 2.0  && < 2.2
     , bytestring   >= 0.11 && < 0.13
     , aeson        >= 2.1  && < 2.3
+    , scientific   >= 0.3  && < 0.4
     , http-types   >= 0.12 && < 0.13
     , wai          >= 3.2  && < 3.3
     , filepath     >= 1.4  && < 1.6
@@ -66,6 +67,9 @@ test-suite paper-soccer-test
     , containers
     , splitmix
     , aeson
+    , scientific
+    , directory
+    , filepath
     , bytestring
     , text
     , http-types

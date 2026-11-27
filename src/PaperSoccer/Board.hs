@@ -53,7 +53,7 @@ module PaperSoccer.Board
 
 -- | The two board sizes the house rules allow (R05): length × width in
 -- squares, the length running goal to goal.
-data Size = Size8x8 | Size10x8
+data Size = Size10x8 | Size8x8
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 allSizes :: [Size]
