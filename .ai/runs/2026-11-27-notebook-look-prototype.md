@@ -33,7 +33,7 @@ Exceptions the brief records on purpose:
 - The notebook covers the whole page.
 - Errors are never red-only.
 - The red margin line is paler than the red pen.
-- Each pen has a cue that is not colour: blue uses a solid stroke and round dots at its points, red uses a doubled stroke and square ticks.
+- Each pen has a cue that is not colour: blue is a single line and red a double line, on the board and in the move list.
 
 ## Non-goals
 
@@ -73,7 +73,7 @@ Exceptions the brief records on purpose:
 ### Phase 2: Prototype
 
 - [x] 2.1 Write the game data and a rule check — e176569
-- [ ] 2.2 Build the page, styles, themes and languages
+- [x] 2.2 Build the page, styles, themes and languages — 5c34b91
 
 ### Phase 3: Verification
 
