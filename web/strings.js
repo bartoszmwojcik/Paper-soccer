@@ -1,0 +1,127 @@
+/* strings.js — UI text in Polish (default) and English.
+ * Both languages must have the same keys (web/check.mjs). Polish addresses the
+ * player without gender-marked past tense ("Nie masz ruchu", not "Utknąłeś").
+ * Level names come from the server's config (rank and algorithm), never from ids. */
+
+const plural = (n, one, few, many) => (n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many);
+
+export const STR = {
+  pl: {
+    title: "Piłkarzyki na kartce", settings: "Ustawienia", theme: "Motyw", light: "jasny", night: "noc",
+    language: "Język", dots: "Zaznaczaj zajęte punkty",
+    subStart: "Gra z botem na kartce w kratkę",
+    subGame: (lvl, size) => "Ty kontra bot · poziom " + lvl + " · boisko " + size,
+    newGameH: "Nowa gra", startIntro: "Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.",
+    boardSize: "Boisko", sizeLong: "dłuższe", sizeSquare: "kwadratowe, krótsza gra",
+    botLevel: "Poziom bota",
+    levelName: (rank) => "Poziom " + rank,
+    levelHint: (lv) => lv.algorithm === "mcts"
+      ? "MCTS, " + lv.iterations + " " + plural(lv.iterations, "iteracja", "iteracje", "iteracji")
+      : "alfa-beta, głębokość " + lv.depth,
+    whoFirst: "Kto zaczyna", firstYou: "Ty", firstYouHint: "rysujesz niebieskim, grubą kreską",
+    firstBot: "Bot", firstBotHint: "ty rysujesz czerwonym, cienką kreską",
+    firstNote: "Niebieski długopis zawsze należy do tego, kto zaczyna.",
+    startGame: "Zacznij grę", starting: "Zakładam kartkę…", loading: "Wczytuję ustawienia…",
+    moves: "Ruchy", noMoves: "Jeszcze pusto — pierwszy ruch pojawi się tutaj.",
+    resign: "Poddaj partię", again: "Zagraj jeszcze raz", change: "Zmień ustawienia", retry: "Spróbuj jeszcze raz",
+    penName: ["niebieski długopis", "czerwony długopis"], penLine: ["gruba kreska", "cienka kreska"],
+    you: "Ty", bot: (l) => "Bot · poziom " + l,
+    turnYou: "Twój ruch — ", turnAgain: "Odbicie — podajesz jeszcze raz, ", turnBot: "Ruch bota — ",
+    startHint: "Piłka leży na środku boiska. Kółka pokazują, dokąd możesz podać.",
+    botStart: "Bot zaczyna. Za chwilę narysuje pierwszy ruch.",
+    botThinking: "Bot się zastanawia…",
+    bounceHint: "Piłka trafiła na zajęty punkt, więc podajesz dalej.",
+    lastMove: (who, n, bounces) => {
+      let s = who + " zagrał " + n + " " + plural(n, "podanie", "podania", "podań");
+      if (bounces) s += " i odbił się " + bounces + (bounces === 1 ? " raz" : " razy") + " — zajęty punkt oznacza kolejne podanie";
+      return s + ".";
+    },
+    botName: "Bot",
+    youPlayed: (n, bounces) => "Twój ostatni ruch: " + n + " " + plural(n, "podanie", "podania", "podań") + (bounces ? ", odbicia: " + bounces : "") + ".",
+    goalTopYou: "tu strzelasz ty", goalTopBot: "tu strzela bot",
+    warn: {
+      "segment-used": "Tą kreską już grano — każdy odcinek tylko raz.",
+      "along-side": "Nie wolno podawać wzdłuż bandy.",
+      "not-neighbour": "Podajesz tylko do sąsiedniego punktu.",
+      "off-board": "Ten punkt leży poza boiskiem.",
+      illegal: "Tam nie można podać — wybierz jedno z kółek.",
+      botTurn: "Teraz rysuje bot — poczekaj na swój ruch.",
+      network: "Nie udało się połączyć z serwerem. Sprawdź połączenie i spróbuj jeszcze raz.",
+      lost: "Serwer nie pamięta już tej partii (np. po restarcie). Zacznij nową grę.",
+      server: "Serwer odrzucił żądanie."
+    },
+    dirs: { "0,-1": "w górę", "1,-1": "w górę w prawo", "1,0": "w prawo", "1,1": "w dół w prawo", "0,1": "w dół", "-1,1": "w dół w lewo", "-1,0": "w lewo", "-1,-1": "w górę w lewo" },
+    passTo: (d, goal) => "Podaj " + d + (goal ? " — do bramki" : ""),
+    boardLabel: (size, n, x, y) => "Boisko " + size + ". Narysowano " + n + " " + plural(n, "podanie", "podania", "podań") + ". Piłka w kolumnie " + (x + 1) + ", rzędzie " + (y + 1) + ".",
+    result: {
+      goal: ["Gol!", "Wygrywasz.", "Piłka wpadła do bramki bota."],
+      "bot-goal": ["Gol bota", "Przegrywasz.", "Bot wbił piłkę do twojej bramki."],
+      "own-goal": ["Gol samobójczy", "Przegrywasz.", "Piłka trafiła do twojej własnej bramki."],
+      "bot-own-goal": ["Samobój bota!", "Wygrywasz.", "Bot podał piłkę do własnej bramki."],
+      stuck: ["Nie masz ruchu", "Przegrywasz.", "To ty nie masz już ruchu: z tego punktu nie prowadzi żadne wolne podanie."],
+      "bot-stuck": ["Bot nie ma ruchu", "Wygrywasz.", "To bot nie ma już ruchu: z tego punktu nie prowadzi żadne wolne podanie."],
+      resign: ["Partia poddana", "Przegrywasz.", "Poddanie partii kończy grę od razu."]
+    },
+    stuckWho: { human: "ty", bot: "bot" },
+    facts: { board: "Boisko", level: "Bot", moves: "Ruchy", passes: "Podania", pen: "Twój długopis", stuck: "Bez ruchu" }
+  },
+  en: {
+    title: "Paper Soccer", settings: "Settings", theme: "Theme", light: "light", night: "night",
+    language: "Language", dots: "Mark occupied points",
+    subStart: "A game against the bot on squared paper",
+    subGame: (lvl, size) => "You vs the bot · level " + lvl + " · " + size + " pitch",
+    newGameH: "New game", startIntro: "Pick the pitch and your opponent. Whoever puts the ball into the other goal wins.",
+    boardSize: "Pitch", sizeLong: "longer", sizeSquare: "square, shorter game",
+    botLevel: "Bot level",
+    levelName: (rank) => "Level " + rank,
+    levelHint: (lv) => lv.algorithm === "mcts"
+      ? "MCTS, " + lv.iterations + (lv.iterations === 1 ? " iteration" : " iterations")
+      : "alpha-beta, depth " + lv.depth,
+    whoFirst: "Who starts", firstYou: "You", firstYouHint: "you draw in blue, the thick line",
+    firstBot: "The bot", firstBotHint: "you draw in red, the thin line",
+    firstNote: "The blue pen always belongs to whoever starts.",
+    startGame: "Start the game", starting: "Taping the sheet down…", loading: "Loading the settings…",
+    moves: "Moves", noMoves: "Nothing yet — the first move will be written here.",
+    resign: "Resign", again: "Play again", change: "Change settings", retry: "Try again",
+    penName: ["blue pen", "red pen"], penLine: ["thick line", "thin line"],
+    you: "You", bot: (l) => "Bot · level " + l,
+    turnYou: "Your move — ", turnAgain: "Bounce — pass again, ", turnBot: "Bot's move — ",
+    startHint: "The ball is on the centre spot. The rings show where you can pass.",
+    botStart: "The bot starts. It will draw its first move in a moment.",
+    botThinking: "The bot is thinking…",
+    bounceHint: "The ball landed on an occupied point, so you pass again.",
+    lastMove: (who, n, bounces) => {
+      let s = who + " made " + n + (n === 1 ? " pass" : " passes");
+      if (bounces) s += " and bounced " + (bounces === 1 ? "once" : bounces + " times") + " — landing on an occupied point means passing again";
+      return s + ".";
+    },
+    botName: "The bot",
+    youPlayed: (n, bounces) => "You made " + n + (n === 1 ? " pass" : " passes") + (bounces ? ", bouncing " + bounces + "×" : "") + ".",
+    goalTopYou: "you score here", goalTopBot: "the bot scores here",
+    warn: {
+      "segment-used": "That line is already drawn — each segment only once.",
+      "along-side": "You can't pass along the side.",
+      "not-neighbour": "You can only pass to a neighbouring point.",
+      "off-board": "That point is off the pitch.",
+      illegal: "You can't pass there — pick one of the rings.",
+      botTurn: "The bot is drawing — wait for your move.",
+      network: "Could not reach the server. Check the connection and try again.",
+      lost: "The server no longer knows this game (for example after a restart). Start a new game.",
+      server: "The server refused the request."
+    },
+    dirs: { "0,-1": "up", "1,-1": "up and right", "1,0": "right", "1,1": "down and right", "0,1": "down", "-1,1": "down and left", "-1,0": "left", "-1,-1": "up and left" },
+    passTo: (d, goal) => "Pass " + d + (goal ? " — into the goal" : ""),
+    boardLabel: (size, n, x, y) => size + " pitch. " + n + (n === 1 ? " pass" : " passes") + " drawn. The ball is at column " + (x + 1) + ", row " + (y + 1) + ".",
+    result: {
+      goal: ["Goal!", "You win.", "The ball went into the bot's goal."],
+      "bot-goal": ["The bot scores", "You lose.", "The bot put the ball into your goal."],
+      "own-goal": ["Own goal", "You lose.", "The ball went into your own goal."],
+      "bot-own-goal": ["Bot's own goal!", "You win.", "The bot passed into its own goal."],
+      stuck: ["No move left", "You lose.", "You are the one stuck: no free pass leads out of this point."],
+      "bot-stuck": ["The bot is stuck", "You win.", "The bot is the one stuck: no free pass leads out of this point."],
+      resign: ["You resigned", "You lose.", "Resigning ends the game at once."]
+    },
+    stuckWho: { human: "you", bot: "the bot" },
+    facts: { board: "Pitch", level: "Bot", moves: "Moves", passes: "Passes", pen: "Your pen", stuck: "Stuck" }
+  }
+};

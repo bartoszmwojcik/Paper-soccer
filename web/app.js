@@ -1,0 +1,443 @@
+/* app.js — the screens of Paper Soccer: start → game → result.
+ *
+ * The server is the only source of rules (ADR 0001 §6, docs/api.md): the app
+ * shows the `legal` points it receives, sends the point the player picked and
+ * draws the passes it gets back, the bot's `botMove` one pass at a time.
+ *
+ * Routes (location.hash): #start, #game/<id>, #result/<id>.
+ * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
+ * Theme, language and the dots setting are remembered in localStorage.
+ */
+import * as api from "./api.js";
+import * as Board from "./board.js";
+import { STR } from "./strings.js";
+
+const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
+const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
+const $ = (id) => document.getElementById(id);
+
+/* ---------- Preferences ---------- */
+const params = new URLSearchParams(location.search);
+function stored(key) { try { return localStorage.getItem("paper-soccer." + key); } catch { return null; } }
+function store(key, v) { try { localStorage.setItem("paper-soccer." + key, v); } catch { /* private mode */ } }
+const pick = (q, s, ok, def) => (ok.includes(q) ? q : ok.includes(s) ? s : def);
+const ui = {
+  lang: pick(params.get("lang"), stored("lang"), ["pl", "en"], "pl"),
+  theme: pick(params.get("theme"), stored("theme"), ["light", "dark"], "light"),
+  dots: params.has("dots") ? params.get("dots") === "1" : stored("dots") === "1",
+  still: params.get("still") === "1"
+};
+
+/* ---------- State ---------- */
+let config = null;                 // GET /api/v1/config
+const setup = { size: null, level: null, first: null };
+let game = null;                   // the last Game the server sent
+let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
+let busy = false;                  // a request is out or the bot's passes are being drawn
+let warnKey = null, startWarn = null;
+let screen = "start", epoch = 0, animateFrom = -1;
+
+const t = () => STR[ui.lang];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ui.still ? 0 : ms));
+const motion = (name) => parseFloat(Board.css(name)) || 0;
+
+const humanSeat = (g) => (g.human === "first" ? 0 : 1);
+const seatOf = (g, by) => (by === "human" ? humanSeat(g) : 1 - humanSeat(g));
+const sizeLabel = (s) => s.length + " × " + s.width;
+const levelOf = (id) => (config ? config.levels.find((l) => l.id === id) : null);
+const levelRank = (id) => { const l = levelOf(id); return l ? l.rank : "?"; };
+const penWord = (seat) => "<span class=\"pen-word p" + seat + "\">" + esc(t().penName[seat]) + "</span>";
+const badge = (r) => "<span class=\"rule-badge\">" + r + "</span>";
+
+/* Screen direction of a pass: the board is turned when the human plays second. */
+function dir(g, from, to) {
+  const k = g.human === "first" ? 1 : -1;
+  return (k * (to.x - from.x)) + "," + (k * (to.y - from.y));
+}
+function viewPasses(g, passes) {
+  return passes.map((p) => ({ from: p.from, to: p.to, seat: seatOf(g, p.by), move: p.move, bounce: p.bounce }));
+}
+const shownBall = () => (shown.passes.length ? shown.passes[shown.passes.length - 1].to : game.ball);
+function movesOf(passes) {
+  const out = [];
+  passes.forEach((p) => { (out[p.move] = out[p.move] || []).push(p); });
+  return out;
+}
+
+/* ---------- Rendering ---------- */
+function renderTexts() {
+  const s = t();
+  document.documentElement.lang = ui.lang;
+  document.documentElement.setAttribute("data-theme", ui.theme);
+  document.title = s.title;
+  document.querySelectorAll("[data-i18n]").forEach((n) => {
+    const v = s[n.getAttribute("data-i18n")];
+    if (typeof v === "string") n.textContent = v;
+  });
+  document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === ui.lang)));
+  document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === ui.theme)));
+  $("opt-dots").checked = ui.dots;
+  $("subtitle").textContent = screen === "start" || !game ? s.subStart : s.subGame(levelRank(game.level), sizeLabel(game.size));
+}
+
+function renderStart() {
+  const s = t();
+  const sw = $("start-warn");
+  if (startWarn) { $("start-warn-msg").textContent = s.warn[startWarn] || s.warn.server; sw.hidden = false; } else sw.hidden = true;
+  $("btn-retry").hidden = !!config;
+  $("btn-start").disabled = !config || busy;
+  $("btn-start").textContent = busy ? s.starting : s.startGame;
+  if (!config) { $("sizes").innerHTML = "<p class=\"t-soft\">" + esc(s.loading) + "</p>"; $("levels").innerHTML = ""; return; }
+  $("sizes").innerHTML = config.sizes.map((z) =>
+    "<label class=\"choice\"><input type=\"radio\" name=\"size\" value=\"" + esc(z.id) + "\"" + (setup.size === z.id ? " checked" : "") + ">" +
+    "<span class=\"face\"><svg class=\"thumb\" data-thumb=\"" + esc(z.id) + "\" aria-hidden=\"true\"></svg><span class=\"name\">" + esc(sizeLabel(z)) +
+    "</span><span class=\"hint\">" + esc(z.length > z.width ? s.sizeLong : s.sizeSquare) + "</span></span></label>").join("");
+  config.sizes.forEach((z) => Board.draw(document.querySelector("svg[data-thumb=\"" + z.id + "\"]"), { size: z, passes: [], compact: true, wobble: 0.6 }));
+  const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
+  $("levels").innerHTML = levels.map((l) =>
+    "<label class=\"choice wide\"><input type=\"radio\" name=\"level\" value=\"" + esc(l.id) + "\"" + (setup.level === l.id ? " checked" : "") + ">" +
+    "<span class=\"face\"><span class=\"name\">" + esc(s.levelName(l.rank)) + "</span><span class=\"hint\">" + esc(s.levelHint(l)) + "</span></span></label>").join("");
+  const first = document.querySelector("input[name=first][value=\"" + setup.first + "\"]");
+  if (first) first.checked = true;
+}
+
+function legendHtml(g) {
+  const s = t(), h = humanSeat(g);
+  return [0, 1].map((seat) => {
+    const who = "<strong>" + esc(seat === h ? s.you : s.bot(levelRank(g.level))) + "</strong>";
+    return "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span>" + who + " — " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>";
+  }).join("");
+}
+function drawSamples(root) { root.querySelectorAll("svg[data-pen]").forEach((svg) => Board.penSample(svg, Number(svg.dataset.pen))); }
+
+function renderMoves() {
+  const ol = $("moves"), s = t(), passes = shown.passes;
+  if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
+  const moves = movesOf(passes), last = passes[passes.length - 1].move;
+  ol.innerHTML = moves.map((ps, m) => {
+    if (!ps) return "";
+    const ds = ps.map((p) => dir(game, p.from, p.to));
+    return "<li class=\"p" + ps[0].seat + (m === last ? " mark-last" : "") + "\"><span class=\"n\">" + (m + 1) + ".</span>" +
+      "<span class=\"arrows\" aria-label=\"" + esc(ds.map((d) => s.dirs[d]).join(", ")) + "\">" + ds.map((d) => ARROWS[d]).join("") + "</span></li>";
+  }).join("");
+}
+
+function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human"; }
+
+function renderBoard() {
+  const s = t(), g = game, L = g.size.length, flip = g.human !== "first";
+  const ball = shownBall(), passes = shown.passes;
+  let goalMark = null;
+  if (screen === "result" && g.result && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
+    const top = g.ball.y < 0;
+    goalMark = (top !== flip) ? "top" : "bottom";
+  }
+  const bv = flip ? { x: g.size.width - ball.x, y: L - ball.y } : ball;
+  Board.draw($("board"), {
+    size: g.size, flip, passes, ball,
+    lastMove: passes.length ? passes[passes.length - 1].move : -1,
+    animateFrom: ui.still ? -1 : animateFrom, dots: ui.dots,
+    padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
+    targets: humanCanPass() ? g.legal : [], targetSeat: humanSeat(g),
+    onTarget: humanPass, onMiss: screen === "game" ? missTap : null,
+    labels: { top: s.goalTopYou, bottom: s.goalTopBot },
+    dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
+    ariaLabel: s.boardLabel(sizeLabel(g.size), passes.length, bv.x, bv.y),
+    goalMark, stuck: screen === "result" && !!g.result && g.result.kind === "stuck"
+  });
+  animateFrom = -1;
+}
+
+function lastMoveText(m) {
+  const s = t();
+  if (m < 0) return esc(s.startHint) + badge("R01");
+  const ps = movesOf(shown.passes)[m];
+  if (!ps || !ps.length) return esc(s.startHint);
+  const bounces = ps.filter((p) => p.bounce).length;
+  const txt = ps[0].seat === humanSeat(game) ? s.youPlayed(ps.length, bounces) : s.lastMove(s.botName, ps.length, bounces);
+  return esc(txt) + (bounces ? badge("R03") : "");
+}
+
+function renderGame() {
+  const s = t(), g = game, me = humanSeat(g), botSeat = 1 - me;
+  const passes = shown.passes, last = passes.length ? passes[passes.length - 1] : null;
+  if (shown.turn === "bot") {
+    $("turn").innerHTML = esc(s.turnBot) + penWord(botSeat) + "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>";
+    const botDrawing = last && last.seat === botSeat;
+    $("explain").innerHTML = !passes.length ? esc(s.botStart) : botDrawing ? lastMoveText(last.move - 1) : esc(s.botThinking);
+  } else {
+    const again = !!(last && last.seat === me && last.bounce);
+    $("turn").innerHTML = esc(again ? s.turnAgain : s.turnYou) + penWord(me);
+    if (again) $("explain").innerHTML = esc(s.bounceHint) + badge("R03");
+    else $("explain").innerHTML = lastMoveText(last ? last.move : -1);
+  }
+  const w = $("warn");
+  if (warnKey) {
+    $("warn-msg").innerHTML = esc(s.warn[warnKey] || s.warn.server) + (WARN_RULE[warnKey] ? badge(WARN_RULE[warnKey]) : "");
+    w.hidden = false;
+  } else w.hidden = true;
+  $("legend").innerHTML = legendHtml(g);
+  drawSamples($("legend"));
+  $("btn-resign").disabled = busy || !!g.result;
+}
+
+function resultKind(r) {
+  if (r.kind === "resign") return "resign";
+  const mine = r.by === "human";
+  if (r.kind === "goal") return mine ? "goal" : "bot-goal";
+  if (r.kind === "own-goal") return mine ? "own-goal" : "bot-own-goal";
+  return mine ? "stuck" : "bot-stuck";
+}
+
+function renderResult() {
+  const s = t(), g = game, r = g.result, k = resultKind(r), txt = s.result[k];
+  $("result-card").dataset.kind = k;
+  $("result-h").textContent = txt[0];
+  $("result-verdict").textContent = txt[1];
+  $("result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind === "goal" || r.kind === "own-goal" ? badge("R06") : "");
+  const moves = g.passes.length ? g.passes[g.passes.length - 1].move + 1 : 0;
+  const facts = [[s.facts.board, sizeLabel(g.size)], [s.facts.level, s.levelName(levelRank(g.level))], [s.facts.moves, moves], [s.facts.passes, g.passes.length]];
+  if (r.kind === "stuck") facts.unshift([s.facts.stuck, s.stuckWho[r.by]]);
+  $("result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
+    "<dt>" + esc(s.facts.pen) + "</dt><dd>" + penWord(humanSeat(g)) + "</dd>";
+  $("legend-r").innerHTML = legendHtml(g);
+  drawSamples($("legend-r"));
+}
+
+function show(name) {
+  screen = name;
+  $("app").classList.toggle("is-start", name === "start");
+  $("app").dataset.screen = name;
+  $("start").hidden = name !== "start";
+  $("margin").hidden = name === "start";
+  $("board-col").hidden = name === "start";
+  $("game").hidden = name !== "game";
+  $("game-tools").hidden = name !== "game";
+  $("result").hidden = name !== "result";
+  renderAll();
+}
+
+function renderAll() {
+  renderTexts();
+  if (screen === "start") return renderStart();
+  renderMoves();
+  renderBoard();
+  if (screen === "game") renderGame(); else renderResult();
+  document.body.dataset.busy = String(busy);
+}
+
+/* ---------- Play ---------- */
+function failure(e) {
+  if (e instanceof api.ApiError) {
+    if (e.status === 0) return "network";
+    if (e.status === 404) return "lost";
+    if (e.code === "illegal-pass") return WARN_RULE[e.reason] ? e.reason : "illegal";
+    if (e.code === "not-your-turn") return "botTurn";
+  }
+  return "server";
+}
+
+/* Shows a Game the server sent. Passes from index `from` on are new: the
+ * human's own pass (already drawn when `drawn`), then the bot's passes, one by
+ * one after a short thinking pause. */
+async function present(g, from, drawn, started) {
+  const my = ++epoch;
+  game = g;
+  const all = viewPasses(g, g.passes), botStart = all.length - g.botMove.length;
+  shown = { passes: all.slice(0, botStart), turn: g.botMove.length ? "bot" : "human" };
+  animateFrom = drawn || from >= botStart ? -1 : from;
+  busy = g.botMove.length > 0;
+  if (screen !== "game") show("game"); else renderAll();
+  if (g.botMove.length) {
+    const think = motion("motion-bot-think") - (performance.now() - started);
+    await sleep(Math.max(think, 0) + (from < botStart && !drawn ? motion("motion-pen") : 0));
+    for (let i = botStart; i < all.length; i++) {
+      if (my !== epoch) return;
+      shown.passes = all.slice(0, i + 1);
+      animateFrom = i;
+      renderAll();
+      await sleep(motion("motion-pen-stagger") + 120);
+    }
+    if (my !== epoch) return;
+    busy = false;
+  }
+  shown.turn = g.turn === "bot" ? "bot" : "human";
+  if (warnKey === "botTurn") warnKey = null; // it is the player's turn again
+  if (g.result) {
+    renderAll();
+    await sleep(motion("motion-pen") + 250);
+    if (my !== epoch) return;
+    go("result/" + g.id);
+  } else renderAll();
+  focusFirstTarget();
+}
+
+async function startGame() {
+  if (!config || busy) return;
+  busy = true; startWarn = null; renderAll();
+  const started = performance.now();
+  try {
+    const g = await api.newGame({ size: setup.size, level: setup.level, first: setup.first });
+    busy = false;
+    warnKey = null;
+    history.pushState(null, "", "#game/" + g.id);
+    await present(g, 0, false, started);
+  } catch (e) {
+    busy = false; startWarn = failure(e);
+    if (screen !== "start") show("start"); else renderAll();
+  }
+}
+
+async function humanPass(p) {
+  if (!humanCanPass()) return;
+  const ball = shownBall(), started = performance.now(), from = game.passes.length;
+  const last = shown.passes[shown.passes.length - 1];
+  warnKey = null; busy = true;
+  // Draw the picked pass at once; the server confirms it (it is one of `legal`).
+  shown.passes = shown.passes.concat([{ from: ball, to: p, seat: humanSeat(game), move: last ? (last.seat === humanSeat(game) && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
+  animateFrom = shown.passes.length - 1;
+  renderAll();
+  try {
+    const g = await api.pass(game.id, p);
+    busy = false;
+    await present(g, from, true, started);
+  } catch (e) {
+    busy = false;
+    warnKey = failure(e);
+    shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };
+    renderAll();
+    if (e instanceof api.ApiError && (e.code === "game-over" || e.code === "not-your-turn")) reload();
+  }
+}
+
+/* A tap that is not on a ring. The browser does not judge legality: during the
+ * bot's turn it only says so; on the human's turn it asks the server, which
+ * rejects the pass and names the reason (a rejected pass changes nothing). */
+async function missTap(p) {
+  if (screen !== "game" || !game || game.result) return;
+  if (busy) {
+    if (shown.turn === "bot") { warnKey = "botTurn"; renderGame(); }
+    return;
+  }
+  const ball = shownBall();
+  if (p.x === ball.x && p.y === ball.y) return;
+  busy = true;
+  const started = performance.now(), from = game.passes.length;
+  try {
+    const g = await api.pass(game.id, p);
+    busy = false;
+    await present(g, from, false, started); // the server accepted it after all
+  } catch (e) {
+    busy = false;
+    warnKey = failure(e);
+    renderAll();
+  }
+}
+
+async function resign() {
+  if (!game || busy || game.result) return;
+  busy = true; renderAll();
+  try {
+    const g = await api.resign(game.id);
+    busy = false; ++epoch; game = g;
+    shown = { passes: viewPasses(g, g.passes), turn: "human" };
+    go("result/" + g.id);
+  } catch (e) {
+    busy = false; warnKey = failure(e); renderAll();
+  }
+}
+
+async function reload() {
+  if (!game) return;
+  try {
+    const g = await api.getGame(game.id);
+    game = g; shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
+    if (g.result) go("result/" + g.id); else renderAll();
+  } catch { /* keep the warning */ }
+}
+
+function focusFirstTarget() {
+  const tgt = document.querySelector("#board .target");
+  const a = document.activeElement;
+  if (tgt && a && a.closest && a.closest("#board")) tgt.focus();
+}
+
+/* ---------- Routes ---------- */
+function go(hash) {
+  if (location.hash !== "#" + hash) history.pushState(null, "", "#" + hash);
+  route();
+}
+
+async function route() {
+  const h = (location.hash || "#start").slice(1);
+  const m = /^(game|result)\/([A-Za-z0-9_-]+)$/.exec(h);
+  ++epoch;
+  if (!m) { busy = false; show("start"); return; }
+  const [, want, id] = m;
+  if (!game || game.id !== id) {
+    try {
+      const g = await api.getGame(id);
+      game = g;
+    } catch (e) {
+      startWarn = failure(e); game = null; busy = false;
+      history.replaceState(null, "", "#start");
+      show("start");
+      return;
+    }
+  }
+  busy = false;
+  shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };
+  if (game.result && want === "game") { history.replaceState(null, "", "#result/" + id); show("result"); return; }
+  if (!game.result && want === "result") { history.replaceState(null, "", "#game/" + id); show("game"); return; }
+  warnKey = null;
+  show(want);
+}
+
+async function loadConfig() {
+  startWarn = null; renderAll();
+  try {
+    config = await api.getConfig();
+    const d = config.defaults || {};
+    setup.size = config.sizes.some((z) => z.id === d.size) ? d.size : config.sizes[0].id;
+    const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
+    setup.level = levels.some((l) => l.id === d.level) ? d.level : levels[0].id;
+    setup.first = d.first === "bot" ? "bot" : "human";
+  } catch (e) {
+    config = null; startWarn = failure(e);
+  }
+  renderAll();
+}
+
+/* ---------- Controls ---------- */
+document.addEventListener("change", (e) => {
+  const n = e.target;
+  if (n.name === "size") setup.size = n.value;
+  else if (n.name === "level") setup.level = n.value;
+  else if (n.name === "first") setup.first = n.value;
+  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); if (screen !== "start") renderBoard(); }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.setLang) { ui.lang = b.dataset.setLang; store("lang", ui.lang); renderAll(); }
+  else if (b.dataset.setTheme) { ui.theme = b.dataset.setTheme; store("theme", ui.theme); renderAll(); }
+  else if (b.id === "btn-start") startGame();
+  else if (b.id === "btn-retry") loadConfig();
+  else if (b.id === "btn-resign") resign();
+  else if (b.id === "btn-again") startGame();
+  else if (b.id === "btn-change") { startWarn = null; go("start"); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); }
+});
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (screen !== "start" && game) renderBoard(); }, 150);
+});
+window.addEventListener("popstate", route);
+window.addEventListener("hashchange", route);
+
+renderTexts();
+loadConfig().then(() => { if (location.hash && location.hash !== "#start") route(); else show("start"); });
