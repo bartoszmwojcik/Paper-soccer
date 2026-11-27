@@ -1,0 +1,52 @@
+# web/ — the Paper Soccer frontend
+
+Plain JavaScript ES modules, an SVG board and CSS. There is no framework, no build step and no npm dependency ([ADR 0001](../docs/adr/0001-frontend-plain-js-svg.md)). The Haskell server serves this folder as it is and answers the JSON API in `docs/api.md` (v1). The browser holds **no game rules**: it draws the `legal` points the server sends, posts the point the player picked, and draws the passes it gets back, with the bot's `botMove` drawn one pass at a time.
+
+## Structure
+
+| File | Role |
+|---|---|
+| `index.html` | Entry, served at `/`. It has three screens: start, game and result. |
+| `app.js` | Screens, routing (`#start`, `#game/<id>`, `#result/<id>`), the play loop and settings. |
+| `api.js` | The client of `/api/v1` (config, games, passes, resign) with typed errors. |
+| `board.js` | The Board component: pitch, pens, highlighter, ball, targets, dots and the goal circle. It only draws. |
+| `wobble.js` | Our own seeded hand-drawn line wobble (it replaces Rough.js). |
+| `strings.js` | UI text in Polish (the default) and English, with the same keys. |
+| `tokens.json` → `tokens.css` | Design tokens. `build-tokens.mjs` generates the CSS; do not edit `tokens.css` by hand. |
+| `app.css` | Components and layout, ported from `.ai/prototypes/design-system/ds.css`. |
+| `fonts.css`, `fonts/` | Caveat and Patrick Hand, vendored with their SIL OFL 1.1 licences. |
+| `check.mjs` | Source checks (below). |
+
+Port notes, compared with the design-system prototype:
+- `rules.js` and `game.js` were dropped because the rules live on the server.
+- Undo was dropped because the API has none.
+- A tap on a point without a ring is sent to the server. The server rejects it with `409 illegal-pass` and a `reason`, which the app shows as the orange warning. A rejected pass changes nothing.
+- When the human plays second, the board is turned half a circle, so the goal the human attacks is always at the top of the screen.
+- Each legal point's tap area is a square one board square wide (`target-hit-radius` = half of `board-unit`), so neighbouring targets tile without gaps. On a 360 px phone the sheet runs to the screen edges and a square is about 39 px.
+- Query parameters: `lang=pl|en`, `theme=light|dark`, `dots=1`, and `still=1` (no pen animation and no pauses, for tests). Theme, language and dots are kept in `localStorage`.
+
+## Run
+
+The real server serves this folder. To run the frontend without it, use the dependency-free mock of the API, which serves `web/` too:
+
+```bash
+node test/web/mock-server.mjs --port 8787   # then open http://127.0.0.1:8787/
+```
+
+The mock has a trivial bot that is not the engine. It also has two mock-only helpers. `POST /__mock/scenario` sets up a game one move before a chosen ending (goal, own goal or stuck, for either side) and returns the `hint` points to play. `GET /__mock/log` lists the recent API calls.
+
+## Check
+
+```bash
+node web/check.mjs            # CI runs this from the repository root; it exits 1 on failure
+node web/build-tokens.mjs     # after editing tokens.json
+```
+
+`check.mjs` needs Node 18 or later and nothing else. It checks:
+- every `.js` and `.mjs` file parses as an ES module;
+- every relative `import`, `href`, `src` and `url()` resolves to a file inside `web/`;
+- HTML, CSS and JS load no `http(s)` URL (XML namespace names are allowed);
+- each font has its OFL licence;
+- PL and EN strings have the same keys, and the same function arity;
+- `tokens.css` matches `tokens.json`, and every token in use is defined;
+- the browser code has no rule logic (no `rules.js`, no `legalPass` and the like).

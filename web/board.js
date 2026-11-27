@@ -1,0 +1,197 @@
+/* board.js — the Board component: pitch, pens, highlighter, ball, targets,
+ * optional occupied dots and the circle round a deciding goal.
+ *
+ * It only DRAWS what the server reported (ADR 0001 §6): the passes, the ball
+ * and the legal points. It knows nothing about which pass is legal.
+ *
+ * Coordinates in, as in docs/api.md: x 0..width across, y 0..length goal to
+ * goal, goal points at y = -1 and y = length + 1. With `flip` the board is
+ * turned half a circle, so a human who plays second still attacks the goal at
+ * the top of the screen.
+ *
+ * Every visual measure comes from tokens.css (read at draw time), so a theme
+ * switch only needs a redraw. The non-colour cue between pens is the stroke
+ * WIDTH: blue (first player) thick, red (second player) thin.
+ */
+import * as W from "./wobble.js";
+
+const SVGNS = "http://www.w3.org/2000/svg";
+
+let scope = null;
+export function css(name) { return getComputedStyle(scope || document.documentElement).getPropertyValue("--" + name).trim(); }
+export function num(name) { return parseFloat(css(name)); }
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(SVGNS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function clear(svg) { while (svg.firstChild) svg.removeChild(svg.firstChild); }
+function reducedMotion() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+/** Pen of a seat: 0 = first player (blue, thick), 1 = second player (red, thin). */
+export function pen(seat) {
+  return seat === 0
+    ? { color: css("pen-blue"), width: num("stroke-pen-blue") }
+    : { color: css("pen-red"), width: num("stroke-pen-red") };
+}
+
+function path(d, attrs, parent) { return el("path", Object.assign({ d, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, attrs), parent); }
+
+/* opts: {
+ *   size: {width, length}, flip: bool, compact: bool, wobble?: number, padX?: number,
+ *   passes: [{from, to, seat, move}], ball: {x,y} | null, lastMove: number | -1,
+ *   animateFrom: index of the first pass drawn with the pen animation | -1,
+ *   dots: bool, targets: [{x,y}], targetSeat: 0|1, onTarget(p), onMiss(p),
+ *   labels: {top, bottom}, ariaLabel, dirName(dx, dy, goal) -> string (screen directions),
+ *   goalMark: "top" | "bottom" | null (screen side), stuck: bool
+ * } */
+export function draw(svg, opts) {
+  scope = svg;
+  try { drawIn(svg, opts); } finally { scope = null; }
+}
+
+function drawIn(svg, opts) {
+  clear(svg);
+  const C = num("board-unit"), Wd = opts.size.width, L = opts.size.length;
+  const wobble = opts.wobble != null ? opts.wobble : num("wobble");
+  const padX = opts.padX != null ? opts.padX : num("board-pad-x");
+  const pad = opts.compact ? { x: 10, top: C + 10, bottom: C + 10 } : { x: padX, top: 76, bottom: 76 };
+  const vb = [-pad.x, -pad.top, Wd * C + 2 * pad.x, L * C + pad.top + pad.bottom];
+  svg.setAttribute("viewBox", vb.join(" "));
+  const view = (p) => (opts.flip ? [Wd - p.x, L - p.y] : [p.x, p.y]);
+  const px = (p) => { const v = view(p); return [v[0] * C, v[1] * C]; };
+  const ink = css("ink");
+  const uid = "b" + Math.random().toString(36).slice(2, 8);
+  const gl = Wd / 2 - 1, gh = Wd / 2 + 1;
+
+  // Squared paper: one paper square per board square.
+  const defs = el("defs", {}, svg);
+  const pat = el("pattern", { id: uid + "sq", width: C, height: C, patternUnits: "userSpaceOnUse" }, defs);
+  el("path", { d: "M " + C + " 0 L 0 0 0 " + C, fill: "none", stroke: css("grid"), "stroke-width": 1.2 }, pat);
+  el("rect", { x: vb[0], y: vb[1], width: vb[2], height: vb[3], fill: "url(#" + uid + "sq)" }, svg);
+
+  // Goal nets (cross-hatched), the pitch outline in pencil, the centre spot (R01).
+  const deco = el("g", { "aria-hidden": "true" }, svg);
+  [[gl, -1, 900], [gl, L, 901]].forEach(([x, y, seed]) => {
+    path(W.hatch(x * C, y * C, (gh - gl) * C, C, { gap: 7, wobble: Math.min(wobble, 1), seed }), { stroke: ink, "stroke-width": 0.6, opacity: 0.75 }, deco);
+  });
+  const outline = [[0, 0], [gl, 0], [gl, -1], [gh, -1], [gh, 0], [Wd, 0], [Wd, L], [gh, L], [gh, L + 1], [gl, L + 1], [gl, L], [0, L], [0, 0]]
+    .map(([x, y]) => [x * C, y * C]);
+  path(W.polyline(outline, { wobble: Math.min(wobble, 1.2) * 0.7, seed: 777 }), { stroke: ink, "stroke-width": num("stroke-outline") }, deco);
+  el("circle", { cx: (Wd / 2) * C, cy: (L / 2) * C, r: 3, fill: ink }, deco);
+
+  if (!opts.compact && opts.labels) {
+    text(svg, opts.labels.top, (Wd / 2) * C, -1.45 * C, ink);
+    text(svg, opts.labels.bottom, (Wd / 2) * C, (L + 1.85) * C, ink);
+  }
+
+  // The result: the goal that decided the game is circled in pencil.
+  if (opts.goalMark) {
+    const gy = opts.goalMark === "top" ? -0.5 * C : (L + 0.5) * C;
+    path(W.ellipse((Wd / 2) * C, gy, (gh - gl + 1.2) * C, 1.25 * C, { wobble: 1.3, seed: 4242 }), { stroke: ink, "stroke-width": 2, class: "goal-mark" }, deco);
+  }
+
+  const passes = opts.passes || [];
+  // Highlighter under the last move.
+  const marks = el("g", { "stroke-linecap": "round", style: "mix-blend-mode:" + css("highlighter-blend"), "aria-hidden": "true" }, svg);
+  passes.forEach((p) => {
+    if (p.move !== opts.lastMove) return;
+    const A = px(p.from), B = px(p.to);
+    el("line", { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: css("highlighter"), "stroke-width": num("highlighter-width") }, marks);
+  });
+
+  // Pen lines: one stroke per pass, with a fixed seed per pass index.
+  const lines = el("g", { "aria-hidden": "true", class: "pens" }, svg);
+  const animate = opts.animateFrom != null && opts.animateFrom >= 0 && !reducedMotion();
+  const stagger = parseFloat(css("motion-pen-stagger"));
+  let k = 0;
+  passes.forEach((p, i) => {
+    const A = px(p.from), B = px(p.to), pn = pen(p.seat);
+    const e = path(W.line(A[0], A[1], B[0], B[1], { wobble, seed: 101 + i * 13 }), { stroke: pn.color, "stroke-width": pn.width, "data-seat": p.seat }, lines);
+    if (animate && i >= opts.animateFrom) {
+      e.classList.add("draw-in");
+      e.setAttribute("pathLength", "1");
+      e.style.animationDelay = (60 + k++ * stagger) + "ms";
+    }
+  });
+
+  // Optional setting: dots on occupied points. Side points are occupied anyway
+  // and are not dotted; the middle of a goal line (R12) is not a side point, so
+  // it gets a dot only once a segment touches it.
+  if (opts.dots) {
+    const dots = el("g", { "aria-hidden": "true", class: "dots" }, svg), seen = new Set();
+    passes.forEach((p) => [p.from, p.to].forEach((q) => {
+      const key = q.x + "," + q.y;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (q.y < 0 || q.y > L) return; // inside a goal
+      const goalMiddle = q.x === Wd / 2 && (q.y === 0 || q.y === L);
+      if (!goalMiddle && (q.x === 0 || q.x === Wd || q.y === 0 || q.y === L)) return;
+      const c = px(q);
+      el("circle", { cx: c[0], cy: c[1], r: num("occupied-dot-radius"), fill: ink, "data-x": q.x, "data-y": q.y }, dots);
+    }));
+  }
+
+  // The ball: an inked dot with a pencil ring. A stuck ball gets a second, dashed ring.
+  if (opts.ball) {
+    const b = px(opts.ball), bg = el("g", { "aria-hidden": "true", class: "ball" }, svg), br = num("ball-radius");
+    path(W.ellipse(b[0], b[1], br * 4, br * 4, { wobble: 0.9, seed: 31 }), { stroke: ink, "stroke-width": 1.6 }, bg);
+    if (opts.stuck) el("circle", { cx: b[0], cy: b[1], r: br * 3, fill: "none", stroke: ink, "stroke-width": 1.6, "stroke-dasharray": "4 4" }, bg);
+    el("circle", { cx: b[0], cy: b[1], r: br, fill: ink }, bg);
+  }
+
+  // Targets: the legal points from the server. Pencil rings in the pen of the
+  // player on turn; keyboard-focusable. The tap area is a square of side
+  // 2 × target-hit-radius, so neighbouring targets tile without a gap.
+  const targets = opts.targets || [];
+  if (targets.length) {
+    const tg = el("g", { class: "targets" }, svg), tp = pen(opts.targetSeat || 0), hr = num("target-hit-radius");
+    const bv = view(opts.ball);
+    targets.forEach((p) => {
+      const c = px(p), v = view(p), dx = v[0] - bv[0], dy = v[1] - bv[1];
+      const goal = p.y < 0 || p.y > L;
+      const t = el("g", { class: "target", role: "button", tabindex: "0", "data-x": p.x, "data-y": p.y,
+        "aria-label": opts.dirName ? opts.dirName(dx, dy, goal) : dx + "," + dy }, tg);
+      el("rect", { class: "hit", x: c[0] - hr, y: c[1] - hr, width: 2 * hr, height: 2 * hr, fill: "transparent" }, t);
+      el("circle", { class: "focus", cx: c[0], cy: c[1], r: num("target-radius") * 2.6, fill: "none", stroke: ink, "stroke-width": 2, "stroke-dasharray": "3 3" }, t);
+      el("circle", { class: "ring", cx: c[0], cy: c[1], r: num("target-radius"), fill: css("paper-sheet"), stroke: tp.color, "stroke-width": 2 }, t);
+      const go = (e) => { e.preventDefault(); e.stopPropagation(); if (opts.onTarget) opts.onTarget({ x: p.x, y: p.y }); };
+      t.addEventListener("click", go);
+      t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") go(e); });
+    });
+  }
+
+  // A tap that misses every target: report the nearest board point (server coords).
+  svg.onclick = opts.onMiss && !opts.compact ? (e) => {
+    if (e.target.closest && e.target.closest(".target")) return;
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(m.inverse());
+    const vx = Math.round(q.x / C), vy = Math.round(q.y / C);
+    if (vx < 0 || vx > Wd || vy < -1 || vy > L + 1) return;
+    opts.onMiss(opts.flip ? { x: Wd - vx, y: L - vy } : { x: vx, y: vy });
+  } : null;
+
+  svg.setAttribute("role", targets.length ? "group" : "img");
+  if (opts.ariaLabel) svg.setAttribute("aria-label", opts.ariaLabel);
+}
+
+function text(svg, s, x, y, color) {
+  const e = el("text", { x, y, "text-anchor": "middle", fill: color, "font-size": 21, "font-family": css("font-hand"), "font-weight": 700 }, svg);
+  e.textContent = s;
+}
+
+/** A short pen line used in legends. */
+export function penSample(svg, seat, seed) {
+  scope = svg;
+  try {
+    clear(svg);
+    svg.setAttribute("viewBox", "0 0 60 14");
+    const p = pen(seat);
+    path(W.line(4, 7, 56, 7, { wobble: num("wobble"), seed: seed || 50 + seat }), { stroke: p.color, "stroke-width": p.width }, svg);
+  } finally { scope = null; }
+}

@@ -236,8 +236,9 @@ Every PR passes the full validation gate before review sign-off, in this order:
 
 - `cabal build all`
 - `cabal test all`
+- `node web/check.mjs`
 
-_The frontend stack is not decided yet; add its typecheck/lint/test/build commands here and in the config once it is chosen._
+The frontend is plain JS with no build step (ADR 0001), so its only gate is `node web/check.mjs`: syntax, local references, no runtime CDN, string parity and no rule logic in the browser.
 
 Any non-zero exit fails the gate and blocks the PR. The implementing skills run the gate before opening a PR, and `om-check-and-commit` runs it before pushing a hand-worked branch. The command list lives in `.ai/agentic.config.json`; when it changes, update it there and in this section together.
 
