@@ -4,22 +4,23 @@
 
 Paper-soccer is an implementation of the pencil-and-paper game "paper soccer": two players
 take turns drawing segments on a grid, the ball bounces off existing lines and edges, and a
-player scores by reaching the opponent's goal. The planned stack is a **Haskell** backend
-(game rules and engine, built with `cabal`) with a **lightweight frontend** (plain JS and SVG, no build step; see
-`docs/adr/0001-frontend-plain-js-svg.md`).
+player scores by reaching the opponent's goal. The stack is a **Haskell** backend (one cabal
+package, `paper-soccer.cabal`: rules engines, bot, web server) and a **lightweight frontend**
+in `web/` (plain JS modules and SVG, no build step; see `docs/adr/0001-frontend-plain-js-svg.md`).
 
-Current state (2026-11-27): the repository has no application code yet. It contains only the
-agent pipeline configuration (`.ai/`), the installed skills (`.claude/skills/`, `.agents/skills/`)
-and `skills-lock.json`. Update this file once the first code lands.
+Current state (2026-11-27): the first playable version (epics E01–E04) is in place. See
+`README.md` to run it and `docs/engine.md` for the module layout and the defaults chosen
+for the open questions.
 
 ## Task routing
 
 | When the task involves… | Read first | Key rules |
 |---|---|---|
-| Game rules / engine (Haskell) | TODO — no Haskell package yet; expected `*.cabal`, `src/` | Keep the rules engine pure (no IO): board, moves, bounces, goal and stalemate detection. TODO: confirm module layout once it exists. |
-| Backend server / API | TODO — not created yet; see `docs/adr/0001-frontend-plain-js-svg.md` | The server serves the frontend files, answers plain request/response (no SSE), and returns legal next passes. Any wire format the frontend consumes is a contract; see `BACKWARD_COMPATIBILITY.md`. |
-| Frontend | `docs/adr/0001-frontend-plain-js-svg.md`, `.ai/prototypes/design-system/` | Plain JS modules, SVG board, no framework and no build step, no runtime CDN. Rules live only on the server. TODO: add validation commands (token check) to `.ai/agentic.config.json` once the app code exists. |
-| Tests | TODO — expected `test/` with a cabal `test-suite` | Every rule change carries a regression test; prefer property tests for move legality where practical. |
+| Game rules / engines (Haskell) | `docs/engine.md`, `src/PaperSoccer/Board.hs`, `Readable.hs`, `Bitboard.hs` | Both engines stay pure (no IO). The readable engine is the reference (D04); a rule change lands in both engines, and the agreement suite must stay green (R10). Only empty-board geometry is shared between them. |
+| Bot | `docs/engine.md`, `src/PaperSoccer/Bot.hs` | Levels are ordered weakest first and must stay ordered: `test/BotSpec.hs` plays a seeded series per neighbouring pair. Depth counts complete moves (Q03 default). |
+| Backend server / API | `docs/api.md`, `src/PaperSoccer/Api.hs`, `Server.hs`, `app/Main.hs` | Plain request/response (no SSE). The server is the only source of rules and returns the legal next points. The wire format is a protected contract (`BACKWARD_COMPATIBILITY.md`); change `docs/api.md`, `test/ApiSpec.hs` and `web/` together. |
+| Frontend | `web/README.md`, `docs/adr/0001-frontend-plain-js-svg.md`, `.ai/prototypes/design-system/` | Plain JS modules, SVG board, no framework and no build step, no runtime CDN, vendored fonts. No rule logic in the browser. `node web/check.mjs` must pass. |
+| Tests | `test/` (one cabal `test-suite`), `test/web/mock-server.mjs` | Every rule change carries a regression test in `RulesSpec` that runs against both engines; prefer property tests for move legality. |
 | Specs and design | `.ai/specs/`, `SDLC.md` | Specs are named `{YYYY-MM-DD}-{kebab-case-title}.md`. |
 | Pipeline / process | `SDLC.md`, `.ai/agentic.config.json`, `.ai/trackers/github.md`, `.ai/browsers/agent-browser.md` | Change the config and `SDLC.md` together; re-run `om-setup-agent-pipeline` when the toolchain changes. |
 | CI | `.github/workflows/ci.yml`, `.github/scripts/` | Two routes: a docs-only change (Markdown, `docs/`, `.ai/specs/`, screenshots) runs only the light `docs` job; any other change also runs the full gate (`haskell`: the validation commands below; `web`: frontend checks). Branch protection requires `ci-ok`. Change the docs path list in `classify-changes.sh` and `SDLC.md` together. |
@@ -29,10 +30,11 @@ and `skills-lock.json`. Update this file once the first code lands.
 Run in order; any non-zero exit fails the gate:
 
 1. `cabal build all`
-2. `cabal test all`
+2. `cabal test all` (about a minute: the bot-strength series dominates)
+3. `node web/check.mjs`
 
-The Haskell toolchain (`ghc`, `cabal`) must be installed (e.g. via `ghcup`). Frontend commands
-will be added when its stack is chosen.
+The Haskell toolchain (GHC 9.10, `cabal`) must be installed (e.g. via `ghcup`); Node 18+ is
+needed only for the frontend check, never to run the app.
 
 ## Related documents
 

@@ -5,17 +5,15 @@ breaks it.
 
 ## Current state
 
-As of 2026-11-27 the repository has **no public surfaces**: no code, no API, and no stored
-data. Nothing is protected yet. While the project is pre-release (no tagged version and no
-deployed instance), breaking changes are allowed, but a PR that makes one still says so in
-its body.
+As of 2026-11-27 the first surface exists: the game API between the server and the
+frontend (`docs/api.md`). There is no stored data. While the project is pre-release (no tagged
+version and no deployed instance), breaking changes are allowed, but a PR that makes one still
+says so in its body.
 
 ## Surfaces to protect once they exist
 
 Add each surface to the table when it lands, then remove it from this list.
 
-- **Backend ↔ frontend wire format**: the HTTP/WebSocket messages and the JSON shape of
-  game state and moves.
 - **Persisted data**: saved games and any database schema, plus the move-notation format if
   one is introduced.
 - **Haskell library API**: modules exported by the engine package, if other packages or
@@ -26,7 +24,7 @@ Add each surface to the table when it lands, then remove it from this list.
 
 | Surface | Breaking change means | Required path |
 |---|---|---|
-| _(none yet)_ | | |
+| Backend ↔ frontend wire format: `/api/v1` endpoints and the JSON shapes in `docs/api.md` (Config, NewGame, Game, Result, Error) | removing or renaming an endpoint, field or enum value (`kind`, `code`, `reason`, `turn`), changing a field's type or meaning, or changing the coordinate convention | Pre-release: allowed, stated in the PR body, with `docs/api.md`, `test/ApiSpec.hs` and `web/` changed together. After the first release: the default path below, and a new `/api/v2` for a change that cannot be made additive. |
 
 ## Default required path (after the first release)
 
