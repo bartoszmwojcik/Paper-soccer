@@ -12,7 +12,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
 import PaperSoccer.Engine (readable)
-import PaperSoccer.Ladder (eloEstimates, parseLevel, playGame, roundRobin)
+import PaperSoccer.Ladder (GameRecord (..), eloEstimates, parMapIO, parseLevel, playGame, playGameRecord, roundRobin)
 import PaperSoccer.Readable qualified as R
 import RulesSpec (infiniteChoices, randomGame)
 import Test.Tasty
@@ -195,8 +195,12 @@ ladderTests =
         let ls = take 2 levels
             seeds = [1, 2]
             m1 = roundRobin ls Size8x8 seeds
-        m2 <- pure (roundRobin ls Size8x8 seeds)
-        m1 @?= m2
+        -- the same games counted again, one by one, on several threads
+        (fwd, back) <-
+          (,) <$> parMapIO (\sd -> playGame (ls !! 0) (ls !! 1) Size8x8 sd) seeds
+            <*> parMapIO (\sd -> grWinner (playGameRecord (ls !! 1) (ls !! 0) Size8x8 sd)) seeds
+        m1 !! 0 !! 1 @?= length (filter id fwd) + length (filter (== Just False) back)
+        m1 @?= roundRobin ls Size8x8 seeds
         length m1 @?= 2
         map length m1 @?= [2, 2]
         [m1 !! i !! i | i <- [0, 1]] @?= [0, 0]

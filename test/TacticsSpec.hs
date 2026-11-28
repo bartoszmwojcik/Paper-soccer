@@ -45,8 +45,8 @@ tests =
         "pass rate per level (recorded, not asserted for ab2, ab4, mcts)"
         [ testCaseInfo (levelId l) $ do
             cs <- loadSuite
-            solved <- parMapIO (\c -> tacticalScore l [c]) cs
-            let k = sum (map fst solved)
+            solved <- parMapIO (\c -> fst (tacticalScore l [c])) cs
+            let k = sum solved
             pure (printf "%d of %d safe (%.0f%%)" k (length cs) (100 * fromIntegral k / fromIntegral (max 1 (length cs)) :: Double))
         | l <- levels
         ]

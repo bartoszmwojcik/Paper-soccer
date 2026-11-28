@@ -24,6 +24,7 @@ import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
 import Text.Printf (printf)
+import System.FilePath (takeBaseName)
 import Text.Read (readMaybe)
 
 data Opts = Opts
@@ -76,7 +77,7 @@ run "ladder" o = do
   -- one job per ordered pair and seed; the row level is the game's first level
   results <-
     parMapIO
-      (\(i, j, sd) -> (i, j, grWinner (playGameRecord (ls !! i) (ls !! j) (oSize o) sd)))
+      (\(i, j, sd) -> let w = grWinner (playGameRecord (ls !! i) (ls !! j) (oSize o) sd) in w `seq` (i, j, w))
       [(i, j, sd) | (i, j) <- pairs, sd <- seeds]
   let wins i j
         | i == j = 0
@@ -107,8 +108,8 @@ run "mine" o = do
   fromFiles <- mapM readGameFile (oGames o)
   let pairs = [(a, b) | a <- ls, b <- ls, levelId a /= levelId b]
       jobs = [(levelId a <> "-" <> levelId b <> "-s" <> show sd, a, b, sd) | (a, b) <- pairs, sd <- [1 .. oSeeds o]]
-  fileCases <- parMapIO (\(name, s, ps) -> mineGame name s ps) fromFiles
-  gameCases <- parMapIO (\(name, a, b, sd) -> mineGame name (oSize o) (grPasses (playGameRecord a b (oSize o) sd))) jobs
+  fileCases <- parMapIO (\(name, s, ps) -> forceCases (mineGame name s ps)) fromFiles
+  gameCases <- parMapIO (\(name, a, b, sd) -> forceCases (mineGame name (oSize o) (grPasses (playGameRecord a b (oSize o) sd)))) jobs
   let cases = nubBy (\x y -> B.stateKey (casePosition x) == B.stateKey (casePosition y)) (concat fileCases <> concat gameCases)
   putStrLn "# Tactical suite: name | size | passes before | safe moves (;) | move count"
   putStrLn ("# Mined by bot-tune mine. Safe: wins, or no opponent reply scores or leaves the mover losing at once (horizon " <> show trapHorizon <> "); proved under " <> show proofCap <> " positions.")
@@ -117,7 +118,7 @@ run "mine" o = do
 run "verify" o = case oRest o of
   [file] -> do
     cases <- readCases file
-    results <- parMapIO (\c -> (tcName c, verifyCase c)) cases
+    results <- parMapIO (\c -> let r = verifyCase c in r `seq` (tcName c, r)) cases
     bad <- fmap concat . mapM (\(n, r) -> either (\e -> hPutStrLn stderr e >> pure [n]) (const (pure [])) r) $ results
     printf "%d of %d cases verified\n" (length cases - length bad) (length cases)
     unless (null bad) exitFailure
@@ -134,6 +135,11 @@ run "tactics" o = case oRest o of
   _ -> die' usage
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 
+-- | 'parMapIO' forces only to weak head normal form; this forces every
+-- mined case (each one's proof) on the worker thread.
+forceCases :: [TacticCase] -> [TacticCase]
+forceCases cs = sum (map tcMoves cs) `seq` cs
+
 readCases :: FilePath -> IO [TacticCase]
 readCases f = readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseCases
 
@@ -146,7 +152,7 @@ readGameFile f = do
     sz : rest | Just s <- parseSize (unwords (words sz)), Just ps <- parsePasses (unwords rest) -> pure (takeName f, s, ps)
     _ -> die' (f <> ": expected a size line and a pass list")
   where
-    takeName = reverse . takeWhile (/= '/') . drop 4 . reverse
+    takeName = takeBaseName
 
 -- | 'playGameRecord' with each bot move timed: the result and the seconds per
 -- move of each level. Seeded the same way.

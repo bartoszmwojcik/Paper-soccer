@@ -212,7 +212,7 @@ parseCases = traverse one . filter keep . zip [1 :: Int ..] . lines
       [name, sz, hist, safe, n]
         | Just s <- parseSize sz
         , Just h <- parsePasses hist
-        , Just ms <- traverse parsePasses (map trim (splitOn ';' safe))
+        , Just ms <- traverse parsePasses (filter (not . null) (map trim (splitOn ';' safe)))
         , Just k <- readMaybe n ->
             Right (TacticCase name s h ms k)
       _ -> Left ("line " <> show i <> ": not a case")
@@ -319,14 +319,16 @@ type Matrix = [[Int]]
 -- of rows, so colours alternate within a pair. Each pair plays
 -- @2 * length seeds@ games.
 roundRobin :: [Level] -> Size -> [Int] -> Matrix
-roundRobin ls s seeds =
-  [ [ if i == j then 0 else wins a b | (j, b) <- zip [0 :: Int ..] ls ]
-  | (i, a) <- zip [0 :: Int ..] ls
-  ]
+roundRobin ls s seeds = [[wins i j | j <- idx] | i <- idx]
   where
-    wins a b =
-      length (filter id [playGame a b s sd | sd <- seeds])
-        + length (filter (== Just False) [grWinner (playGameRecord b a s sd) | sd <- seeds])
+    idx = [0 .. length ls - 1]
+    -- every ordered pair and seed is played once; the row level moves first on even seeds
+    games' = [((i, j), grWinner (playGameRecord (ls !! i) (ls !! j) s sd)) | i <- idx, j <- idx, i /= j, sd <- seeds]
+    wins i j
+      | i == j = 0
+      | otherwise =
+          length [() | ((a, b), Just True) <- games', a == i, b == j]
+            + length [() | ((a, b), Just False) <- games', a == j, b == i]
 
 -- | Elo per level from a win matrix, the first level at 0. A Bradley-Terry
 -- fit (minorization-maximization) with half a win added each way per pair,
@@ -363,7 +365,8 @@ parseLevel str = case break (== ':') str of
 
 -- Running on several cores ------------------------------------------------------------
 
--- | Evaluates each result to weak head normal form on its own thread, at most
+-- | Evaluates each result to weak head normal form (only: force anything
+-- deeper inside @f@, or return a strict value) on its own thread, at most
 -- as many at once as there are capabilities. The results are pure, so the
 -- answer is the same as 'map'.
 parMapIO :: (a -> b) -> [a] -> IO [b]
