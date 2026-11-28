@@ -18,6 +18,14 @@ module PaperSoccer.Api
   , startGame
   , humanPass
   , resign
+    -- * The bot's turn, split for the server (R11d)
+  , Thinker
+  , pureThinker
+  , newRecord
+  , humanPassOnly
+  , botRequest
+  , applyBotMove
+  , botTurnWith
     -- * Errors
   , ApiError (..)
   , errorStatus
@@ -38,7 +46,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), chooseMove, defaultLevel, levelById, levels)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), chooseMove, defaultLevel, levelById, levels)
 import PaperSoccer.Readable qualified as R
 
 -- | Who plays a seat in this app: the person or the bot.
@@ -104,10 +112,23 @@ sideOf g p = if p == grHuman g then Human else Bot
 isOver :: GameRecord -> Bool
 isOver g = grResigned g || isJust (R.ending (grPosition g))
 
+-- | How the bot picks its move: the level, the seed and the position to
+-- move from. The server thinks with the clock ('chooseMoveTimed'); the pure
+-- path and the tests use 'pureThinker' (node budgets, deterministic).
+type Thinker = Level -> Int -> B.Position -> IO (Maybe [Direction])
+
+pureThinker :: Thinker
+pureThinker l seed p = pure (chooseMove l seed p)
+
 -- | A new game. When the bot moves first, it plays its first move at once;
--- the second result is that move's passes.
+-- the second result is that move's passes. Pure: the bot uses its node
+-- budget.
 startGame :: Text -> Int -> NewGame -> (GameRecord, [PassRecord])
-startGame gid seed ng = botTurn record
+startGame gid seed ng = botTurn (newRecord gid seed ng)
+
+-- | A new game before anyone has moved.
+newRecord :: Text -> Int -> NewGame -> GameRecord
+newRecord gid seed ng = record
   where
     record =
       GameRecord
@@ -141,27 +162,48 @@ recordPass g d pos' =
 
 -- | The human passes to a point. When that ends the human's move and the game
 -- goes on, the bot answers with its whole move; the second result lists the
--- bot's passes.
+-- bot's passes. Pure: the bot uses its node budget.
 humanPass :: Point -> GameRecord -> Either ApiError (GameRecord, [PassRecord])
-humanPass to g
+humanPass to g = fmap botTurn (humanPassOnly to g)
+
+-- | Only the human's pass, without the bot's answer.
+humanPassOnly :: Point -> GameRecord -> Either ApiError GameRecord
+humanPassOnly to g
   | grResigned g = Left (Rejected GameOver)
   | otherwise = do
       let pos = grPosition g
       d <- maybe (Left NotANeighbour) Right (directionTo (R.ball pos) to)
       pos' <- either (Left . Rejected) Right (R.passAs (grHuman g) d pos)
-      pure (botTurn (recordPass g d pos'))
+      pure (recordPass g d pos')
 
 -- | While the game is on and the bot is to move, the bot plays its move.
 botTurn :: GameRecord -> (GameRecord, [PassRecord])
-botTurn g
-  | isOver g || R.toMove (grPosition g) == grHuman g = (g, [])
-  | otherwise = case B.replay (R.size pos) (reverse (grDirections g)) of
-      Left _ -> (g, []) -- cannot happen while the engines agree (R10)
-      Right bpos -> case chooseMove (grLevel g) (grSeed g + length (grDirections g)) bpos of
-        Nothing -> (g, [])
-        Just move -> let g' = playAll g move in (g', take (length (grPasses g') - length (grPasses g)) (grPasses g'))
+botTurn g = applyBotMove g (botRequest g >>= \(l, seed, bpos) -> chooseMove l seed bpos)
+
+-- | 'botTurn' with a thinker that may use IO (the clock).
+botTurnWith :: Thinker -> GameRecord -> IO (GameRecord, [PassRecord])
+botTurnWith think g = case botRequest g of
+  Nothing -> pure (g, [])
+  Just (l, seed, bpos) -> applyBotMove g <$> think l seed bpos
+
+-- | What the bot has to think about, when it is the bot's turn: its level,
+-- the seed for this move and the position on the bitboard engine.
+botRequest :: GameRecord -> Maybe (Level, Int, B.Position)
+botRequest g
+  | isOver g || R.toMove (grPosition g) == grHuman g = Nothing
+  | otherwise = case B.replay (R.size (grPosition g)) (reverse (grDirections g)) of
+      Left _ -> Nothing -- cannot happen while the engines agree (R10)
+      Right bpos -> Just (grLevel g, grSeed g + length (grDirections g), bpos)
+
+-- | Plays the bot's chosen move, every pass checked again by the readable
+-- engine; the second result lists the bot's passes. A move chosen for an
+-- older state of the game stops at its first rejected pass.
+applyBotMove :: GameRecord -> Maybe [Direction] -> (GameRecord, [PassRecord])
+applyBotMove g mm = case mm of
+  _ | isOver g || R.toMove (grPosition g) == grHuman g -> (g, [])
+  Nothing -> (g, [])
+  Just move -> let g' = playAll g move in (g', take (length (grPasses g') - length (grPasses g)) (grPasses g'))
   where
-    pos = grPosition g
     playAll acc [] = acc
     playAll acc (d : ds) = case R.pass d (grPosition acc) of
       Right p' -> playAll (recordPass acc d p') ds
@@ -189,6 +231,7 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
   where
     algo (AlphaBeta d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d]
     algo (Mcts n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n]
+    algo (Search c) = ["algorithm" .= ("search" :: Text), "timeMs" .= scTimeMs c]
 
 configJson :: Value
 configJson =

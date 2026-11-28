@@ -18,10 +18,20 @@ module PaperSoccer.Bot
   , levels
   , levelById
   , defaultLevel
+  , SearchConfig (..)
   , completeMoves
   , chooseMove
+  , chooseMoveTimed
+  , searchOptions
   , evaluate
   ) where
+
+import Control.Exception qualified as X
+import Data.IORef (newIORef, readIORef, writeIORef)
+import GHC.Clock (getMonotonicTime)
+import PaperSoccer.Search qualified as S
+import System.IO (hPutStrLn, stderr)
+import System.Timeout (timeout)
 
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
@@ -39,6 +49,21 @@ data Algorithm
     AlphaBeta Int
   | -- | Monte Carlo tree search with a fixed number of iterations
     Mcts Int
+  | -- | the budget-bounded search of "PaperSoccer.Search" (E07)
+    Search SearchConfig
+  deriving (Eq, Show)
+
+-- | How long the search may think. The server applies 'scTimeMs'
+-- ('chooseMoveTimed'); the pure 'chooseMove' uses 'scNodes' instead, so
+-- tests stay deterministic. Under a time limit the node budget is only a
+-- ceiling ('timedNodeCeiling').
+data SearchConfig = SearchConfig
+  { scTimeMs :: Int
+  , scNodes :: Int
+  -- ^ node budget for the pure 'chooseMove' (tests, the ladder)
+  , scSolver :: Bool
+  -- ^ try the exact endgame proof first (E09)
+  }
   deriving (Eq, Show)
 
 data Level = Level
@@ -57,7 +82,13 @@ levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "mcts" 3 (Mcts 3000)
+  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False}))
   ]
+
+-- | The node budget that stands in for @strong@'s second in tests and in
+-- the ladder.
+strongTestNodes :: Int
+strongTestNodes = 200000
 
 levelById :: String -> Maybe Level
 levelById i = lookup i [(levelId l, l) | l <- levels]
@@ -300,12 +331,50 @@ playout = go (300 :: Int)
 
 -- | The bot's move at a level, for the player to move. 'Nothing' when the game
 -- is over, which includes the bot being stuck (R07). The seed only breaks
--- ties (alpha-beta) or drives the playouts (MCTS).
+-- ties (alpha-beta) or drives the playouts (MCTS); the search ignores it.
+-- Pure: a search level uses its node budget, never the clock.
 chooseMove :: Level -> Int -> B.Position -> Maybe Move
 chooseMove lvl seed p
   | B.ending p /= Nothing = Nothing
   | otherwise = case levelAlgorithm lvl of
       AlphaBeta d -> chooseAlphaBeta (max 1 d) g p
       Mcts n -> chooseMcts (max 1 n) g p
+      Search c -> fmap S.itMove (S.bestAtBudget (searchOptions (scNodes c)) p)
   where
     g = mkSMGen (fromIntegral seed)
+
+-- | The search options a level uses at a node budget.
+searchOptions :: Int -> S.SearchOptions
+searchOptions = S.defaultOptions evaluate
+
+-- | Under a time limit, the node budget is only a ceiling.
+timedNodeCeiling :: Int
+timedNodeCeiling = 2000000000
+
+-- | 'chooseMove' for the server: a search level thinks for up to its time
+-- limit and plays the move of the last iteration finished in time. The
+-- first iteration always completes, so a move always comes back, late if
+-- the position is huge. A move over twice the limit, and a move generation
+-- that hit the safety cap, are logged. Other levels are 'chooseMove'.
+chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
+chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
+  Search c | B.ending p == Nothing -> do
+    t0 <- getMonotonicTime
+    case S.iterations (searchOptions timedNodeCeiling) p of
+      [] -> pure Nothing
+      first : rest -> do
+        _ <- X.evaluate first
+        ref <- newIORef first
+        _ <- timeout (max 0 (scTimeMs c * 1000 - 0)) (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
+        it <- readIORef ref
+        t1 <- getMonotonicTime
+        let ms = round ((t1 - t0) * 1000) :: Int
+        if ms > 2 * scTimeMs c || S.itCapped it > 0
+          then hPutStrLn stderr (levelId lvl <> ": " <> show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
+          else pure ()
+        pure (Just (S.itMove it))
+  _ -> X.evaluate (forceMove (chooseMove lvl seed p))
+  where
+    forceMove mm = case mm of
+      Just m -> length m `seq` Just m
+      Nothing -> Nothing

@@ -1,0 +1,212 @@
+-- | E07-S01 (issues #33, #41, #42, #43): the Zobrist hash, the full move
+-- generator and the new search. The search finds forced wins, sees
+-- one-move traps at its leaves, and with depth fixed and no reductions it
+-- gives the same values as a plain minimax over the same moves.
+module SearchSpec (tests, samplePositions) where
+
+import Data.Maybe (isJust, isNothing)
+import Data.Set qualified as Set
+import PaperSoccer.Bitboard qualified as B
+import PaperSoccer.Board
+import GHC.Clock (getMonotonicTime)
+import PaperSoccer.Bot (Level (..), chooseMoveTimed, completeMoves, evaluate, levelById)
+import PaperSoccer.Engine (bitboard)
+import PaperSoccer.Ladder (TacticCase (..), exhaustiveMoves, forcedWin)
+import TacticsSpec (loadSuite)
+import PaperSoccer.Search
+import RulesSpec (randomGame)
+import Test.Tasty
+import Test.Tasty.HUnit
+import Test.Tasty.QuickCheck (testProperty, (===))
+import Test.QuickCheck qualified as QC
+
+bb :: Size -> [Direction] -> B.Position
+bb s ds = either (error . show) id (B.replay s ds)
+
+-- | Positions from real games: prefixes of the tactical suite's games (the
+-- owner's game and bot-vs-bot games), cut at seeded points where the game
+-- is still on. Random play is far denser than real games, so it would
+-- measure the wrong thing here.
+samplePositions :: Size -> Int -> Int -> IO [[Direction]]
+samplePositions s seed count = do
+  cs <- loadSuite
+  let games = [tcHistory c | c <- cs, tcSize c == s]
+      cuts =
+        [ take k h
+        | i <- [0 .. count * 6]
+        , let h = games !! ((i * 5 + seed) `mod` length games)
+        , let k = (i * 13 + seed * 7) `mod` max 1 (length h + 1)
+        ]
+  pure (take count [h | h <- cuts, isNothing (B.ending (bb s h))])
+
+strong :: Level
+strong = maybe (error "no strong level") id (levelById "strong")
+
+-- | Sampled positions on both sizes.
+samples :: Int -> Int -> IO [(Size, [Direction])]
+samples seed count = concat <$> mapM (\s -> map ((,) s) <$> samplePositions s seed count) allSizes
+
+opts :: SearchOptions
+opts = defaultOptions evaluate 200000
+
+endKeys :: [(m, B.Position)] -> Set.Set B.StateKey
+endKeys ms = Set.fromList [B.stateKey q | (_, q) <- ms]
+
+-- | The player to move at @p@ wins within @k@ moves (the exhaustive proof).
+provedWin :: Int -> B.Position -> Bool
+provedWin k p = maybe False fst (forcedWin k 10000000 p)
+
+randomGameGen :: QC.Gen (Size, [Direction])
+randomGameGen = do
+  s <- QC.elements allSizes
+  cs <- QC.listOf1 (QC.choose (0, 7 :: Int))
+  pure (s, map snd (randomGame bitboard s (cycle cs)))
+
+tests :: TestTree
+tests =
+  testGroup
+    "search (E07-S01)"
+    [ testProperty "the incremental Zobrist hash equals the hash from scratch over random games, both sizes" $
+        QC.forAll randomGameGen $ \(s, ds) ->
+          QC.conjoin
+            [ QC.counterexample (show (take k ds)) (B.hash p === B.hashFromScratch p)
+            | k <- [0 .. length ds]
+            , let p = bb s (take k ds)
+            ]
+    , testCase "equal positions reached by different pass orders hash equal, different ones differ" $ do
+        -- both end at (5,3) with the first player to move, over different segments
+        B.ball (bb Size10x8 [N, NE]) @?= B.ball (bb Size10x8 [NE, N])
+        B.hash (bb Size10x8 [N, NE]) /= B.hash (bb Size10x8 [NE, N]) @? "different segments, same hash"
+        mapM_
+          ( \(s, h) ->
+              let p = bb s h
+               in mapM_ (\(m, q) -> B.hash (foldl (flip B.passUnchecked) p m) @?= B.hash q) (completeMoves p)
+          )
+          =<< samples 5 10
+    , testCase "the full generator gives the same end positions as completeMoves without a cap, a superset with one" $
+        mapM_
+          ( \(s, h) -> do
+              let p = bb s h
+                  g = moves p
+                  old = completeMoves p
+                  uncapped = isJust (exhaustiveMoves (const False) 1500 p)
+                  me = B.toMove p
+              if genWins g
+                then case genMoves g of
+                  [(m, q)] -> do
+                    fmap winner (B.ending q) @?= Just me
+                    B.stateKey (foldl (flip B.passUnchecked) p m) @?= B.stateKey q
+                  other' -> assertFailure ("a win is one move, got " <> show (length other'))
+                else
+                  if uncapped
+                    then endKeys (genMoves g) @?= endKeys old
+                    else assertBool ("not a superset after " <> show h) (endKeys old `Set.isSubsetOf` endKeys (genMoves g))
+              mapM_ (\(m, q) -> B.stateKey (foldl (flip B.passUnchecked) p m) @?= B.stateKey q) (genMoves g)
+          )
+          =<< samples 17 40
+    , testCase "the cheap threat tests agree with the generator: no reachable goal means no scoring move, a quiet pass means a safe move" $
+        mapM_
+          ( \(s, h) -> do
+              let p = bb s h
+                  me = B.toMove p
+                  ms = genMoves (moves p)
+                  scores = any (\(_, q) -> fmap winner (B.ending q) == Just me) ms
+                  holds = any (\(_, q) -> isNothing (B.ending q)) ms
+              if scores then assertBool ("a scoring move but no reachable goal after " <> show h) (B.goalMaybeReachable p) else pure ()
+              if B.hasQuietPass p then assertBool ("a quiet pass but every move loses after " <> show h) holds else pure ()
+          )
+          =<< samples 47 80
+    , testCase "the generator stops at a scoring chain (R04)" $ do
+        -- First to move at (5,1): NW bounces on (4,0), then N scores.
+        let p = bb Size10x8 [N, N, N, N, N, E, S]
+            g = moves p
+        genWins g @?= True
+        map (fmap winner . B.ending . snd) (genMoves g) @?= [Just First]
+    , testCase "finds a win in one move in every sampled position that has one" $
+        mapM_
+          ( \(s, h) -> do
+              let p = bb s h
+                  me = B.toMove p
+              if any (\(_, q) -> fmap winner (B.ending q) == Just me) (completeMoves p)
+                then case bestAtBudget opts p of
+                  Just it -> fmap winner (B.ending (foldl (flip B.passUnchecked) p (itMove it))) @?= Just me
+                  Nothing -> assertFailure "no move"
+                else pure ()
+          )
+          =<< samples 23 80
+    , testCase "finds forced wins in two moves (a move after which every reply loses)" $ do
+        pool <- samples 29 150
+        let cases =
+              take 6
+                [ p
+                | (s, h) <- pool
+                , let p = bb s h
+                , not (provedWin 1 p)
+                , provedWin 2 p
+                ]
+        assertBool "found positions with a forced win in two" (length cases >= 3)
+        mapM_
+          ( \p -> case bestAtBudget (defaultOptions evaluate 3000000) p of
+              Nothing -> assertFailure "no move"
+              Just it -> do
+                assertBool ("not scored as a win: " <> show (itScore it) <> " at depth " <> show (itDepth it) <> ", " <> show (itNodes it) <> " nodes") (itScore it > winScore - 100)
+                let q = foldl (flip B.passUnchecked) p (itMove it)
+                -- after the move the opponent has no defence: every reply
+                -- loses at once or allows a win in one
+                case exhaustiveMoves (const False) 10000000 q of
+                  Nothing -> assertFailure "proof cap"
+                  Just (rs, _) ->
+                    assertBool "a reply holds" $
+                      all (\(_, r) -> maybe (provedWin 1 r) ((== B.toMove p) . winner) (B.ending r)) rs
+          )
+          cases
+    , testCase "sees a one-move trap at the leaves: depth 1 never walks into a reply that scores" $
+        mapM_
+          ( \(s, h) -> do
+              let p = bb s h
+                  me = B.toMove p
+                  o1 = (defaultOptions evaluate 0) {soMaxDepth = 1}
+                  safe (_, q) = case B.ending q of
+                    Just e -> winner e == me
+                    Nothing -> not (any (\(_, r) -> fmap winner (B.ending r) == Just (other me)) (genMoves (moves q)))
+                  ms = genMoves (moves p)
+              if any safe ms
+                then case bestAtBudget o1 p of
+                  Just it -> assertBool ("walked into a goal after " <> show h) (safe (itMove it, foldl (flip B.passUnchecked) p (itMove it)))
+                  Nothing -> assertFailure "no move"
+                else pure ()
+          )
+          =<< samples 31 40
+    , testCase "with depth fixed and no reductions the values equal plain minimax (table on and off)" $
+        mapM_
+          ( \(d, s, h) -> do
+              let p = bb s h
+                  plain = minimaxValue evaluate d p
+                  o = (defaultOptions evaluate maxBound) {soReductions = False}
+              searchValue o d p @?= plain
+              searchValue o {soTable = False} d p @?= plain
+          )
+          =<< ((<>) <$> (map (\(s, h) -> (1, s, h)) <$> samples 37 10) <*> (map (\(s, h) -> (2, s, h)) <$> samples 41 4))
+    , testCase "the same position and budget give the same move (determinism)" $
+        mapM_
+          ( \h -> let p = bb Size10x8 h in fmap itMove (bestAtBudget opts p) @?= fmap itMove (bestAtBudget opts p)
+          )
+          =<< samplePositions Size10x8 43 3
+    , testCase "strong under the clock answers within 1 s plus 20% on 10x8 (R11a)" $ do
+        hs <- samplePositions Size10x8 53 4
+        mapM_
+          ( \h -> do
+              let p = bb Size10x8 h
+              t0 <- getMonotonicTime
+              m <- chooseMoveTimed strong 1 p
+              t1 <- getMonotonicTime
+              assertBool "no move" (isJust m)
+              assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
+          )
+          hs
+    , testCase "no move when the game is over or the mover is stuck (R07)" $ do
+        let p = bb Size10x8 [NW, NW, NW, N, NW]
+        B.ending p @?= Just (Stuck First)
+        bestAtBudget opts p @?= Nothing
+        genMoves (moves p) @?= []
+    ]
