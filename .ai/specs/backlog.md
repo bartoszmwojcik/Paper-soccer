@@ -29,3 +29,17 @@ Last filed: 2026-11-28
 | E09 | #30 | An endgame solver and the `master` level | — | — | no |
 | E09-S01 | #39 | The solver proves forced results in dense endgames and never returns a wrong proof | #30 | E08-S01 | no |
 | E09-S02 | #40 | A player can pick `master` (up to 5 s per move), which beats `strong` and passes the whole tactical suite | #30 | E09-S01, E08-S02 | no |
+
+## .ai/specs/2026-11-28-retreat-evaluation-experiment.md
+Backlog source: .ai/specs/2026-11-28-retreat-evaluation-experiment.md
+Last filed: 2026-11-28
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E10 | #51 | The retreat evaluation, the no-concede guard and `ab-retreat` | — | — | no |
+| E10-S01 | #54 | The owner can run `ab-retreat:D`, which prefers ending near its own goal and never lets the opponent score when a safe move exists | #51 | E10-S01-T01 | no |
+| E10-S01-T01 | #57 | Pin today's moves of `ab2`, `ab4` and `mcts` with a characterization test | #54 | — | no |
+| E11 | #52 | `mcts-retreat` | — | — | no |
+| E11-S01 | #55 | The owner can run `mcts-retreat:N`, with the retreat evaluation in expansion and playouts and the guard at expansions | #52 | E10-S01 | no |
+| E12 | #53 | Measure the retreat levels | — | — | no |
+| E12-S01 | #56 | The owner can read in `docs/engine.md` how the retreat levels fare against the existing ones | #53 | E10-S01, E11-S01 | no |
