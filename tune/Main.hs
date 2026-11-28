@@ -8,7 +8,9 @@
 -- > bot-tune verify FILE
 -- > bot-tune tactics FILE [LEVEL ...]
 --
--- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@.
+-- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
+-- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
+-- then also prints how many of the guard's checks hit its cap).
 -- Games run on every core (@+RTS -N@ is the default). @--timed@ plays the
 -- search levels under their time limit, as the server does, instead of at
 -- their node budget.
@@ -21,7 +23,7 @@ import Data.Maybe (isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level (..), chooseMove, chooseMoveTimed, levels)
+import PaperSoccer.Bot (Algorithm (..), Level (..), chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels)
 import PaperSoccer.Eval (handWeights, weightList)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
@@ -103,14 +105,19 @@ run "match" o = case oRest o of
   [ia, ib] -> do
     [a, b] <- levelsOr [ia, ib]
     rs <- parForIO [1 .. oSeeds o] (timedGame (oTimed o) a b (oSize o))
-    let aWins = length [() | (Just True, _, _) <- rs]
-        bWins = length [() | (Just False, _, _) <- rs]
+    let aWins = length [() | (Just True, _, _, _) <- rs]
+        bWins = length [() | (Just False, _, _, _) <- rs]
         cut = length rs - aWins - bWins
         avg xs = if null xs then 0 else sum xs / fromIntegral (length xs) :: Double
-        ta = concat [t | (_, t, _) <- rs]
-        tb = concat [t | (_, _, t) <- rs]
+        ta = concat [t | (_, t, _, _) <- rs]
+        tb = concat [t | (_, _, t, _) <- rs]
+        censusOf l = [c | (_, _, _, cs) <- rs, (l', c) <- cs, l' == levelId l]
+        census l = (sum (map fst (censusOf l)), sum (map snd (censusOf l)))
     printf "%s: %s won %d, %s won %d, %d cut off, of %d games\n" (sizeName (oSize o)) (levelId a) aWins (levelId b) bWins cut (length rs)
     printf "time per move: %s avg %.0f ms max %.0f ms; %s avg %.0f ms max %.0f ms\n" (levelId a) (avg ta * 1000) (maximum (0 : ta) * 1000) (levelId b) (avg tb * 1000) (maximum (0 : tb) * 1000)
+    forM_ (filter (isRetreat . levelAlgorithm) [a, b]) $ \l ->
+      let (checks, capped) = census l
+       in printf "guard at %s's roots: %d full checks, %d hit the cap of %d positions\n" (levelId l) checks capped guardCap
   _ -> die' usage
 run "mine" o = do
   ls <- levelsOr (oRest o)
@@ -199,14 +206,31 @@ readGameFile f = do
   where
     takeName = takeBaseName
 
+-- | The experimental retreat levels (spec
+-- @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@).
+isRetreat :: Algorithm -> Bool
+isRetreat (AlphaBetaRetreat _) = True
+isRetreat (MctsRetreat _) = True
+isRetreat _ = False
+
+-- | The no-concede guard over every root move of one position: how many
+-- checks needed the full move generation (the flood fill did not rule a
+-- goal out), and how many of those hit the guard's cap. A sample of the
+-- guard checks the search makes inside its tree.
+rootCensus :: B.Position -> (Int, Int)
+rootCensus p =
+  let full = [q | (_, q) <- completeMoves p, B.ending q == Nothing, B.goalMaybeReachable q]
+   in (length full, length [() | q <- full, guardCheck q == Nothing])
+
 -- | 'playGameRecord' with each bot move timed: the result and the seconds per
--- move of each level. Seeded the same way.
-timedGame :: Bool -> Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double])
+-- move of each level, and for a retreat level the guard census at the root
+-- of each of its moves ('rootCensus'). Seeded the same way.
+timedGame :: Bool -> Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double], [(String, (Int, Int))])
 timedGame clock a b s seed = do
   let aSeat = if even seed then First else Second
       start = opening seed (4 :: Int) (B.newGame s)
-      play p n ta tb
-        | isJust (B.ending p) || n > 300 = pure (p, ta, tb)
+      play p n ta tb cs
+        | isJust (B.ending p) || n > 300 = pure (p, ta, tb, cs)
         | otherwise = do
             let isA = (B.toMove p == First) == even seed
                 lvl = if isA then a else b
@@ -217,11 +241,15 @@ timedGame clock a b s seed = do
                 else X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
             t1 <- getMonotonicTime
             let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
+            cs' <-
+              if isRetreat (levelAlgorithm lvl)
+                then (\c -> (levelId lvl, c) : cs) <$> X.evaluate (let c@(x, y) = rootCensus p in x `seq` y `seq` c)
+                else pure cs
             case mm of
-              Nothing -> pure (p, ta', tb')
-              Just m -> play (foldl (flip B.passUnchecked) p m) (n + 1) ta' tb'
-  (final, ta, tb) <- play start (0 :: Int) [] []
-  pure (fmap ((== aSeat) . winner) (B.ending final), ta, tb)
+              Nothing -> pure (p, ta', tb', cs')
+              Just m -> play (foldl (flip B.passUnchecked) p m) (n + 1) ta' tb' cs'
+  (final, ta, tb, cs) <- play start (0 :: Int) [] [] []
+  pure (fmap ((== aSeat) . winner) (B.ending final), ta, tb, cs)
   where
     forceMove mm = case mm of
       Nothing -> Nothing
