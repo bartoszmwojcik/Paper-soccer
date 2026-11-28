@@ -2,13 +2,15 @@
 -- with the server. A thin command line over "PaperSoccer.Ladder".
 --
 -- > bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]
--- > bot-tune match A B [--size 10x8] [--seeds N]
+-- > bot-tune match A B [--size 10x8] [--seeds N] [--timed]
 -- > bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]
 -- > bot-tune verify FILE
 -- > bot-tune tactics FILE [LEVEL ...]
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@.
--- Games run on every core (@+RTS -N@ is the default).
+-- Games run on every core (@+RTS -N@ is the default). @--timed@ plays the
+-- search levels under their time limit, as the server does, instead of at
+-- their node budget.
 module Main (main) where
 
 import Control.Exception qualified as X
@@ -18,7 +20,7 @@ import Data.Maybe (isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level (..), chooseMove, levels)
+import PaperSoccer.Bot (Level (..), chooseMove, chooseMoveTimed, levels)
 import PaperSoccer.Ladder
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -31,16 +33,18 @@ data Opts = Opts
   { oSize :: Size
   , oSeeds :: Int
   , oGames :: [FilePath]
+  , oTimed :: Bool
   , oRest :: [String]
   }
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 [] [])
+parseOpts = go (Opts Size10x8 10 [] False [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
     go o ("--seeds" : v : r) | Just n <- readMaybe v = go o {oSeeds = n} r
     go o ("--game" : v : r) = go o {oGames = oGames o <> [v]} r
+    go o ("--timed" : r) = go o {oTimed = True} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -48,7 +52,7 @@ usage :: String
 usage =
   unlines
     [ "usage: bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]"
-    , "       bot-tune match A B [--size 10x8] [--seeds N]"
+    , "       bot-tune match A B [--size 10x8] [--seeds N] [--timed]"
     , "       bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]"
     , "       bot-tune verify FILE"
     , "       bot-tune tactics FILE [LEVEL ...]"
@@ -93,7 +97,7 @@ run "ladder" o = do
 run "match" o = case oRest o of
   [ia, ib] -> do
     [a, b] <- levelsOr [ia, ib]
-    rs <- parForIO [1 .. oSeeds o] (timedGame a b (oSize o))
+    rs <- parForIO [1 .. oSeeds o] (timedGame (oTimed o) a b (oSize o))
     let aWins = length [() | (Just True, _, _) <- rs]
         bWins = length [() | (Just False, _, _) <- rs]
         cut = length rs - aWins - bWins
@@ -156,8 +160,8 @@ readGameFile f = do
 
 -- | 'playGameRecord' with each bot move timed: the result and the seconds per
 -- move of each level. Seeded the same way.
-timedGame :: Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double])
-timedGame a b s seed = do
+timedGame :: Bool -> Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double])
+timedGame clock a b s seed = do
   let aSeat = if even seed then First else Second
       start = opening seed (4 :: Int) (B.newGame s)
       play p n ta tb
@@ -166,7 +170,10 @@ timedGame a b s seed = do
             let isA = (B.toMove p == First) == even seed
                 lvl = if isA then a else b
             t0 <- getMonotonicTime
-            mm <- X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
+            mm <-
+              if clock
+                then chooseMoveTimed lvl (seed * 1000 + n) p
+                else X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
             t1 <- getMonotonicTime
             let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
             case mm of

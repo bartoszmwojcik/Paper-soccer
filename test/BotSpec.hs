@@ -141,6 +141,8 @@ levelTests =
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
         assertBool "an MCTS level" (any (\l -> case levelAlgorithm l of Mcts _ -> True; _ -> False) levels)
+        map levelId levels @?= ["ab2", "ab4", "mcts", "strong"]
+        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "strong") @?= Just (Just 1000)
         map levelRank levels @?= [1 .. length levels]
         map levelId (sortOn levelRank levels) @?= map levelId levels
         mapM_ (\l -> levelById (levelId l) @?= Just l) levels
@@ -156,10 +158,10 @@ levelTests =
           levels
     , testGroup
         "seeded series on 10x8: each level beats the one below it"
-        [ testCaseInfo (levelId weak <> " < " <> levelId strong) $ do
+        [ testCaseInfo (levelId weak <> " < " <> levelId strong <> marginNote strong) $ do
             (strongWins, n) <- playSeriesParallel strong weak Size10x8 seriesSeeds
             let summary = levelId strong <> " won " <> show strongWins <> " of " <> show n
-            assertBool summary (2 * strongWins > n)
+            assertBool summary (strongWins >= requiredWins strong n)
             pure summary
         | (weak, strong) <- zip levels (drop 1 levels)
         ]
@@ -167,6 +169,20 @@ levelTests =
 
 seriesSeeds :: [Int]
 seriesSeeds = [1 .. 20]
+
+-- | Wins the stronger level of a pair needs. The search levels must win
+-- clearly (at least 70%), so a slim margin cannot pass for an ordering; the
+-- older pairs keep "more than half". The 40-game numbers are measured with
+-- @bot-tune match@ (@docs/engine.md@); the gate plays 20 to bound CI time.
+requiredWins :: Level -> Int -> Int
+requiredWins l n = case levelAlgorithm l of
+  Search _ -> (7 * n + 9) `div` 10
+  _ -> n `div` 2 + 1
+
+marginNote :: Level -> String
+marginNote l = case levelAlgorithm l of
+  Search _ -> " (needs 70%)"
+  _ -> ""
 
 -- | 'playSeries', one thread per game (the suite runs with @-N@).
 playSeriesParallel :: Level -> Level -> Size -> [Int] -> IO (Int, Int)
@@ -186,6 +202,10 @@ playSeries :: Level -> Level -> Size -> [Int] -> (Int, Int)
 playSeries a b s seeds = (length (filter id results), length results)
   where
     results = map (playGame a b s) seeds
+
+searchOf :: Algorithm -> Maybe SearchConfig
+searchOf (Search c) = Just c
+searchOf _ = Nothing
 
 ladderTests :: TestTree
 ladderTests =

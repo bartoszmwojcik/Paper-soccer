@@ -49,7 +49,7 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, chooseMove, evaluate, levelById)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), chooseMove, evaluate, levelById)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
@@ -356,11 +356,13 @@ renderMatrix names m =
     pad x = x <> replicate (width - length x) ' '
 
 -- | A level by id (@ab2@, @strong@, …) or ad hoc: @ab:D@ for alpha-beta at
--- depth D, @mcts:N@ for MCTS with N iterations.
+-- depth D, @mcts:N@ for MCTS with N iterations, @search:N@ for the search
+-- at a budget of N nodes.
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
+  ("search", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False})))
   _ -> levelById str
 
 -- Running on several cores ------------------------------------------------------------
