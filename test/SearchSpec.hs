@@ -104,7 +104,7 @@ tests =
               mapM_ (\(m, q) -> B.stateKey (foldl (flip B.passUnchecked) p m) @?= B.stateKey q) (genMoves g)
           )
           =<< samples 17 40
-    , testCase "the cheap threat tests agree with the generator: no reachable goal means no scoring move, a quiet pass means a safe move" $
+    , testCase "the cheap threat tests agree with the generator: no reachable goal means no scoring move, a quiet pass means a safe move, roomy end points leave the opponent a quiet pass" $
         mapM_
           ( \(s, h) -> do
               let p = bb s h
@@ -114,6 +114,9 @@ tests =
                   holds = any (\(_, q) -> isNothing (B.ending q)) ms
               if scores then assertBool ("a scoring move but no reachable goal after " <> show h) (B.goalMaybeReachable p) else pure ()
               if B.hasQuietPass p then assertBool ("a quiet pass but every move loses after " <> show h) holds else pure ()
+              if B.noStuckReply p
+                then mapM_ (\(_, q) -> assertBool ("a reply leaves no quiet pass after " <> show h) (isJust (B.ending q) || B.hasQuietPass q)) ms
+                else pure ()
           )
           =<< samples 47 80
     , testCase "the generator stops at a scoring chain (R04)" $ do

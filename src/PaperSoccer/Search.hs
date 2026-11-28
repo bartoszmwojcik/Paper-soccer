@@ -58,13 +58,17 @@ safetyCap = 200000
 -- are merged by the Zobrist hash. It stops as soon as a chain reaches the
 -- opponent's goal: that move wins, and nothing else matters.
 moves :: B.Position -> Gen
-moves root
+moves root = movesUntil (\q -> fmap winner (B.ending q) == Just (B.toMove root)) root
+
+-- | 'moves' that stops at the first finished move satisfying the predicate
+-- (then 'genWins' is set and the list is that move alone).
+movesUntil :: (B.Position -> Bool) -> B.Position -> Gen
+movesUntil wins root
   | isJust (B.ending root) = Gen [] 0 False False
   | otherwise = go 0 IS.empty [([], root)] []
   where
     me = B.toMove root
     finished q = isJust (B.ending q) || B.toMove q /= me
-    wins q = fmap winner (B.ending q) == Just me
     key = fromIntegral . B.hash
     go !n _ [] acc = Gen (dedupe acc) n False False
     go !n seen stack@((path, p) : rest) acc
@@ -111,10 +115,13 @@ data SearchOptions = SearchOptions
   , soTable :: !Bool
   -- ^ the transposition table
   , soEval :: Evaluator
+  -- ^ the score at the leaves
+  , soOrder :: Evaluator
+  -- ^ a cheap score for move ordering
   }
 
 defaultOptions :: Evaluator -> Int -> SearchOptions
-defaultOptions ev n = SearchOptions {soNodes = n, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev}
+defaultOptions ev n = SearchOptions {soNodes = n, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev, soOrder = ev}
 
 -- | One finished iteration of the deepening.
 data Iteration = Iteration
@@ -302,7 +309,7 @@ orderMoves o pl ttBest killers ms = map snd (sortOn fst (map rank ms))
             | otherwise = 2
           static = case B.ending q of
             Just e -> negate (endValue pl 0 e)
-            Nothing -> negate (soEval o pl q)
+            Nothing -> negate (soOrder o pl q)
        in ((cls, static), x)
 
 -- | The root: every move searched, the best move and its value.
@@ -336,7 +343,10 @@ iterations o p
       [] -> []
       ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
       [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
-      ms -> deepen ms 1 0 (St IM.empty IM.empty (genExpanded rootGen) 0 maxBound)
+      ms ->
+        let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) ms
+            searched = if null safe then ms else safe
+         in deepen searched 1 0 (St IM.empty IM.empty (genExpanded rootGen + cost) 0 maxBound)
   where
     rootGen = moves p
     headOr (x : _) = x
@@ -352,6 +362,53 @@ iterations o p
                   [] -> 0
                 next = if isMate v then [] else deepen ms (d + 1) best st' {stLimit = soNodes o, stKillers = IM.empty}
              in length m `seq` (it : next)
+
+-- | The root trap filter (R11c): the root moves after which the opponent has
+-- no reply that scores and no reply after which every move of ours loses at
+-- once (stuck or an own goal), with the nodes the check cost. A move that
+-- wins at once is safe. The search keeps to these moves when there are any;
+-- the leaf threat check alone sees the second kind of trap only at depth 2.
+safeRootMoves :: Int -> Player -> [(Move, B.Position)] -> ([(Move, B.Position)], Int)
+safeRootMoves cap me ms = go ms [] 0
+  where
+    holds r = fmap winner (B.ending r) /= Just (other me)
+    -- past the cap the check gives up and the search sees every move
+    giveUp n = ([], n)
+    go [] acc n = (reverse acc, n)
+    go (x@(_, q) : rest) acc n
+      | n > cap = giveUp n
+      | otherwise = case B.ending q of
+          Just e
+            | winner e == me -> go rest (x : acc) n
+            | otherwise -> go rest acc n
+          Nothing
+            -- cheap first: no reachable goal and no reply that can leave us stuck
+            | not (B.goalMaybeReachable q) && B.noStuckReply q -> go rest (x : acc) (n + 1)
+            | otherwise ->
+                let g = moves q
+                    n1 = n + 1 + genExpanded g
+                 in if genWins g
+                      then go rest acc n1
+                      else case trappedBy (genMoves g) n1 of
+                        Nothing -> giveUp cap
+                        Just (True, n2) -> go rest acc n2
+                        Just (False, n2) -> go rest (x : acc) n2
+    -- does some reply leave every move of ours losing at once? 'Nothing'
+    -- when the cap runs out on the way
+    trappedBy [] n = Just (False, n)
+    trappedBy ((_, r) : rs) n
+      | n > cap = Nothing
+      | isJust (B.ending r) || B.hasQuietPass r = trappedBy rs n
+      | otherwise =
+          let h = movesUntil holds r
+              n' = n + 1 + genExpanded h
+           in -- a capped generation proves nothing: not a trap
+              if genWins h || genCapped h then trappedBy rs n' else Just (True, n')
+
+-- | The most nodes the root trap filter may spend before it gives up; it
+-- also never spends more than a quarter of the node budget.
+filterCap :: Int
+filterCap = 300000
 
 -- | The move of the last iteration finished within the node budget.
 bestAtBudget :: SearchOptions -> B.Position -> Maybe Iteration

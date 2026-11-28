@@ -25,6 +25,7 @@ tests =
     [ weakestTests
     , levelTests
     , ladderTests
+    , evalSeries
     ]
 
 weakest :: Level
@@ -206,6 +207,24 @@ playSeries a b s seeds = (length (filter id results), length results)
 searchOf :: Algorithm -> Maybe SearchConfig
 searchOf (Search c) = Just c
 searchOf _ = Nothing
+
+-- | E08 (issues #37, #38): at an equal node budget, the search with the
+-- trap-aware evaluation beats the search with the old one, and the fitted
+-- weights beat the hand-picked ones. 40 games each, at 20 000 nodes so the
+-- gate stays short.
+evalSeries :: TestTree
+evalSeries =
+  testGroup
+    "E08 the evaluation, at 20 000 nodes, 40 games"
+    [ testCaseInfo (a <> " beats " <> b) $ do
+        let la = maybe (error a) id (parseLevel a)
+            lb = maybe (error b) id (parseLevel b)
+        (wins, n) <- playSeriesParallel la lb Size10x8 [1 .. 40]
+        let summary = a <> " won " <> show wins <> " of " <> show n
+        assertBool summary (2 * wins > n)
+        pure summary
+    | (a, b) <- [("search:20000", "search-old:20000"), ("search:20000", "search-hand:20000")]
+    ]
 
 ladderTests :: TestTree
 ladderTests =

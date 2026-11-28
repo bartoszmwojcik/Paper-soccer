@@ -4,6 +4,7 @@
 -- > bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]
 -- > bot-tune match A B [--size 10x8] [--seeds N] [--timed]
 -- > bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]
+-- > bot-tune fit [--size 10x8] [--seeds N] [LEVEL]
 -- > bot-tune verify FILE
 -- > bot-tune tactics FILE [LEVEL ...]
 --
@@ -21,6 +22,7 @@ import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (Level (..), chooseMove, chooseMoveTimed, levels)
+import PaperSoccer.Eval (handWeights, weightList)
 import PaperSoccer.Ladder
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -54,6 +56,7 @@ usage =
     [ "usage: bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]"
     , "       bot-tune match A B [--size 10x8] [--seeds N] [--timed]"
     , "       bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]"
+    , "       bot-tune fit [--size 10x8] [--seeds N] [LEVEL]   (self-play with LEVEL, default search-hand:20000)"
     , "       bot-tune verify FILE"
     , "       bot-tune tactics FILE [LEVEL ...]"
     , "LEVEL: a level id, ab:D or mcts:N"
@@ -119,6 +122,19 @@ run "mine" o = do
   putStrLn ("# Mined by bot-tune mine. Safe: wins, or no opponent reply scores or leaves the mover losing at once (horizon " <> show trapHorizon <> "); proved under " <> show proofCap <> " positions.")
   mapM_ (putStrLn . renderCase) cases
   hPutStrLn stderr (show (length cases) <> " cases")
+run "fit" o = do
+  lvl <- case oRest o of
+    [] -> maybe (die' "no level") pure (parseLevel "search-hand:20000")
+    [i] -> maybe (die' ("unknown level " <> i)) pure (parseLevel i)
+    _ -> die' usage
+  games' <- parMapIO (\sd -> let xs = selfPlayPositions lvl (oSize o) sd in length xs `seq` xs) [1 .. oSeeds o]
+  let xs = concat games'
+      -- pick the logistic scale that fits the starting weights best
+      k = snd (minimum [(texelError kk handWeights xs, kk) | kk <- [100, 200 .. 1000] <> [1500, 2000 .. 60000]])
+      (w, e) = fitWeights k handWeights xs
+  printf "%d positions from %d games; scale k = %.0f\n" (length xs) (length [g | g <- games', not (null g)]) k
+  printf "hand-picked error %.5f, fitted error %.5f\n" (texelError k handWeights xs) e
+  putStrLn ("fitted weights: " <> show (weightList w))
 run "verify" o = case oRest o of
   [file] -> do
     cases <- readCases file
@@ -135,6 +151,7 @@ run "tactics" o = case oRest o of
       solved <- parMapIO (\c -> maybe False (isSafeChoice c) (chooseMove l 1 (casePosition c))) cases
       let k = length (filter id solved)
       printf "%-10s %3d / %3d safe (%.0f%%)\n" (levelId l) k (length cases) (100 * fromIntegral k / fromIntegral (max 1 (length cases)) :: Double)
+      unless (k == length cases) (putStrLn ("  missed: " <> unwords [tcName c | (c, False) <- zip cases solved]))
       hFlush stdout
   _ -> die' usage
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
