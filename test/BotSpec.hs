@@ -1,7 +1,8 @@
 -- | E03 acceptance criteria (issues #13, #14): the bot answers with legal,
 -- complete moves, takes a win in reach, avoids own goals, and stronger levels
 -- beat weaker ones in a seeded series (R11). E06-S02 (issue #32): the seeded
--- round robin is deterministic.
+-- round robin is deterministic. E10-S01 (issue #57): today's moves of the
+-- alpha-beta and MCTS levels are pinned.
 module BotSpec (tests, playSeries) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
@@ -26,7 +27,49 @@ tests =
     , levelTests
     , ladderTests
     , evalSeries
+    , pinnedMoves
     ]
+
+-- | E10-S01-T01 (issue #57): a characterization test. It pins the moves
+-- @ab2@, @ab4@ and @mcts@ choose today at seed 1 on five fixed 10x8
+-- positions, so threading the retreat evaluation through the shared
+-- alpha-beta and MCTS code cannot change these levels by accident. The
+-- positions are move boundaries of one game (ab4 against mcts, ladder seed
+-- 3): the empty board, three middle positions and a late, dense one. A
+-- failure here means an existing level now plays differently; that is a
+-- behaviour change, not a fixture to update.
+pinnedMoves :: TestTree
+pinnedMoves =
+  testGroup
+    "E10-S01 today's moves of ab2, ab4 and mcts (seed 1, 10x8)"
+    [ testCase (lvl <> " after " <> show k <> " passes") $ do
+        let p = bb Size10x8 (take k pinnedGame)
+        fmap (\l -> chooseMove l 1 p) (levelById lvl) @?= Just (Just expected)
+    | (k, moves) <- pinnedCases
+    , (lvl, expected) <- zip ["ab2", "ab4", "mcts"] moves
+    ]
+
+-- | The passes of the game the pinned positions come from.
+pinnedGame :: [Direction]
+pinnedGame =
+  [ SE, E, NW, SW, E, N, W, NE, S, NE, NE, SE, SW, NW, NW, S, E, S, NW, NE
+  , W, SW, NW, SW, N, NW, NW, NE, SE, SW, SW, SE, NE, E, NE, SE, NE, SE, W, N
+  , N, NW, S, W, S, S, SE, W, N, W, NW, S, SE, NE, E, N, NE, W, SW, E
+  , SE, SE, SE, W, N, N, NE, NW, N, SW, E, SW, NW, S, NW, NW, SW, S, SW, S
+  , W, NE, NW, E, E, NE, NW, S, W, S, S, SE, E, E, SE, E, NE, NE, NW
+  ]
+
+-- | Passes played before the position, and the moves of ab2, ab4 and mcts.
+pinnedCases :: [(Int, [Move])]
+pinnedCases =
+  [ (0, [[N], [N], [N]])
+  , (8, [[S, E], [E], [S, NW]])
+  , (24, [[N], [NW], [N]])
+  , -- 577 complete moves: the long bounce chains of a middle game
+    (56, [[NE, W, SE, W, SE, SE], [NE, W, SE, W, SE, SE], [NE, W, SW, E, SE, SE]])
+  , -- late and dense
+    (99, [[NW, N, SW, NW], [NW, N, SW, NW], [W, W, SW, NW]])
+  ]
 
 weakest :: Level
 weakest = head' levels
