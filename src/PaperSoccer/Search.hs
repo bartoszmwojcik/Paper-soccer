@@ -82,7 +82,9 @@ moves root
       | finished p = (path, p)
       | otherwise =
           let options = [(d, B.passUnchecked d p) | d <- B.legalPasses p]
-           in case [o | o@(_, q) <- options, finished q] ++ options of
+              -- finish on a free point or a goal; a losing ending only last
+              safeEnd q = finished q && maybe True ((== me) . winner) (B.ending q)
+           in case [o | o@(_, q) <- options, safeEnd q] ++ [o | o@(_, q) <- options, not (finished q)] ++ options of
                 ((d, q) : _) -> greedy (d : path) q
                 [] -> (path, p)
 
@@ -101,8 +103,8 @@ type Evaluator = Player -> B.Position -> Int
 
 data SearchOptions = SearchOptions
   { soNodes :: !Int
-  -- ^ node budget over all iterations after the first (the first always
-  -- completes)
+  -- ^ node budget, counted from the root over all iterations; the first
+  -- iteration always completes, even past it
   , soMaxDepth :: !Int
   , soReductions :: !Bool
   -- ^ late-move reductions
@@ -332,10 +334,9 @@ iterations o p
   | isJust (B.ending p) = []
   | otherwise = case genMoves rootGen of
       [] -> []
+      ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
       [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
-      ms
-        | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
-        | otherwise -> deepen ms 1 0 (St IM.empty IM.empty (genExpanded rootGen) 0 maxBound)
+      ms -> deepen ms 1 0 (St IM.empty IM.empty (genExpanded rootGen) 0 maxBound)
   where
     rootGen = moves p
     headOr (x : _) = x

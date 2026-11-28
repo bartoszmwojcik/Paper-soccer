@@ -365,7 +365,13 @@ chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
       first : rest -> do
         _ <- X.evaluate first
         ref <- newIORef first
-        _ <- timeout (max 0 (scTimeMs c * 1000 - 0)) (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
+        -- the limit counts from the request: the first iteration's time is
+        -- part of it, and when it used the limit up no deeper one starts
+        tFirst <- getMonotonicTime
+        let leftUs = scTimeMs c * 1000 - round ((tFirst - t0) * 1000000)
+        if leftUs > 0
+          then () <$ timeout leftUs (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
+          else pure ()
         it <- readIORef ref
         t1 <- getMonotonicTime
         let ms = round ((t1 - t0) * 1000) :: Int

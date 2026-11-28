@@ -11,7 +11,8 @@ module PaperSoccer.Server
   , maxGames
   ) where
 
-import Control.Concurrent.MVar (MVar, modifyMVar, newMVar, readMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
+import Control.Exception qualified as X
 import Data.Aeson (Value, decode, encode)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
@@ -125,10 +126,12 @@ thinker :: Store -> Thinker
 thinker (Store _ t) = t
 
 -- | Adds a game; when the bot moves first, it thinks under the new game's
--- own lock, after the store's lock is released.
+-- own lock, after the store's lock is released. If its thinking fails, the
+-- game is dropped again, so no game is left waiting for a bot that never
+-- moves.
 create :: Store -> NewGame -> IO (GameRecord, [PassRecord])
 create store@(Store var _) ng = do
-  cell <- modifyMVar var $ \st -> do
+  (gid, cell) <- modifyMVar var $ \st -> do
     let (w, g1) = nextWord64 (gen st)
         (seed, g2) = nextInt g1
         gid = T.pack (pad (showHex w ""))
@@ -136,8 +139,10 @@ create store@(Store var _) ng = do
         (dropped, kept) = Seq.splitAt (max 0 (Seq.length (order st) + 1 - maxGames)) (order st)
     cell <- newMVar record
     let games' = Map.insert gid cell (foldr Map.delete (games st) dropped)
-    pure (st {games = games', order = kept |> gid, gen = g2}, cell)
-  r <- withCell cell (\g -> do (g', b) <- botTurnWith (thinker store) g; pure (Right (g', (g', b))))
+    pure (st {games = games', order = kept |> gid, gen = g2}, (gid, cell))
+  r <-
+    withCell cell (\g -> do (g', b) <- botTurnWith (thinker store) g; pure (Right (g', (g', b))))
+      `X.onException` modifyMVar_ var (\st -> pure st {games = Map.delete gid (games st), order = Seq.filter (/= gid) (order st)})
   either (const (fmap (\g -> (g, [])) (readMVar cell))) pure r
   where
     pad s = replicate (16 - length s) '0' <> s
