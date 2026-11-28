@@ -24,7 +24,7 @@ Evidence: the owner beats all three levels in casual play, mostly with traps. In
 | Think time | `master` 5 s, `strong` 1 s. Answers Q03 for these levels; the existing levels keep their count bounds. |
 | Determinism | Time on the server, node budgets in tests. The search takes a budget, `Time ms` or `Nodes n`. With `Nodes n` the same position and seed give the same answer, as today. |
 | Levels | Keep `ab2`, `ab4`, `mcts`. Add `strong` and `master` on top. Measure `mcts` at 10 000 iterations and adopt it if it is clearly stronger and stays below `strong` (measured in phase 0, decided in phase 1). |
-| Trap games | The owner's last game on the server is the first case in the tactical suite. The rest comes from bot-vs-bot games in which the loser got stuck or conceded right after its move. |
+| Trap games | The owner's last game (`.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`) is the first source of cases in the tactical suite. The rest comes from bot-vs-bot games in which the loser got stuck or conceded right after its move. |
 
 ## 📝 Proposed Solution
 
@@ -133,7 +133,7 @@ A new `algorithm` enum value counts as a contract change under `BACKWARD_COMPATI
 ## 📋 Implementation Plan
 
 ### Phase 0 — measurement
-1. Fetch the owner's last game from the running server (`GET /api/v1/games/<id>`) and commit its pass list as a fixture (`test/fixtures/owner-trap-1.txt`), so the case does not depend on the live server. Turn the positions before the bot's losing moves into the first `TacticsSpec` cases: the position as a pass list, plus the set of safe moves. Test: the spec runs and reports a pass rate per level. For the old levels it records the rate and does not assert it.
+1. The owner's last game is saved at `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` (the API's Game JSON: 10×8, the human second against `mcts`, won by a goal after 51 moves, 158 passes). Copy its pass list to `test/fixtures/owner-trap-1.txt`. Turn the positions before the bot's losing moves into the first `TacticsSpec` cases: the position as a pass list, plus the set of safe moves. Test: the spec runs and reports a pass rate per level. For the old levels it records the rate and does not assert it.
 2. `PaperSoccer.Ladder` mines bot-vs-bot games for positions where the mover lost within one move by being stuck or conceding. It keeps a case only when an exhaustive search under a node cap (for example 10^7) proves that exactly the listed moves are safe. Cases where the cap is hit are dropped. Commit about 30 cases. Test: each committed case re-verifies under the cap.
 3. `PaperSoccer.Ladder` round robin, with `bot-tune ladder` as its command line: node budgets, alternating colours, seeded openings, a win matrix and Elo estimates. Test: a small ladder in `BotSpec` gives the same matrix twice.
 4. Measure `mcts` at 3000 against 10 000 iterations: 40 games, and the time per move. Record the result; the decision comes in Phase 1 step 7, once `strong` exists to compare against. Test: none beyond the ladder (a measurement step).
