@@ -18,9 +18,11 @@ Options: `--port N` (or the `PORT` environment variable), `--host H` (default `1
 
 ```bash
 cabal build all
-cabal test all          # rules, engine agreement, bot, API
+cabal test all          # rules, engine agreement, bot, tactical suite, API
 node web/check.mjs      # frontend checks (Node 18+, no dependencies)
 ```
+
+Bot strength is measured offline with `cabal run bot-tune -- ladder` (a round robin with a win matrix and Elo) and `cabal run bot-tune -- tactics test/fixtures/tactics.txt` (the trap suite). See `docs/engine.md`, section "Measuring strength".
 
 CI (`.github/workflows/ci.yml`) runs the same checks for code changes and only a light documentation check for docs-only changes. See `SDLC.md`, section "CI routes".
 

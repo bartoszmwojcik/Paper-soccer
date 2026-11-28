@@ -1,0 +1,3 @@
+# Owner vs mcts, 10x8, bot first (2026-11-28); one pass per token, from .ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json
+10x8
+NW NW NE E NE N SE N SW NW W SW SE NE NE W S E E E E NW SW S E N SW S E N NW SW NW S E N SE W SE SE N NE W SE W NW SW NW S NE S W NW N E NW S W N SW S S NW NE N SE SW SE N NE SE SW N W N W W SE E SE S NE S S S NE W SW W S NE N SE W SE N SW E SE N SE W NE S S NW W SW N W N SE NE S NW NW NE NE SE N SE E S NE NW S SE W NW N W W W W N E E SE N SW NW SW NW W SE E SE W N SW SE N SE S SW SE S SE

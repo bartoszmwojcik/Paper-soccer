@@ -11,6 +11,7 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Bitboard` | the fast engine (D10): 128-bit boards, four segment planes plus touched points |
 | `PaperSoccer.Engine` | one record type over both engines, used by the tests |
 | `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels (R11) |
+| `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
 
 Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.geometryReason`, `onSide`). Each engine tracks used segments, occupied points, turns and endings itself, and the agreement suite compares exactly these (R10).
@@ -45,3 +46,22 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   - `mcts` beat `ab4` in 11 of 20 games. This margin is slim.
   - The stronger level of each pair must win more than half its games, or the test fails.
 - **Time per move**, on the developer machine on 10×8: well under a second for every level. MCTS takes about 0.1–0.4 s per move, and a full MCTS-vs-`ab4` game takes 3–10 s. This answers A02 only roughly; time each level against the Q03 limit once it is set.
+
+## Measuring strength (E06)
+
+"Stronger" is a number, measured two ways. Both live in `PaperSoccer.Ladder` (pure, shared by the tests and the tool). The offline tool `bot-tune` (a cabal executable, not shipped with the server) runs them at full length.
+
+- **Tactical suite** (`test/fixtures/tactics.txt`, `test/TacticsSpec.hs`). Each case is a position given as its pass list, plus the moves proved safe there. A move is *safe* when it wins, or when it does not lose at once and the opponent has no reply that scores or that leaves every one of our moves losing at once (stuck or an own goal, R07) — R11c's "scores or leaves the bot stuck". The proof is exhaustive: every complete move, no 1500 cap, under a budget of 10^7 expanded positions per case. A case is kept only when the proof fits the budget, some move is safe and some move is not. Pass orders that reach the same position count as one move.
+  - Cases come from the owner's trap game (`test/fixtures/owner-trap-1.txt`, from `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`) and from bot-vs-bot games: the positions before the loser's last three moves where it chose an unsafe move although a safe one existed (`bot-tune mine`).
+  - The test suite re-proves every case and reports a pass rate per level. For `ab2`, `ab4` and `mcts` the rate is recorded, not asserted.
+- **Round robin** (`bot-tune ladder`). Every level against every other on seeded games, seeded exactly like the series in `test/BotSpec.hs` (colours alternate, four random opening passes). It prints a win matrix and Elo estimates from a Bradley-Terry fit, the first level at 0, with half a win added each way per pair so a sweep stays finite. Games cut off at 300 moves count for nobody.
+
+```
+cabal run bot-tune -- ladder --seeds 20            # every level, 40 games per pair
+cabal run bot-tune -- match mcts:10000 mcts --seeds 40
+cabal run bot-tune -- mine --seeds 6 --game test/fixtures/owner-trap-1.txt ab2 ab4 mcts
+cabal run bot-tune -- verify test/fixtures/tactics.txt
+cabal run bot-tune -- tactics test/fixtures/tactics.txt
+```
+
+A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations). Games run on every core.

@@ -27,6 +27,7 @@ library
     PaperSoccer.Bitboard
     PaperSoccer.Engine
     PaperSoccer.Bot
+    PaperSoccer.Ladder
     PaperSoccer.Api
     PaperSoccer.Server
   build-depends:
@@ -51,6 +52,14 @@ executable paper-soccer-server
       paper-soccer
     , warp >= 3.3 && < 3.5
 
+executable bot-tune
+  import:           shared
+  hs-source-dirs:   tune
+  main-is:          Main.hs
+  ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      paper-soccer
+
 test-suite paper-soccer-test
   import:           shared
   type:             exitcode-stdio-1.0
@@ -60,6 +69,7 @@ test-suite paper-soccer-test
     RulesSpec
     AgreementSpec
     BotSpec
+    TacticsSpec
     ApiSpec
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
