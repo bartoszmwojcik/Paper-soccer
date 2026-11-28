@@ -1,0 +1,184 @@
+-- | @bot-tune@: the offline measurement tool for the bot (E06). Not shipped
+-- with the server. A thin command line over "PaperSoccer.Ladder".
+--
+-- > bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]
+-- > bot-tune match A B [--size 10x8] [--seeds N]
+-- > bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]
+-- > bot-tune verify FILE
+-- > bot-tune tactics FILE [LEVEL ...]
+--
+-- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@.
+-- Games run on every core (@+RTS -N@ is the default).
+module Main (main) where
+
+import Control.Exception qualified as X
+import Control.Monad (forM_, unless)
+import Data.List (nubBy)
+import Data.Maybe (isJust)
+import GHC.Clock (getMonotonicTime)
+import PaperSoccer.Bitboard qualified as B
+import PaperSoccer.Board
+import PaperSoccer.Bot (Level (..), chooseMove, levels)
+import PaperSoccer.Ladder
+import System.Environment (getArgs)
+import System.Exit (exitFailure)
+import System.IO (hFlush, hPutStrLn, stderr, stdout)
+import Text.Printf (printf)
+import System.FilePath (takeBaseName)
+import Text.Read (readMaybe)
+
+data Opts = Opts
+  { oSize :: Size
+  , oSeeds :: Int
+  , oGames :: [FilePath]
+  , oRest :: [String]
+  }
+
+parseOpts :: [String] -> Either String Opts
+parseOpts = go (Opts Size10x8 10 [] [])
+  where
+    go o [] = Right o {oRest = reverse (oRest o)}
+    go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
+    go o ("--seeds" : v : r) | Just n <- readMaybe v = go o {oSeeds = n} r
+    go o ("--game" : v : r) = go o {oGames = oGames o <> [v]} r
+    go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
+    go o (x : r) = go o {oRest = x : oRest o} r
+
+usage :: String
+usage =
+  unlines
+    [ "usage: bot-tune ladder [--size 10x8] [--seeds N] [LEVEL ...]"
+    , "       bot-tune match A B [--size 10x8] [--seeds N]"
+    , "       bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]"
+    , "       bot-tune verify FILE"
+    , "       bot-tune tactics FILE [LEVEL ...]"
+    , "LEVEL: a level id, ab:D or mcts:N"
+    ]
+
+die' :: String -> IO a
+die' msg = hPutStrLn stderr msg >> exitFailure
+
+levelsOr :: [String] -> IO [Level]
+levelsOr [] = pure levels
+levelsOr ids = mapM (\i -> maybe (die' ("unknown level " <> i)) pure (parseLevel i)) ids
+
+main :: IO ()
+main = do
+  args <- getArgs
+  case args of
+    cmd : rest -> either (\e -> die' (e <> "\n" <> usage)) (run cmd) (parseOpts rest)
+    [] -> die' usage
+
+run :: String -> Opts -> IO ()
+run "ladder" o = do
+  ls <- levelsOr (oRest o)
+  let seeds = [1 .. oSeeds o]
+      pairs = [(i, j) | i <- [0 .. length ls - 1], j <- [0 .. length ls - 1], i /= j]
+  -- one job per ordered pair and seed; the row level is the game's first level
+  results <-
+    parMapIO
+      (\(i, j, sd) -> let w = grWinner (playGameRecord (ls !! i) (ls !! j) (oSize o) sd) in w `seq` (i, j, w))
+      [(i, j, sd) | (i, j) <- pairs, sd <- seeds]
+  let wins i j
+        | i == j = 0
+        | otherwise =
+            length [() | (a, b, Just True) <- results, a == i, b == j]
+              + length [() | (a, b, Just False) <- results, a == j, b == i]
+      m = [[wins i j | j <- idx ls] | i <- idx ls]
+  printf "%s, %d seeds per ordered pair (%d games per pair); games cut off at 300 moves count for nobody\n" (sizeName (oSize o)) (oSeeds o) (2 * oSeeds o)
+  printf "row beat column:\n"
+  putStr (renderMatrix (map levelId ls) m)
+  where
+    idx xs = [0 .. length xs - 1]
+run "match" o = case oRest o of
+  [ia, ib] -> do
+    [a, b] <- levelsOr [ia, ib]
+    rs <- parForIO [1 .. oSeeds o] (timedGame a b (oSize o))
+    let aWins = length [() | (Just True, _, _) <- rs]
+        bWins = length [() | (Just False, _, _) <- rs]
+        cut = length rs - aWins - bWins
+        avg xs = if null xs then 0 else sum xs / fromIntegral (length xs) :: Double
+        ta = concat [t | (_, t, _) <- rs]
+        tb = concat [t | (_, _, t) <- rs]
+    printf "%s: %s won %d, %s won %d, %d cut off, of %d games\n" (sizeName (oSize o)) (levelId a) aWins (levelId b) bWins cut (length rs)
+    printf "time per move: %s avg %.0f ms max %.0f ms; %s avg %.0f ms max %.0f ms\n" (levelId a) (avg ta * 1000) (maximum (0 : ta) * 1000) (levelId b) (avg tb * 1000) (maximum (0 : tb) * 1000)
+  _ -> die' usage
+run "mine" o = do
+  ls <- levelsOr (oRest o)
+  fromFiles <- mapM readGameFile (oGames o)
+  let pairs = [(a, b) | a <- ls, b <- ls, levelId a /= levelId b]
+      jobs = [(levelId a <> "-" <> levelId b <> "-s" <> show sd, a, b, sd) | (a, b) <- pairs, sd <- [1 .. oSeeds o]]
+  fileCases <- parMapIO (\(name, s, ps) -> forceCases (mineGame name s ps)) fromFiles
+  gameCases <- parMapIO (\(name, a, b, sd) -> forceCases (mineGame name (oSize o) (grPasses (playGameRecord a b (oSize o) sd)))) jobs
+  let cases = nubBy (\x y -> B.stateKey (casePosition x) == B.stateKey (casePosition y)) (concat fileCases <> concat gameCases)
+  putStrLn "# Tactical suite: name | size | passes before | safe moves (;) | move count"
+  putStrLn ("# Mined by bot-tune mine. Safe: wins, or no opponent reply scores or leaves the mover losing at once (horizon " <> show trapHorizon <> "); proved under " <> show proofCap <> " positions.")
+  mapM_ (putStrLn . renderCase) cases
+  hPutStrLn stderr (show (length cases) <> " cases")
+run "verify" o = case oRest o of
+  [file] -> do
+    cases <- readCases file
+    results <- parMapIO (\c -> let r = verifyCase c in r `seq` (tcName c, r)) cases
+    bad <- fmap concat . mapM (\(n, r) -> either (\e -> hPutStrLn stderr e >> pure [n]) (const (pure [])) r) $ results
+    printf "%d of %d cases verified\n" (length cases - length bad) (length cases)
+    unless (null bad) exitFailure
+  _ -> die' usage
+run "tactics" o = case oRest o of
+  file : ids -> do
+    cases <- readCases file
+    ls <- levelsOr ids
+    forM_ ls $ \l -> do
+      solved <- parMapIO (\c -> maybe False (isSafeChoice c) (chooseMove l 1 (casePosition c))) cases
+      let k = length (filter id solved)
+      printf "%-10s %3d / %3d safe (%.0f%%)\n" (levelId l) k (length cases) (100 * fromIntegral k / fromIntegral (max 1 (length cases)) :: Double)
+      hFlush stdout
+  _ -> die' usage
+run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
+
+-- | 'parMapIO' forces only to weak head normal form; this forces every
+-- mined case (each one's proof) on the worker thread.
+forceCases :: [TacticCase] -> [TacticCase]
+forceCases cs = sum (map tcMoves cs) `seq` cs
+
+readCases :: FilePath -> IO [TacticCase]
+readCases f = readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseCases
+
+-- | A game file: comment lines starting with @#@, then the size, then the
+-- passes as direction names.
+readGameFile :: FilePath -> IO (String, Size, [Direction])
+readGameFile f = do
+  ls <- filter (\l -> not (null (words l)) && take 1 l /= "#") . lines <$> readFile f
+  case ls of
+    sz : rest | Just s <- parseSize (unwords (words sz)), Just ps <- parsePasses (unwords rest) -> pure (takeName f, s, ps)
+    _ -> die' (f <> ": expected a size line and a pass list")
+  where
+    takeName = takeBaseName
+
+-- | 'playGameRecord' with each bot move timed: the result and the seconds per
+-- move of each level. Seeded the same way.
+timedGame :: Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double])
+timedGame a b s seed = do
+  let aSeat = if even seed then First else Second
+      start = opening seed (4 :: Int) (B.newGame s)
+      play p n ta tb
+        | isJust (B.ending p) || n > 300 = pure (p, ta, tb)
+        | otherwise = do
+            let isA = (B.toMove p == First) == even seed
+                lvl = if isA then a else b
+            t0 <- getMonotonicTime
+            mm <- X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
+            t1 <- getMonotonicTime
+            let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
+            case mm of
+              Nothing -> pure (p, ta', tb')
+              Just m -> play (foldl (flip B.passUnchecked) p m) (n + 1) ta' tb'
+  (final, ta, tb) <- play start (0 :: Int) [] []
+  pure (fmap ((== aSeat) . winner) (B.ending final), ta, tb)
+  where
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
+    opening _ 0 p = p
+    opening sd k p = case B.legalPasses p of
+      [] -> p
+      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)

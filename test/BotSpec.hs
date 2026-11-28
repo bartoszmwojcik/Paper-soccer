@@ -1,6 +1,7 @@
 -- | E03 acceptance criteria (issues #13, #14): the bot answers with legal,
 -- complete moves, takes a win in reach, avoids own goals, and stronger levels
--- beat weaker ones in a seeded series (R11).
+-- beat weaker ones in a seeded series (R11). E06-S02 (issue #32): the seeded
+-- round robin is deterministic.
 module BotSpec (tests, playSeries) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
@@ -11,6 +12,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
 import PaperSoccer.Engine (readable)
+import PaperSoccer.Ladder (GameRecord (..), eloEstimates, parMapIO, parseLevel, playGame, playGameRecord, roundRobin)
 import PaperSoccer.Readable qualified as R
 import RulesSpec (infiniteChoices, randomGame)
 import Test.Tasty
@@ -22,6 +24,7 @@ tests =
     "bot (E03)"
     [ weakestTests
     , levelTests
+    , ladderTests
     ]
 
 weakest :: Level
@@ -177,26 +180,44 @@ playSeriesParallel a b s seeds = do
 
 -- | Plays one game per seed between two levels, alternating who moves first.
 -- Each game opens with four seeded random passes so the games differ. Returns
--- the first level's wins and the number of games.
+-- the first level's wins and the number of games. The games themselves are
+-- 'PaperSoccer.Ladder.playGame', shared with the round robin.
 playSeries :: Level -> Level -> Size -> [Int] -> (Int, Int)
 playSeries a b s seeds = (length (filter id results), length results)
   where
-    results = map one seeds
-    one seed =
-      let aFirst = even seed
-          start = opening seed (4 :: Int) (B.newGame s)
-          final = play seed start (0 :: Int)
-          aSeat = if aFirst then First else Second
-       in fmap winner (B.ending final) == Just aSeat
-      where
-        play sd p n
-          | isJust (B.ending p) || n > 300 = p
-          | otherwise =
-              let lvl = if (B.toMove p == First) == even seed then a else b
-               in case chooseMove lvl (sd * 1000 + n) p of
-                    Nothing -> p
-                    Just m -> play sd (foldl (flip B.passUnchecked) p m) (n + 1)
-    opening _ 0 p = p
-    opening sd k p = case B.legalPasses p of
-      [] -> p
-      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
+    results = map (playGame a b s) seeds
+
+ladderTests :: TestTree
+ladderTests =
+  testGroup
+    "E06-S02 the round robin"
+    [ testCase "a small seeded ladder gives the same matrix twice, and a sane one" $ do
+        let ls = take 2 levels
+            seeds = [1, 2]
+            m1 = roundRobin ls Size8x8 seeds
+        -- the same games counted again, one by one, on several threads
+        (fwd, back) <-
+          (,) <$> parMapIO (\sd -> playGame (ls !! 0) (ls !! 1) Size8x8 sd) seeds
+            <*> parMapIO (\sd -> grWinner (playGameRecord (ls !! 1) (ls !! 0) Size8x8 sd)) seeds
+        m1 !! 0 !! 1 @?= length (filter id fwd) + length (filter (== Just False) back)
+        m1 @?= roundRobin ls Size8x8 seeds
+        length m1 @?= 2
+        map length m1 @?= [2, 2]
+        [m1 !! i !! i | i <- [0, 1]] @?= [0, 0]
+        assertBool "more wins than games in a pair" (m1 !! 0 !! 1 + m1 !! 1 !! 0 <= 2 * length seeds)
+        let elo = eloEstimates m1
+        length elo @?= 2
+        take 1 elo @?= [0]
+    , testCase "Elo follows the win matrix (stronger row, higher Elo; even matrix, equal Elo)" $ do
+        case (eloEstimates [[0, 2], [18, 0]], eloEstimates [[0, 10], [10, 0]]) of
+          ([a, b], [c, d]) -> do
+            assertBool "the level that won 18 of 20 rates higher" (b > a + 200)
+            assertBool "an even pair rates equal" (abs (c - d) < 1)
+          other' -> assertFailure ("unexpected shape " <> show other')
+    , testCase "ad hoc levels parse (ab:D, mcts:N) and unknown ids do not (negative)" $ do
+        fmap levelAlgorithm (parseLevel "mcts:10000") @?= Just (Mcts 10000)
+        fmap levelAlgorithm (parseLevel "ab:3") @?= Just (AlphaBeta 3)
+        fmap levelId (parseLevel "ab4") @?= Just "ab4"
+        fmap levelId (parseLevel "nope") @?= Nothing
+        fmap levelId (parseLevel "mcts:x") @?= Nothing
+    ]
