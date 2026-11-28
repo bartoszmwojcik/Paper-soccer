@@ -236,6 +236,7 @@ solverTests =
     [ testCase "every proof it gives on sampled late positions is right" $ do
         proved <- provedSamples
         assertBool ("only " <> show (length proved) <> " proofs to check") (length proved >= 4)
+        assertBool "a proved loss among them" (not (null [() | (_, _, ProvenLoss _ _) <- proved]))
         mapM_ check proved
     , testCase "it proves positions with a known forced win" $ do
         pool <- samples 29 150
@@ -278,18 +279,21 @@ solverTests =
     -- proofs on the tactical suite's positions (late, dense, from real games)
     provedSamples = do
         cs <- loadSuite
-        pure $
-              take 10
-                [ (tcHistory c, p, r)
-                | c <- cs
-                , let p = casePosition c
-                , let r = solvedProof (solve 100000 p)
-                , r /= Unknown
-                , short r
-                ]
+        let found =
+              [ (tcHistory c, p, r)
+              | c <- cs
+              , let p = casePosition c
+              , let r = solvedProof (solve 100000 p)
+              , r /= Unknown
+              , short r
+              ]
+        -- up to six of each kind, so proved losses are checked too
+        pure (take 6 [x | x@(_, _, ProvenWin _ _) <- found] <> take 6 [x | x@(_, _, ProvenLoss _ _) <- found])
     check (h, p, r) = case r of
       ProvenWin m k -> do
         assertBool ("not a forced win in " <> show k <> " after " <> show h) (provedWin k p)
+        -- the fastest win: none in fewer moves
+        assertBool ("a faster win exists after " <> show h) (k <= 1 || not (provedWin (k - 1) p))
         -- the move itself keeps the win: after it the opponent cannot hold
         let q = foldl (flip B.passUnchecked) p m
         assertBool ("the proving move does not win after " <> show h) (wonFor (B.toMove p) (k - 1) q)
@@ -300,7 +304,7 @@ solverTests =
               Just e -> winner e @?= other (B.toMove p)
               Nothing -> assertBool ("a move escapes the proved loss after " <> show h) (provedWin (max 1 (n `div` 2)) q)
           )
-          (genMoves (moves p))
+          (maybe [] fst (exhaustiveMoves (const False) 10000000 p))
       Unknown -> pure ()
     short (ProvenWin _ k) = k <= 2
     short (ProvenLoss _ n) = n <= 4

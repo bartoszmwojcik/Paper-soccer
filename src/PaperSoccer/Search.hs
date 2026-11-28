@@ -461,7 +461,9 @@ data Solved = Solved {solvedProof :: Proof, solvedNodes :: !Int}
 -- complete move at a time until a depth gives a win or a loss score, or the
 -- node cap runs out. A win or loss score can only come from real endings
 -- and from the leaf threat check (both exact), so a proof is never wrong;
--- running out of nodes gives 'Unknown'. The first win found is the fastest.
+-- running out of nodes, or any move generation hitting the safety cap
+-- (its list may be incomplete), gives 'Unknown'. The first win found is the
+-- fastest.
 solve :: Int -> B.Position -> Solved
 solve cap p
   | isJust (B.ending p) = Solved Unknown 0
@@ -469,6 +471,8 @@ solve cap p
       [] -> Solved Unknown (genExpanded rootGen)
       ms
         | genWins rootGen -> Solved (ProvenWin (fst (headOr ms)) 1) (genExpanded rootGen)
+        -- an incomplete root list proves nothing
+        | genCapped rootGen -> Solved Unknown (genExpanded rootGen)
         | otherwise -> go ms 1 (St IM.empty IM.empty (genExpanded rootGen) 0 cap)
   where
     o = (defaultOptions (\_ _ -> 0) cap) {soReductions = False}
@@ -480,6 +484,9 @@ solve cap p
       | otherwise = case runM (rootSearch o d ms 0 p) st of
           Nothing -> Solved Unknown cap
           Just ((v, m), st')
+            -- a generation past the safety cap was finished greedily, so its
+            -- move list may be incomplete: no proof from such a search
+            | stCapped st' > 0 -> Solved Unknown (stNodes st')
             -- a win at ply k takes (k + 1) `div` 2 of our own moves
             | v > winScore - 10000 -> Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st')
             | v < 10000 - winScore -> Solved (ProvenLoss m (v + winScore)) (stNodes st')

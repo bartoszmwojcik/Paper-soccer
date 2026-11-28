@@ -107,11 +107,11 @@ masterTestNodes :: Int
 masterTestNodes = 5 * strongTestNodes
 
 -- | Is the position dense enough to try the exact endgame proof first? Late
--- in a game (many drawn segments) or with few complete moves at the root.
--- Measured with @bot-tune solve@: proofs start to appear from about 40
--- drawn segments, at any root move count (@docs/engine.md@).
+-- in a game: at least 40 drawn segments. Measured with @bot-tune solve@:
+-- proofs start to appear from about 40 drawn segments, at any root move
+-- count (@docs/engine.md@).
 denseEnough :: B.Position -> Bool
-denseEnough p = B.segmentCount p >= 40 || length (S.genMoves (S.moves p)) <= 30
+denseEnough p = B.segmentCount p >= 40
 
 -- | The share of a level's budget the solver may spend: one fifth.
 solverShare :: Int -> Int
