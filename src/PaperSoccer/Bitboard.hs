@@ -32,6 +32,7 @@ module PaperSoccer.Bitboard
   , goalMaybeReachable
   , hasQuietPass
   , reachableEnds
+  , segmentCount
   , noStuckReply
     -- * Playing
   , pass
@@ -40,7 +41,7 @@ module PaperSoccer.Bitboard
   ) where
 
 import Data.Array.Unboxed (UArray, listArray, (!))
-import Data.Bits (complement, setBit, testBit, xor, (.&.))
+import Data.Bits (complement, popCount, setBit, testBit, xor, (.&.))
 import Data.Word (Word64, Word8)
 import PaperSoccer.Board
 import System.Random.SplitMix (mkSMGen, nextWord64)
@@ -288,6 +289,10 @@ goalMaybeReachable p
             else
               let bounces = [j | j <- next, tGoal t ! j == 0, occupiedAt p j, not (testBB seen j)]
                in go (foldl setBB seen bounces) (bounces ++ rest)
+
+-- | How many segments are drawn.
+segmentCount :: Position -> Int
+segmentCount p = sum [popCount lo + popCount hi | BB lo hi <- [pE p, pSE p, pS p, pSW p]]
 
 -- | The free field points the player to move can end the move on, by the
 -- same flood fill as 'goalMaybeReachable' (bounces on points occupied now,

@@ -43,7 +43,7 @@ tests = withResource setup (const (pure ())) $ \getApp ->
         map (str "id") (arr "sizes" v) @?= ["10x8", "8x8"]
         map (num "rank") (arr "levels" v) @?= [1 .. length (arr "levels" v)]
         str "first" (obj "defaults" v) @?= "human"
-    , testCase "config: the levels ab2, ab4, mcts keep their JSON; strong is a search with a time limit (R11, R11a)" $ do
+    , testCase "config: the levels ab2, ab4, mcts keep their JSON; strong and master are searches with a time limit (R11, R11a, R11b)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
         let levelsJson = arr "levels" v
@@ -52,7 +52,10 @@ tests = withResource setup (const (pure ())) $ \getApp ->
               , object ["id" .= ("ab4" :: Text), "rank" .= (2 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int)]
               , object ["id" .= ("mcts" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("mcts" :: Text), "iterations" .= (3000 :: Int)]
               ]
-        take 1 (drop 3 levelsJson) @?= [object ["id" .= ("strong" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]]
+        drop 3 levelsJson
+          @?= [ object ["id" .= ("strong" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]
+              , object ["id" .= ("master" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (5000 :: Int)]
+              ]
     , testCase "a game against strong starts and the bot answers with a complete move (R11a)" $ do
         a <- getApp
         (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("strong" :: Text), "first" .= ("bot" :: Text)]))
