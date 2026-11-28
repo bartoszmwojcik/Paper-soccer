@@ -111,12 +111,13 @@ run "match" o = case oRest o of
         avg xs = if null xs then 0 else sum xs / fromIntegral (length xs) :: Double
         ta = concat [t | (_, t, _, _) <- rs]
         tb = concat [t | (_, _, t, _) <- rs]
-        censusOf l = [c | (_, _, _, cs) <- rs, (l', c) <- cs, l' == levelId l]
-        census l = (sum (map fst (censusOf l)), sum (map snd (censusOf l)))
+        -- keyed by seat, so a level against itself is counted once per side
+        censusOf isA = [c | (_, _, _, cs) <- rs, (isA', c) <- cs, isA' == isA]
+        census isA = (sum (map fst (censusOf isA)), sum (map snd (censusOf isA)))
     printf "%s: %s won %d, %s won %d, %d cut off, of %d games\n" (sizeName (oSize o)) (levelId a) aWins (levelId b) bWins cut (length rs)
     printf "time per move: %s avg %.0f ms max %.0f ms; %s avg %.0f ms max %.0f ms\n" (levelId a) (avg ta * 1000) (maximum (0 : ta) * 1000) (levelId b) (avg tb * 1000) (maximum (0 : tb) * 1000)
-    forM_ (filter (isRetreat . levelAlgorithm) [a, b]) $ \l ->
-      let (checks, capped) = census l
+    forM_ (filter (isRetreat . levelAlgorithm . fst) [(a, True), (b, False)]) $ \(l, isA) ->
+      let (checks, capped) = census isA
        in printf "guard at %s's roots: %d full checks, %d hit the cap of %d positions\n" (levelId l) checks capped guardCap
   _ -> die' usage
 run "mine" o = do
@@ -225,7 +226,7 @@ rootCensus p =
 -- | 'playGameRecord' with each bot move timed: the result and the seconds per
 -- move of each level, and for a retreat level the guard census at the root
 -- of each of its moves ('rootCensus'). Seeded the same way.
-timedGame :: Bool -> Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double], [(String, (Int, Int))])
+timedGame :: Bool -> Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double], [(Bool, (Int, Int))])
 timedGame clock a b s seed = do
   let aSeat = if even seed then First else Second
       start = opening seed (4 :: Int) (B.newGame s)
@@ -243,7 +244,7 @@ timedGame clock a b s seed = do
             let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
             cs' <-
               if isRetreat (levelAlgorithm lvl)
-                then (\c -> (levelId lvl, c) : cs) <$> X.evaluate (let c@(x, y) = rootCensus p in x `seq` y `seq` c)
+                then (\c -> (isA, c) : cs) <$> X.evaluate (let c@(x, y) = rootCensus p in x `seq` y `seq` c)
                 else pure cs
             case mm of
               Nothing -> pure (p, ta', tb', cs')

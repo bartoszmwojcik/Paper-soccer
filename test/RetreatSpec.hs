@@ -6,7 +6,9 @@
 -- @docs/engine.md@.
 module RetreatSpec (tests) where
 
-import Data.Maybe (isJust, isNothing)
+import Data.List (sortOn)
+import Data.Maybe (isNothing)
+import Data.Ord (Down (..))
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
@@ -52,6 +54,13 @@ oneSafeMove = [SW, SE]
 
 -- | Second to move at (0,2) on 10x8, late and dense: both complete moves
 -- (@[NE]@ and @[SE]@) concede.
+-- | Second to move at (7,4) on 10x8, with 14 complete moves: the 12 the
+-- retreat evaluation likes best all concede, and the only safe one,
+-- @[SE, SW]@, lies outside the 12-move beam. Only a guard applied before
+-- the beam finds it.
+pastTheBeam :: [Direction]
+pastTheBeam = [SE, E, NW, NW, NW, E, SW, W, W, N, NE, E, SE, N, W, S, NE, E, NW, N, SE, E, SW, SE, S, E]
+
 allConcede :: [Direction]
 allConcede =
   [ S, E, NW, SW, W, SW, NW, E, NE, SE, N, N, SW, N, E, E, NW, S, SE, W
@@ -117,6 +126,23 @@ guardTests =
         assertBool "[N] concedes" (maybe False concedes (lookup [N] ms))
         assertBool "[SW, SE] does not concede" (maybe False (not . concedes) (lookup oneSafeMove ms))
         map fst (safeFilter ms) @?= [oneSafeMove]
+    , testCase "runs before the beam: a safe move past the 12 best by retreat survives" $ do
+        let p = bb Size10x8 pastTheBeam
+            me = B.toMove p
+            open = [x | x@(_, q) <- completeMoves p, isNothing (B.ending q)]
+            byRetreat = sortOn (Down . retreat me . snd) open
+        (me, length open) @?= (Second, 14)
+        assertBool "the 12 best by retreat all concede" (all (concedes . snd) (take 12 byRetreat))
+        map fst (take 12 (safeFilter byRetreat)) @?= [[SE, SW]]
+    , testCase "the alpha-beta leaf: a side that can score at once wins one ply later" $ do
+        -- after Second's [N] in 'oneSafe', First is to move and can score
+        let q = bb Size10x8 (oneSafe <> [N])
+        (B.toMove q, concedes q) @?= (First, True)
+        retreatLeaf First 3 q @?= 1000000 - 4
+        retreatLeaf Second 3 q @?= 4 - 1000000
+        -- a quiet leaf keeps the static score
+        let quiet = B.newGame Size10x8
+        retreatLeaf First 3 quiet @?= retreat First quiet
     , testCase "keeps every move when every move concedes (negative)" $ do
         let p = bb Size10x8 allConcede
             ms = completeMoves p
@@ -164,14 +190,17 @@ levelTests =
               _ -> False
         filter (retreatAlgo . levelAlgorithm) levels @?= []
         levelById "ab-retreat:4" @?= Nothing
-    , testCase "ab-retreat:4 and mcts-retreat:500 never pick a conceding move when a safe one exists" $
+    , testCase "never pick a conceding move when a safe one exists (depth 1 sees only the guard)" $
         mapM_
-          ( \i -> do
-              let p = bb Size10x8 oneSafe
+          ( \(i, h, safe) -> do
+              let p = bb Size10x8 h
               lvl <- maybe (assertFailure i >> error i) pure (parseLevel i)
-              mapM_ (\seed -> chooseMove lvl seed p @?= Just oneSafeMove) [1, 2, 3]
+              mapM_ (\seed -> chooseMove lvl seed p @?= Just safe) [1, 2, 3]
           )
-          ["ab-retreat:4", "mcts-retreat:500"]
+          [ (i, h, safe)
+          | i <- ["ab-retreat:1", "ab-retreat:4", "mcts-retreat:500"]
+          , (h, safe) <- [(oneSafe, oneSafeMove), (pastTheBeam, [SE, SW])]
+          ]
     , testCase "still answer when every move concedes (negative)" $
         mapM_
           ( \i -> do
@@ -180,18 +209,15 @@ levelTests =
               assertBool (i <> " answered " <> show m) (m `elem` [Just [NE], Just [SE]])
           )
           ["ab-retreat:4", "mcts-retreat:500"]
-    , testCase "are deterministic: the same position and seed give the same move" $
+    , testCase "are deterministic: pinned moves at seed 5" $
         mapM_
-          ( \i -> do
+          ( \(i, h, expected) -> do
               lvl <- maybe (assertFailure i >> error i) pure (parseLevel i)
-              mapM_
-                ( \h -> do
-                    let p = bb Size10x8 h
-                        m = chooseMove lvl 5 p
-                    assertBool (i <> ": no move") (isJust m)
-                    chooseMove lvl 5 p @?= m
-                )
-                [[], [N, E, S, SW], take 30 allConcede]
+              chooseMove lvl 5 (bb Size10x8 h) @?= Just expected
           )
-          ["ab-retreat:4", "mcts-retreat:500"]
+          [ ("ab-retreat:4", [], [S])
+          , ("ab-retreat:4", [N, E, S, SW], [S])
+          , ("mcts-retreat:500", [], [NW])
+          , ("mcts-retreat:500", [N, E, S, SW], [NW])
+          ]
     ]

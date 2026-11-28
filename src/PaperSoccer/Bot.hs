@@ -31,6 +31,7 @@ module PaperSoccer.Bot
   , guardCheck
   , guardCap
   , safeFilter
+  , retreatLeaf
   ) where
 
 import Control.Exception qualified as X
@@ -302,10 +303,7 @@ searchMoves c pl p =
 alphaBeta :: Classic -> Player -> Int -> Int -> Int -> Int -> B.Position -> Int
 alphaBeta c root depth ply alpha beta p
   | Just e <- B.ending p = if winner e == root then winScore - ply else ply - winScore
-  | depth == 0 =
-      if cGuard c && concedes p
-        then if B.toMove p == root then winScore - (ply + 1) else ply + 1 - winScore
-        else cEval c root p
+  | depth == 0 = leafScore c root ply p
   | B.toMove p == root = maxLoop alpha (map snd (searchMoves c root p)) (negate winScore - 1)
   | otherwise = minLoop beta (map snd (searchMoves c (B.toMove p) p)) (winScore + 1)
   where
@@ -322,6 +320,19 @@ alphaBeta c root depth ply alpha beta p
           best' = min best v
           b' = min b v
        in if alpha >= b' then best' else minLoop b' qs best'
+
+-- | An alpha-beta leaf, from the root player's view: the static score, or
+-- with the guard on, a win one ply later for the side to move when it can
+-- score at once (Q5).
+leafScore :: Classic -> Player -> Int -> B.Position -> Int
+leafScore c root ply p
+  | cGuard c && concedes p = if B.toMove p == root then winScore - (ply + 1) else ply + 1 - winScore
+  | otherwise = cEval c root p
+
+-- | The leaf of @ab-retreat@, exported for the tests: 'leafScore' with the
+-- retreat evaluation and the guard.
+retreatLeaf :: Player -> Int -> B.Position -> Int
+retreatLeaf = leafScore retreatClassic
 
 chooseAlphaBeta :: Classic -> Int -> SMGen -> B.Position -> Maybe Move
 chooseAlphaBeta c depth g p = case searchMoves c me p of
