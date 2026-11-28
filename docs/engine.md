@@ -12,7 +12,7 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Engine` | one record type over both engines, used by the tests |
 | `PaperSoccer.Search` | the budget-bounded search behind `strong` (E07): full move generator, negamax PVS, iterative deepening, transposition table |
 | `PaperSoccer.Eval` | the trap-aware evaluation of the search levels and its weights (E08) |
-| `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11) |
+| `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11); the offline retreat experiment (E10, E11) |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
 
@@ -114,7 +114,7 @@ cabal run bot-tune -- verify test/fixtures/tactics.txt
 cabal run bot-tune -- tactics test/fixtures/tactics.txt
 ```
 
-A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations). Games run on every core.
+A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations), and the offline retreat experiment `ab-retreat:D` and `mcts-retreat:N` (below). Games run on every core.
 
 ### Measured: `mcts` at 10 000 iterations (phase 0, step 4)
 
@@ -128,3 +128,28 @@ A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D
 10 000 iterations clears the strength bar (at least 26 of 40) but not the time bar (under 1 s per move). The decision is taken in phase 1, step 7, once `strong` exists to compare against.
 
 **Decision (phase 1, step 7): `mcts` stays at 3000 iterations.** 10 000 iterations is stronger, but it averages 1.6 s per move and peaks at 14 s on 10×8, so it fails the "under 1 s per move" condition. `strong` now fills the step above `mcts`, at a bounded wait. The level JSON and `ApiSpec` are unchanged.
+
+## Retreat evaluation (experiment, E10–E12)
+
+Spec: `.ai/specs/2026-11-28-retreat-evaluation-experiment.md`. Two **offline-only** levels, accepted by `bot-tune` and the tests (`Ladder.parseLevel`) but not in `Bot.levels`, so not on the wire: `ab-retreat:D` (alpha-beta at depth D) and `mcts-retreat:N` (MCTS with N iterations). Apart from the evaluation and the guard below, they are the code of `ab4`/`mcts`. A `Classic` record (evaluation, guard on or off) is threaded through the shared code. `ab2`, `ab4` and `mcts` use `Classic evaluate False` and play exactly as before; the pinned-moves test in `test/BotSpec.hs` checks this.
+
+- **Formula.** `Bot.retreat pl p = −100 · progress`: the progress term of `evaluate` with its sign flipped and no pull to the middle. On 10×8 it runs from −1000 at the goal attacked to +1000 at the own goal line. Every point of a row scores the same, and wins and losses are ±1 000 000. It is zero-sum.
+- **The guard.** A move *concedes* when, after it, the opponent has a complete move that ends in our goal. The cheap flood fill (`Bitboard.goalMaybeReachable`) runs first. When it does not rule a goal out, `Search.scoresWithin 20000` generates moves until the first scoring chain. A check that hits the 20 000-position cap counts as "does not concede". The filter keeps the moves that do not concede and whose game is still on. When none survives, it keeps every move. Only conceding a goal is guarded; getting stuck is not (spec Q3).
+  - Alpha-beta applies the guard at every node, for both sides, lazily before the 12-move beam. The leaf gets a one-ply threat check: when the side to move there can score, the leaf scores ±(1 000 000 − (ply + 1)) for that side.
+  - MCTS applies the guard at every expansion, before the 10-move width. `retreat` orders the expansion, drives the playouts' 70% greedy pass and gives the playout cut-off score (`retreat First`). The playouts themselves are not guarded (spec Q6).
+- **Measured** (2026-11-28, 10×8, 4-core machine, `bot-tune match … --seeds 20`, colours alternating, four random opening passes; no game was cut off):
+
+  | match | retreat level won | time per move (retreat level), avg / max | opponent, avg / max |
+  |---|---|---|---|
+  | `ab-retreat:4` vs `ab4` | **15 of 20** | 186 / 2720 ms | 103 / 1363 ms |
+  | `ab-retreat:4` vs `ab2` | 14 of 20 | 175 / 2026 ms | 3 / 87 ms |
+  | `mcts-retreat:5000` vs `mcts:5000` | 8 of 20 | 731 / 3963 ms | 512 / 2003 ms |
+  | `mcts-retreat:5000` vs `mcts` (3000) | 8 of 20 | 890 / 5332 ms | 372 / 2908 ms |
+  | `ab-retreat:4` vs `mcts` (3000) | 14 of 20 | 175 / 5257 ms | 360 / 2263 ms |
+  | `ab-retreat:4` vs `strong` (200 000 nodes) | 8 of 20 | 257 / 8822 ms | 839 / 3316 ms |
+
+  - **Guard checks at the cap: none.** `match` counts the guard over every root move of each retreat move (a sample of the checks the search makes in its tree). Across the four spec matches, 36 526 checks needed the full generation, and none hit the 20 000 cap.
+  - **Tactical suite** (`bot-tune tactics test/fixtures/tactics.txt …`, 44 cases): `ab-retreat:4` 42, `mcts-retreat:5000` 40, `ab4` 2, `mcts:5000` 2.
+  - **Ablation** (not committed; run with temporary level ids to read the result, 20 games each against `ab4`). The progress evaluation with the guard won 12 of 20, solving 40 of 44 tactical cases. The retreat evaluation without the guard won 5 of 20, solving 14. Retreat with the guard beat progress with the guard 14 of 20. So the guard carries most of the tactical gain. The sign flip alone is weaker, but together with the guard it is stronger than the guard alone.
+  - **Leaf parity.** At depth 4 every alpha-beta leaf has the bot to move, so `retreat` rewards *starting* our next move near our own goal, not handing the ball to the opponent there. The result should be read in that light. At odd depth the leaves would score the opponent's starting point instead.
+- **Result.** `ab-retreat:4` beats its progress twin `ab4` (15 of 20), and also `mcts`. It sits between `mcts` and `strong` and is faster per move than `mcts`. `mcts-retreat:5000` loses to its twin `mcts:5000` (8 of 20): with unguarded playouts that hand the ball back near our goal, the retreat order does not help MCTS. Following the spec, a follow-up issue covers promoting `ab-retreat` (spec Q1 reopened). No level is promoted here, and `Bot.levels`, the wire format and the gate are unchanged. The experiment's tests (`test/RetreatSpec.hs`) check the evaluation, the guard and determinism, not strength (spec Q7).
