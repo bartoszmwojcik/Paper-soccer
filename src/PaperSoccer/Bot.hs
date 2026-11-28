@@ -19,6 +19,7 @@ module PaperSoccer.Bot
   , levelById
   , defaultLevel
   , SearchConfig (..)
+  , SearchEval (..)
   , completeMoves
   , chooseMove
   , chooseMoveTimed
@@ -29,6 +30,7 @@ module PaperSoccer.Bot
 import Control.Exception qualified as X
 import Data.IORef (newIORef, readIORef, writeIORef)
 import GHC.Clock (getMonotonicTime)
+import PaperSoccer.Eval qualified as E
 import PaperSoccer.Search qualified as S
 import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
@@ -63,7 +65,16 @@ data SearchConfig = SearchConfig
   -- ^ node budget for the pure 'chooseMove' (tests, the ladder)
   , scSolver :: Bool
   -- ^ try the exact endgame proof first (E09)
+  , scEval :: SearchEval
   }
+  deriving (Eq, Show)
+
+-- | Which static score the search uses at its leaves.
+data SearchEval
+  = -- | 'evaluate', the score of the older levels
+    OldEval
+  | -- | the trap-aware evaluation of "PaperSoccer.Eval" (E08)
+    TrapAware E.Weights
   deriving (Eq, Show)
 
 data Level = Level
@@ -82,7 +93,7 @@ levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "mcts" 3 (Mcts 3000)
-  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False}))
+  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
   ]
 
 -- | The node budget that stands in for @strong@'s second in tests and in
@@ -339,13 +350,18 @@ chooseMove lvl seed p
   | otherwise = case levelAlgorithm lvl of
       AlphaBeta d -> chooseAlphaBeta (max 1 d) g p
       Mcts n -> chooseMcts (max 1 n) g p
-      Search c -> fmap S.itMove (S.bestAtBudget (searchOptions (scNodes c)) p)
+      Search c -> fmap S.itMove (S.bestAtBudget (searchOptions c (scNodes c)) p)
   where
     g = mkSMGen (fromIntegral seed)
 
 -- | The search options a level uses at a node budget.
-searchOptions :: Int -> S.SearchOptions
-searchOptions = S.defaultOptions evaluate
+searchOptions :: SearchConfig -> Int -> S.SearchOptions
+searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate}
+  where
+    -- moves are ordered by the cheap old score; the leaves get the chosen one
+    atLeaves = case scEval c of
+      OldEval -> evaluate
+      TrapAware w -> E.evaluateWith w
 
 -- | Under a time limit, the node budget is only a ceiling.
 timedNodeCeiling :: Int
@@ -360,7 +376,7 @@ chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
 chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
   Search c | B.ending p == Nothing -> do
     t0 <- getMonotonicTime
-    case S.iterations (searchOptions timedNodeCeiling) p of
+    case S.iterations (searchOptions c timedNodeCeiling) p of
       [] -> pure Nothing
       first : rest -> do
         _ <- X.evaluate first

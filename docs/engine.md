@@ -11,6 +11,7 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Bitboard` | the fast engine (D10): 128-bit boards, four segment planes plus touched points |
 | `PaperSoccer.Engine` | one record type over both engines, used by the tests |
 | `PaperSoccer.Search` | the budget-bounded search behind `strong` (E07): full move generator, negamax PVS, iterative deepening, transposition table |
+| `PaperSoccer.Eval` | the trap-aware evaluation of the search levels and its weights (E08) |
 | `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11) |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
@@ -36,7 +37,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   | `ab2` | alpha-beta, depth 2 | the R11 weakest level |
   | `ab4` | alpha-beta, depth 4 | |
   | `mcts` | Monte Carlo tree search, 3000 iterations | UCT with heuristic playouts |
-  | `strong` | the search (below), up to 1 s per move | today's evaluation; 200 000 nodes in tests |
+  | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
 
 - **Bounds.** `ab2`, `ab4` and `mcts` have no time limit; each is bounded by counts instead:
   - move generation expands at most 1500 intermediate positions per turn, after merging pass orders that reach the same position;
@@ -51,7 +52,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 - **Tactical suite** (`test/fixtures/tactics.txt`, 44 cases): `ab2`, `ab4` and `mcts` play the safe move in 2 cases each; `strong` at 200 000 nodes plays it in all 44 (R11c asks for 90%). At 60 000 nodes it managed 41.
 - **Time per move**, on the developer machine on 10×8: well under a second for every level. MCTS takes about 0.1–0.4 s per move, and a full MCTS-vs-`ab4` game takes 3–10 s. This answers A02 only roughly; time each level against the Q03 limit once it is set.
   - `strong` under the clock (`bot-tune match strong mcts --seeds 8 --timed`, four games at a time on a 4-core machine): 921 ms per move on average, 1142 ms at most, within 1 s plus 20% (A02, R11a). It won 7 of the 8 games against `mcts`. At its 200 000-node test budget it averages 0.86 s per move under the same load.
-  - The test gate now takes about 3.5 minutes on that machine, up from about one; the `mcts`-vs-`strong` series dominates.
+  - The test gate now takes about 5 minutes on that machine, up from about one. The `mcts`-vs-`strong` series and the two 40-game evaluation series dominate.
 
 ## The search (`strong`, E07)
 
@@ -64,6 +65,25 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 - **Budget.** Each iteration of the deepening is a pure value in a lazy list. The first iteration always completes. Later ones stop when the node budget runs out (nodes are expanded positions), and only completed iterations count. Tests and the ladder use the budget: `strong` gets 200 000 nodes, and the same position always gives the same move. The server uses `chooseMoveTimed`, which keeps the last iteration finished within the level's time and logs a move that took more than twice the limit.
 - **Server.** The bot no longer thinks inside the lock on all games. Each game has its own lock. `Api` splits the human's pass from the bot's move (`humanPassOnly`, `botRequest`, `applyBotMove`), and `Server` thinks under the game's own lock. While the bot thinks in one game, other games answer at once (R11d). A second request on the same game waits for the first.
 - **Client.** When a pass request is still out after 350 ms, the page shows the bot-thinking indicator. A bounce is answered at once; the browser does not judge whether the pass bounced.
+
+## The evaluation (E08)
+
+`PaperSoccer.Eval` scores a position for the side to move as a linear sum of ten features:
+- progress and a pull to the middle (the old score);
+- ball mobility (free directions at the ball);
+- reply quality: the best and the average progress over the free points the move can end on;
+- stuck risk: fewer than three such points, and whether all of them lie in the own half;
+- goal-area density: touched points within two rows of each goal line;
+- tempo.
+
+The end points come from a flood fill over the points a chain can bounce on (`Bitboard.reachableEnds`). It over-approximates the real end points, but costs one visit per point. Moves are still ordered by the cheap old score; only the leaves use the new one. Ordering by the new score made the search about four times slower per node.
+
+- **Weights.** `handWeights` are the hand-picked starting values. `fittedWeights` come from `cabal run bot-tune -- fit --seeds 240`: 11 956 positions from self-play of `search-hand:20000` on 10×8, labelled with the game's result for the side to move, and fitted Texel-style (coordinate descent on the squared error of a logistic of the score). The error fell from 0.2456 to 0.2415, at a logistic scale of 6000. The fitted weights put the progress term almost to zero and let the best reachable end point carry it. They make tempo strongly negative: in a quiet position the side to move often has the harder task. The weights are trusted only because they win in play and keep the tactical suite at 44 of 44:
+  - fitted against the old evaluation at 20 000 nodes, in the 40-game gate series: 24 of 40;
+  - fitted against hand-picked at 20 000 nodes, 40 games: 25 of 40;
+  - `strong` (fitted, 200 000 nodes) against the same search with the old evaluation, 20 games: 14 of 20, at 0.80 s per move on average against 0.77 s;
+  - `strong` against `mcts` in the gate series: 15 of 20.
+- **Root trap filter (R11c).** Before deepening, the search drops every root move after which the opponent has a reply that scores, or a reply after which every move of ours loses at once. If no move survives, it keeps them all. Cheap proofs come first, as for the leaves. The filter gives up past 300 000 nodes. Without it the leaf check sees the second kind of trap only at depth 2, and with the new evaluation depth 2 did not always fit the test budget (42 of 44). Note: the tactical suite uses the same definition of "safe", so with the filter it mainly guards the filter. Deeper traps would need deeper cases.
 
 ## Measuring strength (E06)
 

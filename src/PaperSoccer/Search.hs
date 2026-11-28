@@ -58,13 +58,17 @@ safetyCap = 200000
 -- are merged by the Zobrist hash. It stops as soon as a chain reaches the
 -- opponent's goal: that move wins, and nothing else matters.
 moves :: B.Position -> Gen
-moves root
+moves root = movesUntil (\q -> fmap winner (B.ending q) == Just (B.toMove root)) root
+
+-- | 'moves' that stops at the first finished move satisfying the predicate
+-- (then 'genWins' is set and the list is that move alone).
+movesUntil :: (B.Position -> Bool) -> B.Position -> Gen
+movesUntil wins root
   | isJust (B.ending root) = Gen [] 0 False False
   | otherwise = go 0 IS.empty [([], root)] []
   where
     me = B.toMove root
     finished q = isJust (B.ending q) || B.toMove q /= me
-    wins q = fmap winner (B.ending q) == Just me
     key = fromIntegral . B.hash
     go !n _ [] acc = Gen (dedupe acc) n False False
     go !n seen stack@((path, p) : rest) acc
@@ -111,10 +115,13 @@ data SearchOptions = SearchOptions
   , soTable :: !Bool
   -- ^ the transposition table
   , soEval :: Evaluator
+  -- ^ the score at the leaves
+  , soOrder :: Evaluator
+  -- ^ a cheap score for move ordering
   }
 
 defaultOptions :: Evaluator -> Int -> SearchOptions
-defaultOptions ev n = SearchOptions {soNodes = n, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev}
+defaultOptions ev n = SearchOptions {soNodes = n, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev, soOrder = ev}
 
 -- | One finished iteration of the deepening.
 data Iteration = Iteration
@@ -302,7 +309,7 @@ orderMoves o pl ttBest killers ms = map snd (sortOn fst (map rank ms))
             | otherwise = 2
           static = case B.ending q of
             Just e -> negate (endValue pl 0 e)
-            Nothing -> negate (soEval o pl q)
+            Nothing -> negate (soOrder o pl q)
        in ((cls, static), x)
 
 -- | The root: every move searched, the best move and its value.
@@ -336,7 +343,10 @@ iterations o p
       [] -> []
       ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
       [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
-      ms -> deepen ms 1 0 (St IM.empty IM.empty (genExpanded rootGen) 0 maxBound)
+      ms ->
+        let (safe, cost) = safeRootMoves (B.toMove p) ms
+            searched = if null safe then ms else safe
+         in deepen searched 1 0 (St IM.empty IM.empty (genExpanded rootGen + cost) 0 maxBound)
   where
     rootGen = moves p
     headOr (x : _) = x
@@ -352,6 +362,45 @@ iterations o p
                   [] -> 0
                 next = if isMate v then [] else deepen ms (d + 1) best st' {stLimit = soNodes o, stKillers = IM.empty}
              in length m `seq` (it : next)
+
+-- | The root trap filter (R11c): the root moves after which the opponent has
+-- no reply that scores and no reply after which every move of ours loses at
+-- once (stuck or an own goal), with the nodes the check cost. A move that
+-- wins at once is safe. The search keeps to these moves when there are any;
+-- the leaf threat check alone sees the second kind of trap only at depth 2.
+safeRootMoves :: Player -> [(Move, B.Position)] -> ([(Move, B.Position)], Int)
+safeRootMoves me ms = go ms [] 0
+  where
+    holds r = fmap winner (B.ending r) /= Just (other me)
+    go [] acc n = (reverse acc, n)
+    go (x@(_, q) : rest) acc n
+      -- past the cap the check gives up and the search sees every move
+      | n > filterCap = ([], n)
+      | otherwise = case B.ending q of
+          Just e
+            | winner e == me -> go rest (x : acc) n
+            | otherwise -> go rest acc n
+          Nothing
+            -- cheap first: no reachable goal and no reply that can leave us stuck
+            | not (B.goalMaybeReachable q) && B.noStuckReply q -> go rest (x : acc) (n + 1)
+            | otherwise ->
+                let g = moves q
+                    replies = genMoves g
+                    -- our moves from r, stopping at the first that does not lose
+                    trapCheck (_, r) = case B.ending r of
+                      Just _ -> (False, 0)
+                      Nothing
+                        | B.hasQuietPass r -> (False, 0)
+                        | otherwise -> let h = movesUntil holds r in (not (genWins h), 1 + genExpanded h)
+                    checks = map trapCheck replies
+                    trapped = genWins g || any fst checks
+                    cost = n + 1 + genExpanded g + sum (map snd (if genWins g then [] else takeUntil fst checks))
+                 in go rest (if trapped then acc else x : acc) cost
+    takeUntil f xs = let (a, b) = break f xs in a ++ take 1 b
+
+-- | The most nodes the root trap filter may spend before it gives up.
+filterCap :: Int
+filterCap = 300000
 
 -- | The move of the last iteration finished within the node budget.
 bestAtBudget :: SearchOptions -> B.Position -> Maybe Iteration

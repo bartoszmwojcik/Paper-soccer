@@ -35,6 +35,10 @@ module PaperSoccer.Ladder
   , eloEstimates
   , renderMatrix
   , parseLevel
+    -- * Tuning the evaluation
+  , selfPlayPositions
+  , texelError
+  , fitWeights
     -- * Running on several cores
   , parMapIO
   , parForIO
@@ -45,11 +49,12 @@ import Control.Exception qualified as X
 import Data.Char (isSpace)
 import Data.List (intercalate, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), chooseMove, evaluate, levelById)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, evaluate, levelById)
+import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
@@ -357,13 +362,66 @@ renderMatrix names m =
 
 -- | A level by id (@ab2@, @strong@, …) or ad hoc: @ab:D@ for alpha-beta at
 -- depth D, @mcts:N@ for MCTS with N iterations, @search:N@ for the search
--- at a budget of N nodes.
+-- at a budget of N nodes with the fitted weights (@search-hand:N@ with the
+-- hand-picked ones, @search-old:N@ with the old evaluation).
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
-  ("search", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False})))
+  ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
+  ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
+  ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
   _ -> levelById str
+  where
+    search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))
+
+-- Tuning the evaluation ---------------------------------------------------------------
+
+-- | Training data from one self-play game: for each position where a move
+-- starts, its features (from the side to move) and the result for the side
+-- to move (1 a win, 0 a loss). A game cut off gives nothing.
+selfPlayPositions :: Level -> Size -> Int -> [([Int], Double)]
+selfPlayPositions lvl s seed = case grWinner g of
+  Nothing -> []
+  Just firstLevelWon ->
+    let aSeat = if even seed then First else Second
+        winnerSeat = if firstLevelWon then aSeat else other aSeat
+     in [ (featureList (features p), if B.toMove p == winnerSeat then 1 else 0)
+        | (_, p, _) <- moveStarts (B.newGame s) [] (grPasses g)
+        , isNothing (B.ending p)
+        ]
+  where
+    g = playGameRecord lvl lvl s seed
+
+-- | The mean squared error of a logistic prediction of the result from the
+-- score, @1 / (1 + 10^(-score / k))@, over the data.
+texelError :: Double -> Weights -> [([Int], Double)] -> Double
+texelError k w xs = sum [(r - predict f) ^ (2 :: Int) | (f, r) <- xs] / fromIntegral (max 1 (length xs))
+  where
+    ws = map fromIntegral (weightList w)
+    predict f = 1 / (1 + 10 ** (negate (sum (zipWith (*) ws (map fromIntegral f))) / k))
+
+-- | Texel-style fitting: coordinate descent on the weights, one weight at a
+-- time up or down by a step that halves when no move improves, until the
+-- step is below 1. Returns the weights and their error. The tempo weight
+-- (the last) is a constant offset and is fitted like the others.
+fitWeights :: Double -> Weights -> [([Int], Double)] -> (Weights, Double)
+fitWeights k w0 xs = go (16 :: Int) w0 (err w0)
+  where
+    err w = texelError k w xs
+    go stepSize w e
+      | stepSize < 1 = (w, e)
+      | otherwise =
+          let (w', e', improved) = foldl tryOne (w, e, False) [0 .. length (weightList w) - 1]
+           in if improved then go stepSize w' e' else go (stepSize `div` 2) w' e'
+      where
+        tryOne (cur, ce, imp) i =
+          let candidates = [bump i d cur | d <- [stepSize, negate stepSize]]
+              scored = [(c, err c) | Just c <- candidates]
+           in case [(c, ec) | (c, ec) <- scored, ec < ce] of
+                ((c, ec) : _) -> (c, ec, True)
+                [] -> (cur, ce, imp)
+    bump i d w = fromWeightList [if j == i then v + d else v | (j, v) <- zip [0 ..] (weightList w)]
 
 -- Running on several cores ------------------------------------------------------------
 

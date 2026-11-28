@@ -26,6 +26,7 @@ library
     PaperSoccer.Readable
     PaperSoccer.Bitboard
     PaperSoccer.Engine
+    PaperSoccer.Eval
     PaperSoccer.Search
     PaperSoccer.Bot
     PaperSoccer.Ladder
@@ -71,6 +72,7 @@ test-suite paper-soccer-test
     RulesSpec
     AgreementSpec
     SearchSpec
+    EvalSpec
     BotSpec
     TacticsSpec
     ApiSpec

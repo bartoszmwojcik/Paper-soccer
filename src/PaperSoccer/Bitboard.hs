@@ -31,6 +31,8 @@ module PaperSoccer.Bitboard
   , hashFromScratch
   , goalMaybeReachable
   , hasQuietPass
+  , reachableEnds
+  , noStuckReply
     -- * Playing
   , pass
   , passAs
@@ -286,6 +288,44 @@ goalMaybeReachable p
             else
               let bounces = [j | j <- next, tGoal t ! j == 0, occupiedAt p j, not (testBB seen j)]
                in go (foldl setBB seen bounces) (bounces ++ rest)
+
+-- | The free field points the player to move can end the move on, by the
+-- same flood fill as 'goalMaybeReachable' (bounces on points occupied now,
+-- along segments not yet drawn). An over-approximation of the real end
+-- points, but cheap: one visit per point.
+reachableEnds :: Position -> [Point]
+reachableEnds p
+  | pEnding p /= Nothing = []
+  | otherwise = go (setBB emptyBB (pBall p)) emptyBB [pBall p] []
+  where
+    t = pTables p
+    go _ _ [] acc = map (pointAt t) acc
+    go seen ends (i : rest) acc =
+      let geomAt = tGeom t ! i
+          free = geomAt .&. complement (usedMaskAt p i geomAt)
+          next = [i + offset (tCols t) d | d <- [0 .. 7], testBit free d]
+          onField' j = tGoal t ! j == 0
+          newEnds = [j | j <- next, onField' j, not (occupiedAt p j), not (testBB ends j)]
+          bounces = [j | j <- next, onField' j, occupiedAt p j, not (testBB seen j)]
+       in go (foldl setBB seen bounces) (foldl setBB ends newEnds) (bounces ++ rest) (newEnds ++ acc)
+
+-- | A cheap proof that no move of the player to move can leave the
+-- opponent without a quiet pass: every free point the move could end on
+-- (by the flood fill of 'reachableEnds') has at least two free field
+-- neighbours the geometry allows. A chain touches no free point but its
+-- last, so those neighbours stay free and at most one of their segments
+-- (the arrival) is used.
+noStuckReply :: Position -> Bool
+noStuckReply p = all roomy (indexEnds p)
+  where
+    t = pTables p
+    roomy i =
+      let geomAt = tGeom t ! i
+          free j = tGoal t ! j == 0 && not (occupiedAt p j) && tGeom t ! j /= 0
+       in length [() | d <- [0 .. 7], testBit geomAt d, free (i + offset (tCols t) d)] >= 2
+
+indexEnds :: Position -> [Int]
+indexEnds p = map (indexOf (pTables p)) (reachableEnds p)
 
 -- | Does the player to move have a pass that lands on a free point of the
 -- field? That pass ends the move without losing, so the player is not

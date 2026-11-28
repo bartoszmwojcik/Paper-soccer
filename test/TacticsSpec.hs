@@ -48,6 +48,13 @@ tests =
               assertBool (tcName c <> ": an empty move counts as safe") (not (isSafeChoice c []))
           )
           cs
+    , testCaseInfo "the fitted weights solve no fewer cases than the hand-picked ones (E08-S02)" $ do
+        cs <- loadSuite
+        let rate i = sum <$> parMapIO (\c -> maybe 0 (\l -> fst (tacticalScore l [c])) (parseLevel i)) cs
+        fitted <- rate "search:200000"
+        hand <- rate "search-hand:200000"
+        assertBool ("fitted " <> show fitted <> ", hand-picked " <> show hand) (fitted >= hand)
+        pure ("fitted " <> show fitted <> ", hand-picked " <> show hand <> " of " <> show (length cs))
     , testGroup
         "pass rate per level (recorded for ab2, ab4, mcts; asserted for the search levels, R11c)"
         [ testCaseInfo (levelId l <> maybe "" (\r -> " (needs " <> show r <> "%)") (required l)) $ do
