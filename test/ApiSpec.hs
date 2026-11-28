@@ -19,10 +19,14 @@ import Data.Text.Encoding (encodeUtf8)
 import Network.HTTP.Types (Method, methodGet, methodPost)
 import Network.Wai (Application, requestMethod)
 import Network.Wai.Test
-import PaperSoccer.Api (GameRecord (..), defaultNewGame, gameJson, startGame)
+import PaperSoccer.Api (GameRecord (..), defaultNewGame, gameJson, pureThinker, startGame)
+import PaperSoccer.Bot (Level (..), chooseMove)
 import PaperSoccer.Board
 import PaperSoccer.Readable qualified as R
-import PaperSoccer.Server (app, newStore)
+import PaperSoccer.Server (app, newStoreWith)
+import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
+import System.Timeout (timeout)
+import Data.Maybe (isJust, isNothing)
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.FilePath ((</>))
 import Test.Tasty
@@ -39,6 +43,57 @@ tests = withResource setup (const (pure ())) $ \getApp ->
         map (str "id") (arr "sizes" v) @?= ["10x8", "8x8"]
         map (num "rank") (arr "levels" v) @?= [1 .. length (arr "levels" v)]
         str "first" (obj "defaults" v) @?= "human"
+    , testCase "config: the levels ab2, ab4, mcts keep their JSON; strong and master are searches with a time limit (R11, R11a, R11b)" $ do
+        a <- getApp
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        let levelsJson = arr "levels" v
+        take 3 levelsJson
+          @?= [ object ["id" .= ("ab2" :: Text), "rank" .= (1 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (2 :: Int)]
+              , object ["id" .= ("ab4" :: Text), "rank" .= (2 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int)]
+              , object ["id" .= ("mcts" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("mcts" :: Text), "iterations" .= (3000 :: Int)]
+              ]
+        drop 3 levelsJson
+          @?= [ object ["id" .= ("strong" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]
+              , object ["id" .= ("master" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (5000 :: Int)]
+              ]
+    , testCase "a game against strong starts and the bot answers with a complete move (R11a)" $ do
+        a <- getApp
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("strong" :: Text), "first" .= ("bot" :: Text)]))
+        code @?= 201
+        str "level" g @?= "strong"
+        assertBool "the bot moved" (not (null (arr "botMove" g)))
+        str "turn" g @?= "human"
+    , testCase "while the bot thinks in one game, another game answers at once (R11d)" $ do
+        dir <- testWebDir
+        started <- newEmptyMVar
+        release <- newEmptyMVar
+        let think l seed p
+              | levelId l == "ab4" = putMVar started () >> takeMVar release >> pure (chooseMove l seed p)
+              | otherwise = pure (chooseMove l seed p)
+        store <- newStoreWith think
+        let a = app store dir
+            start lvl = do
+              (c, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= (lvl :: Text)]))
+              c @?= 201
+              pure g
+            firstTarget g = case arr "legal" g of
+              (t : _) -> point t
+              [] -> error "no legal target"
+        ga <- start "ab4"
+        gb <- start "ab2"
+        doneA <- newEmptyMVar
+        -- the first pass from the centre lands on a free point, so the bot of game A starts thinking
+        _ <- forkIO (pass a ga (firstTarget ga) >>= putMVar doneA)
+        takeMVar started
+        rb <- timeout 5000000 (pass a gb (firstTarget gb))
+        assertBool "game B waited for game A's bot" (isJust rb)
+        fmap fst rb @?= Just 200
+        stillThinking <- tryReadMVar doneA
+        assertBool "game A answered before its bot finished" (isNothing stillThinking)
+        putMVar release ()
+        (codeA, gA') <- takeMVar doneA
+        codeA @?= 200
+        assertBool "game A's bot moved" (not (null (arr "botMove" gA')))
     , testCase "a new game starts at the centre with the human to move (R01, D01: no login)" $ do
         a <- getApp
         mapM_
@@ -185,8 +240,11 @@ setup = do
   createDirectoryIfMissing True dir
   BL.writeFile (dir </> "index.html") "<!doctype html><title>t</title>"
   BL.writeFile (dir </> ".hidden") "secret"
-  store <- newStore
+  store <- newStoreWith pureThinker
   pure (app store dir)
+
+testWebDir :: IO FilePath
+testWebDir = (</> "paper-soccer-api-test-web") <$> getTemporaryDirectory
 
 -- HTTP helpers -------------------------------------------------------------------
 

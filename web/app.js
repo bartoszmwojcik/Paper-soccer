@@ -33,6 +33,8 @@ let config = null;                 // GET /api/v1/config
 const setup = { size: null, level: null, first: null };
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
+/* How long a pass request may take before the bot-thinking indicator shows. */
+const THINKING_AFTER_MS = 350;
 let busy = false;                  // a request is out or the bot's passes are being drawn
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
@@ -298,11 +300,20 @@ async function humanPass(p) {
   shown.passes = shown.passes.concat([{ from: ball, to: p, seat: humanSeat(game), move: last ? (last.seat === humanSeat(game) && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
   animateFrom = shown.passes.length - 1;
   renderAll();
+  // A bounce is answered at once; a request still out after a moment means the
+  // bot is thinking (up to the level's time limit), so say so while waiting.
+  // The browser does not judge whether the pass bounced (no rules here).
+  const my = epoch;
+  const thinking = setTimeout(() => {
+    if (busy && my === epoch && screen === "game") { shown.turn = "bot"; renderAll(); }
+  }, THINKING_AFTER_MS);
   try {
     const g = await api.pass(game.id, p);
+    clearTimeout(thinking);
     busy = false;
     await present(g, from, true, started);
   } catch (e) {
+    clearTimeout(thinking);
     busy = false;
     warnKey = failure(e);
     shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };

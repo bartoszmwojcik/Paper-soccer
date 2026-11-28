@@ -6,11 +6,13 @@
 module PaperSoccer.Server
   ( Store
   , newStore
+  , newStoreWith
   , app
   , maxGames
   ) where
 
-import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
+import Control.Exception qualified as X
 import Data.Aeson (Value, decode, encode)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
@@ -25,27 +27,38 @@ import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
 import PaperSoccer.Api
+import PaperSoccer.Bot (chooseMoveTimed)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, (</>))
 import System.Random.SplitMix (SMGen, initSMGen, nextInt, nextWord64)
 
+-- | Each game has its own lock, so the bot thinking in one game does not
+-- hold up requests for any other (R11d). The store's lock is held only to
+-- find, add or drop a game.
 data Games = Games
-  { games :: Map Text GameRecord
+  { games :: Map Text (MVar GameRecord)
   , order :: Seq Text
   -- ^ oldest first, to drop games beyond 'maxGames'
   , gen :: SMGen
   }
 
-newtype Store = Store (MVar Games)
+data Store = Store (MVar Games) Thinker
 
 -- | Live games kept in memory; the oldest are dropped beyond this.
 maxGames :: Int
 maxGames = 1000
 
+-- | The server's store: the bot thinks with the clock.
 newStore :: IO Store
-newStore = do
+newStore = newStoreWith chooseMoveTimed
+
+-- | A store whose bot picks moves with the given thinker (tests use
+-- 'pureThinker' for deterministic answers).
+newStoreWith :: Thinker -> IO Store
+newStoreWith think = do
   g <- initSMGen
-  Store <$> newMVar (Games Map.empty Seq.empty g)
+  var <- newMVar (Games Map.empty Seq.empty g)
+  pure (Store var think)
 
 -- | The application, serving the frontend from the given directory.
 app :: Store -> FilePath -> Application
@@ -80,19 +93,23 @@ api store m path req = case path of
         (g, botMove) <- create store ng
         pure (201, gameJson g botMove)
   ["games", gid] | m == methodGet -> do
-    found <- withGame store gid (\g -> Right (g, (g, [])))
+    found <- withGame store gid (\g -> pure (Right (g, (g, []))))
     pure (either fromError (\(g, b) -> (200, gameJson g b)) found)
   ["games", gid, "passes"] | m == methodPost -> do
     body <- readJson req
     case body >>= parsePoint of
       Left e -> do
-        exists <- withGame store gid (\g -> Right (g, ()))
+        exists <- withGame store gid (\g -> pure (Right (g, ())))
         pure (either fromError (const (fromError e)) exists)
       Right to -> do
-        r <- withGame store gid (\g -> fmap (\(g', b) -> (g', (g', b))) (humanPass to g))
+        r <- withGame store gid $ \g -> case humanPassOnly to g of
+          Left e -> pure (Left e)
+          Right g1 -> do
+            (g2, b) <- botTurnWith (thinker store) g1
+            pure (Right (g2, (g2, b)))
         pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
   ["games", gid, "resign"] | m == methodPost -> do
-    r <- withGame store gid (fmap (\g' -> (g', g')) . resign)
+    r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
     pure (either fromError (\g -> (200, gameJson g [])) r)
   _ -> pure (notFound "unknown API path")
 
@@ -105,28 +122,47 @@ readJson req = do
       then Right Nothing
       else maybe (Left (BadRequest "the body is not valid JSON")) (Right . Just) (decode raw)
 
+thinker :: Store -> Thinker
+thinker (Store _ t) = t
+
+-- | Adds a game; when the bot moves first, it thinks under the new game's
+-- own lock, after the store's lock is released. If its thinking fails, the
+-- game is dropped again, so no game is left waiting for a bot that never
+-- moves.
 create :: Store -> NewGame -> IO (GameRecord, [PassRecord])
-create (Store var) ng = modifyMVar var $ \st -> do
-  let (w, g1) = nextWord64 (gen st)
-      (seed, g2) = nextInt g1
-      gid = T.pack (pad (showHex w ""))
-      (record, botMove) = startGame gid seed ng
-      (dropped, kept) = Seq.splitAt (max 0 (Seq.length (order st) + 1 - maxGames)) (order st)
-      games' = Map.insert gid record (foldr Map.delete (games st) dropped)
-  pure (st {games = games', order = kept |> gid, gen = g2}, (record, botMove))
+create store@(Store var _) ng = do
+  (gid, cell) <- modifyMVar var $ \st -> do
+    let (w, g1) = nextWord64 (gen st)
+        (seed, g2) = nextInt g1
+        gid = T.pack (pad (showHex w ""))
+        record = newRecord gid seed ng
+        (dropped, kept) = Seq.splitAt (max 0 (Seq.length (order st) + 1 - maxGames)) (order st)
+    cell <- newMVar record
+    let games' = Map.insert gid cell (foldr Map.delete (games st) dropped)
+    pure (st {games = games', order = kept |> gid, gen = g2}, (gid, cell))
+  r <-
+    withCell cell (\g -> do (g', b) <- botTurnWith (thinker store) g; pure (Right (g', (g', b))))
+      `X.onException` modifyMVar_ var (\st -> pure st {games = Map.delete gid (games st), order = Seq.filter (/= gid) (order st)})
+  either (const (fmap (\g -> (g, [])) (readMVar cell))) pure r
   where
     pad s = replicate (16 - length s) '0' <> s
 
--- | Runs an update on one game, atomically. The bot thinks inside it, so a
--- second request on the same game waits for the first.
-withGame :: Store -> Text -> (GameRecord -> Either ApiError (GameRecord, a)) -> IO (Either ApiError a)
-withGame (Store var) gid f = modifyMVar var $ \st -> case Map.lookup gid (games st) of
-  Nothing -> pure (st, Left (NotFound "no such game"))
-  Just g -> case f g of
-    Left e -> pure (st, Left e)
-    Right (g', a) -> do
-      let st' = st {games = Map.insert gid g' (games st)}
-      a `seq` g' `seq` pure (st', Right a)
+-- | Runs an update on one game, atomically under that game's lock. The bot
+-- thinks inside it, so a second request on the same game waits for the
+-- first, while other games are answered at once (R11d).
+withGame :: Store -> Text -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
+withGame (Store var _) gid f = do
+  found <- Map.lookup gid . games <$> readMVar var
+  case found of
+    Nothing -> pure (Left (NotFound "no such game"))
+    Just cell -> withCell cell f
+
+withCell :: MVar GameRecord -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
+withCell cell f = modifyMVar cell $ \g -> do
+  r <- f g
+  case r of
+    Left e -> pure (g, Left e)
+    Right (g', a) -> a `seq` g' `seq` pure (g', Right a)
 
 -- Static files ---------------------------------------------------------------------
 

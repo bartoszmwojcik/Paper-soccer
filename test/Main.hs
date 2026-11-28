@@ -4,6 +4,8 @@ import AgreementSpec qualified
 import ApiSpec qualified
 import BotSpec qualified
 import RulesSpec qualified
+import EvalSpec qualified
+import SearchSpec qualified
 import TacticsSpec qualified
 import Test.Tasty
 
@@ -14,6 +16,9 @@ main =
       "paper-soccer"
       [ RulesSpec.tests
       , AgreementSpec.tests
+      , SearchSpec.tests
+      , SearchSpec.solverTests
+      , EvalSpec.tests
       , BotSpec.tests
       , TacticsSpec.tests
       , ApiSpec.tests
