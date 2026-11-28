@@ -363,7 +363,8 @@ renderMatrix names m =
 -- | A level by id (@ab2@, @strong@, …) or ad hoc: @ab:D@ for alpha-beta at
 -- depth D, @mcts:N@ for MCTS with N iterations, @search:N@ for the search
 -- at a budget of N nodes with the fitted weights (@search-hand:N@ with the
--- hand-picked ones, @search-old:N@ with the old evaluation).
+-- hand-picked ones, @search-old:N@ with the old evaluation), @master:N@ for
+-- the search with the endgame solver at N nodes.
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
@@ -371,6 +372,7 @@ parseLevel str = case break (== ':') str of
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
+  ("master", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = n, scSolver = True, scEval = TrapAware fittedWeights})))
   _ -> levelById str
   where
     search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))

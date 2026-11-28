@@ -3,7 +3,7 @@
 -- once), mined from the owner's trap game and from bot-vs-bot games
 -- (@bot-tune mine@). Every case re-verifies under the proof cap, and each
 -- level's pass rate is reported. The existing levels' rates are recorded,
--- not asserted; @strong@ must reach 90% (R11c).
+-- not asserted; @strong@ must reach 90% and @master@ every case (R11c).
 module TacticsSpec (tests, loadSuite, suiteFile) where
 
 import Data.List (isPrefixOf)
@@ -18,6 +18,7 @@ import Text.Printf (printf)
 required :: Level -> Maybe Int
 required l = case levelId l of
   "strong" -> Just 90
+  "master" -> Just 100
   _ -> Nothing
 
 suiteFile :: FilePath

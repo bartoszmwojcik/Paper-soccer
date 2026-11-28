@@ -17,6 +17,7 @@ main =
       [ RulesSpec.tests
       , AgreementSpec.tests
       , SearchSpec.tests
+      , SearchSpec.solverTests
       , EvalSpec.tests
       , BotSpec.tests
       , TacticsSpec.tests

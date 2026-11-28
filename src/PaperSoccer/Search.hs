@@ -25,6 +25,10 @@ module PaperSoccer.Search
   , minimaxValue
   , winScore
   , Evaluator
+    -- * Endgame solver
+  , Proof (..)
+  , Solved (..)
+  , solve
   ) where
 
 import Data.IntMap.Strict qualified as IM
@@ -433,3 +437,50 @@ minimaxValue ev depth p0 = go (B.toMove p0) 0 depth p0
       | Just e <- B.ending p = endValue pl ply e
       | d <= 0 = maybe (error "minimaxValue") fst (runM (leafValue o pl ply p) fresh)
       | otherwise = maximum [negate (go (other pl) (ply + 1) (d - 1) q) | (_, q) <- genMoves (moves p)]
+
+-- Endgame solver ---------------------------------------------------------------------
+
+-- | The outcome of an exact proof attempt.
+data Proof
+  = -- | the player to move wins by force; the move, and how many of its own
+    -- moves the win takes at most
+    ProvenWin Move Int
+  | -- | the player to move loses whatever it does; the move that holds out
+    -- longest, and in how many complete moves (both sides) the game ends
+    ProvenLoss Move Int
+  | -- | no proof within the node cap
+    Unknown
+  deriving (Eq, Show)
+
+-- | A proof attempt and the nodes it spent.
+data Solved = Solved {solvedProof :: Proof, solvedNodes :: !Int}
+  deriving (Eq, Show)
+
+-- | Tries to prove the result of the position exactly: a search that scores
+-- every position it cannot resolve as 0 and has no reductions, deepened one
+-- complete move at a time until a depth gives a win or a loss score, or the
+-- node cap runs out. A win or loss score can only come from real endings
+-- and from the leaf threat check (both exact), so a proof is never wrong;
+-- running out of nodes gives 'Unknown'. The first win found is the fastest.
+solve :: Int -> B.Position -> Solved
+solve cap p
+  | isJust (B.ending p) = Solved Unknown 0
+  | otherwise = case genMoves rootGen of
+      [] -> Solved Unknown (genExpanded rootGen)
+      ms
+        | genWins rootGen -> Solved (ProvenWin (fst (headOr ms)) 1) (genExpanded rootGen)
+        | otherwise -> go ms 1 (St IM.empty IM.empty (genExpanded rootGen) 0 cap)
+  where
+    o = (defaultOptions (\_ _ -> 0) cap) {soReductions = False}
+    rootGen = moves p
+    headOr (x : _) = x
+    headOr [] = error "solve: no move"
+    go ms d st
+      | d > 64 = Solved Unknown (stNodes st)
+      | otherwise = case runM (rootSearch o d ms 0 p) st of
+          Nothing -> Solved Unknown cap
+          Just ((v, m), st')
+            -- a win at ply k takes (k + 1) `div` 2 of our own moves
+            | v > winScore - 10000 -> Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st')
+            | v < 10000 - winScore -> Solved (ProvenLoss m (v + winScore)) (stNodes st')
+            | otherwise -> go ms (d + 1) st' {stKillers = IM.empty}

@@ -30,6 +30,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 
 - **Search engine.** The bot searches with the bitboard engine. The server's position is kept by the readable engine, and every bot pass is checked again by it.
 - **Depth (Q03).** Depth counts complete moves, not passes. A complete move is all the passes of one turn.
+- **Think time (Q03), answered for the new levels** (owner, 2026-11-28): `strong` up to 1 s per move, `master` up to 5 s, on the server's clock. The older levels keep their count bounds. The product brief should record this in a later docs change.
 - **Levels**, weakest first:
 
   | id | algorithm | notes |
@@ -38,6 +39,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   | `ab4` | alpha-beta, depth 4 | |
   | `mcts` | Monte Carlo tree search, 3000 iterations | UCT with heuristic playouts |
   | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
+  | `master` | the search with the endgame solver, up to 5 s per move | 1 000 000 nodes in tests (5× `strong`), plus the solver |
 
 - **Bounds.** `ab2`, `ab4` and `mcts` have no time limit; each is bounded by counts instead:
   - move generation expands at most 1500 intermediate positions per turn, after merging pass orders that reach the same position;
@@ -52,7 +54,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 - **Tactical suite** (`test/fixtures/tactics.txt`, 44 cases): `ab2`, `ab4` and `mcts` play the safe move in 2 cases each; `strong` at 200 000 nodes plays it in 43 (R11c asks for 90%). At 60 000 nodes it managed 41.
 - **Time per move**, on the developer machine on 10×8: well under a second for every level. MCTS takes about 0.1–0.4 s per move, and a full MCTS-vs-`ab4` game takes 3–10 s. This answers A02 only roughly; time each level against the Q03 limit once it is set.
   - `strong` under the clock (`bot-tune match strong mcts --seeds 8 --timed`, four games at a time on a 4-core machine): 921 ms per move on average, 1142 ms at most, within 1 s plus 20% (A02, R11a). It won 7 of the 8 games against `mcts`. At its 200 000-node test budget it averages 0.86 s per move under the same load.
-  - The test gate now takes about 5 minutes on that machine, up from about one. The `mcts`-vs-`strong` series and the two 40-game evaluation series dominate.
+  - The test gate now takes about 6–7 minutes on that machine, up from about one. The series dominate: `mcts` vs `strong`, the two 40-game evaluation series, and the scaled `strong` vs `master` series.
 
 ## The search (`strong`, E07)
 
@@ -84,6 +86,16 @@ The end points come from a flood fill over the points a chain can bounce on (`Bi
   - `strong` (fitted, 200 000 nodes) against the same search with the old evaluation, 20 games: 14 of 20, at 0.80 s per move on average against 0.77 s;
   - `strong` against `mcts` in the gate series: 15 of 20.
 - **Root trap filter (R11c).** Before deepening, the search drops every root move after which the opponent has a reply that scores, or a reply after which every move of ours loses at once. If no move survives, it keeps them all. Cheap proofs come first, as for the leaves. The filter gives up past 300 000 nodes, or past a quarter of the node budget if that is smaller, and checks the cap inside each move's check too. A capped generation never counts as a trap. Without it the leaf check sees the second kind of trap only at depth 2, and with the new evaluation depth 2 did not always fit the test budget (42 of 44). Note: the tactical suite uses the same definition of "safe", so with the filter it mainly guards the filter. Deeper traps would need deeper cases.
+
+## The endgame solver and `master` (E09)
+
+- **Solver** (`Search.solve`): an exact proof attempt. It is the same search with every unresolved position scored 0 and no reductions, deepened one complete move at a time. It stops at the first depth that gives a win or a loss score, or when its node cap runs out. A win or loss score can only come from real endings and from the leaf threat check, and both are exact. So a proof is never wrong, and running out of nodes gives "unknown". The first win found is the fastest; for a proven loss, the move kept is the one that holds out longest. Tests check every proof the solver gives on the suite's positions against the exhaustive proof in `Ladder`, and check that a tiny cap gives "unknown".
+- **When it runs.** `master` tries the solver first in a dense position: 40 or more drawn segments, or 30 or fewer complete moves at the root. The thresholds come from `bot-tune solve test/fixtures/tactics.txt 300000`. Over 317 positions along the suite's games, it proved 28. Proofs appeared from about 40 passes on, at any root move count, and cost from a few hundred to about 280 000 nodes. The solver gets a fifth of the budget: 200 000 nodes in tests, at most 1 s on the server. A proof is played at once; otherwise the normal search runs in what is left.
+- **Measured** (10×8, 4-core machine):
+  - the gate's scaled pair, which keeps the 5× ratio and the solver (`master:200000` vs `search:40000`, 40 games): 25 of 40;
+  - at equal budget the solver is neutral: `master:200000` vs `search:200000`, 10 of 20. `master`'s edge comes from its budget; the solver only shortcuts proved endings;
+  - tactical suite: 44 of 44 at the 1 000 000-node test budget;
+  - time per move at the test budget: 4.4 s on average, but up to 21 s in dense positions. Under the clock it stays within 5 s plus 20%; the gate checks this on sampled positions.
 
 ## Measuring strength (E06)
 

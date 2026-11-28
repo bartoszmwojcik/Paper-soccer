@@ -24,6 +24,7 @@ import PaperSoccer.Board
 import PaperSoccer.Bot (Level (..), chooseMove, chooseMoveTimed, levels)
 import PaperSoccer.Eval (handWeights, weightList)
 import PaperSoccer.Ladder
+import PaperSoccer.Search qualified as S
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
@@ -57,6 +58,7 @@ usage =
     , "       bot-tune match A B [--size 10x8] [--seeds N] [--timed]"
     , "       bot-tune mine [--size 10x8] [--seeds N] [--game FILE ...] [LEVEL ...]"
     , "       bot-tune fit [--size 10x8] [--seeds N] [LEVEL]   (self-play with LEVEL, default search-hand:20000)"
+    , "       bot-tune solve FILE CAP     (the endgame solver on positions along the suite's games)"
     , "       bot-tune verify FILE"
     , "       bot-tune tactics FILE [LEVEL ...]"
     , "LEVEL: a level id, ab:D or mcts:N"
@@ -135,6 +137,23 @@ run "fit" o = do
   printf "%d positions from %d games; scale k = %.0f\n" (length xs) (length [g | g <- games', not (null g)]) k
   printf "hand-picked error %.5f, fitted error %.5f\n" (texelError k handWeights xs) e
   putStrLn ("fitted weights: " <> show (weightList w))
+run "solve" o = case oRest o of
+  [file, capS] | Just cap <- readMaybe capS -> do
+    cases <- readCases file
+    -- positions along each game of the suite: every 10th pass, and the case itself
+    let positions = [(tcName c <> "@" <> show k, tcSize c, take k (tcHistory c)) | c <- cases, k <- [40, 50 .. length (tcHistory c)] <> [length (tcHistory c)]]
+        one (name, sz, h) = case B.replay sz h of
+          Left _ -> Nothing
+          Right p
+            | isJust (B.ending p) -> Nothing
+            | otherwise ->
+                let r = S.solve cap p
+                    n = length (S.genMoves (S.moves p))
+                 in S.solvedNodes r `seq` Just (name, length h, n, S.solvedProof r, S.solvedNodes r)
+    rs <- parMapIO one positions
+    forM_ [r | Just r <- rs] $ \(name, len, n, proof, nodes) ->
+      printf "%-28s passes %4d moves %5d nodes %8d  %s\n" name len n nodes (showProof proof)
+  _ -> die' usage
 run "verify" o = case oRest o of
   [file] -> do
     cases <- readCases file
@@ -160,6 +179,11 @@ run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 -- mined case (each one's proof) on the worker thread.
 forceCases :: [TacticCase] -> [TacticCase]
 forceCases cs = sum (map tcMoves cs) `seq` cs
+
+showProof :: S.Proof -> String
+showProof (S.ProvenWin _ k) = "win in " <> show k
+showProof (S.ProvenLoss _ k) = "loss in " <> show k
+showProof S.Unknown = "unknown"
 
 readCases :: FilePath -> IO [TacticCase]
 readCases f = readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseCases

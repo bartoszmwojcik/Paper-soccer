@@ -2,7 +2,7 @@
 -- generator and the new search. The search finds forced wins, sees
 -- one-move traps at its leaves, and with depth fixed and no reductions it
 -- gives the same values as a plain minimax over the same moves.
-module SearchSpec (tests, samplePositions) where
+module SearchSpec (tests, solverTests, samplePositions) where
 
 import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
@@ -11,7 +11,7 @@ import PaperSoccer.Board
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bot (Level (..), chooseMoveTimed, completeMoves, evaluate, levelById)
 import PaperSoccer.Engine (bitboard)
-import PaperSoccer.Ladder (TacticCase (..), exhaustiveMoves, forcedWin)
+import PaperSoccer.Ladder (TacticCase (..), casePosition, exhaustiveMoves, forcedWin)
 import TacticsSpec (loadSuite)
 import PaperSoccer.Search
 import RulesSpec (randomGame)
@@ -207,9 +207,108 @@ tests =
               assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
           )
           hs
+    , testCase "master under the clock answers within 5 s plus 20% on 10x8 (R11b)" $ do
+        hs <- samplePositions Size10x8 59 3
+        let master = maybe (error "no master level") id (levelById "master")
+        mapM_
+          ( \h -> do
+              t0 <- getMonotonicTime
+              m <- chooseMoveTimed master 1 (bb Size10x8 h)
+              t1 <- getMonotonicTime
+              assertBool "no move" (isJust m)
+              assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 6)
+          )
+          hs
     , testCase "no move when the game is over or the mover is stuck (R07)" $ do
         let p = bb Size10x8 [NW, NW, NW, N, NW]
         B.ending p @?= Just (Stuck First)
         bestAtBudget opts p @?= Nothing
         genMoves (moves p) @?= []
     ]
+
+-- | E09-S01 (issue #39): the endgame solver proves forced results and never
+-- returns a wrong proof. Proofs are checked against the exhaustive proof in
+-- "PaperSoccer.Ladder" (every complete move, no shortcuts).
+solverTests :: TestTree
+solverTests =
+  testGroup
+    "endgame solver (E09-S01)"
+    [ testCase "every proof it gives on sampled late positions is right" $ do
+        proved <- provedSamples
+        assertBool ("only " <> show (length proved) <> " proofs to check") (length proved >= 4)
+        mapM_ check proved
+    , testCase "it proves positions with a known forced win" $ do
+        pool <- samples 29 150
+        let known = take 4 [p | (s, h) <- pool, let p = bb s h, not (provedWin 1 p), provedWin 2 p]
+        assertBool "found positions with a forced win in two" (length known >= 3)
+        mapM_
+          ( \p -> case solvedProof (solve 2000000 p) of
+              ProvenWin _ k -> assertBool ("a win in " <> show k) (k <= 2)
+              other' -> assertFailure ("not proved: " <> show other')
+          )
+          known
+    , testCase "with the cap hit it answers unknown, never a guess (negative)" $ do
+        proved <- provedSamples
+        let costly = [p | (_, p, _) <- proved, solvedNodes (solve 100000 p) > 50]
+        assertBool "some proofs need more than a tiny cap" (not (null costly))
+        mapM_ (\p -> solvedProof (solve 50 p) @?= Unknown) costly
+    , testCase "master plays a proved win at once, well inside its 5 s (R11b)" $ do
+        proved <- provedSamples
+        let master = maybe (error "no master level") id (levelById "master")
+            wins = [(h, p) | (h, p, ProvenWin _ _) <- proved, B.segmentCount p >= 40]
+        assertBool "a dense position with a proved win" (not (null wins))
+        mapM_
+          ( \(h, p) -> do
+              t0 <- getMonotonicTime
+              m <- chooseMoveTimed master 1 p
+              t1 <- getMonotonicTime
+              assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 < 2.5)
+              case m of
+                Nothing -> assertFailure "no move"
+                Just mv -> do
+                  let q = foldl (flip B.passUnchecked) p mv
+                  -- the move keeps the forced win (it may also score at once)
+                  assertBool ("the move gives the win away after " <> show h) (wonFor (B.toMove p) 2 q)
+          )
+          (take 3 wins)
+    , testCase "no proof when the game is over (R07)" $
+        solvedProof (solve 1000 (bb Size10x8 [NW, NW, NW, N, NW])) @?= Unknown
+    ]
+  where
+    -- proofs on the tactical suite's positions (late, dense, from real games)
+    provedSamples = do
+        cs <- loadSuite
+        pure $
+              take 10
+                [ (tcHistory c, p, r)
+                | c <- cs
+                , let p = casePosition c
+                , let r = solvedProof (solve 100000 p)
+                , r /= Unknown
+                , short r
+                ]
+    check (h, p, r) = case r of
+      ProvenWin m k -> do
+        assertBool ("not a forced win in " <> show k <> " after " <> show h) (provedWin k p)
+        -- the move itself keeps the win: after it the opponent cannot hold
+        let q = foldl (flip B.passUnchecked) p m
+        assertBool ("the proving move does not win after " <> show h) (wonFor (B.toMove p) (k - 1) q)
+      ProvenLoss _ n ->
+        -- every move loses: at once, or the opponent wins within n/2 of its moves
+        mapM_
+          ( \(_, q) -> case B.ending q of
+              Just e -> winner e @?= other (B.toMove p)
+              Nothing -> assertBool ("a move escapes the proved loss after " <> show h) (provedWin (max 1 (n `div` 2)) q)
+          )
+          (genMoves (moves p))
+      Unknown -> pure ()
+    short (ProvenWin _ k) = k <= 2
+    short (ProvenLoss _ n) = n <= 4
+    short Unknown = False
+    -- the player pl wins from q (pl just moved, the opponent is to move) within
+    -- k more of pl's moves, or has already won
+    wonFor pl k q = case B.ending q of
+      Just e -> winner e == pl
+      Nothing -> case exhaustiveMoves (const False) 10000000 q of
+        Nothing -> False
+        Just (rs, _) -> all (\(_, r) -> maybe (k >= 1 && provedWin k r) ((== pl) . winner) (B.ending r)) rs

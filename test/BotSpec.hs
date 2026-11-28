@@ -142,12 +142,17 @@ levelTests =
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
         assertBool "an MCTS level" (any (\l -> case levelAlgorithm l of Mcts _ -> True; _ -> False) levels)
-        map levelId levels @?= ["ab2", "ab4", "mcts", "strong"]
+        map levelId levels @?= ["ab2", "ab4", "mcts", "strong", "master"]
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "strong") @?= Just (Just 1000)
+        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just 5000)
+        fmap (fmap scSolver . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just True)
+        -- master's test budget is five times strong's (R11)
+        let nodesOf i = levelById i >>= fmap scNodes . searchOf . levelAlgorithm
+        fmap (* 5) (nodesOf "strong") @?= nodesOf "master"
         map levelRank levels @?= [1 .. length levels]
         map levelId (sortOn levelRank levels) @?= map levelId levels
         mapM_ (\l -> levelById (levelId l) @?= Just l) levels
-    , testCase "every level answers sampled positions with complete legal moves (negative)" $
+    , testCase "every level answers sampled positions with complete legal moves (negative; search levels at 20 000 nodes)" $
         mapM_
           ( \l -> mapM_
               ( \(s, h) -> case chooseMove l 7 (bb s h) of
@@ -156,13 +161,20 @@ levelTests =
               )
               ([(Size10x8, h) | h <- samplePositions Size10x8 41 6] <> [(Size8x8, h) | h <- samplePositions Size8x8 43 6])
           )
-          levels
+          -- legality does not depend on the budget; the random-play positions
+          -- here are far denser than real games, so the budget is kept small
+          [ case levelAlgorithm l of
+              Search c -> l {levelAlgorithm = Search c {scNodes = 20000}}
+              _ -> l
+          | l <- levels
+          ]
     , testGroup
         "seeded series on 10x8: each level beats the one below it"
         [ testCaseInfo (levelId weak <> " < " <> levelId strong <> marginNote strong) $ do
-            (strongWins, n) <- playSeriesParallel strong weak Size10x8 seriesSeeds
+            let (w', s', seeds, need) = seriesFor weak strong
+            (strongWins, n) <- playSeriesParallel s' w' Size10x8 seeds
             let summary = levelId strong <> " won " <> show strongWins <> " of " <> show n
-            assertBool summary (strongWins >= requiredWins strong n)
+            assertBool summary (strongWins >= need n)
             pure summary
         | (weak, strong) <- zip levels (drop 1 levels)
         ]
@@ -182,8 +194,29 @@ requiredWins l n = case levelAlgorithm l of
 
 marginNote :: Level -> String
 marginNote l = case levelAlgorithm l of
+  Search c | scSolver c -> " (scaled: 200 000 + solver vs 40 000 nodes, 40 games, needs 23)"
   Search _ -> " (needs 70%)"
   _ -> ""
+
+-- | The levels a pair plays with, its seeds and the wins the stronger needs.
+-- @master@ against @strong@ at their full test budgets (1 000 000 and
+-- 200 000 nodes) takes over 4 s per move, too long for the gate; it plays
+-- both at a fifth of them, keeping the 5x ratio and the solver, over 40
+-- games. The full-budget numbers are in @docs/engine.md@.
+seriesFor :: Level -> Level -> (Level, Level, [Int], Int -> Int)
+seriesFor weak strong = case levelAlgorithm strong of
+  Search c
+    | scSolver c ->
+        ( scaled 40000 weak
+        , scaled 200000 strong
+        , [1 .. 40]
+        , const 23
+        )
+  _ -> (weak, strong, seriesSeeds, requiredWins strong)
+  where
+    scaled n l = case levelAlgorithm l of
+      Search c -> l {levelAlgorithm = Search c {scNodes = n}}
+      _ -> l
 
 -- | 'playSeries', one thread per game (the suite runs with @-N@).
 playSeriesParallel :: Level -> Level -> Size -> [Int] -> IO (Int, Int)

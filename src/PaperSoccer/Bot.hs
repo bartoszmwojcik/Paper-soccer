@@ -94,12 +94,35 @@ levels =
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "mcts" 3 (Mcts 3000)
   , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
+  , Level "master" 5 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
   ]
 
 -- | The node budget that stands in for @strong@'s second in tests and in
 -- the ladder.
 strongTestNodes :: Int
 strongTestNodes = 200000
+
+-- | @master@'s test budget: five times @strong@'s, plus the solver (R11).
+masterTestNodes :: Int
+masterTestNodes = 5 * strongTestNodes
+
+-- | Is the position dense enough to try the exact endgame proof first? Late
+-- in a game (many drawn segments) or with few complete moves at the root.
+-- Measured with @bot-tune solve@: proofs start to appear from about 40
+-- drawn segments, at any root move count (@docs/engine.md@).
+denseEnough :: B.Position -> Bool
+denseEnough p = B.segmentCount p >= 40 || length (S.genMoves (S.moves p)) <= 30
+
+-- | The share of a level's budget the solver may spend: one fifth.
+solverShare :: Int -> Int
+solverShare n = n `div` 5
+
+-- | The solver's answer, when it proves one: the fastest win or the slowest
+-- loss.
+provenMove :: S.Proof -> Maybe Move
+provenMove (S.ProvenWin m _) = Just m
+provenMove (S.ProvenLoss m _) = Just m
+provenMove S.Unknown = Nothing
 
 levelById :: String -> Maybe Level
 levelById i = lookup i [(levelId l, l) | l <- levels]
@@ -350,7 +373,13 @@ chooseMove lvl seed p
   | otherwise = case levelAlgorithm lvl of
       AlphaBeta d -> chooseAlphaBeta (max 1 d) g p
       Mcts n -> chooseMcts (max 1 n) g p
-      Search c -> fmap S.itMove (S.bestAtBudget (searchOptions c (scNodes c)) p)
+      Search c
+        | scSolver c && denseEnough p
+        , r <- S.solve (solverShare (scNodes c)) p ->
+            case provenMove (S.solvedProof r) of
+              Just m -> Just m
+              Nothing -> fmap S.itMove (S.bestAtBudget (searchOptions c (max 1 (scNodes c - S.solvedNodes r))) p)
+        | otherwise -> fmap S.itMove (S.bestAtBudget (searchOptions c (scNodes c)) p)
   where
     g = mkSMGen (fromIntegral seed)
 
@@ -376,7 +405,21 @@ chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
 chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
   Search c | B.ending p == Nothing -> do
     t0 <- getMonotonicTime
-    case S.iterations (searchOptions c timedNodeCeiling) p of
+    -- the solver first, for at most a fifth of the time; a proof is played at once
+    proof <-
+      if scSolver c && denseEnough p
+        then timeout (solverShare (scTimeMs c) * 1000) (X.evaluate (S.solvedProof (S.solve timedNodeCeiling p)))
+        else pure Nothing
+    case proof >>= provenMove of
+      Just m -> pure (Just m)
+      Nothing -> timedSearch c t0
+  _ -> X.evaluate (forceMove (chooseMove lvl seed p))
+  where
+    forceMove mm = case mm of
+      Just m -> length m `seq` Just m
+      Nothing -> Nothing
+    timedSearch c t0 =
+     case S.iterations (searchOptions c timedNodeCeiling) p of
       [] -> pure Nothing
       first : rest -> do
         _ <- X.evaluate first
@@ -395,8 +438,3 @@ chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
           then hPutStrLn stderr (levelId lvl <> ": " <> show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
           else pure ()
         pure (Just (S.itMove it))
-  _ -> X.evaluate (forceMove (chooseMove lvl seed p))
-  where
-    forceMove mm = case mm of
-      Just m -> length m `seq` Just m
-      Nothing -> Nothing
