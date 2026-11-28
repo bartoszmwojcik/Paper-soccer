@@ -43,7 +43,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 
 - `sizes` lists exactly the sizes R05 allows.
 - `levels` are ordered weakest first (R11). `rank` starts at 1.
-- `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves) or `"mcts"` (with `iterations`).
+- `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves), `"mcts"` (with `iterations`) or `"search"` (with `timeMs`, the most the bot thinks per move). `"search"` was added before the first release for the `strong` and `master` levels (spec `.ai/specs/2026-11-28-stronger-bot-level.md`); a client that does not know an `algorithm` value should still list the level by its rank.
+
+  ```json
+  {"id": "strong", "rank": 4, "algorithm": "search", "timeMs": 1000},
+  {"id": "master", "rank": 5, "algorithm": "search", "timeMs": 5000}
+  ```
 - The client shows the levels by rank and must not hard-code their ids.
 
 ### NewGame
@@ -122,4 +127,5 @@ A rejected pass changes nothing (R02, negative).
 ## Limits
 
 - Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games.
-- The bot has no per-move time limit yet (Q03). Each level is bounded by fixed node and iteration counts instead.
+- `ab2`, `ab4` and `mcts` are bounded by fixed node and iteration counts. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
+- While the bot thinks in one game, requests for other games are answered at once. A second request on the same game waits for the first.

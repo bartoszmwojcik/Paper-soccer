@@ -18,10 +18,22 @@ module PaperSoccer.Bot
   , levels
   , levelById
   , defaultLevel
+  , SearchConfig (..)
+  , SearchEval (..)
   , completeMoves
   , chooseMove
+  , chooseMoveTimed
+  , searchOptions
   , evaluate
   ) where
+
+import Control.Exception qualified as X
+import Data.IORef (newIORef, readIORef, writeIORef)
+import GHC.Clock (getMonotonicTime)
+import PaperSoccer.Eval qualified as E
+import PaperSoccer.Search qualified as S
+import System.IO (hPutStrLn, stderr)
+import System.Timeout (timeout)
 
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
@@ -39,6 +51,30 @@ data Algorithm
     AlphaBeta Int
   | -- | Monte Carlo tree search with a fixed number of iterations
     Mcts Int
+  | -- | the budget-bounded search of "PaperSoccer.Search" (E07)
+    Search SearchConfig
+  deriving (Eq, Show)
+
+-- | How long the search may think. The server applies 'scTimeMs'
+-- ('chooseMoveTimed'); the pure 'chooseMove' uses 'scNodes' instead, so
+-- tests stay deterministic. Under a time limit the node budget is only a
+-- ceiling ('timedNodeCeiling').
+data SearchConfig = SearchConfig
+  { scTimeMs :: Int
+  , scNodes :: Int
+  -- ^ node budget for the pure 'chooseMove' (tests, the ladder)
+  , scSolver :: Bool
+  -- ^ try the exact endgame proof first (E09)
+  , scEval :: SearchEval
+  }
+  deriving (Eq, Show)
+
+-- | Which static score the search uses at its leaves.
+data SearchEval
+  = -- | 'evaluate', the score of the older levels
+    OldEval
+  | -- | the trap-aware evaluation of "PaperSoccer.Eval" (E08)
+    TrapAware E.Weights
   deriving (Eq, Show)
 
 data Level = Level
@@ -57,7 +93,36 @@ levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "mcts" 3 (Mcts 3000)
+  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
+  , Level "master" 5 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
   ]
+
+-- | The node budget that stands in for @strong@'s second in tests and in
+-- the ladder.
+strongTestNodes :: Int
+strongTestNodes = 200000
+
+-- | @master@'s test budget: five times @strong@'s, plus the solver (R11).
+masterTestNodes :: Int
+masterTestNodes = 5 * strongTestNodes
+
+-- | Is the position dense enough to try the exact endgame proof first? Late
+-- in a game: at least 40 drawn segments. Measured with @bot-tune solve@:
+-- proofs start to appear from about 40 drawn segments, at any root move
+-- count (@docs/engine.md@).
+denseEnough :: B.Position -> Bool
+denseEnough p = B.segmentCount p >= 40
+
+-- | The share of a level's budget the solver may spend: one fifth.
+solverShare :: Int -> Int
+solverShare n = n `div` 5
+
+-- | The solver's answer, when it proves one: the fastest win or the slowest
+-- loss.
+provenMove :: S.Proof -> Maybe Move
+provenMove (S.ProvenWin m _) = Just m
+provenMove (S.ProvenLoss m _) = Just m
+provenMove S.Unknown = Nothing
 
 levelById :: String -> Maybe Level
 levelById i = lookup i [(levelId l, l) | l <- levels]
@@ -300,12 +365,76 @@ playout = go (300 :: Int)
 
 -- | The bot's move at a level, for the player to move. 'Nothing' when the game
 -- is over, which includes the bot being stuck (R07). The seed only breaks
--- ties (alpha-beta) or drives the playouts (MCTS).
+-- ties (alpha-beta) or drives the playouts (MCTS); the search ignores it.
+-- Pure: a search level uses its node budget, never the clock.
 chooseMove :: Level -> Int -> B.Position -> Maybe Move
 chooseMove lvl seed p
   | B.ending p /= Nothing = Nothing
   | otherwise = case levelAlgorithm lvl of
       AlphaBeta d -> chooseAlphaBeta (max 1 d) g p
       Mcts n -> chooseMcts (max 1 n) g p
+      Search c
+        | scSolver c && denseEnough p
+        , r <- S.solve (solverShare (scNodes c)) p ->
+            case provenMove (S.solvedProof r) of
+              Just m -> Just m
+              Nothing -> fmap S.itMove (S.bestAtBudget (searchOptions c (max 1 (scNodes c - S.solvedNodes r))) p)
+        | otherwise -> fmap S.itMove (S.bestAtBudget (searchOptions c (scNodes c)) p)
   where
     g = mkSMGen (fromIntegral seed)
+
+-- | The search options a level uses at a node budget.
+searchOptions :: SearchConfig -> Int -> S.SearchOptions
+searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate}
+  where
+    -- moves are ordered by the cheap old score; the leaves get the chosen one
+    atLeaves = case scEval c of
+      OldEval -> evaluate
+      TrapAware w -> E.evaluateWith w
+
+-- | Under a time limit, the node budget is only a ceiling.
+timedNodeCeiling :: Int
+timedNodeCeiling = 2000000000
+
+-- | 'chooseMove' for the server: a search level thinks for up to its time
+-- limit and plays the move of the last iteration finished in time. The
+-- first iteration always completes, so a move always comes back, late if
+-- the position is huge. A move over twice the limit, and a move generation
+-- that hit the safety cap, are logged. Other levels are 'chooseMove'.
+chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
+chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
+  Search c | B.ending p == Nothing -> do
+    t0 <- getMonotonicTime
+    -- the solver first, for at most a fifth of the time; a proof is played at once
+    proof <-
+      if scSolver c && denseEnough p
+        then timeout (solverShare (scTimeMs c) * 1000) (X.evaluate (S.solvedProof (S.solve timedNodeCeiling p)))
+        else pure Nothing
+    case proof >>= provenMove of
+      Just m -> pure (Just m)
+      Nothing -> timedSearch c t0
+  _ -> X.evaluate (forceMove (chooseMove lvl seed p))
+  where
+    forceMove mm = case mm of
+      Just m -> length m `seq` Just m
+      Nothing -> Nothing
+    timedSearch c t0 =
+     case S.iterations (searchOptions c timedNodeCeiling) p of
+      [] -> pure Nothing
+      first : rest -> do
+        _ <- X.evaluate first
+        ref <- newIORef first
+        -- the limit counts from the request: the first iteration's time is
+        -- part of it, and when it used the limit up no deeper one starts
+        tFirst <- getMonotonicTime
+        let leftUs = scTimeMs c * 1000 - round ((tFirst - t0) * 1000000)
+        if leftUs > 0
+          then () <$ timeout leftUs (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
+          else pure ()
+        it <- readIORef ref
+        t1 <- getMonotonicTime
+        let ms = round ((t1 - t0) * 1000) :: Int
+        if ms > 2 * scTimeMs c || S.itCapped it > 0
+          then hPutStrLn stderr (levelId lvl <> ": " <> show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
+          else pure ()
+        pure (Just (S.itMove it))

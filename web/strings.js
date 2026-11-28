@@ -3,6 +3,7 @@
  * player without gender-marked past tense ("Nie masz ruchu", not "Utknąłeś").
  * Level names come from the server's config (rank and algorithm), never from ids. */
 
+const seconds = (ms) => String(Math.round(ms / 100) / 10);
 const plural = (n, one, few, many) => (n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many);
 
 export const STR = {
@@ -17,7 +18,9 @@ export const STR = {
     levelName: (rank) => "Poziom " + rank,
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + " " + plural(lv.iterations, "iteracja", "iteracje", "iteracji")
-      : "alfa-beta, głębokość " + lv.depth,
+      : lv.algorithm === "search"
+        ? "alfa-beta, do " + seconds(lv.timeMs) + " s na ruch"
+        : "alfa-beta, głębokość " + lv.depth,
     whoFirst: "Kto zaczyna", firstYou: "Ty", firstYouHint: "rysujesz niebieskim, grubą kreską",
     firstBot: "Bot", firstBotHint: "ty rysujesz czerwonym, cienką kreską",
     firstNote: "Niebieski długopis zawsze należy do tego, kto zaczyna.",
@@ -76,7 +79,9 @@ export const STR = {
     levelName: (rank) => "Level " + rank,
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + (lv.iterations === 1 ? " iteration" : " iterations")
-      : "alpha-beta, depth " + lv.depth,
+      : lv.algorithm === "search"
+        ? "alpha-beta, up to " + seconds(lv.timeMs) + " s per move"
+        : "alpha-beta, depth " + lv.depth,
     whoFirst: "Who starts", firstYou: "You", firstYouHint: "you draw in blue, the thick line",
     firstBot: "The bot", firstBotHint: "you draw in red, the thin line",
     firstNote: "The blue pen always belongs to whoever starts.",
