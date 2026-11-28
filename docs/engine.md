@@ -65,3 +65,14 @@ cabal run bot-tune -- tactics test/fixtures/tactics.txt
 ```
 
 A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations). Games run on every core.
+
+### Measured: `mcts` at 10 000 iterations (phase 0, step 4)
+
+`cabal run bot-tune -- match mcts:10000 mcts --seeds 40`, 10×8, four games at a time on a 4-core developer machine:
+
+| | wins of 40 | time per move, average | maximum |
+|---|---|---|---|
+| `mcts` at 10 000 iterations | 27 | 1602 ms | 13 990 ms |
+| `mcts` at 3000 iterations (today) | 13 | 523 ms | 8999 ms |
+
+10 000 iterations clears the strength bar (at least 26 of 40) but not the time bar (under 1 s per move). The decision is taken in phase 1, step 7, once `strong` exists to compare against.
