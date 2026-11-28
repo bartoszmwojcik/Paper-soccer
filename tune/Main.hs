@@ -130,7 +130,7 @@ run "fit" o = do
   games' <- parMapIO (\sd -> let xs = selfPlayPositions lvl (oSize o) sd in length xs `seq` xs) [1 .. oSeeds o]
   let xs = concat games'
       -- pick the logistic scale that fits the starting weights best
-      k = snd (minimum [(texelError kk handWeights xs, kk) | kk <- [100, 200 .. 6000]])
+      k = snd (minimum [(texelError kk handWeights xs, kk) | kk <- [100, 200 .. 1000] <> [1500, 2000 .. 60000]])
       (w, e) = fitWeights k handWeights xs
   printf "%d positions from %d games; scale k = %.0f\n" (length xs) (length [g | g <- games', not (null g)]) k
   printf "hand-picked error %.5f, fitted error %.5f\n" (texelError k handWeights xs) e

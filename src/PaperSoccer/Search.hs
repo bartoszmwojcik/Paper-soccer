@@ -344,7 +344,7 @@ iterations o p
       ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
       [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
       ms ->
-        let (safe, cost) = safeRootMoves (B.toMove p) ms
+        let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) ms
             searched = if null safe then ms else safe
          in deepen searched 1 0 (St IM.empty IM.empty (genExpanded rootGen + cost) 0 maxBound)
   where
@@ -368,14 +368,15 @@ iterations o p
 -- once (stuck or an own goal), with the nodes the check cost. A move that
 -- wins at once is safe. The search keeps to these moves when there are any;
 -- the leaf threat check alone sees the second kind of trap only at depth 2.
-safeRootMoves :: Player -> [(Move, B.Position)] -> ([(Move, B.Position)], Int)
-safeRootMoves me ms = go ms [] 0
+safeRootMoves :: Int -> Player -> [(Move, B.Position)] -> ([(Move, B.Position)], Int)
+safeRootMoves cap me ms = go ms [] 0
   where
     holds r = fmap winner (B.ending r) /= Just (other me)
+    -- past the cap the check gives up and the search sees every move
+    giveUp n = ([], n)
     go [] acc n = (reverse acc, n)
     go (x@(_, q) : rest) acc n
-      -- past the cap the check gives up and the search sees every move
-      | n > filterCap = ([], n)
+      | n > cap = giveUp n
       | otherwise = case B.ending q of
           Just e
             | winner e == me -> go rest (x : acc) n
@@ -385,20 +386,27 @@ safeRootMoves me ms = go ms [] 0
             | not (B.goalMaybeReachable q) && B.noStuckReply q -> go rest (x : acc) (n + 1)
             | otherwise ->
                 let g = moves q
-                    replies = genMoves g
-                    -- our moves from r, stopping at the first that does not lose
-                    trapCheck (_, r) = case B.ending r of
-                      Just _ -> (False, 0)
-                      Nothing
-                        | B.hasQuietPass r -> (False, 0)
-                        | otherwise -> let h = movesUntil holds r in (not (genWins h), 1 + genExpanded h)
-                    checks = map trapCheck replies
-                    trapped = genWins g || any fst checks
-                    cost = n + 1 + genExpanded g + sum (map snd (if genWins g then [] else takeUntil fst checks))
-                 in go rest (if trapped then acc else x : acc) cost
-    takeUntil f xs = let (a, b) = break f xs in a ++ take 1 b
+                    n1 = n + 1 + genExpanded g
+                 in if genWins g
+                      then go rest acc n1
+                      else case trappedBy (genMoves g) n1 of
+                        Nothing -> giveUp cap
+                        Just (True, n2) -> go rest acc n2
+                        Just (False, n2) -> go rest (x : acc) n2
+    -- does some reply leave every move of ours losing at once? 'Nothing'
+    -- when the cap runs out on the way
+    trappedBy [] n = Just (False, n)
+    trappedBy ((_, r) : rs) n
+      | n > cap = Nothing
+      | isJust (B.ending r) || B.hasQuietPass r = trappedBy rs n
+      | otherwise =
+          let h = movesUntil holds r
+              n' = n + 1 + genExpanded h
+           in -- a capped generation proves nothing: not a trap
+              if genWins h || genCapped h then trappedBy rs n' else Just (True, n')
 
--- | The most nodes the root trap filter may spend before it gives up.
+-- | The most nodes the root trap filter may spend before it gives up; it
+-- also never spends more than a quarter of the node budget.
 filterCap :: Int
 filterCap = 300000
 
