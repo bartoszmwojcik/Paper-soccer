@@ -229,7 +229,8 @@ seriesSeeds = [1 .. 20]
 -- | Wins the stronger level of a pair needs. The search levels must win
 -- clearly (at least 70%), so a slim margin cannot pass for an ordering; the
 -- older pairs keep "more than half". One exception: @strong@ over
--- @ab-retreat4@ needs only "more than half". The owner placed
+-- @ab-retreat4@ needs only "more than half" (confirmed by the owner,
+-- PR #62). The owner placed
 -- @ab-retreat4@ by measured strength (issue #60), and @strong@ beats it 23
 -- of 40, not 70%. The 40-game numbers are measured with @bot-tune match@
 -- (@docs/engine.md@); the gate plays 20 to bound CI time.

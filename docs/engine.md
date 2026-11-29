@@ -164,6 +164,6 @@ The owner decided to promote `ab-retreat:4` and place it by measured strength. R
 | `strong` (200 000 nodes) vs `ab-retreat:4` | `strong` **23 of 40** | 883 / 3265 ms (ab-retreat:4 244 / 20 203 ms) |
 
 - **Place.** `ab-retreat4` is rank 4, between `mcts` (3) and `strong` (now 5). `master` is now 6. The ids of the other levels did not change.
-- **Gate.** The ordering series in `test/BotSpec.hs` now has `mcts < ab-retreat4` and `ab-retreat4 < strong`. `strong` beats it 23 of 40, under the 70% the search levels usually need. That one pair needs "more than half" instead. The margin is slim, so `strong` is only slightly stronger than `ab-retreat4`.
+- **Gate.** The ordering series in `test/BotSpec.hs` now has `mcts < ab-retreat4` and `ab-retreat4 < strong`. `strong` beats it 23 of 40, under the 70% the search levels usually need. That one pair needs "more than half" instead (exception confirmed by the owner, 2026-11-29, PR #62). The margin is slim, so `strong` is only slightly stronger than `ab-retreat4`.
 - **Time bound.** Depth 4 averages about 0.2 s per move, but one late-game move took 20 s. On the server (`Bot.chooseMoveTimed`), the level first finds its depth-2 move (same evaluation and guard), then searches depth 4 for what is left of 2 s (`Bot.retreatTimeMs`). When depth 4 runs out of time, it plays the depth-2 move and logs it. The pure `chooseMove` and the gate always play depth 4.
 - **Wire.** The level is `{"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"}` (`docs/api.md`).
