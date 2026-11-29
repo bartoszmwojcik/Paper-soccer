@@ -25,6 +25,13 @@ module PaperSoccer.Bot
   , chooseMoveTimed
   , searchOptions
   , evaluate
+    -- * The retreat experiment (E10, E11)
+  , retreat
+  , concedes
+  , guardCheck
+  , guardCap
+  , safeFilter
+  , retreatLeaf
   ) where
 
 import Control.Exception qualified as X
@@ -36,6 +43,7 @@ import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
 
 import Data.List (sortOn)
+import Data.Maybe (isNothing)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
@@ -53,6 +61,12 @@ data Algorithm
     Mcts Int
   | -- | the budget-bounded search of "PaperSoccer.Search" (E07)
     Search SearchConfig
+  | -- | experimental, offline only (E10): 'AlphaBeta' with the 'retreat'
+    -- evaluation and the no-concede guard
+    AlphaBetaRetreat Int
+  | -- | experimental, offline only (E11): 'Mcts' with the 'retreat'
+    -- evaluation and the no-concede guard at expansions
+    MctsRetreat Int
   deriving (Eq, Show)
 
 -- | How long the search may think. The server applies 'scTimeMs'
@@ -195,10 +209,74 @@ evaluate pl p = case B.ending p of
         progress = if attacks pl == TopGoal then towardsTop else negate towardsTop
      in progress * 100 - abs (x - w `div` 2) * 8
 
+-- The retreat experiment ---------------------------------------------------------
+
+-- | The retreat evaluation (E10, spec
+-- @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@, Q2): 'evaluate'
+-- with the sign of progress flipped and no pull to the middle. The closer
+-- the ball is to the player's own goal, the better. On 10x8 it runs from
+-- -1000 at the goal attacked to +1000 at the own goal line; every point of
+-- a row scores the same. Wins and losses are +-'winScore'. Zero-sum.
+retreat :: Player -> B.Position -> Int
+retreat pl p = case B.ending p of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing ->
+    let (_, y) = B.ball p
+        l = sizeLength (B.size p)
+        towardsTop = (l + 1 - y) - (y + 1)
+        progress = if attacks pl == TopGoal then towardsTop else negate towardsTop
+     in negate (progress * 100)
+
+-- | The guard's cap on expanded positions per check (Q8): more than ten
+-- times 'moveBudget'.
+guardCap :: Int
+guardCap = 20000
+
+-- | The guard on one position reached by a complete move: can the player to
+-- move there score with a complete move? @Just True@ yes, @Just False@ no,
+-- 'Nothing' when the check hit 'guardCap'. A cheap flood fill rules most
+-- positions out first; ended positions never concede.
+guardCheck :: B.Position -> Maybe Bool
+guardCheck q
+  | B.ending q /= Nothing = Just False
+  | not (B.goalMaybeReachable q) = Just False
+  | otherwise = S.scoresWithin guardCap q
+
+-- | Does the position, reached by a complete move, let the player to move
+-- there score at once? A capped check counts as "no" (Q8).
+concedes :: B.Position -> Bool
+concedes q = guardCheck q == Just True
+
+-- | The no-concede filter: the moves whose game is still on and that do not
+-- concede, in order, or every move when none survives (Q4). Lazy: taking
+-- @k@ moves walks only as far as the @k@-th safe one.
+safeFilter :: [(Move, B.Position)] -> [(Move, B.Position)]
+safeFilter ms = case [x | x@(_, q) <- ms, isNothing (B.ending q), not (concedes q)] of
+  [] -> ms
+  safe -> safe
+
+-- | How the classic alpha-beta and MCTS levels score and filter moves: the
+-- static evaluation (move order, alpha-beta leaves, MCTS playouts) and
+-- whether the no-concede guard applies.
+data Classic = Classic
+  { cEval :: Player -> B.Position -> Int
+  , cGuard :: Bool
+  }
+
+-- | The older levels: exactly their behaviour before the experiment.
+progressClassic :: Classic
+progressClassic = Classic evaluate False
+
+-- | The retreat levels (E10, E11).
+retreatClassic :: Classic
+retreatClassic = Classic retreat True
+
 -- Alpha-beta -------------------------------------------------------------------
 
-orderedMoves :: Player -> B.Position -> [(Move, B.Position)]
-orderedMoves pl p = sortOn (Down . evaluate pl . snd) (completeMoves p)
+orderedMoves :: Classic -> Player -> B.Position -> [(Move, B.Position)]
+orderedMoves c pl p = sortOn (Down . cEval c pl . snd) (completeMoves p)
 
 -- | How many moves alpha-beta looks at per node: the best by static score.
 -- A winning move, when there is one, is all that is needed; a losing move is
@@ -206,27 +284,30 @@ orderedMoves pl p = sortOn (Down . evaluate pl . snd) (completeMoves p)
 beamWidth :: Int
 beamWidth = 12
 
-searchMoves :: Player -> B.Position -> [(Move, B.Position)]
-searchMoves pl p =
-  let ms = orderedMoves pl p
+searchMoves :: Classic -> Player -> B.Position -> [(Move, B.Position)]
+searchMoves c pl p =
+  let ms = orderedMoves c pl p
       me = B.toMove p
       wins = [x | x@(_, q) <- ms, fmap winner (B.ending q) == Just me]
       open = [x | x@(_, q) <- ms, B.ending q == Nothing]
    in case (wins, open) of
         (w : _, _) -> [w]
         ([], []) -> take 1 ms
-        ([], _) -> take beamWidth open
+        -- the guard runs before the beam, lazily, one check per move walked
+        ([], _) -> take beamWidth (if cGuard c then safeFilter open else open)
 
 -- | Minimax with alpha-beta pruning, valued from the root player's view.
--- Faster wins and slower losses score better.
-alphaBeta :: Player -> Int -> Int -> Int -> Int -> B.Position -> Int
-alphaBeta root depth ply alpha beta p
+-- Faster wins and slower losses score better. With the guard on, a leaf
+-- where the side to move can score at once is scored as that side's win
+-- one ply later (Q5).
+alphaBeta :: Classic -> Player -> Int -> Int -> Int -> Int -> B.Position -> Int
+alphaBeta c root depth ply alpha beta p
   | Just e <- B.ending p = if winner e == root then winScore - ply else ply - winScore
-  | depth == 0 = evaluate root p
-  | B.toMove p == root = maxLoop alpha (map snd (searchMoves root p)) (negate winScore - 1)
-  | otherwise = minLoop beta (map snd (searchMoves (B.toMove p) p)) (winScore + 1)
+  | depth == 0 = leafScore c root ply p
+  | B.toMove p == root = maxLoop alpha (map snd (searchMoves c root p)) (negate winScore - 1)
+  | otherwise = minLoop beta (map snd (searchMoves c (B.toMove p) p)) (winScore + 1)
   where
-    child a b = alphaBeta root (depth - 1) (ply + 1) a b
+    child a b = alphaBeta c root (depth - 1) (ply + 1) a b
     maxLoop _ [] best = best
     maxLoop a (q : qs) best =
       let v = child a beta q
@@ -240,8 +321,21 @@ alphaBeta root depth ply alpha beta p
           b' = min b v
        in if alpha >= b' then best' else minLoop b' qs best'
 
-chooseAlphaBeta :: Int -> SMGen -> B.Position -> Maybe Move
-chooseAlphaBeta depth g p = case searchMoves me p of
+-- | An alpha-beta leaf, from the root player's view: the static score, or
+-- with the guard on, a win one ply later for the side to move when it can
+-- score at once (Q5).
+leafScore :: Classic -> Player -> Int -> B.Position -> Int
+leafScore c root ply p
+  | cGuard c && concedes p = if B.toMove p == root then winScore - (ply + 1) else ply + 1 - winScore
+  | otherwise = cEval c root p
+
+-- | The leaf of @ab-retreat@, exported for the tests: 'leafScore' with the
+-- retreat evaluation and the guard.
+retreatLeaf :: Player -> Int -> B.Position -> Int
+retreatLeaf = leafScore retreatClassic
+
+chooseAlphaBeta :: Classic -> Int -> SMGen -> B.Position -> Maybe Move
+chooseAlphaBeta c depth g p = case searchMoves c me p of
   [] -> Nothing
   ms ->
     let scored = go (negate winScore - 1) ms []
@@ -255,7 +349,7 @@ chooseAlphaBeta depth g p = case searchMoves me p of
     -- searched with alpha one below the best so far.
     go _ [] acc = reverse acc
     go a ((m, q) : rest) acc =
-      let v = alphaBeta me (depth - 1) 1 (a - 1) (winScore + 1) q
+      let v = alphaBeta c me (depth - 1) 1 (a - 1) (winScore + 1) q
        in go (max a v) rest ((v, m) : acc)
 
 -- MCTS -------------------------------------------------------------------------
@@ -277,8 +371,8 @@ mctsWidth = 10
 leaf :: B.Position -> Tree
 leaf p = Tree 0 0 p Nothing
 
-chooseMcts :: Int -> SMGen -> B.Position -> Maybe Move
-chooseMcts iterations g0 p0
+chooseMcts :: Classic -> Int -> SMGen -> B.Position -> Maybe Move
+chooseMcts c iterations g0 p0
   | null (completeMoves p0) = Nothing
   | otherwise =
       case children (loop iterations g0 (leaf p0)) of
@@ -286,7 +380,7 @@ chooseMcts iterations g0 p0
         _ -> Nothing
   where
     loop 0 _ t = t
-    loop n g t = let (t', _, g') = iterateTree g t in loop (n - 1 :: Int) g' t'
+    loop n g t = let (t', _, g') = iterateTree c g t in loop (n - 1 :: Int) g' t'
     pick = maximumOn (\(_, t) -> (visits t, winsFor (B.toMove p0) t))
     winsFor pl t = if pl == First then firstWins t else fromIntegral (visits t) - firstWins t
 
@@ -296,17 +390,17 @@ maximumOn _ [] = error "maximumOn: empty list"
 
 -- One selection, expansion, playout and backup. Returns the result from the
 -- first player's view.
-iterateTree :: SMGen -> Tree -> (Tree, Double, SMGen)
-iterateTree g t
+iterateTree :: Classic -> SMGen -> Tree -> (Tree, Double, SMGen)
+iterateTree c0 g t
   | Just e <- B.ending (position t) =
       let r = if winner e == First then 1 else 0
        in (record r t, r, g)
   | otherwise = case children t of
       Nothing ->
-        let kids = [(m, leaf q) | (m, q) <- expand (position t)]
-         in iterateTree g t {children = Just kids}
+        let kids = [(m, leaf q) | (m, q) <- expand c0 (position t)]
+         in iterateTree c0 g t {children = Just kids}
       Just [] ->
-        let (r, g') = playout g (position t) in (record r t, r, g')
+        let (r, g') = playout c0 g (position t) in (record r t, r, g')
       Just kids ->
         let mover = B.toMove (position t)
             parentN = fromIntegral (max 1 (visits t)) :: Double
@@ -320,25 +414,29 @@ iterateTree g t
             (m, c) = kids !! i
             (c', r, g') =
               if visits c == 0 && B.ending (position c) == Nothing
-                then let (r0, g1) = playout g (position c) in (record r0 c, r0, g1)
-                else iterateTree g c
+                then let (r0, g1) = playout c0 g (position c) in (record r0 c, r0, g1)
+                else iterateTree c0 g c
             kids' = take i kids ++ [(m, c')] ++ drop (i + 1) kids
          in (record r t {children = Just kids'}, r, g')
   where
     record r node = node {visits = visits node + 1, firstWins = firstWins node + r}
 
-expand :: B.Position -> [(Move, B.Position)]
-expand p =
+-- | The children of a new node: a winning move alone, or the best
+-- 'mctsWidth' by static score. With the guard on, the moves that concede
+-- (and the ended ones, all losses here) are dropped first, unless nothing
+-- else is left.
+expand :: Classic -> B.Position -> [(Move, B.Position)]
+expand c p =
   let me = B.toMove p
-      ms = orderedMoves me p
+      ms = orderedMoves c me p
       wins = [x | x@(_, q) <- ms, fmap winner (B.ending q) == Just me]
-   in if null wins then take mctsWidth ms else take 1 wins
+   in if null wins then take mctsWidth (if cGuard c then safeFilter ms else ms) else take 1 wins
 
 -- | A quick game to the end, pass by pass: take a goal when one is there,
 -- avoid an own goal when possible, otherwise mostly the pass that gains most
 -- ground. Cut off after a fixed number of passes and scored statically.
-playout :: SMGen -> B.Position -> (Double, SMGen)
-playout = go (300 :: Int)
+playout :: Classic -> SMGen -> B.Position -> (Double, SMGen)
+playout c = go (300 :: Int)
   where
     go 0 g p = (static p, g)
     go n g p = case B.ending p of
@@ -354,12 +452,12 @@ playout = go (300 :: Int)
             next
               | (o : _) <- goals = snd o
               | u < 0.7 =
-                  let best = maximum (map (evaluate me . snd) pool)
-                      top = [q | (_, q) <- pool, evaluate me q == best]
+                  let best = maximum (map (cEval c me . snd) pool)
+                      top = [q | (_, q) <- pool, cEval c me q == best]
                    in top !! (k `mod` length top)
               | otherwise = snd (pool !! (k `mod` length pool))
          in go (n - 1) g2 next
-    static p = 1 / (1 + exp (negate (fromIntegral (evaluate First p) / 300)))
+    static p = 1 / (1 + exp (negate (fromIntegral (cEval c First p) / 300)))
 
 -- Entry point --------------------------------------------------------------------
 
@@ -371,8 +469,10 @@ chooseMove :: Level -> Int -> B.Position -> Maybe Move
 chooseMove lvl seed p
   | B.ending p /= Nothing = Nothing
   | otherwise = case levelAlgorithm lvl of
-      AlphaBeta d -> chooseAlphaBeta (max 1 d) g p
-      Mcts n -> chooseMcts (max 1 n) g p
+      AlphaBeta d -> chooseAlphaBeta progressClassic (max 1 d) g p
+      Mcts n -> chooseMcts progressClassic (max 1 n) g p
+      AlphaBetaRetreat d -> chooseAlphaBeta retreatClassic (max 1 d) g p
+      MctsRetreat n -> chooseMcts retreatClassic (max 1 n) g p
       Search c
         | scSolver c && denseEnough p
         , r <- S.solve (solverShare (scNodes c)) p ->

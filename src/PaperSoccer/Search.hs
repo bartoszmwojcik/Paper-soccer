@@ -15,6 +15,7 @@ module PaperSoccer.Search
     Gen (..)
   , moves
   , safetyCap
+  , scoresWithin
     -- * Search
   , SearchOptions (..)
   , defaultOptions
@@ -67,7 +68,24 @@ moves root = movesUntil (\q -> fmap winner (B.ending q) == Just (B.toMove root))
 -- | 'moves' that stops at the first finished move satisfying the predicate
 -- (then 'genWins' is set and the list is that move alone).
 movesUntil :: (B.Position -> Bool) -> B.Position -> Gen
-movesUntil wins root
+movesUntil = movesUntilCap safetyCap
+
+-- | Can the player to move score with a complete move? 'movesUntil' with its
+-- own cap on expanded positions: @Just True@ at the first scoring chain,
+-- @Just False@ when the whole generation finished without one, 'Nothing'
+-- when the cap was hit first (the retreat guard of "PaperSoccer.Bot", spec
+-- @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@, Q8).
+scoresWithin :: Int -> B.Position -> Maybe Bool
+scoresWithin cap root
+  | genWins g = Just True
+  | genCapped g = Nothing
+  | otherwise = Just False
+  where
+    g = movesUntilCap cap (\q -> fmap winner (B.ending q) == Just (B.toMove root)) root
+
+-- | 'movesUntil' with the cap on expanded positions as an argument.
+movesUntilCap :: Int -> (B.Position -> Bool) -> B.Position -> Gen
+movesUntilCap cap wins root
   | isJust (B.ending root) = Gen [] 0 False False
   | otherwise = go 0 IS.empty [([], root)] []
   where
@@ -76,7 +94,7 @@ movesUntil wins root
     key = fromIntegral . B.hash
     go !n _ [] acc = Gen (dedupe acc) n False False
     go !n seen stack@((path, p) : rest) acc
-      | n >= safetyCap = Gen (dedupe (map (uncurry greedy) stack ++ acc)) n True False
+      | n >= cap = Gen (dedupe (map (uncurry greedy) stack ++ acc)) n True False
       | otherwise =
           let kids = [(d : path, B.passUnchecked d p) | d <- B.legalPasses p]
               done = [k | k@(_, q) <- kids, finished q]

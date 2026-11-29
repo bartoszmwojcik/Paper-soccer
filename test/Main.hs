@@ -7,6 +7,7 @@ import RulesSpec qualified
 import EvalSpec qualified
 import SearchSpec qualified
 import TacticsSpec qualified
+import RetreatSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -21,5 +22,6 @@ main =
       , EvalSpec.tests
       , BotSpec.tests
       , TacticsSpec.tests
+      , RetreatSpec.tests
       , ApiSpec.tests
       ]

@@ -364,11 +364,15 @@ renderMatrix names m =
 -- depth D, @mcts:N@ for MCTS with N iterations, @search:N@ for the search
 -- at a budget of N nodes with the fitted weights (@search-hand:N@ with the
 -- hand-picked ones, @search-old:N@ with the old evaluation), @master:N@ for
--- the search with the endgame solver at N nodes.
+-- the search with the endgame solver at N nodes. The retreat experiment
+-- (spec @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@):
+-- @ab-retreat:D@ and @mcts-retreat:N@, offline only, never in 'levels'.
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
+  ("ab-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreat n))
+  ("mcts-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (MctsRetreat n))
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)

@@ -232,6 +232,10 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     algo (AlphaBeta d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d]
     algo (Mcts n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n]
     algo (Search c) = ["algorithm" .= ("search" :: Text), "timeMs" .= scTimeMs c]
+    -- experimental, offline-only levels (E10, E11): never in 'levels', so
+    -- never on the wire
+    algo (AlphaBetaRetreat d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat" :: Text)]
+    algo (MctsRetreat n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n, "evaluation" .= ("retreat" :: Text)]
 
 configJson :: Value
 configJson =
