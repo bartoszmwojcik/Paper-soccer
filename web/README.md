@@ -6,9 +6,9 @@ Plain JavaScript ES modules, an SVG board and CSS. There is no framework, no bui
 
 | File | Role |
 |---|---|
-| `index.html` | Entry, served at `/`. It has three screens: start, game and result. |
-| `app.js` | Screens, routing (`#start`, `#game/<id>`, `#result/<id>`), the play loop and settings. |
-| `api.js` | The client of `/api/v1` (config, games, passes, resign) with typed errors. |
+| `index.html` | Entry, served at `/`. It has four screens: start, game, result and (creator mode) match. |
+| `app.js` | Screens, routing (`#start`, `#game/<id>`, `#result/<id>`, `#match/<id>`), the play loop, the match player and settings. |
+| `api.js` | The client of `/api/v1` (config, games, passes, resign, matches) with typed errors. |
 | `board.js` | The Board component: pitch, pens, highlighter, ball, targets, dots and the goal circle. It only draws. |
 | `wobble.js` | Our own seeded hand-drawn line wobble (it replaces Rough.js). |
 | `strings.js` | UI text in Polish (the default) and English, with the same keys. |
@@ -23,6 +23,7 @@ Port notes, compared with the design-system prototype:
 - A tap on a point without a ring is sent to the server. The server rejects it with `409 illegal-pass` and a `reason`, which the app shows as the orange warning. A rejected pass changes nothing.
 - When the human plays second, the board is turned half a circle, so the goal the human attacks is always at the top of the screen.
 - Each legal point's tap area is a square one board square wide (`target-hit-radius` = half of `board-unit`), so neighbouring targets tile without gaps. On a 360 px phone the sheet runs to the screen edges and a square is about 39 px.
+- Creator mode (the server's `--creator`, `docs/api.md`): when the config has `catalogue`, the start screen shows "Gra z botem twórcy" (every catalogue id, grouped, picked like a level) and "Bot kontra bot" (two ids and a size). A game against a non-public id names the bot by its id instead of "Poziom N". The match screen draws the board unturned (the first seat attacks the top goal) and plays with **step** (one `next`), **play/pause** (`next` after `next`, with a slow, normal or fast pause) and **new match** (same bots and size, another seed). The thinking dots show while a `next` is out longer than 350 ms.
 - Query parameters: `lang=pl|en`, `theme=light|dark`, `dots=1`, and `still=1` (no pen animation and no pauses, for tests). Theme, language and dots are kept in `localStorage`.
 
 ## Run
@@ -31,6 +32,7 @@ The real server serves this folder. To run the frontend without it, use the depe
 
 ```bash
 node test/web/mock-server.mjs --port 8787   # then open http://127.0.0.1:8787/
+node test/web/mock-server.mjs --creator     # with a short catalogue and matches
 ```
 
 The mock has a trivial bot that is not the engine. It also has two mock-only helpers. `POST /__mock/scenario` sets up a game one move before a chosen ending (goal, own goal or stuck, for either side) and returns the `hint` points to play. `GET /__mock/log` lists the recent API calls.
