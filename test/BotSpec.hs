@@ -185,7 +185,7 @@ levelTests =
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
         assertBool "an MCTS level" (any (\l -> case levelAlgorithm l of Mcts _ -> True; _ -> False) levels)
-        map levelId levels @?= ["ab2", "ab4", "mcts", "strong", "master"]
+        map levelId levels @?= ["ab2", "ab4", "mcts", "ab-retreat4", "strong", "master"]
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "strong") @?= Just (Just 1000)
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just 5000)
         fmap (fmap scSolver . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just True)
@@ -213,7 +213,7 @@ levelTests =
           ]
     , testGroup
         "seeded series on 10x8: each level beats the one below it"
-        [ testCaseInfo (levelId weak <> " < " <> levelId strong <> marginNote strong) $ do
+        [ testCaseInfo (levelId weak <> " < " <> levelId strong <> marginNote weak strong) $ do
             let (w', s', seeds, need) = seriesFor weak strong
             (strongWins, n) <- playSeriesParallel s' w' Size10x8 seeds
             let summary = levelId strong <> " won " <> show strongWins <> " of " <> show n
@@ -228,17 +228,22 @@ seriesSeeds = [1 .. 20]
 
 -- | Wins the stronger level of a pair needs. The search levels must win
 -- clearly (at least 70%), so a slim margin cannot pass for an ordering; the
--- older pairs keep "more than half". The 40-game numbers are measured with
--- @bot-tune match@ (@docs/engine.md@); the gate plays 20 to bound CI time.
-requiredWins :: Level -> Int -> Int
-requiredWins l n = case levelAlgorithm l of
-  Search _ -> (7 * n + 9) `div` 10
+-- older pairs keep "more than half". One exception: @strong@ over
+-- @ab-retreat4@ needs only "more than half". The owner placed
+-- @ab-retreat4@ by measured strength (issue #60), and @strong@ beats it 23
+-- of 40, not 70%. The 40-game numbers are measured with @bot-tune match@
+-- (@docs/engine.md@); the gate plays 20 to bound CI time.
+requiredWins :: Level -> Level -> Int -> Int
+requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) of
+  (AlphaBetaRetreat _, _) -> n `div` 2 + 1
+  (_, Search _) -> (7 * n + 9) `div` 10
   _ -> n `div` 2 + 1
 
-marginNote :: Level -> String
-marginNote l = case levelAlgorithm l of
-  Search c | scSolver c -> " (scaled: 200 000 + solver vs 40 000 nodes, 40 games, needs 23)"
-  Search _ -> " (needs 70%)"
+marginNote :: Level -> Level -> String
+marginNote weak strong = case (levelAlgorithm weak, levelAlgorithm strong) of
+  (_, Search c) | scSolver c -> " (scaled: 200 000 + solver vs 40 000 nodes, 40 games, needs 23)"
+  (AlphaBetaRetreat _, Search _) -> " (needs more than half, issue #60)"
+  (_, Search _) -> " (needs 70%)"
   _ -> ""
 
 -- | The levels a pair plays with, its seeds and the wins the stronger needs.
@@ -255,7 +260,7 @@ seriesFor weak strong = case levelAlgorithm strong of
         , [1 .. 40]
         , const 23
         )
-  _ -> (weak, strong, seriesSeeds, requiredWins strong)
+  _ -> (weak, strong, seriesSeeds, requiredWins weak strong)
   where
     scaled n l = case levelAlgorithm l of
       Search c -> l {levelAlgorithm = Search c {scNodes = n}}

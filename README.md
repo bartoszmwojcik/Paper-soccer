@@ -1,6 +1,6 @@
 # Paper Soccer vs Bot
 
-Paper soccer against a bot in the browser. The backend is Haskell: a readable rules engine, a bitboard engine that must agree with it, a bot with three levels, and a small web server. The frontend is plain JavaScript and SVG, with no build step.
+Paper soccer against a bot in the browser. The backend is Haskell: a readable rules engine, a bitboard engine that must agree with it, a bot with six levels, and a small web server. The frontend is plain JavaScript and SVG, with no build step.
 
 ## Run
 
