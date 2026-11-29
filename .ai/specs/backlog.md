@@ -75,3 +75,16 @@ Last filed: 2026-11-29
 | E18-S01 | #80 | The owner can run `ab-retreat-safe:D`, which never walks into a stuck trap when a safe move exists | #69 | — | no |
 | E19 | #70 | Battle test of the candidates | — | — | no |
 | E19-S01 | #81 | The owner reads the candidates' battle-test results in `docs/engine.md`; an accepted one joins the catalogue | #70 | E17-S01, E18-S01, E13-S02 | no |
+
+## .ai/specs/2026-11-29-goal-access-bot.md
+Backlog source: .ai/specs/2026-11-29-goal-access-bot.md
+Last filed: 2026-11-29
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E20 | #82 | Goal-access primitives in `Bitboard` | — | — | no |
+| E20-S01 | #85 | The owner can ask, cheaply and correctly, whether a goal is sealed, how many edge-disjoint paths lead to it and how many passes away it is | #82 | — | no |
+| E21 | #83 | Candidate C: the goal-access bot (`ab-access`) | — | — | no |
+| E21-S01 | #86 | The owner can run `ab-access:D`, which scores sealed goals, then bottlenecks, then keeps the ball two passes from its own goal | #83 | E20-S01 | no |
+| E22 | #84 | Battle test of candidate C | — | — | no |
+| E22-S01 | #87 | The owner reads candidate C's battle-test results in `docs/engine.md`; if accepted, it joins the catalogue | #84 | E21-S01, E13-S02 | no |
