@@ -33,10 +33,9 @@ const CONFIG = {
   levels: [
     { id: "ab2", rank: 1, algorithm: "alpha-beta", depth: 2 },
     { id: "ab4", rank: 2, algorithm: "alpha-beta", depth: 4 },
-    { id: "mcts", rank: 3, algorithm: "mcts", iterations: 20000 },
-    { id: "ab-retreat4", rank: 4, algorithm: "alpha-beta", depth: 4, evaluation: "retreat" },
-    { id: "strong", rank: 5, algorithm: "search", timeMs: 1000 },
-    { id: "master", rank: 6, algorithm: "search", timeMs: 5000 }
+    { id: "ab-retreat4", rank: 3, algorithm: "alpha-beta", depth: 4, evaluation: "retreat" },
+    { id: "strong", rank: 4, algorithm: "search", timeMs: 1000 },
+    { id: "master", rank: 5, algorithm: "search", timeMs: 5000 }
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" }
 };

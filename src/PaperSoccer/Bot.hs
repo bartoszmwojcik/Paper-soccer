@@ -34,6 +34,15 @@ module PaperSoccer.Bot
   , retreatLeaf
   , retreatTimeMs
   , retreatFallbackDepth
+    -- * The trap-aware and guard-only alpha-beta (E13)
+  , trapAware
+  , guardOnly
+    -- * The catalogue (E13, creator mode)
+  , Group (..)
+  , groupName
+  , CatalogueEntry (..)
+  , catalogue
+  , mctsLevel
   ) where
 
 import Control.Exception qualified as X
@@ -69,6 +78,12 @@ data Algorithm
   | -- | experimental, offline only (E11): 'Mcts' with the 'retreat'
     -- evaluation and the no-concede guard at expansions
     MctsRetreat Int
+  | -- | 'AlphaBeta' with the trap-aware evaluation ('E.fittedWeights') and
+    -- the no-concede guard (E13, @ab-trap:D@; @trap-g@ in the analysis)
+    AlphaBetaTrap Int
+  | -- | 'AlphaBeta' with the no-concede guard and no evaluation at all: every
+    -- open position scores 0 (E13, @ab-guard:D@; @zero-g@ in the analysis)
+    AlphaBetaGuard Int
   deriving (Eq, Show)
 
 -- | How long the search may think. The server applies 'scTimeMs'
@@ -102,18 +117,75 @@ data Level = Level
   }
   deriving (Eq, Show)
 
--- | Every level, weakest first (R11). The order was measured with seeded
--- series on 10x8 (@test/BotSpec.hs@): each level beats the one before it.
--- @ab-retreat4@ (issue #60) sits where it measured: above @mcts@, below
--- @strong@.
+-- | The public levels, weakest first (R11). The order was measured with
+-- seeded series on 10x8 (@test/BotSpec.hs@): each level beats the one
+-- before it. Five distinct steps (spec
+-- @.ai/specs/2026-11-29-creator-mode-bot-catalogue.md@, Q1, P1): @mcts@
+-- left the public list and stays in the 'catalogue'.
 levels :: [Level]
 levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
-  , Level "mcts" 3 (Mcts 3000)
-  , Level "ab-retreat4" 4 (AlphaBetaRetreat 4)
-  , Level "strong" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
-  , Level "master" 6 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
+  , Level "ab-retreat4" 3 (AlphaBetaRetreat 4)
+  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
+  , Level "master" 5 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
+  ]
+
+-- | The former public level @mcts@ (3000 iterations), now in the catalogue
+-- only. Its rank is 0, as for every level outside the public list.
+mctsLevel :: Level
+mctsLevel = Level "mcts" 0 (Mcts 3000)
+
+-- | Where a catalogue entry belongs.
+data Group
+  = -- | a public level ('levels')
+    GroupPublic
+  | -- | a former public level or a variant of one by its counts
+    GroupClassic
+  | -- | an analysis bot or a candidate
+    GroupExperiment
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+-- | The group's id on the wire and in the docs.
+groupName :: Group -> String
+groupName GroupPublic = "public"
+groupName GroupClassic = "classic"
+groupName GroupExperiment = "experiment"
+
+-- | One bot the owner can play in creator mode.
+data CatalogueEntry = CatalogueEntry
+  { ceId :: String
+  -- ^ the documented id, resolved by @Ladder.parseLevel@
+  , ceGroup :: Group
+  , ceDescription :: String
+  -- ^ one line, shown by the app
+  }
+  deriving (Eq, Show)
+
+-- | Every bot worth playing, under its documented id (spec C1-C2; the
+-- table in @docs/engine.md@ lists the same ids). The public levels come
+-- first, by rank. Only these ids are accepted from the app (C4).
+catalogue :: [CatalogueEntry]
+catalogue =
+  [ CatalogueEntry "ab2" GroupPublic "Alpha-beta, depth 2: the weakest public level."
+  , CatalogueEntry "ab4" GroupPublic "Alpha-beta, depth 4, the progress evaluation."
+  , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
+  , CatalogueEntry "strong" GroupPublic "The search with the trap-aware evaluation, up to 1 s per move."
+  , CatalogueEntry "master" GroupPublic "The search with the endgame solver, up to 5 s per move."
+  , CatalogueEntry "mcts" GroupClassic "Monte Carlo tree search, 3000 iterations: the former public level 3."
+  , CatalogueEntry "ab:3" GroupClassic "Alpha-beta, depth 3, the progress evaluation."
+  , CatalogueEntry "ab:5" GroupClassic "Alpha-beta, depth 5, the progress evaluation."
+  , CatalogueEntry "mcts:5000" GroupClassic "Monte Carlo tree search, 5000 iterations."
+  , CatalogueEntry "mcts:10000" GroupClassic "Monte Carlo tree search, 10 000 iterations."
+  , CatalogueEntry "ab-retreat:2" GroupClassic "Alpha-beta, depth 2, the retreat evaluation and the guard."
+  , CatalogueEntry "ab-retreat:5" GroupClassic "Alpha-beta, depth 5, the retreat evaluation and the guard; slow late in a game."
+  , CatalogueEntry "mcts-retreat:5000" GroupClassic "Monte Carlo tree search, 5000 iterations, the retreat evaluation and the guard."
+  , CatalogueEntry "search:20000" GroupClassic "The search with the trap-aware evaluation at 20 000 nodes."
+  , CatalogueEntry "search-hand:20000" GroupClassic "The search with the hand-set trap-aware weights at 20 000 nodes."
+  , CatalogueEntry "search-old:200000" GroupClassic "The search with the old progress evaluation at 200 000 nodes."
+  , CatalogueEntry "master:200000" GroupClassic "The search with the endgame solver at 200 000 nodes; slow late in a game."
+  , CatalogueEntry "ab-trap:4" GroupExperiment "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."
+  , CatalogueEntry "ab-guard:4" GroupExperiment "Alpha-beta, depth 4, the guard and no evaluation: every open position scores 0."
   ]
 
 -- | How long the server lets an @ab-retreat@ level think (issue #60): the
@@ -246,6 +318,25 @@ retreat pl p = case B.ending p of
         progress = if attacks pl == TopGoal then towardsTop else negate towardsTop
      in negate (progress * 100)
 
+-- | The trap-aware evaluation of "PaperSoccer.Eval" ('E.fittedWeights')
+-- from one player's view, with wins and losses at +-'winScore' (E13,
+-- @ab-trap:D@).
+trapAware :: Player -> B.Position -> Int
+trapAware pl p = case B.ending p of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing -> E.evaluateWith E.fittedWeights pl p
+
+-- | No evaluation: every open position scores 0; wins and losses are
+-- +-'winScore' (E13, @ab-guard:D@). Only the search and the guard play.
+guardOnly :: Player -> B.Position -> Int
+guardOnly pl p = case B.ending p of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing -> 0
+
 -- | The guard's cap on expanded positions per check (Q8): more than ten
 -- times 'moveBudget'.
 guardCap :: Int
@@ -289,6 +380,14 @@ progressClassic = Classic evaluate False
 -- | The retreat levels (E10, E11).
 retreatClassic :: Classic
 retreatClassic = Classic retreat True
+
+-- | @ab-trap@ (E13): the trap-aware evaluation with the guard.
+trapClassic :: Classic
+trapClassic = Classic trapAware True
+
+-- | @ab-guard@ (E13): the guard alone.
+guardClassic :: Classic
+guardClassic = Classic guardOnly True
 
 -- Alpha-beta -------------------------------------------------------------------
 
@@ -490,6 +589,8 @@ chooseMove lvl seed p
       Mcts n -> chooseMcts progressClassic (max 1 n) g p
       AlphaBetaRetreat d -> chooseAlphaBeta retreatClassic (max 1 d) g p
       MctsRetreat n -> chooseMcts retreatClassic (max 1 n) g p
+      AlphaBetaTrap d -> chooseAlphaBeta trapClassic (max 1 d) g p
+      AlphaBetaGuard d -> chooseAlphaBeta guardClassic (max 1 d) g p
       Search c
         | scSolver c && denseEnough p
         , r <- S.solve (solverShare (scNodes c)) p ->

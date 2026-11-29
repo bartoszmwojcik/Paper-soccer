@@ -44,7 +44,7 @@ pinnedMoves =
     "E10-S01 today's moves of ab2, ab4 and mcts (seed 1, 10x8)"
     [ testCase (lvl <> " after " <> show k <> " passes") $ do
         let p = bb Size10x8 (take k pinnedGame)
-        fmap (\l -> chooseMove l 1 p) (levelById lvl) @?= Just (Just expected)
+        fmap (\l -> chooseMove l 1 p) (parseLevel lvl) @?= Just (Just expected)
     | (k, moves) <- pinnedCases
     , (lvl, expected) <- zip ["ab2", "ab4", "mcts"] moves
     ]
@@ -181,11 +181,13 @@ levelTests :: TestTree
 levelTests =
   testGroup
     "E03-S02 stronger levels"
-    [ testCase "levels: depth-2 alpha-beta first, deeper alpha-beta and MCTS, ordered by rank (R11)" $ do
+    [ testCase "levels: the five public levels, depth-2 alpha-beta first, ordered by rank (R11, E14)" $ do
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
-        assertBool "an MCTS level" (any (\l -> case levelAlgorithm l of Mcts _ -> True; _ -> False) levels)
-        map levelId levels @?= ["ab2", "ab4", "mcts", "ab-retreat4", "strong", "master"]
+        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        -- mcts left the public list and stays in the catalogue (E14)
+        levelById "mcts" @?= Nothing
+        fmap levelAlgorithm (parseLevel "mcts") @?= Just (Mcts 3000)
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "strong") @?= Just (Just 1000)
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just 5000)
         fmap (fmap scSolver . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just True)

@@ -35,6 +35,7 @@ module PaperSoccer.Ladder
   , eloEstimates
   , renderMatrix
   , parseLevel
+  , catalogueLevel
     -- * Tuning the evaluation
   , selfPlayPositions
   , texelError
@@ -53,7 +54,7 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, evaluate, levelById)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, evaluate, levelById, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
@@ -374,6 +375,9 @@ parseLevel str = case break (== ':') str of
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
   ("ab-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreat n))
   ("mcts-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (MctsRetreat n))
+  ("ab-trap", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaTrap n))
+  ("ab-guard", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaGuard n))
+  ("mcts", "") -> Just mctsLevel
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
@@ -381,6 +385,14 @@ parseLevel str = case break (== ':') str of
   _ -> levelById str
   where
     search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))
+
+-- | A catalogue id as a level (spec C2, C4): 'parseLevel', but only for the
+-- ids 'catalogue' lists. An id 'parseLevel' knows but the catalogue does not
+-- list gives 'Nothing'.
+catalogueLevel :: String -> Maybe Level
+catalogueLevel i
+  | i `elem` map ceId catalogue = parseLevel i
+  | otherwise = Nothing
 
 -- Tuning the evaluation ---------------------------------------------------------------
 

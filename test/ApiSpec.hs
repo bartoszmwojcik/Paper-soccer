@@ -43,20 +43,20 @@ tests = withResource setup (const (pure ())) $ \getApp ->
         map (str "id") (arr "sizes" v) @?= ["10x8", "8x8"]
         map (num "rank") (arr "levels" v) @?= [1 .. length (arr "levels" v)]
         str "first" (obj "defaults" v) @?= "human"
-    , testCase "config: the levels ab2, ab4, mcts keep their JSON; ab-retreat4 is alpha-beta with the retreat evaluation; strong and master are searches with a time limit (R11, R11a, R11b, issue #60)" $ do
+    , testCase "config: the five public levels (E14): ab2 and ab4 alpha-beta, ab-retreat4 alpha-beta with the retreat evaluation, strong and master searches with a time limit (R11, R11a, R11b, issue #60)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        let levelsJson = arr "levels" v
-        take 3 levelsJson
+        arr "levels" v
           @?= [ object ["id" .= ("ab2" :: Text), "rank" .= (1 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (2 :: Int)]
               , object ["id" .= ("ab4" :: Text), "rank" .= (2 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int)]
-              , object ["id" .= ("mcts" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("mcts" :: Text), "iterations" .= (3000 :: Int)]
+              , object ["id" .= ("ab-retreat4" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int), "evaluation" .= ("retreat" :: Text)]
+              , object ["id" .= ("strong" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]
+              , object ["id" .= ("master" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (5000 :: Int)]
               ]
-        drop 3 levelsJson
-          @?= [ object ["id" .= ("ab-retreat4" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int), "evaluation" .= ("retreat" :: Text)]
-              , object ["id" .= ("strong" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]
-              , object ["id" .= ("master" :: Text), "rank" .= (6 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (5000 :: Int)]
-              ]
+    , testCase "a game against mcts, no longer a public level, is rejected (E14, negative)" $ do
+        a <- getApp
+        (code, _) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("mcts" :: Text)]))
+        code @?= 400
     , testCase "a game against strong starts and the bot answers with a complete move (R11a)" $ do
         a <- getApp
         (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("strong" :: Text), "first" .= ("bot" :: Text)]))

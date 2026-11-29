@@ -46,11 +46,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 - `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves), `"mcts"` (with `iterations`) or `"search"` (with `timeMs`, the most the bot thinks per move). `"search"` was added before the first release for the `strong` and `master` levels (spec `.ai/specs/2026-11-28-stronger-bot-level.md`); a client that does not know an `algorithm` value should still list the level by its rank.
 
   ```json
-  {"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"},
-  {"id": "strong", "rank": 5, "algorithm": "search", "timeMs": 1000},
-  {"id": "master", "rank": 6, "algorithm": "search", "timeMs": 5000}
+  {"id": "ab-retreat4", "rank": 3, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"},
+  {"id": "strong", "rank": 4, "algorithm": "search", "timeMs": 1000},
+  {"id": "master", "rank": 5, "algorithm": "search", "timeMs": 5000}
   ```
 - An alpha-beta level may carry `evaluation`. Only `"retreat"` exists: the bot prefers moves that end near its own goal and never lets the opponent score at once when it can avoid it (`docs/engine.md`). Without the field the level uses the usual progress evaluation. `evaluation` and `ab-retreat4` were added before the first release (issue #60). Adding `ab-retreat4` at rank 4 moved `strong` to rank 5 and `master` to rank 6; their ids did not change.
+- Since E14 (before the first release) the public list has five levels: `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `master` (5). `mcts` left it; a new game with `"level": "mcts"` is rejected with `400` unless creator mode is on. The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did.
 - The client shows the levels by rank and must not hard-code their ids.
 
 ### NewGame
@@ -129,5 +130,5 @@ A rejected pass changes nothing (R02, negative).
 ## Limits
 
 - Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games.
-- `ab2`, `ab4` and `mcts` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
+- `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
 - While the bot thinks in one game, requests for other games are answered at once. A second request on the same game waits for the first.

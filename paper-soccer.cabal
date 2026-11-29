@@ -76,6 +76,7 @@ test-suite paper-soccer-test
     BotSpec
     TacticsSpec
     RetreatSpec
+    CatalogueSpec
     ApiSpec
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:

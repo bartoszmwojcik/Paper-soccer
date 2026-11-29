@@ -237,6 +237,9 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     -- offline only
     algo (AlphaBetaRetreat d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat" :: Text)]
     algo (MctsRetreat n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n, "evaluation" .= ("retreat" :: Text)]
+    -- catalogue-only bots (E13), never public levels
+    algo (AlphaBetaTrap d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("trap" :: Text)]
+    algo (AlphaBetaGuard d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("guard" :: Text)]
 
 configJson :: Value
 configJson =

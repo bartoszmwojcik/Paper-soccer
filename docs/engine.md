@@ -12,7 +12,7 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Engine` | one record type over both engines, used by the tests |
 | `PaperSoccer.Search` | the budget-bounded search behind `strong` (E07): full move generator, negamax PVS, iterative deepening, transposition table |
 | `PaperSoccer.Eval` | the trap-aware evaluation of the search levels and its weights (E08) |
-| `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11); the offline retreat experiment (E10, E11) |
+| `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11); the offline retreat experiment (E10, E11); the bot catalogue (E13) |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
 
@@ -31,15 +31,17 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 - **Search engine.** The bot searches with the bitboard engine. The server's position is kept by the readable engine, and every bot pass is checked again by it.
 - **Depth (Q03).** Depth counts complete moves, not passes. A complete move is all the passes of one turn.
 - **Think time (Q03), answered for the new levels** (owner, 2026-11-28): `strong` up to 1 s per move, `master` up to 5 s, on the server's clock. The older levels keep their count bounds. The product brief should record this in a later docs change.
-- **Levels**, weakest first:
+- **Public levels**, weakest first (five distinct steps since E14, owner's decision Q1 of 2026-11-29):
 
-  | id | algorithm | notes |
-  |---|---|---|
-  | `ab2` | alpha-beta, depth 2 | the R11 weakest level |
-  | `ab4` | alpha-beta, depth 4 | |
-  | `mcts` | Monte Carlo tree search, 3000 iterations | UCT with heuristic playouts |
-  | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
-  | `master` | the search with the endgame solver, up to 5 s per move | 1 000 000 nodes in tests (5× `strong`), plus the solver |
+  | rank | id | algorithm | notes |
+  |---|---|---|---|
+  | 1 | `ab2` | alpha-beta, depth 2 | the R11 weakest level |
+  | 2 | `ab4` | alpha-beta, depth 4 | |
+  | 3 | `ab-retreat4` | alpha-beta, depth 4, the retreat evaluation and the guard | up to 2 s with a depth-2 fallback (issue #60) |
+  | 4 | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
+  | 5 | `master` | the search with the endgame solver, up to 5 s per move | 1 000 000 nodes in tests (5× `strong`), plus the solver |
+
+  `mcts` (Monte Carlo tree search, 3000 iterations, UCT with heuristic playouts) was rank 3 until E14. It left the public list and stays in the bot catalogue (below). The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did (pre-release, `BACKWARD_COMPATIBILITY.md`).
 
 - **Bounds.** `ab2`, `ab4` and `mcts` have no time limit; each is bounded by counts instead:
   - move generation expands at most 1500 intermediate positions per turn, after merging pass orders that reach the same position;
@@ -51,6 +53,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   - `mcts` beat `ab4` in 11 of 20 games. This margin is slim.
   - `strong` (200 000 nodes) beat `mcts` in 15 of 20 games in the gate, and in 33 of 40 with `cabal run bot-tune -- match strong mcts --seeds 40`.
   - The stronger level of each pair must win more than half its games, or the test fails. A search level must win at least 70%.
+  - Since E14 the gate's series cover the public list only: `ab2 < ab4`, `ab4 < ab-retreat4`, `ab-retreat4 < strong` (more than half, issue #60), `strong < master`. `ab4 < ab-retreat4` replaced the two pairs through `mcts`. Measured before: `ab-retreat:4` beat `ab4` 15 of 20, and 76 of 100 in the analysis of 2026-11-29.
 - **Tactical suite** (`test/fixtures/tactics.txt`, 44 cases): `ab2`, `ab4` and `mcts` play the safe move in 2 cases each; `strong` at 200 000 nodes plays it in 43 (R11c asks for 90%). At 60 000 nodes it managed 41.
 - **Time per move**, on the developer machine on 10×8: well under a second for every level. MCTS takes about 0.1–0.4 s per move, and a full MCTS-vs-`ab4` game takes 3–10 s. This answers A02 only roughly; time each level against the Q03 limit once it is set.
   - `strong` under the clock (`bot-tune match strong mcts --seeds 8 --timed`, four games at a time on a 4-core machine): 921 ms per move on average, 1142 ms at most, within 1 s plus 20% (A02, R11a). It won 7 of the 8 games against `mcts`. At its 200 000-node test budget it averages 0.86 s per move under the same load.
@@ -163,7 +166,44 @@ The owner decided to promote `ab-retreat:4` and place it by measured strength. R
 | `ab-retreat:4` vs `mcts` (3000) | `ab-retreat:4` **26 of 40** | 148 / 5365 ms (mcts 348 / 2306 ms) |
 | `strong` (200 000 nodes) vs `ab-retreat:4` | `strong` **23 of 40** | 883 / 3265 ms (ab-retreat:4 244 / 20 203 ms) |
 
-- **Place.** `ab-retreat4` is rank 4, between `mcts` (3) and `strong` (now 5). `master` is now 6. The ids of the other levels did not change.
-- **Gate.** The ordering series in `test/BotSpec.hs` now has `mcts < ab-retreat4` and `ab-retreat4 < strong`. `strong` beats it 23 of 40, under the 70% the search levels usually need. That one pair needs "more than half" instead (exception confirmed by the owner, 2026-11-29, PR #62). The margin is slim, so `strong` is only slightly stronger than `ab-retreat4`.
+- **Place.** `ab-retreat4` was rank 4, between `mcts` (3) and `strong` (5), with `master` 6. Since E14 (`mcts` left the public list) it is rank 3, `strong` 4 and `master` 5. The ids did not change.
+- **Gate.** The ordering series in `test/BotSpec.hs` had `mcts < ab-retreat4` and `ab-retreat4 < strong` (since E14: `ab4 < ab-retreat4` and `ab-retreat4 < strong`). `strong` beats it 23 of 40, under the 70% the search levels usually need. That one pair needs "more than half" instead (exception confirmed by the owner, 2026-11-29, PR #62). The margin is slim, so `strong` is only slightly stronger than `ab-retreat4`.
 - **Time bound.** Depth 4 averages about 0.2 s per move, but one late-game move took 20 s. On the server (`Bot.chooseMoveTimed`), the level first finds its depth-2 move (same evaluation and guard), then searches depth 4 for what is left of 2 s (`Bot.retreatTimeMs`). When depth 4 runs out of time, it plays the depth-2 move and logs it. The pure `chooseMove` and the gate always play depth 4.
 - **Wire.** The level is `{"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"}` (`docs/api.md`).
+
+## The bot catalogue (creator mode, E13)
+
+Spec: `.ai/specs/2026-11-29-creator-mode-bot-catalogue.md`. `Bot.catalogue` lists every bot worth playing, under the ids below, each with a group and a one-line description; the app shows the description. `Ladder.parseLevel` resolves the ids, so the app and `bot-tune` share one parser, and `Ladder.catalogueLevel` accepts only the ids listed here (an id `parseLevel` knows but this table does not list, such as `ab:7`, is rejected). A new variant enters the catalogue in code, with a row here; `test/CatalogueSpec.hs` checks that every catalogue id parses and has a row in this table.
+
+The think-time bound is the server's: a public level keeps its own bound; every other id plays by its counts, as in `bot-tune`, under the creator-mode wall of 60 s per move (spec S4).
+
+| id | group | algorithm | evaluation | guard | think-time bound | description |
+|---|---|---|---|---|---|---|
+| `ab2` | public | alpha-beta, depth 2 | progress | no | counts | the weakest public level |
+| `ab4` | public | alpha-beta, depth 4 | progress | no | counts | |
+| `ab-retreat4` | public | alpha-beta, depth 4 | retreat | yes | 2 s, depth-2 fallback | wins by filling its own half early |
+| `strong` | public | the search | trap-aware (fitted) | root trap filter | 1 s | |
+| `master` | public | the search and the endgame solver | trap-aware (fitted) | root trap filter | 5 s | |
+| `mcts` | classic | MCTS, 3000 iterations | progress | no | counts, 60 s wall | the former public level 3 |
+| `ab:3` | classic | alpha-beta, depth 3 | progress | no | counts, 60 s wall | odd depth: the leaves score the opponent's start |
+| `ab:5` | classic | alpha-beta, depth 5 | progress | no | counts, 60 s wall | |
+| `mcts:5000` | classic | MCTS, 5000 iterations | progress | no | counts, 60 s wall | |
+| `mcts:10000` | classic | MCTS, 10 000 iterations | progress | no | counts, 60 s wall | measured in phase 0 (above) |
+| `ab-retreat:2` | classic | alpha-beta, depth 2 | retreat | yes | counts, 60 s wall | `ab-retreat4`'s fallback depth |
+| `ab-retreat:5` | classic | alpha-beta, depth 5 | retreat | yes | counts, 60 s wall | about 5× the time of depth 4; peaked at 36 s per move |
+| `mcts-retreat:5000` | classic | MCTS, 5000 iterations | retreat | yes, at expansions | counts, 60 s wall | lost to its twin `mcts:5000` 8 of 20 (E11) |
+| `search:20000` | classic | the search, 20 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | |
+| `search-hand:20000` | classic | the search, 20 000 nodes | trap-aware (hand weights) | root trap filter | counts, 60 s wall | |
+| `search-old:200000` | classic | the search, 200 000 nodes | progress | root trap filter | counts, 60 s wall | |
+| `master:200000` | classic | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | slow late in a game |
+| `ab-trap:4` | experiment | alpha-beta, depth 4 | trap-aware (fitted) | yes | counts, 60 s wall | `trap-g`: punishes early mistakes near the goal |
+| `ab-guard:4` | experiment | alpha-beta, depth 4 | none (0) | yes | counts, 60 s wall | `zero-g`: only the search and the guard play |
+
+### `ab-trap:D` and `ab-guard:D` (E13-S01)
+
+Two alpha-beta levels from the evaluation analysis of 2026-11-29, which used them under temporary ids (`trap-g`, `zero-g`). Both are the code of `ab-retreat:D` with another evaluation: alpha-beta over complete moves, the 12-move beam, and the no-concede guard at every node with the one-ply threat check at the leaves (see "Retreat evaluation" above). They are `Bot.AlphaBetaTrap` and `Bot.AlphaBetaGuard`, parsed as `ab-trap:D` and `ab-guard:D`.
+
+- **`ab-trap:D`**: the trap-aware evaluation of the search levels (`Eval.fittedWeights`, E08) at the leaves and in the move order (`Bot.trapAware`). Measured in the analysis at depth 4: `ab-retreat:4` lost to it in 18 of 20 short games (under 30 moves) and beat it in 27 of 31 long ones (45 moves or more). It wins by punishing early mistakes near the goal; counter-intuitive, but strong.
+- **`ab-guard:D`**: no evaluation at all (`Bot.guardOnly`: 0 for every open position, ±1 000 000 for ended ones). Only the depth and the guard play, and the move order is the move generator's. It is the analysis' baseline: against it, retreat won 64 of 100 and progress 27 of 60, at depth 2, 3 and 4 alike.
+- **Tests** (`test/CatalogueSpec.hs`): parsing, determinism, legal complete moves, and never conceding when a safe move exists (the guard's fixed positions). Strength is not asserted.
+
