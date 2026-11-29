@@ -43,3 +43,35 @@ Last filed: 2026-11-28
 | E11-S01 | #55 | The owner can run `mcts-retreat:N`, with the retreat evaluation in expansion and playouts and the guard at expansions | #52 | E10-S01 | no |
 | E12 | #53 | Measure the retreat levels | — | — | no |
 | E12-S01 | #56 | The owner can read in `docs/engine.md` how the retreat levels fare against the existing ones | #53 | E10-S01, E11-S01 | no |
+
+## .ai/specs/2026-11-29-creator-mode-bot-catalogue.md
+Backlog source: .ai/specs/2026-11-29-creator-mode-bot-catalogue.md
+Last filed: 2026-11-29
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E13 | #64 | Stable ids and a catalogue for every bot | — | — | no |
+| E13-S01 | #71 | The owner can run `ab-trap:D` and `ab-guard:D`, documented in `docs/engine.md` | #64 | — | no |
+| E13-S02 | #72 | The catalogue lists every bot under its documented id, with a group and a description | #64 | E13-S01 | no |
+| E14 | #65 | Five public levels | — | — | no |
+| E14-S01 | #73 | A player sees five levels: `ab2`, `ab4`, `ab-retreat4`, `strong`, `master` | #65 | — | no |
+| E15 | #66 | Creator mode: play any catalogue bot | — | — | no |
+| E15-S01 | #74 | With `--creator`, the owner can start a game against any catalogue bot; without it the API is unchanged | #66 | E13-S02, E14-S01 | no |
+| E15-S02 | #75 | A catalogue bot never holds a move longer than 60 s | #66 | E15-S01 | no |
+| E15-S03 | #76 | The owner picks a catalogue bot on the start screen and sees its id during the game | #66 | E15-S01 | no |
+| E16 | #67 | Bot against bot | — | — | no |
+| E16-S01 | #77 | With `--creator`, a match between two catalogue bots plays one move per request and replays by seed | #67 | E15-S01 | no |
+| E16-S02 | #78 | The owner watches a bot-against-bot match in the browser with step, play/pause and a new match | #67 | E16-S01, E15-S03 | no |
+
+## .ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md
+Backlog source: .ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md
+Last filed: 2026-11-29
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E17 | #68 | Candidate A: the phase-aware evaluation (`ab-phase`) | — | — | no |
+| E17-S01 | #79 | The owner can run `ab-phase:D`: retreat on an open board, progress on a full one, optional escape terms | #68 | — | no |
+| E18 | #69 | Candidate B: retreat that avoids traps at home (`ab-retreat-safe`) | — | — | no |
+| E18-S01 | #80 | The owner can run `ab-retreat-safe:D`, which never walks into a stuck trap when a safe move exists | #69 | — | no |
+| E19 | #70 | Battle test of the candidates | — | — | no |
+| E19-S01 | #81 | The owner reads the candidates' battle-test results in `docs/engine.md`; an accepted one joins the catalogue | #70 | E17-S01, E18-S01, E13-S02 | no |
