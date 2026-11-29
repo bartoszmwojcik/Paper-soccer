@@ -30,6 +30,7 @@ library
     PaperSoccer.Search
     PaperSoccer.Bot
     PaperSoccer.Ladder
+    PaperSoccer.Creator
     PaperSoccer.Api
     PaperSoccer.Server
   build-depends:

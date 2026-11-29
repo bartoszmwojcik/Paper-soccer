@@ -20,10 +20,14 @@ import Network.HTTP.Types (Method, methodGet, methodPost)
 import Network.Wai (Application, requestMethod)
 import Network.Wai.Test
 import PaperSoccer.Api (GameRecord (..), defaultNewGame, gameJson, pureThinker, startGame)
-import PaperSoccer.Bot (Level (..), chooseMove)
+import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), catalogue, chooseMove, groupName)
 import PaperSoccer.Board
+import PaperSoccer.Bitboard qualified as B
+import PaperSoccer.Creator (creatorThink, fallbackLevel, isPublicLevel)
+import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Readable qualified as R
-import PaperSoccer.Server (app, newStoreWith)
+import PaperSoccer.Server (app, newCreatorStoreWith, newStoreWith)
+import Numeric (readHex)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
 import System.Timeout (timeout)
 import Data.Maybe (isJust, isNothing)
@@ -33,7 +37,10 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = withResource setup (const (pure ())) $ \getApp ->
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests]
+
+baseTests :: TestTree
+baseTests = withResource setup (const (pure ())) $ \getApp ->
   testGroup
     "web API (E04, docs/api.md)"
     [ testCase "config lists exactly 10x8 and 8x8 and the levels by rank (R05, R11)" $ do
@@ -228,6 +235,174 @@ tests = withResource setup (const (pure ())) $ \getApp ->
         statusOf r3 @?= 404
     ]
 
+-- | Creator mode off (spec S2): the API exactly as before.
+creatorOffTests :: TestTree
+creatorOffTests = withResource setupOff (const (pure ())) $ \getApp ->
+  testGroup
+    "creator mode off (E15, S2)"
+    [ testCase "config lists the five public levels and no catalogue" $ do
+        a <- getApp
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        assertBool "no catalogue field" (not (KeyMap.member "catalogue" (asObject v)))
+    , testCase "a catalogue-only id is rejected with 400 (C4, negative)" $ do
+        a <- getApp
+        mapM_
+          ( \i -> do
+              (code, e) <- call a methodPost "/api/v1/games" (Just (object ["level" .= (i :: Text)]))
+              code @?= 400
+              str "code" (obj "error" e) @?= "bad-request"
+          )
+          ["ab-trap:4", "ab:3", "mcts"]
+    , testCase "the match endpoints answer 404" $ do
+        a <- getApp
+        (c1, e1) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= ("ab2" :: Text), "second" .= ("ab4" :: Text)]))
+        c1 @?= 404
+        str "code" (obj "error" e1) @?= "not-found"
+        (c2, _) <- call a methodGet "/api/v1/matches/0000000000000001" Nothing
+        c2 @?= 404
+        (c3, _) <- call a methodPost "/api/v1/matches/0000000000000001/next" Nothing
+        c3 @?= 404
+    ]
+
+-- | Creator mode on (spec S3, M1-M4). Cheap catalogue ids keep it fast.
+creatorTests :: TestTree
+creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
+  testGroup
+    "creator mode on (E15, E16)"
+    [ testCase "config lists the catalogue, in order, after the same five levels (S3)" $ do
+        a <- getApp
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        map (\e -> (str "id" e, str "group" e, str "description" e)) (arr "catalogue" v)
+          @?= [(T.pack (ceId e), T.pack (groupName (ceGroup e)), T.pack (ceDescription e)) | e <- catalogue]
+        assertBool "a classic and an experiment entry" (all (`elem` map (str "group") (arr "catalogue" v)) ["public", "classic", "experiment"])
+    , testCase "a game against a classic id starts, keeps its id and the bot answers (S3)" $ do
+        a <- getApp
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("ab:3" :: Text), "size" .= ("8x8" :: Text)]))
+        code @?= 201
+        str "level" g @?= "ab:3"
+        (c2, g2) <- pass a g (4, 3)
+        c2 @?= 200
+        assertBool "the bot answered" (not (null (arr "botMove" g2)))
+        str "level" g2 @?= "ab:3"
+    , testCase "a game against an experiment id with the bot first starts and answers (S3)" $ do
+        a <- getApp
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("ab-guard:4" :: Text), "first" .= ("bot" :: Text), "size" .= ("8x8" :: Text)]))
+        code @?= 201
+        str "level" g @?= "ab-guard:4"
+        assertBool "the bot moved" (not (null (arr "botMove" g)))
+        str "turn" g @?= "human"
+    , testCase "an id outside the catalogue gives 400 (C4, negative)" $ do
+        a <- getApp
+        mapM_
+          ( \i -> do
+              (code, _) <- call a methodPost "/api/v1/games" (Just (object ["level" .= (i :: Text)]))
+              code @?= 400
+              (c2, _) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= (i :: Text), "second" .= ("ab2" :: Text)]))
+              c2 @?= 400
+          )
+          ["ab:4", "ab-trap:3", "nope"]
+        (c3, _) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= ("ab2" :: Text)]))
+        c3 @?= 400
+        (c4, _) <- call a methodPost "/api/v1/matches" Nothing
+        c4 @?= 400
+        (c5, _) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= ("x" :: Text)]))
+        c5 @?= 400
+    , testCase "a new match has both ids, no passes, the first seat to move, and its seed from its id (M1, M3)" $ do
+        a <- getApp
+        (code, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab:3" :: Text), "second" .= ("ab-retreat:2" :: Text)]))
+        code @?= 201
+        (str "first" m, str "second" m, str "turn" m) @?= ("ab:3", "ab-retreat:2", "first")
+        str "id" (obj "size" m) @?= "8x8"
+        point (obj "ball" m) @?= (4, 4)
+        arr "passes" m @?= []
+        arr "lastMove" m @?= []
+        field "result" m @?= Null
+        case readHex (T.unpack (str "id" m)) of
+          [(w, "")] -> num "seed" m @?= fromIntegral (w :: Integer)
+          _ -> assertFailure "the id is not hex"
+        (c2, m2) <- call a methodGet ("/api/v1/matches/" <> str "id" m) Nothing
+        c2 @?= 200
+        m2 @?= m
+    , testCase "a match runs to its end with next, one complete move per request, and next after the end gives 409 (M1, M2)" $ do
+        a <- getApp
+        (_, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab:3" :: Text), "second" .= ("ab-retreat:2" :: Text), "seed" .= (3 :: Int)]))
+        final <- runMatch a m
+        let r = field "result" final
+        assertBool "the match ended" (r /= Null)
+        assertBool "a known kind" (str "kind" r `elem` ["goal", "own-goal", "stuck"])
+        assertBool "seats in the result" (str "by" r `elem` ["first", "second"] && str "winner" r `elem` ["first", "second"])
+        field "turn" final @?= Null
+        (c, e) <- call a methodPost (matchUrl final <> "/next") Nothing
+        c @?= 409
+        str "code" (obj "error" e) @?= "game-over"
+        (c404, _) <- call a methodPost "/api/v1/matches/doesnotexist/next" Nothing
+        c404 @?= 404
+    , testCase "the same seed replays the same passes (M3)" $ do
+        a <- getApp
+        let body = Just (object ["size" .= ("10x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab:3" :: Text), "seed" .= (42 :: Int)])
+        (_, m1) <- call a methodPost "/api/v1/matches" body
+        (_, m2) <- call a methodPost "/api/v1/matches" body
+        assertBool "two matches" (str "id" m1 /= str "id" m2)
+        num "seed" m1 @?= 42
+        f1 <- nexts a m1 8
+        f2 <- nexts a m2 8
+        assertBool "moves were played" (length (arr "passes" f1) >= 8)
+        arr "passes" f1 @?= arr "passes" f2
+        point (obj "ball" f1) @?= point (obj "ball" f2)
+    , testCase "creator thinking: a non-public id past its wall plays the shallower move (S4)" $ do
+        assertBool "ab2 is public" (maybe False isPublicLevel (catalogueLevel "ab2"))
+        assertBool "ab:5 is not public" (not (maybe True isPublicLevel (catalogueLevel "ab:5")))
+        fmap (levelAlgorithm . fallbackLevel) (catalogueLevel "ab:5") @?= Just (AlphaBeta 2)
+        fmap (levelAlgorithm . fallbackLevel) (catalogueLevel "ab-trap:4") @?= Just (AlphaBetaTrap 2)
+        l <- maybe (assertFailure "ab:5 is in the catalogue" >> error "unreachable") pure (catalogueLevel "ab:5")
+        mm <- creatorThink 1 l 7 (B.newGame Size10x8)
+        case mm of
+          Nothing -> assertFailure "no move past the wall"
+          Just mv -> assertBool "a legal complete move" (either (const False) (const True) (B.replay Size10x8 mv))
+    ]
+
+-- | Calls next until the match is over (at most 300 moves); each answer
+-- adds exactly its lastMove to the passes.
+runMatch :: Application -> Value -> IO Value
+runMatch a = go (300 :: Int)
+  where
+    go 0 cur = pure cur
+    go n cur
+      | field "result" cur /= Null = pure cur
+      | otherwise = do
+          (c, next) <- call a methodPost (matchUrl cur <> "/next") Nothing
+          c @?= 200
+          let lm = arr "lastMove" next
+          assertBool "one complete move" (not (null lm))
+          arr "passes" next @?= arr "passes" cur <> lm
+          mapM_ (\p -> str "by" p @?= str "turn" cur) lm
+          go (n - 1) next
+
+nexts :: Application -> Value -> Int -> IO Value
+nexts _ m 0 = pure m
+nexts a m k
+  | field "result" m /= Null = pure m
+  | otherwise = do
+      (_, m') <- call a methodPost (matchUrl m <> "/next") Nothing
+      nexts a m' (k - 1)
+
+matchUrl :: Value -> Text
+matchUrl m = "/api/v1/matches/" <> str "id" m
+
+setupCreator :: IO Application
+setupCreator = do
+  dir <- webDirNamed "paper-soccer-api-test-web-creator"
+  store <- newCreatorStoreWith pureThinker
+  pure (app store dir)
+
+setupOff :: IO Application
+setupOff = do
+  dir <- webDirNamed "paper-soccer-api-test-web-off"
+  store <- newStoreWith pureThinker
+  pure (app store dir)
+
 -- | A game record whose position is the given passes from the start.
 finished :: [Direction] -> GameRecord
 finished ds =
@@ -236,13 +411,19 @@ finished ds =
 
 setup :: IO Application
 setup = do
+  dir <- webDirNamed "paper-soccer-api-test-web"
+  store <- newStoreWith pureThinker
+  pure (app store dir)
+
+-- | A web directory of its own per test group: the groups run in parallel.
+webDirNamed :: String -> IO FilePath
+webDirNamed name = do
   tmp <- getTemporaryDirectory
-  let dir = tmp </> "paper-soccer-api-test-web"
+  let dir = tmp </> name
   createDirectoryIfMissing True dir
   BL.writeFile (dir </> "index.html") "<!doctype html><title>t</title>"
   BL.writeFile (dir </> ".hidden") "secret"
-  store <- newStoreWith pureThinker
-  pure (app store dir)
+  pure dir
 
 testWebDir :: IO FilePath
 testWebDir = (</> "paper-soccer-api-test-web") <$> getTemporaryDirectory

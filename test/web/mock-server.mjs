@@ -2,7 +2,12 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator]
+//
+// --creator mimics the server's creator mode: the config lists a short
+// `catalogue`, a new game accepts its ids, and the Match resource answers
+// (POST /api/v1/matches, GET /api/v1/matches/{id}, POST …/{id}/next). Every
+// catalogue bot is the same trivial bot here.
 //
 // DEV / TEST TOOL ONLY. Its small rules model (R01–R07, R12) exists so the mock
 // can answer like the server; it is NOT the engine and the browser never sees
@@ -25,6 +30,7 @@ const WEB = normalize(join(here, "..", "..", "web"));
 const arg = (name, def) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : def; };
 const PORT = Number(arg("port", process.env.PORT || 8787));
 const HOST = arg("host", "127.0.0.1");
+const CREATOR = process.argv.includes("--creator");
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -39,6 +45,15 @@ const CONFIG = {
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" }
 };
+/* A short stand-in for the server's catalogue (creator mode only). */
+const CATALOGUE = [
+  ...CONFIG.levels.map((l) => ({ id: l.id, group: "public", description: "The public level " + l.id + " (mock)." })),
+  { id: "mcts", group: "classic", description: "Monte Carlo tree search, 3000 iterations (mock)." },
+  { id: "ab:3", group: "classic", description: "Alpha-beta, depth 3 (mock)." },
+  { id: "ab-trap:4", group: "experiment", description: "Alpha-beta, depth 4, the trap-aware evaluation and the guard (mock)." },
+  { id: "ab-guard:4", group: "experiment", description: "Alpha-beta, depth 4, the guard and no evaluation (mock)." }
+];
+if (CREATOR) CONFIG.catalogue = CATALOGUE;
 
 /* ---------- A small rules model (mock only) ---------- */
 const key = (p) => p.x + "," + p.y;
@@ -83,7 +98,7 @@ function newGame(size, level, first) {
     toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null
   };
 }
-const sideName = (g, seat) => (seat === g.human ? "human" : "bot");
+const sideName = (g, seat) => (g.match ? (seat === 0 ? "first" : "second") : seat === g.human ? "human" : "bot");
 
 function applyPass(g, to) {
   const { M, st } = g, from = st.ball, seat = g.toMove, by = sideName(g, seat);
@@ -100,7 +115,7 @@ function applyPass(g, to) {
   else { g.inMove = false; g.move++; g.toMove = 1 - seat; }
   if (!M.legal(st).length) {
     const stuck = sideName(g, g.toMove);
-    g.result = { kind: "stuck", by: stuck, winner: stuck === "human" ? "bot" : "human", rule: "R07" };
+    g.result = { kind: "stuck", by: stuck, winner: sideName(g, 1 - g.toMove), rule: "R07" };
   }
 }
 
@@ -178,9 +193,10 @@ const isPoint = (p) => p && typeof p === "object" && Number.isInteger(p.x) && Nu
 const MESSAGES = { "not-neighbour": "you can only pass to a neighbouring point (R02)", "off-board": "that point is off the board (R02)",
   "along-side": "a pass may not run along a side (R02)", "segment-used": "that segment is already used (R02)" };
 
+const botById = (id) => (CREATOR ? CATALOGUE : CONFIG.levels).find((l) => l.id === id);
 function setupFrom(b) {
   const size = CONFIG.sizes.find((z) => z.id === (b.size ?? CONFIG.defaults.size));
-  const level = CONFIG.levels.find((l) => l.id === (b.level ?? CONFIG.defaults.level));
+  const level = botById(b.level ?? CONFIG.defaults.level);
   const first = b.first ?? CONFIG.defaults.first;
   if (!size || !level || (first !== "human" && first !== "bot")) return null;
   return { size, level, first };
@@ -190,7 +206,39 @@ function remember(g) {
   if (games.size > 1000) games.delete(games.keys().next().value);
 }
 
+/* A match (creator mode): a game with no human seat, by "first" / "second". */
+const matches = new Map();
+function matchView(g) {
+  return { id: g.id, size: g.size, first: g.first, second: g.second, seed: g.seed, ball: g.st.ball, passes: g.passes,
+    lastMove: g.lastMove, turn: g.result ? null : sideName(g, g.toMove), result: g.result };
+}
+async function matchApi(req, res, path) {
+  if (req.method === "POST" && path === "/api/v1/matches") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const size = CONFIG.sizes.find((z) => z.id === (b.size ?? CONFIG.defaults.size));
+    if (!size || !botById(b.first) || !botById(b.second)) return fail(res, 400, "bad-request", "unknown size, first or second");
+    const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1, first: b.first, second: b.second, lastMove: [] });
+    g.seed = Number.isInteger(b.seed) ? b.seed : parseInt(g.id.slice(0, 8), 16);
+    matches.set(g.id, g);
+    if (matches.size > 1000) matches.delete(matches.keys().next().value);
+    return send(res, 201, matchView(g));
+  }
+  const m = path.match(/^\/api\/v1\/matches\/([^/]+)(\/next)?$/);
+  const g = m && matches.get(m[1]);
+  if (m && !g) return fail(res, 404, "not-found", "no such match");
+  if (m && !m[2] && req.method === "GET") return send(res, 200, matchView(g));
+  if (m && m[2] && req.method === "POST") {
+    if (g.result) return fail(res, 409, "game-over", "the match is over (R06)");
+    const start = g.passes.length, seat = g.toMove;
+    while (!g.result && g.toMove === seat) applyPass(g, botChoice(g));
+    g.lastMove = g.passes.slice(start);
+    return send(res, 200, matchView(g));
+  }
+  return fail(res, 404, "not-found", "unknown API path");
+}
+
 async function api(req, res, path) {
+  if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign)?$/);
   if (req.method === "GET" && path === "/api/v1/config") return send(res, 200, CONFIG);
   if (req.method === "POST" && path === "/api/v1/games") {
