@@ -34,6 +34,11 @@ module PaperSoccer.Bitboard
   , reachableEnds
   , segmentCount
   , noStuckReply
+    -- * Goal access (E20, spec @.ai/specs/2026-11-29-goal-access-bot.md@)
+  , goalSealed
+  , goalPaths
+  , goalDistance
+  , goalAccess
     -- * Playing
   , pass
   , passAs
@@ -41,7 +46,7 @@ module PaperSoccer.Bitboard
   ) where
 
 import Data.Array.Unboxed (UArray, listArray, (!))
-import Data.Bits (complement, popCount, setBit, testBit, xor, (.&.))
+import Data.Bits (clearBit, complement, countTrailingZeros, popCount, setBit, shiftL, shiftR, testBit, xor, (.&.), (.|.))
 import Data.Word (Word64, Word8)
 import PaperSoccer.Board
 import System.Random.SplitMix (mkSMGen, nextWord64)
@@ -75,6 +80,10 @@ data Tables = Tables
   -- ^ per point index: 0 none, 1 top goal, 2 bottom goal
   , tSide :: !BB
   -- ^ points on a board side (occupied from the start, R03, R12)
+  , tEdges :: !EdgeSets
+  -- ^ per forward plane: the segments the geometry allows (goal access)
+  , tTopGoal :: !BB
+  , tBottomGoal :: !BB
   }
 
 -- Grid: columns x = 0 .. width, rows y = -1 .. length + 1.
@@ -86,8 +95,21 @@ mkTables s =
     , tGeom = listArray (0, n - 1) [geom (pointOf i) | i <- [0 .. n - 1]]
     , tGoal = listArray (0, n - 1) [goalCode (goalOf s (pointOf i)) | i <- [0 .. n - 1]]
     , tSide = foldl setBB emptyBB [i | i <- [0 .. n - 1], onSide s (pointOf i)]
+    , tEdges = EdgeSets (edgePlane 2) (edgePlane 3) (edgePlane 4) (edgePlane 5)
+    , tTopGoal = foldl setBB emptyBB [i | i <- [0 .. n - 1], goalOf s (pointOf i) == Just TopGoal]
+    , tBottomGoal = foldl setBB emptyBB [i | i <- [0 .. n - 1], goalOf s (pointOf i) == Just BottomGoal]
     }
   where
+    -- a segment of the forward direction fd from point i: the geometry
+    -- allows it from either end (a goal point allows nothing itself)
+    edgePlane fd =
+      foldl setBB emptyBB
+        [ i
+        | i <- [0 .. n - 1]
+        , let j = i + offset cols fd
+        , allows (pointOf i) fd || (j >= 0 && j < n && allows (pointOf j) ((fd + 4) `mod` 8))
+        ]
+    allows p d = onField s p && geometryReason s p (directionFromIndex d) == Nothing
     cols = sizeWidth s + 1
     rows = sizeLength s + 3
     n = cols * rows
@@ -395,3 +417,187 @@ replay s = go 0 (newGame s)
     go k pos (d : ds) = case pass d pos of
       Left e -> Left (k, e)
       Right pos' -> go (k + 1) pos' ds
+
+-- Goal access (E20) -----------------------------------------------------------------
+
+-- | Four boards, one per forward plane (E, SE, S, SW): bit @i@ stands for
+-- the segment from point @i@ in that direction.
+data EdgeSets = EdgeSets {-# UNPACK #-} !BB {-# UNPACK #-} !BB {-# UNPACK #-} !BB {-# UNPACK #-} !BB
+
+andBB, orBB :: BB -> BB -> BB
+andBB (BB a b) (BB c d) = BB (a .&. c) (b .&. d)
+orBB (BB a b) (BB c d) = BB (a .|. c) (b .|. d)
+{-# INLINE andBB #-}
+{-# INLINE orBB #-}
+
+-- | @a@ without @b@.
+minusBB :: BB -> BB -> BB
+minusBB (BB a b) (BB c d) = BB (a .&. complement c) (b .&. complement d)
+{-# INLINE minusBB #-}
+
+nullBB :: BB -> Bool
+nullBB (BB a b) = a == 0 && b == 0
+{-# INLINE nullBB #-}
+
+clearBB :: BB -> Int -> BB
+clearBB (BB lo hi) i
+  | i < 64 = BB (clearBit lo i) hi
+  | otherwise = BB lo (clearBit hi (i - 64))
+{-# INLINE clearBB #-}
+
+-- | The lowest set bit (the board must not be empty).
+lowestBB :: BB -> Int
+lowestBB (BB lo hi)
+  | lo /= 0 = countTrailingZeros lo
+  | otherwise = 64 + countTrailingZeros hi
+{-# INLINE lowestBB #-}
+
+-- | Moves every bit @i@ to @i + k@, for @|k| < 64@; bits leaving the 128 are
+-- dropped.
+shiftBB :: BB -> Int -> BB
+shiftBB (BB lo hi) k
+  | k > 0 = BB (lo `shiftL` k) ((hi `shiftL` k) .|. (lo `shiftR` (64 - k)))
+  | k < 0 = let m = negate k in BB ((lo `shiftR` m) .|. (hi `shiftL` (64 - m))) (hi `shiftR` m)
+  | otherwise = BB lo hi
+{-# INLINE shiftBB #-}
+
+-- | The undrawn segments the geometry allows: the edges of the goal-access
+-- graph, per forward plane.
+openEdges :: Position -> EdgeSets
+openEdges p = EdgeSets (minusBB e0 (pE p)) (minusBB e1 (pSE p)) (minusBB e2 (pS p)) (minusBB e3 (pSW p))
+  where
+    EdgeSets e0 e1 e2 e3 = tEdges (pTables p)
+
+-- | Offsets of the four forward planes.
+planeOffsets :: Int -> (Int, Int, Int, Int)
+planeOffsets cols = (1, cols + 1, cols, cols - 1)
+{-# INLINE planeOffsets #-}
+
+goalBB :: Tables -> Goal -> BB
+goalBB t TopGoal = tTopGoal t
+goalBB t BottomGoal = tBottomGoal t
+
+-- | Every point one edge away from a point of @f@, along arcs: @fw@ holds
+-- the arcs from @i@ forward (to @i + offset@), @bw@ the arcs from
+-- @i + offset@ back to @i@, both indexed by @i@.
+stepArcs :: Int -> EdgeSets -> EdgeSets -> BB -> BB
+stepArcs cols (EdgeSets f0 f1 f2 f3) (EdgeSets b0 b1 b2 b3) f =
+  one f0 b0 o0 `orBB` one f1 b1 o1 `orBB` one f2 b2 o2 `orBB` one f3 b3 o3
+  where
+    (o0, o1, o2, o3) = planeOffsets cols
+    one fw bw o = shiftBB (andBB f fw) o `orBB` andBB (shiftBB f (negate o)) bw
+{-# INLINE stepArcs #-}
+
+-- | dOwn and the like: the shortest path, in passes along undrawn
+-- segments, from the ball to any point of the goal; 'Nothing' when the
+-- goal is sealed (no path at all). Goal points are never passed through.
+-- One breadth-first search on 128-bit sets (P3). Once the game is over
+-- every goal counts as sealed.
+goalDistance :: Position -> Goal -> Maybe Int
+goalDistance p g
+  | pEnding p /= Nothing = Nothing
+  | otherwise = go 1 start start
+  where
+    t = pTables p
+    cols = tCols t
+    es = openEdges p
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    target = goalBB t g
+    start = setBB emptyBB (pBall p)
+    go !k visited frontier =
+      let next = minusBB (stepArcs cols es es (minusBB frontier goals)) visited
+       in if not (nullBB (andBB next target))
+            then Just k
+            else if nullBB next then Nothing else go (k + 1) (orBB visited next) next
+
+-- | Is the goal sealed: no path along undrawn segments leads from the ball
+-- into it? Segments only disappear, so a sealed goal stays sealed for the
+-- rest of the game; nobody can score there, own goals included (P1).
+goalSealed :: Position -> Goal -> Bool
+goalSealed p g = goalDistance p g == Nothing
+
+-- | The flow on the edges, per forward plane: along the plane's direction
+-- (from @i@ to @i + offset@) and against it.
+data Flow = Flow {-# UNPACK #-} !EdgeSets {-# UNPACK #-} !EdgeSets
+
+-- | k(goal): the number of edge-disjoint paths from the ball to the goal,
+-- capped at @cap@ (P2). It equals the smallest edge cut between them
+-- (Menger), so a point of degree d is passed at most d/2 times and a
+-- degree-1 point not at all. Unit-capacity max flow by at most @cap@
+-- breadth-first augmenting-path searches on bitboards. 0 once the game is
+-- over.
+goalPaths :: Int -> Position -> Goal -> Int
+goalPaths cap p g = fst (goalAccess cap p g)
+
+-- | 'goalPaths' and 'goalDistance' at once: the first augmenting path is a
+-- shortest one, so one set of searches gives both. The distance is
+-- 'Nothing' when the goal is sealed; with a cap of 0 it is not computed
+-- ('Nothing' too).
+goalAccess :: Int -> Position -> Goal -> (Int, Maybe Int)
+goalAccess cap p g
+  | pEnding p /= Nothing = (0, Nothing)
+  | cap <= 0 = (0, Nothing)
+  | otherwise = case search noFlow of
+      Nothing -> (0, Nothing)
+      Just (fl, d) -> (augment 1 fl, Just d)
+  where
+    t = pTables p
+    cols = tCols t
+    EdgeSets e0 e1 e2 e3 = openEdges p
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    target = goalBB t g
+    src = pBall p
+    noFlow = Flow emptyES emptyES
+    emptyES = EdgeSets emptyBB emptyBB emptyBB emptyBB
+    (o0, o1, o2, o3) = planeOffsets cols
+    augment !k fl
+      | k >= cap = k
+      | otherwise = maybe k (\(fl', _) -> augment (k + 1) fl') (search fl)
+    -- one augmenting-path search: breadth-first layers from the source over
+    -- the residual arcs (an edge is usable unless it already carries flow
+    -- in that direction), then the walk back from the goal. Gives the new
+    -- flow and the path's length.
+    search fl@(Flow (EdgeSets f0 f1 f2 f3) (EdgeSets b0 b1 b2 b3)) = go start start [start]
+      where
+        fwArcs = EdgeSets (minusBB e0 f0) (minusBB e1 f1) (minusBB e2 f2) (minusBB e3 f3)
+        bwArcs = EdgeSets (minusBB e0 b0) (minusBB e1 b1) (minusBB e2 b2) (minusBB e3 b3)
+        start = setBB emptyBB src
+        -- acc: the earlier layers, newest first, goal points removed
+        go visited frontier acc =
+          let next = minusBB (stepArcs cols fwArcs bwArcs frontier) visited
+              hit = andBB next target
+           in if not (nullBB hit)
+                then Just (trace fwArcs bwArcs (lowestBB hit) acc fl, length acc)
+                else
+                  let next' = minusBB next goals
+                   in if nullBB next' then Nothing else go (orBB visited next) next' (next' : acc)
+    -- walks back from the goal point v through the layers, flipping the
+    -- flow on each arc used
+    trace _ _ _ [] fl = fl
+    trace fwArcs@(EdgeSets a0 a1 a2 a3) bwArcs@(EdgeSets c0 c1 c2 c3) v (l : ls) fl
+      | fwd o0 a0 = next (v - o0) 0 True (v - o0)
+      | fwd o1 a1 = next (v - o1) 1 True (v - o1)
+      | fwd o2 a2 = next (v - o2) 2 True (v - o2)
+      | fwd o3 a3 = next (v - o3) 3 True (v - o3)
+      | bwd o0 c0 = next (v + o0) 0 False v
+      | bwd o1 c1 = next (v + o1) 1 False v
+      | bwd o2 c2 = next (v + o2) 2 False v
+      | bwd o3 c3 = next (v + o3) 3 False v
+      | otherwise = error "goalPaths: broken layer"
+      where
+        -- an arc from u = v - o along the plane, or from u = v + o against it
+        fwd o a = let u = v - o in inRange u && testBB l u && testBB a u
+        bwd o c = let u = v + o in inRange u && testBB l u && testBB c v
+        next u plane forward i = trace fwArcs bwArcs u ls (push plane forward i fl)
+    inRange u = u >= 0 && u < 128
+    -- one unit along an arc: cancel the opposite flow, or add this one
+    push :: Int -> Bool -> Int -> Flow -> Flow
+    push plane forward i (Flow fwd bwd)
+      | forward = if testES bwd plane i then Flow fwd (modES bwd plane (`clearBB` i)) else Flow (modES fwd plane (`setBB` i)) bwd
+      | otherwise = if testES fwd plane i then Flow (modES fwd plane (`clearBB` i)) bwd else Flow fwd (modES bwd plane (`setBB` i))
+    testES (EdgeSets x0 x1 x2 x3) plane i = testBB (case plane of 0 -> x0; 1 -> x1; 2 -> x2; _ -> x3) i
+    modES (EdgeSets x0 x1 x2 x3) plane h = case plane of
+      0 -> EdgeSets (h x0) x1 x2 x3
+      1 -> EdgeSets x0 (h x1) x2 x3
+      2 -> EdgeSets x0 x1 (h x2) x3
+      _ -> EdgeSets x0 x1 x2 (h x3)

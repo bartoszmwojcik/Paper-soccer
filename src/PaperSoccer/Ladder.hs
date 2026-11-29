@@ -54,7 +54,7 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, evaluate, levelById, mctsLevel)
+import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), defaultAccess, Level (..), Move, SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, evaluate, levelById, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
@@ -377,6 +377,9 @@ parseLevel str = case break (== ':') str of
   ("mcts-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (MctsRetreat n))
   ("ab-trap", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaTrap n))
   ("ab-guard", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaGuard n))
+  ("ab-access", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaAccess defaultAccess n))
+  -- the T4 variants: ab-access/S/G/T:D
+  (name, ':' : d) | Just cfg <- accessVariant name, Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaAccess cfg n))
   ("mcts", "") -> Just mctsLevel
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
@@ -385,6 +388,13 @@ parseLevel str = case break (== ':') str of
   _ -> levelById str
   where
     search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))
+
+-- | @ab-access/S/G/T@: the goal-access level with other constants (spec
+-- @.ai/specs/2026-11-29-goal-access-bot.md@, T4).
+accessVariant :: String -> Maybe AccessConfig
+accessVariant name = case splitOn '/' name of
+  ["ab-access", a, b, c] | Just sv <- readMaybe a, Just gv <- readMaybe b, Just tv <- readMaybe c -> Just (AccessConfig sv gv tv)
+  _ -> Nothing
 
 -- | A catalogue id as a level (spec C2, C4): 'parseLevel', but only for the
 -- ids 'catalogue' lists. An id 'parseLevel' knows but the catalogue does not
