@@ -20,7 +20,7 @@ export const STR = {
       ? "MCTS, " + lv.iterations + " " + plural(lv.iterations, "iteracja", "iteracje", "iteracji")
       : lv.algorithm === "search"
         ? "alfa-beta, do " + seconds(lv.timeMs) + " s na ruch"
-        : "alfa-beta, głębokość " + lv.depth,
+        : "alfa-beta, głębokość " + lv.depth + (lv.evaluation === "retreat" ? ", trzyma piłkę przy swojej bramce" : ""),
     whoFirst: "Kto zaczyna", firstYou: "Ty", firstYouHint: "rysujesz niebieskim, grubą kreską",
     firstBot: "Bot", firstBotHint: "ty rysujesz czerwonym, cienką kreską",
     firstNote: "Niebieski długopis zawsze należy do tego, kto zaczyna.",
@@ -81,7 +81,7 @@ export const STR = {
       ? "MCTS, " + lv.iterations + (lv.iterations === 1 ? " iteration" : " iterations")
       : lv.algorithm === "search"
         ? "alpha-beta, up to " + seconds(lv.timeMs) + " s per move"
-        : "alpha-beta, depth " + lv.depth,
+        : "alpha-beta, depth " + lv.depth + (lv.evaluation === "retreat" ? ", keeps the ball near its own goal" : ""),
     whoFirst: "Who starts", firstYou: "You", firstYouHint: "you draw in blue, the thick line",
     firstBot: "The bot", firstBotHint: "you draw in red, the thin line",
     firstNote: "The blue pen always belongs to whoever starts.",

@@ -366,7 +366,8 @@ renderMatrix names m =
 -- hand-picked ones, @search-old:N@ with the old evaluation), @master:N@ for
 -- the search with the endgame solver at N nodes. The retreat experiment
 -- (spec @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@):
--- @ab-retreat:D@ and @mcts-retreat:N@, offline only, never in 'levels'.
+-- @ab-retreat:D@ and @mcts-retreat:N@ (the public @ab-retreat4@ is
+-- 'levels'' copy of @ab-retreat:4@, issue #60).
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))

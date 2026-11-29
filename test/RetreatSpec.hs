@@ -1,12 +1,14 @@
 -- | The retreat experiment (spec
 -- @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@): E10-S01 (issue
 -- #54) the retreat evaluation, the no-concede guard and @ab-retreat@;
--- E11-S01 (issue #55) @mcts-retreat@. No strength assertions here (Q7):
+-- E11-S01 (issue #55) @mcts-retreat@; issue #60 the public @ab-retreat4@
+-- and its time bound. No strength assertions here (Q7; the public level's
+-- place is checked by the ordering series in @test/BotSpec.hs@):
 -- strength is measured offline with @bot-tune@ and recorded in
 -- @docs/engine.md@.
 module RetreatSpec (tests) where
 
-import Data.List (sortOn)
+import Data.List (isPrefixOf, sortOn)
 import Data.Maybe (isNothing)
 import Data.Ord (Down (..))
 import PaperSoccer.Bitboard qualified as B
@@ -20,6 +22,10 @@ import Test.QuickCheck qualified as QC
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck (testProperty, (===))
+import GHC.Clock (getMonotonicTime)
+
+startsWith :: [String] -> [String] -> Assertion
+startsWith xs pre = assertBool (show xs <> " does not start with " <> show pre) (pre `isPrefixOf` xs)
 
 tests :: TestTree
 tests =
@@ -183,13 +189,36 @@ levelTests =
         fmap levelAlgorithm (parseLevel "mcts-retreat:5000") @?= Just (MctsRetreat 5000)
         fmap levelId (parseLevel "ab-retreat:x") @?= Nothing
         fmap levelId (parseLevel "mcts-retreat:x") @?= Nothing
-    , testCase "are not public levels (R11)" $ do
+    , testCase "ab-retreat4 is the one public retreat level, ab-retreat:4 between mcts and strong (issue #60, R11)" $ do
         let retreatAlgo a = case a of
               AlphaBetaRetreat _ -> True
               MctsRetreat _ -> True
               _ -> False
-        filter (retreatAlgo . levelAlgorithm) levels @?= []
+        map (\l -> (levelId l, levelRank l, levelAlgorithm l)) (filter (retreatAlgo . levelAlgorithm) levels)
+          @?= [("ab-retreat4", 4, AlphaBetaRetreat 4)]
+        let ids = map levelId levels
+        dropWhile (/= "mcts") ids `startsWith` ["mcts", "ab-retreat4", "strong"]
         levelById "ab-retreat:4" @?= Nothing
+        fmap levelAlgorithm (parseLevel "ab-retreat4") @?= Just (AlphaBetaRetreat 4)
+    , testCase "on the server, ab-retreat4 plays its depth-4 move when it finishes in time (issue #60)" $
+        mapM_
+          ( \h -> do
+              lvl <- maybe (assertFailure "ab-retreat4" >> error "ab-retreat4") pure (levelById "ab-retreat4")
+              let p = bb Size10x8 h
+              m <- chooseMoveTimed lvl 5 p
+              m @?= chooseMove lvl 5 p
+          )
+          [[], [N, E, S, SW]]
+    , testCase "on the server, a retreat level out of time plays its shallow move (issue #60, time bound)" $ do
+        -- depth 12 cannot finish on the empty board in the time limit
+        let deep = Level "ab-retreat:12" 0 (AlphaBetaRetreat 12)
+            p = bb Size10x8 []
+        t0 <- getMonotonicTime
+        m <- chooseMoveTimed deep 5 p
+        t1 <- getMonotonicTime
+        m @?= chooseMove (Level "ab-retreat:2" 0 (AlphaBetaRetreat retreatFallbackDepth)) 5 p
+        let ms = round ((t1 - t0) * 1000) :: Int
+        assertBool ("answered after " <> show ms <> " ms") (ms >= retreatTimeMs - 50 && ms < retreatTimeMs + 1500)
     , testCase "never pick a conceding move when a safe one exists (depth 1 sees only the guard)" $
         mapM_
           ( \(i, h, safe) -> do

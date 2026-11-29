@@ -25,13 +25,15 @@ module PaperSoccer.Bot
   , chooseMoveTimed
   , searchOptions
   , evaluate
-    -- * The retreat experiment (E10, E11)
+    -- * The retreat evaluation (E10, E11; @ab-retreat4@ public since #60)
   , retreat
   , concedes
   , guardCheck
   , guardCap
   , safeFilter
   , retreatLeaf
+  , retreatTimeMs
+  , retreatFallbackDepth
   ) where
 
 import Control.Exception qualified as X
@@ -61,8 +63,8 @@ data Algorithm
     Mcts Int
   | -- | the budget-bounded search of "PaperSoccer.Search" (E07)
     Search SearchConfig
-  | -- | experimental, offline only (E10): 'AlphaBeta' with the 'retreat'
-    -- evaluation and the no-concede guard
+  | -- | 'AlphaBeta' with the 'retreat' evaluation and the no-concede guard
+    -- (E10); public as @ab-retreat4@ since issue #60
     AlphaBetaRetreat Int
   | -- | experimental, offline only (E11): 'Mcts' with the 'retreat'
     -- evaluation and the no-concede guard at expansions
@@ -102,14 +104,29 @@ data Level = Level
 
 -- | Every level, weakest first (R11). The order was measured with seeded
 -- series on 10x8 (@test/BotSpec.hs@): each level beats the one before it.
+-- @ab-retreat4@ (issue #60) sits where it measured: above @mcts@, below
+-- @strong@.
 levels :: [Level]
 levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "mcts" 3 (Mcts 3000)
-  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
-  , Level "master" 5 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
+  , Level "ab-retreat4" 4 (AlphaBetaRetreat 4)
+  , Level "strong" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
+  , Level "master" 6 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
   ]
+
+-- | How long the server lets an @ab-retreat@ level think (issue #60): the
+-- full depth must finish within this, or the move of 'retreatFallbackDepth'
+-- is played. The average move at depth 4 takes about 0.2 s; rare late-game
+-- positions took up to 8.8 s.
+retreatTimeMs :: Int
+retreatTimeMs = 2000
+
+-- | The depth played when the full depth runs out of time. It keeps the
+-- retreat evaluation and the guard.
+retreatFallbackDepth :: Int
+retreatFallbackDepth = 2
 
 -- | The node budget that stands in for @strong@'s second in tests and in
 -- the ladder.
@@ -500,9 +517,24 @@ timedNodeCeiling = 2000000000
 -- limit and plays the move of the last iteration finished in time. The
 -- first iteration always completes, so a move always comes back, late if
 -- the position is huge. A move over twice the limit, and a move generation
--- that hit the safety cap, are logged. Other levels are 'chooseMove'.
+-- that hit the safety cap, are logged. An @ab-retreat@ level deeper than
+-- 'retreatFallbackDepth' first takes the shallow move, then searches its
+-- full depth for what is left of 'retreatTimeMs'; when that runs out it
+-- plays the shallow move and logs it. Other levels are 'chooseMove'.
 chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
 chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
+  AlphaBetaRetreat d | d > retreatFallbackDepth, B.ending p == Nothing -> do
+    t0 <- getMonotonicTime
+    shallow <- X.evaluate (forceMove (chooseMove lvl {levelAlgorithm = AlphaBetaRetreat retreatFallbackDepth} seed p))
+    tShallow <- getMonotonicTime
+    let leftUs = retreatTimeMs * 1000 - round ((tShallow - t0) * 1000000)
+    full <- if leftUs > 0 then timeout leftUs (X.evaluate (forceMove (chooseMove lvl seed p))) else pure Nothing
+    case full of
+      Just m -> pure m
+      Nothing -> do
+        t1 <- getMonotonicTime
+        hPutStrLn stderr (levelId lvl <> ": depth " <> show d <> " out of time after " <> show (round ((t1 - t0) * 1000) :: Int) <> " ms, playing depth " <> show retreatFallbackDepth)
+        pure shallow
   Search c | B.ending p == Nothing -> do
     t0 <- getMonotonicTime
     -- the solver first, for at most a fifth of the time; a proof is played at once
@@ -516,7 +548,7 @@ chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
   _ -> X.evaluate (forceMove (chooseMove lvl seed p))
   where
     forceMove mm = case mm of
-      Just m -> length m `seq` Just m
+      Just m -> foldr seq () m `seq` Just m
       Nothing -> Nothing
     timedSearch c t0 =
      case S.iterations (searchOptions c timedNodeCeiling) p of
