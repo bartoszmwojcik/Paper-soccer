@@ -18,7 +18,7 @@ Status: autonomous spec (om-auto-write-spec defaults below, open for override).
 
 One Node script, `test/web/ui.test.mjs`:
 
-1. Finds a Chrome binary: `CHROME_BIN`, then `google-chrome`/`chromium` on `PATH`, then the Chrome for Testing cached by `agent-browser` (`~/.agent-browser/browsers/chrome-*`). None → prints `skipped …` and exits 0; `--require` (or `UI_TEST_REQUIRE=1`) makes that a failure.
+1. Finds a Chrome binary: `CHROME_BIN`, then `google-chrome`/`chromium` on `PATH`, then the Chrome for Testing cached by `agent-browser` (`~/.agent-browser/browsers/chrome-*`). None → prints `skipped …` and exits 0; `--require`, `UI_TEST_REQUIRE=1` or `CI=true` (set by GitHub Actions) makes that a failure, and a `CHROME_BIN` naming no file always fails.
 2. Starts the mock twice with `--port 0` (the mock now prints the port it actually bound) — plain and `--creator --seed 1`.
 3. Launches Chrome headless with `--remote-debugging-pipe` and speaks the DevTools protocol over fds 3/4 (NUL-delimited JSON): works on Node 18+ with no WebSocket client.
 4. Clicks with real `Input.dispatchMouseEvent` at the element's centre after checking it is enabled and on top (`elementFromPoint`), so a hidden or covered control fails.
@@ -26,7 +26,7 @@ One Node script, `test/web/ui.test.mjs`:
    - **default**: exactly five `#levels` radios; no catalogue radios; `#creator-game` and `#creator-match` not rendered and their headings absent from `body.innerText`;
    - **creator start**: the five levels plus both creator regions; picking `ab-trap:4` checks it;
    - **creator game**: starting it shows the game screen whose subtitle and legend name `ab-trap:4`;
-   - **match** `ab-trap:4` vs `ab:3`, 8 × 8: fresh match has 0 moves and enabled controls; one Krok → exactly one move; Odtwarzaj → Krok and Nowy mecz disabled, button reads "Pauza" with `aria-pressed=true`; Pauza → back to "Odtwarzaj", and once the move in progress is drawn, Krok and Nowy mecz are enabled and the list has exactly 2 moves; Odtwarzaj to the end → result card, Krok and Odtwarzaj disabled, "Ziarno" a non-negative safe integer; Nowy mecz → empty move list, Krok and Odtwarzaj enabled;
+   - **match** `ab-trap:4` vs `ab:3`, 8 × 8: fresh match has 0 moves and enabled controls; one Krok → exactly one move; Odtwarzaj → Krok and Nowy mecz disabled, button reads "Pauza" with `aria-pressed=true`; Pauza → back to "Odtwarzaj", and once the move in progress is drawn, Krok and Nowy mecz are enabled and the list has exactly 2 moves; the same match reopened without `still=1` at "wolno": in a pause between moves while playing Krok stays disabled, and Pauza enables it; Odtwarzaj to the end → result card, Krok and Odtwarzaj disabled, "Ziarno" a non-negative safe integer; Nowy mecz → empty move list, Krok and Odtwarzaj enabled;
    - no uncaught page exception during the run.
 6. Stops both mocks and Chrome and removes the temp profile in a `finally`/exit handler.
 
@@ -49,7 +49,7 @@ No change to `web/` app code, `docs/api.md`, Haskell sources or `.github/workflo
 - **"Nowy mecz disabled while playing"**: in `app.js` it is `disabled = busy`, i.e. disabled while a `next` is out or being drawn, not during the pause between moves. The test asserts the deterministic part (right after Odtwarzaj, while the first move is out). See assumption 3.
 - **Long temp paths**: Chrome aborts when its singleton socket path exceeds 108 bytes; the profile goes under `/tmp` when `$TMPDIR` is long.
 - **Sandbox**: CI hosts often block user namespaces; Chrome runs with `--no-sandbox` (local mock pages only).
-- **Hangs**: every wait has a 15 s limit; `check.mjs` gives the script 180 s.
+- **Hangs**: every wait has a 15 s limit and every DevTools call 30 s; `check.mjs` gives the script 180 s.
 
 ## 📝 Risks & Impact Review
 
