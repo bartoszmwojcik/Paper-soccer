@@ -4,6 +4,8 @@
 //
 //   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator]
 //
+// --port 0 binds a free port; the startup line names it.
+//
 // --creator mimics the server's creator mode: the config lists a short
 // `catalogue`, a new game accepts its ids, and the Match resource answers
 // (POST /api/v1/matches, GET /api/v1/matches/{id}, POST …/{id}/next). Every
@@ -321,4 +323,5 @@ const server = createServer(async (req, res) => {
     if (!res.headersSent) fail(res, 500, "internal", String(e && e.message || e));
   }
 });
-server.listen(PORT, HOST, () => console.log(`mock API + web/ on http://${HOST}:${PORT}/`));
+// --port 0 picks a free port; the line below names the one actually bound (ui.test.mjs reads it).
+server.listen(PORT, HOST, () => console.log(`mock API + web/ on http://${HOST}:${server.address().port}/`));

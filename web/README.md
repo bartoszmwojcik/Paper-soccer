@@ -51,4 +51,22 @@ node web/build-tokens.mjs     # after editing tokens.json
 - each font has its OFL licence;
 - PL and EN strings have the same keys, and the same function arity;
 - `tokens.css` matches `tokens.json`, and every token in use is defined;
-- the browser code has no rule logic (no `rules.js`, no `legalPass` and the like).
+- the browser code has no rule logic (no `rules.js`, no `legalPass` and the like);
+- **ui**: the browser test below passes (`node web/check.mjs --no-ui` leaves it out).
+
+## Browser test
+
+`test/web/ui.test.mjs` drives headless Chrome against the mock and checks the start screen, creator mode and the bot-vs-bot match screen (issue #90). It starts `test/web/mock-server.mjs` twice on free ports, once without flags and once with `--creator --seed 1`, and stops both when it ends.
+
+```bash
+node test/web/ui.test.mjs                   # also run by node web/check.mjs
+node test/web/ui.test.mjs --shots /tmp/ui   # and save a screenshot per scenario
+node test/web/ui.test.mjs --require         # fail, rather than skip, when no Chrome is found
+```
+
+It needs Node 18 or later and a Chrome or Chromium binary, and no npm package: it speaks the DevTools protocol over a pipe and clicks with real mouse events. It finds Chrome through `CHROME_BIN`, then `google-chrome` or `chromium` on `PATH`, then the Chrome for Testing that `agent-browser` caches under `~/.agent-browser/browsers`. With no browser it prints `skipped` and exits 0, so `check.mjs` still passes on a machine without Chrome; the CI runners have Chrome, so CI runs it. It covers:
+- default mode: exactly the five level radios, and no "Gra z botem twórcy" or "Bot kontra bot" region;
+- creator mode: picking the catalogue id `ab-trap:4` starts a game whose header and legend name it;
+- the match screen: one Krok adds one move; right after Odtwarzaj, Krok and Nowy mecz are disabled, and after Pauza (once the move in progress is drawn) they are enabled again; at the end Krok and Odtwarzaj are disabled and the result card shows Ziarno as a non-negative integer; Nowy mecz clears the move list.
+
+The page runs with `still=1`, so nothing waits for animations.
