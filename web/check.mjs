@@ -9,6 +9,7 @@
 //   strings      PL and EN strings have the same keys (and functions the same arity)
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
+//   ui           test/web/ui.test.mjs in headless Chrome (skips without Chrome; --no-ui skips it)
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, extname, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -173,10 +174,25 @@ async function asyncChecks() {
 }
 
 await asyncChecks();
+
+/* The browser test (test/web/ui.test.mjs): the start screen, creator mode and the
+ * match screen in headless Chrome against test/web/mock-server.mjs. It skips
+ * itself when no Chrome is found; `--no-ui` skips it here. */
+const notes = [];
+const UI_TEST = join(WEB, "..", "test", "web", "ui.test.mjs");
+if (process.argv.includes("--no-ui")) notes.push("ui skipped (--no-ui)");
+else if (existsSync(UI_TEST)) check("ui", (bad) => {
+  const r = spawnSync(process.execPath, [UI_TEST], { encoding: "utf8", timeout: 180000 });
+  const out = ((r.stdout || "") + (r.stderr || "")).trim();
+  if (r.status !== 0) bad.push(rel(UI_TEST) + " failed" + (r.error ? " (" + r.error.message + ")" : "") + ":\n" + out.split("\n").map((l) => "       " + l).join("\n"));
+  else if (/^skipped/m.test(out)) notes.push("ui " + out.split("\n").find((l) => l.startsWith("skipped")));
+});
+
 let failed = 0;
 for (const r of results) {
   if (r.problems.length) { failed++; console.log("FAIL " + r.name); for (const p of r.problems) console.log("     " + p); }
   else console.log("ok   " + r.name);
 }
+for (const n of notes) console.log("note " + n);
 console.log(failed ? `\n${failed} of ${results.length} checks failed` : `\nall ${results.length} checks passed (${files.length} files in web/)`);
 process.exit(failed ? 1 : 0);
