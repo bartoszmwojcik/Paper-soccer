@@ -358,9 +358,8 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     algo (AlphaBetaTrap d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("trap" :: Text)]
     algo (AlphaBetaGuard d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("guard" :: Text)]
     algo (AlphaBetaAccess _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("access" :: Text)]
-    -- a constructor added later: listed by its rank, as docs/api.md asks of
-    -- a client that does not know the algorithm
-    algo _ = ["algorithm" .= ("other" :: Text)]
+    algo (AlphaBetaPhase _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("phase" :: Text)]
+    algo (AlphaBetaRetreatSafe _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat-safe" :: Text)]
 
 -- | The Config object with creator mode off.
 configJson :: Value

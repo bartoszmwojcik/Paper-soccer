@@ -48,9 +48,7 @@ mctsFallbackIterations :: Int
 mctsFallbackIterations = 500
 
 -- | The shallower level played past the wall: depth 2 for the alpha-beta
--- bots (same evaluation and guard), 'mctsFallbackIterations' for MCTS, and
--- plain alpha-beta at depth 2 for an algorithm this module does not know
--- yet. A search level ('Search') falls back to its first iteration, see
+-- bots (same evaluation and guard), 'mctsFallbackIterations' for MCTS. A search level ('Search') falls back to its first iteration, see
 -- 'fallbackMove'.
 fallbackLevel :: Level -> Level
 fallbackLevel l = l {levelAlgorithm = shallower (levelAlgorithm l)}
@@ -61,11 +59,11 @@ fallbackLevel l = l {levelAlgorithm = shallower (levelAlgorithm l)}
       AlphaBetaTrap d -> AlphaBetaTrap (min 2 d)
       AlphaBetaGuard d -> AlphaBetaGuard (min 2 d)
       AlphaBetaAccess c d -> AlphaBetaAccess c (min 2 d)
+      AlphaBetaPhase c d -> AlphaBetaPhase c (min 2 d)
+      AlphaBetaRetreatSafe r d -> AlphaBetaRetreatSafe r (min 2 d)
       Mcts n -> Mcts (min mctsFallbackIterations n)
       MctsRetreat n -> MctsRetreat (min mctsFallbackIterations n)
       Search c -> Search c
-      -- a constructor added later (a new candidate bot): the plain depth 2
-      _ -> AlphaBeta 2
 
 -- | The move played past the wall: the first iteration for a search level,
 -- otherwise the move of 'fallbackLevel'. Pure.
