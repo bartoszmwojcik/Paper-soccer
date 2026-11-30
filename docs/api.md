@@ -24,7 +24,7 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `POST /api/v1/games/{id}/resign` | — (empty or `{}`) | `200` [Game](#game) | `404`, `409` |
 | `POST /api/v1/matches` | [NewMatch](#newmatch) | `201` [Match](#match) | `400`; `404` with creator mode off |
 | `GET /api/v1/matches/{id}` | — | `200` [Match](#match) | `404` |
-| `POST /api/v1/matches/{id}/next` | — | `200` [Match](#match), after the side to move played one complete move | `404`, `409` (match over) |
+| `POST /api/v1/matches/{id}/next` | — | `200` [Match](#match), after the side to move played one complete move | `404`, `409` (match over), `500` (`bot-no-move`) |
 
 The three match endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path.
 
@@ -136,6 +136,7 @@ No score is reported. Tournament scoring (R08) is out of scope (N01).
 | `409` | `game-over` | a pass or resignation after the game ended (R06) |
 | `409` | `not-your-turn` | a pass while the bot is to move |
 | `409` | `illegal-pass` | the pass breaks R02. `reason` is `not-neighbour`, `off-board`, `along-side` or `segment-used` |
+| `500` | `bot-no-move` | `next` on a match that is not over, when the bot plays no pass. It cannot happen while the engines agree (a legal pass always exists until the game ends); the match is left unchanged, so a client playing move after move stops |
 
 A rejected pass changes nothing (R02, negative).
 

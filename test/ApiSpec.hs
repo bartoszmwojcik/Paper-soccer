@@ -29,6 +29,7 @@ import PaperSoccer.Readable qualified as R
 import PaperSoccer.Server (app, newCreatorStoreWith, newStoreWith)
 import Numeric (readHex)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import System.Timeout (timeout)
 import Data.Maybe (isJust, isNothing)
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
@@ -371,6 +372,46 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         assertBool "moves were played" (length (arr "passes" f1) >= 8)
         arr "passes" f1 @?= arr "passes" f2
         point (obj "ball" f1) @?= point (obj "ball" f2)
+    , testCase "a bot that plays no pass on a live match answers 500 bot-no-move and leaves the match unchanged (#89)" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-no-move"
+        mapM_
+          ( \(label, answer) -> do
+              store <- newCreatorStoreWith (\_ _ _ -> pure answer)
+              let a = app store dir
+              (_, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= (5 :: Int)]))
+              (c, e) <- call a methodPost (matchUrl m <> "/next") Nothing
+              assertEqual (label <> ": status") 500 c
+              assertEqual (label <> ": code") "bot-no-move" (str "code" (obj "error" e))
+              (c2, m2) <- call a methodGet (matchUrl m) Nothing
+              c2 @?= 200
+              assertEqual (label <> ": the match is unchanged") m m2
+              assertEqual (label <> ": still on") Null (field "result" m2)
+          )
+          [("no move", Nothing), ("an empty move", Just [])]
+    , testCase "a bot whose first pass is rejected answers 500 bot-no-move and keeps its played moves (#89)" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-rejected"
+        -- the first move is a real one; the second goes back along its last segment
+        lastDir <- newIORef Nothing
+        let think l seed p = do
+              before <- readIORef lastDir
+              case before of
+                Nothing -> do
+                  let mm = chooseMove l seed p
+                  writeIORef lastDir (fmap last mm)
+                  pure mm
+                Just d -> pure (Just [opposite d])
+        store <- newCreatorStoreWith think
+        let a = app store dir
+        (_, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= (5 :: Int)]))
+        (c1, m1) <- call a methodPost (matchUrl m <> "/next") Nothing
+        c1 @?= 200
+        assertBool "a move was played" (not (null (arr "lastMove" m1)))
+        assertEqual "still on" Null (field "result" m1)
+        (c, e) <- call a methodPost (matchUrl m <> "/next") Nothing
+        c @?= 500
+        str "code" (obj "error" e) @?= "bot-no-move"
+        (_, m2) <- call a methodGet (matchUrl m) Nothing
+        m2 @?= m1
     , testCase "creator thinking: a non-public id past its wall plays the shallower move (S4)" $ do
         assertBool "ab2 is public" (maybe False isPublicLevel (catalogueLevel "ab2"))
         assertBool "ab:5 is not public" (not (maybe True isPublicLevel (catalogueLevel "ab:5")))

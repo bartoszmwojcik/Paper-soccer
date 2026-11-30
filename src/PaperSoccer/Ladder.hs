@@ -48,17 +48,15 @@ module PaperSoccer.Ladder
 import Control.Concurrent (forkIO, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
 import Control.Exception qualified as X
 import Data.Char (isSpace)
-import Data.List (intercalate, sortOn)
+import Data.List (intercalate, sortOn, stripPrefix)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), defaultAccess, Level (..), Move, SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, evaluate, levelById, mctsLevel)
+import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), Level (..), Move, PhaseConfig (..), SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, defaultAccess, defaultPhase, defaultSafeRows, evaluate, levelById, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import Text.Printf (printf)
-import PaperSoccer.Bot (PhaseConfig (..), defaultPhase, defaultSafeRows)
-import Data.List (stripPrefix)
 import Text.Read (readMaybe)
 
 -- Exhaustive move generation -----------------------------------------------------

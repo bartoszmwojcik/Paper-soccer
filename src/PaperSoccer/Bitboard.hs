@@ -533,13 +533,19 @@ goalPaths cap p g = fst (goalAccess cap p g)
 -- shortest one, so one set of searches gives both. The distance is
 -- 'Nothing' when the goal is sealed; with a cap of 0 it is not computed
 -- ('Nothing' too).
+--
+-- Total: a search that reaches the goal but cannot walk back through its
+-- layers (a broken layer, which the breadth-first construction rules out)
+-- still counts its path, since one exists, and ends the count there. The
+-- result is then a lower bound, never more than the true number (#89).
 goalAccess :: Int -> Position -> Goal -> (Int, Maybe Int)
 goalAccess cap p g
   | pEnding p /= Nothing = (0, Nothing)
   | cap <= 0 = (0, Nothing)
   | otherwise = case search noFlow of
       Nothing -> (0, Nothing)
-      Just (fl, d) -> (augment 1 fl, Just d)
+      -- the flow of the last path counted is never traced (it is lazy)
+      Just (mfl, d) -> (if cap <= 1 then 1 else maybe 1 (augment 1) mfl, Just d)
   where
     t = pTables p
     cols = tCols t
@@ -552,11 +558,15 @@ goalAccess cap p g
     (o0, o1, o2, o3) = planeOffsets cols
     augment !k fl
       | k >= cap = k
-      | otherwise = maybe k (\(fl', _) -> augment (k + 1) fl') (search fl)
+      | otherwise = case search fl of
+          Nothing -> k
+          Just (mfl, _)
+            | k + 1 >= cap -> k + 1
+            | otherwise -> maybe (k + 1) (augment (k + 1)) mfl
     -- one augmenting-path search: breadth-first layers from the source over
     -- the residual arcs (an edge is usable unless it already carries flow
     -- in that direction), then the walk back from the goal. Gives the new
-    -- flow and the path's length.
+    -- flow ('Nothing' on a broken layer) and the path's length.
     search fl@(Flow (EdgeSets f0 f1 f2 f3) (EdgeSets b0 b1 b2 b3)) = go start start [start]
       where
         fwArcs = EdgeSets (minusBB e0 f0) (minusBB e1 f1) (minusBB e2 f2) (minusBB e3 f3)
@@ -572,8 +582,9 @@ goalAccess cap p g
                   let next' = minusBB next goals
                    in if nullBB next' then Nothing else go (orBB visited next) next' (next' : acc)
     -- walks back from the goal point v through the layers, flipping the
-    -- flow on each arc used
-    trace _ _ _ [] fl = fl
+    -- flow on each arc used; 'Nothing' when no arc leads back into the
+    -- previous layer
+    trace _ _ _ [] fl = Just fl
     trace fwArcs@(EdgeSets a0 a1 a2 a3) bwArcs@(EdgeSets c0 c1 c2 c3) v (l : ls) fl
       | fwd o0 a0 = next (v - o0) 0 True (v - o0)
       | fwd o1 a1 = next (v - o1) 1 True (v - o1)
@@ -583,7 +594,7 @@ goalAccess cap p g
       | bwd o1 c1 = next (v + o1) 1 False v
       | bwd o2 c2 = next (v + o2) 2 False v
       | bwd o3 c3 = next (v + o3) 3 False v
-      | otherwise = error "goalPaths: broken layer"
+      | otherwise = Nothing
       where
         -- an arc from u = v - o along the plane, or from u = v + o against it
         fwd o a = let u = v - o in inRange u && testBB l u && testBB a u
