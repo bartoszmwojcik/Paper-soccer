@@ -22,6 +22,11 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `GET /api/v1/games/{id}` | — | `200` [Game](#game) | `404` |
 | `POST /api/v1/games/{id}/passes` | `{"to": Point}` | `200` [Game](#game) | `400`, `404`, `409` |
 | `POST /api/v1/games/{id}/resign` | — (empty or `{}`) | `200` [Game](#game) | `404`, `409` |
+| `POST /api/v1/matches` | [NewMatch](#newmatch) | `201` [Match](#match) | `400`; `404` with creator mode off |
+| `GET /api/v1/matches/{id}` | — | `200` [Match](#match) | `404` |
+| `POST /api/v1/matches/{id}/next` | — | `200` [Match](#match), after the side to move played one complete move | `404`, `409` (match over) |
+
+The three match endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path.
 
 Every other `GET` path serves a file from `web/`, and `/` serves `web/index.html`. An unknown `/api/` path answers `404` with an [Error](#error).
 
@@ -46,12 +51,19 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 - `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves), `"mcts"` (with `iterations`) or `"search"` (with `timeMs`, the most the bot thinks per move). `"search"` was added before the first release for the `strong` and `master` levels (spec `.ai/specs/2026-11-28-stronger-bot-level.md`); a client that does not know an `algorithm` value should still list the level by its rank.
 
   ```json
-  {"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"},
-  {"id": "strong", "rank": 5, "algorithm": "search", "timeMs": 1000},
-  {"id": "master", "rank": 6, "algorithm": "search", "timeMs": 5000}
+  {"id": "ab-retreat4", "rank": 3, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"},
+  {"id": "strong", "rank": 4, "algorithm": "search", "timeMs": 1000},
+  {"id": "master", "rank": 5, "algorithm": "search", "timeMs": 5000}
   ```
 - An alpha-beta level may carry `evaluation`. Only `"retreat"` exists: the bot prefers moves that end near its own goal and never lets the opponent score at once when it can avoid it (`docs/engine.md`). Without the field the level uses the usual progress evaluation. `evaluation` and `ab-retreat4` were added before the first release (issue #60). Adding `ab-retreat4` at rank 4 moved `strong` to rank 5 and `master` to rank 6; their ids did not change.
+- Since E14 (before the first release) the public list has five levels: `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `master` (5). `mcts` left it; a new game with `"level": "mcts"` is rejected with `400` unless creator mode is on. The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did.
 - The client shows the levels by rank and must not hard-code their ids.
+- In [creator mode](#creator-mode) only, Config also has `catalogue`: every bot the creator may play, in order, the public levels first. Each entry is `{"id": "ab-trap:4", "group": "experiment", "description": "…"}`; `group` is `public`, `classic` or `experiment`, and `description` is one line in English, shown as it is. The field is additive: a client that does not know it ignores it. With creator mode off the field is absent.
+
+  ```json
+  "catalogue": [{"id": "ab2", "group": "public", "description": "Alpha-beta, depth 2: the weakest public level."}, …,
+                {"id": "ab-trap:4", "group": "experiment", "description": "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."}]
+  ```
 
 ### NewGame
 
@@ -62,6 +74,7 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 - Every field is optional and falls back to `defaults`.
 - `first` is `"human"` or `"bot"`.
 - An unknown size (for example `"9x9"`), an unknown level or another `first` value is rejected with `400`, code `bad-request`.
+- `level` is a public level id. In creator mode it may also be any `catalogue` id, and the Game's `level` returns that id (for example `"ab-trap:4"`). An id outside the catalogue is rejected with `400` even when the bot exists offline (`ab:4`, used by `bot-tune`, is not in the catalogue).
 
 ### Game
 
@@ -126,8 +139,58 @@ No score is reported. Tournament scoring (R08) is out of scope (N01).
 
 A rejected pass changes nothing (R02, negative).
 
+### NewMatch
+
+```json
+{"size": "8x8", "first": "ab-trap:4", "second": "ab-retreat:2", "seed": 42}
+```
+
+- `first` and `second` are required catalogue ids. `first` sits in the first seat: it moves first, draws in blue and attacks the top goal.
+- `size` is optional (default `10x8`).
+- `seed` is an optional integer. Without it the seed comes from the match id (the id read as a hexadecimal number; ids stay below 2^53, so the seed is non-negative and exact as a JavaScript number), so the id alone replays the match. The move with index `n` (from 0) is thought with seed `seed * 1000 + n`, as in `bot-tune`'s games. `bot-tune` also opens a game with four seeded random passes, which a match does not play.
+- A missing or unknown id, an unknown size or a non-integer `seed` is rejected with `400`, code `bad-request`.
+
+### Match
+
+Two catalogue bots playing each other, one complete move per `next` request. A separate resource, so the Game fields `human` and `turn: "human" | "bot"` keep their meaning.
+
+```json
+{
+  "id": "1f0c9a7e5b2d4c61",
+  "size": {"id": "8x8", "length": 8, "width": 8},
+  "first": "ab-trap:4",
+  "second": "ab-retreat:2",
+  "seed": 42,
+  "ball": {"x": 5, "y": 3},
+  "passes": [
+    {"from": {"x": 4, "y": 4}, "to": {"x": 3, "y": 3}, "by": "first", "move": 0, "bounce": false},
+    {"from": {"x": 3, "y": 3}, "to": {"x": 4, "y": 2}, "by": "second", "move": 1, "bounce": false}
+  ],
+  "lastMove": [{"from": {"x": 3, "y": 3}, "to": {"x": 4, "y": 2}, "by": "second", "move": 1, "bounce": false}],
+  "turn": "first",
+  "result": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `first`, `second` | the two catalogue ids, by seat |
+| `seed` | the match's seed (see [NewMatch](#newmatch)); replaying it gives the same passes |
+| `passes` | every pass so far, oldest first, in the Game pass shape with `by: "first" \| "second"` |
+| `lastMove` | the passes of the move just played (also the last entries of `passes`); `[]` before the first move |
+| `turn` | `"first"` or `"second"` while the match is on; `null` once it is over |
+| `result` | `null` while the match is on, otherwise a [Result](#result) of kind `goal`, `own-goal` or `stuck`, with `by` and `winner` as seats (`"first"`, `"second"`) |
+
+`next` on a match that is over answers `409`, code `game-over`.
+
+## Creator mode
+
+The server flag `--creator` (off by default, `README.md`) turns on creator mode: the `catalogue` field of [Config](#config), catalogue ids in [NewGame](#newgame), and the [Match](#match) endpoints. With it off the API is the one above without those three, exactly as before.
+
+Think time in creator mode: a catalogue id that is a public level keeps its bound (see [Limits](#limits)). Every other id plays by its counts (node budgets, depth, iterations), as in `bot-tune`, under a hard wall of **60 s per move**. Past the wall the server plays the move of a shallower search and logs it: depth 2 for an alpha-beta bot (same evaluation and guard), the first iteration for a search bot, 500 iterations for an MCTS bot. In creator mode the server also lets a request run up to 90 s before it drops the connection.
+
 ## Limits
 
-- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games.
-- `ab2`, `ab4` and `mcts` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
-- While the bot thinks in one game, requests for other games are answered at once. A second request on the same game waits for the first.
+- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000.
+- `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
+- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first.

@@ -2,7 +2,7 @@
 
 Extends: `.ai/specs/2026-11-28-retreat-evaluation-experiment.md` (the retreat evaluation, the guard, `ab-retreat4`)
 Evidence: the evaluation analysis of 2026-11-29 (cockpit artifact `analiza-ewaluacji.md`, harness patch `experiment-harness-v2.patch`)
-Status: requirements, with the owner's decisions recorded below (2026-11-29). Not implemented; the battle test of the prototypes is running.
+Status: requirements, with the owner's decisions recorded below (2026-11-29). Implemented (E17–E19): `ab-phase:4` accepted into the catalogue, `ab-retreat-safe` rejected (`docs/engine.md`).
 
 ## 📝 TLDR
 

@@ -39,3 +39,10 @@ export const newGame = (opts) => call("POST", "/games", opts || {});
 export const getGame = (id) => call("GET", "/games/" + encodeURIComponent(id));
 export const pass = (id, to) => call("POST", "/games/" + encodeURIComponent(id) + "/passes", { to: { x: to.x, y: to.y } });
 export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + "/resign", {});
+
+/* Creator mode (docs/api.md, "Match"): two catalogue bots play each other, one
+ * complete move per `next` request. The endpoints answer 404 with the switch off. */
+/** newMatch({first, second, size, seed}) — `first` and `second` are catalogue ids. */
+export const newMatch = (opts) => call("POST", "/matches", opts);
+export const getMatch = (id) => call("GET", "/matches/" + encodeURIComponent(id));
+export const nextMove = (id) => call("POST", "/matches/" + encodeURIComponent(id) + "/next");

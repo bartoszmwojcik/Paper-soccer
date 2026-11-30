@@ -16,6 +16,7 @@ module PaperSoccer.Search
   , moves
   , safetyCap
   , scoresWithin
+  , stuckTrap
     -- * Search
   , SearchOptions (..)
   , defaultOptions
@@ -426,6 +427,32 @@ safeRootMoves cap me ms = go ms [] 0
               n' = n + 1 + genExpanded h
            in -- a capped generation proves nothing: not a trap
               if genWins h || genCapped h then trappedBy rs n' else Just (True, n')
+
+-- | The stuck-trap half of 'safeRootMoves' for one position (E18, spec
+-- @.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md@, B2): after
+-- our move (@q@, the opponent to move), does the opponent have a reply after
+-- which every move of ours loses at once (stuck or an own goal, R07)?
+-- @Just True@ yes, @Just False@ no, 'Nothing' when the check expanded more
+-- than @cap@ positions (B4). The cheap proof first (B5): when no reachable
+-- end point of the opponent can leave us stuck ('B.noStuckReply'), there is
+-- no such reply. A reply that scores is the guard's business, not this one.
+stuckTrap :: Int -> Player -> B.Position -> Maybe Bool
+stuckTrap cap me q
+  | isJust (B.ending q) = Just False
+  | B.noStuckReply q = Just False
+  | otherwise =
+      let g = movesUntilCap (cap + 1) (const False) q
+       in if genCapped g then Nothing else go (genMoves g) (1 + genExpanded g)
+  where
+    holds r = fmap winner (B.ending r) /= Just (other me)
+    go [] _ = Just False
+    go ((_, r) : rs) n
+      | n > cap = Nothing
+      | isJust (B.ending r) || B.hasQuietPass r = go rs n
+      | otherwise =
+          let h = movesUntilCap (max 1 (cap - n)) holds r
+              n' = n + 1 + genExpanded h
+           in if genWins h then go rs n' else if genCapped h then Nothing else Just True
 
 -- | The most nodes the root trap filter may spend before it gives up; it
 -- also never spends more than a quarter of the node budget.

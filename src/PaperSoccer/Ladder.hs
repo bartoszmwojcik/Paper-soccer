@@ -35,6 +35,7 @@ module PaperSoccer.Ladder
   , eloEstimates
   , renderMatrix
   , parseLevel
+  , catalogueLevel
     -- * Tuning the evaluation
   , selfPlayPositions
   , texelError
@@ -53,9 +54,11 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, evaluate, levelById)
+import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), defaultAccess, Level (..), Move, SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, evaluate, levelById, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import Text.Printf (printf)
+import PaperSoccer.Bot (PhaseConfig (..), defaultPhase, defaultSafeRows)
+import Data.List (stripPrefix)
 import Text.Read (readMaybe)
 
 -- Exhaustive move generation -----------------------------------------------------
@@ -367,13 +370,27 @@ renderMatrix names m =
 -- the search with the endgame solver at N nodes. The retreat experiment
 -- (spec @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@):
 -- @ab-retreat:D@ and @mcts-retreat:N@ (the public @ab-retreat4@ is
--- 'levels'' copy of @ab-retreat:4@, issue #60).
+-- 'levels'' copy of @ab-retreat:4@, issue #60). The candidates of spec
+-- @.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md@ (E17, E18):
+-- @ab-phase:D@ (and the variants @ab-phase-tT:D@, @ab-phase-tTe:D@),
+-- @ab-retreat-safe:D@ (and @ab-retreat-safe-root:D@, @ab-retreat-safe-rR:D@).
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
   ("ab-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreat n))
   ("mcts-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (MctsRetreat n))
+  ("ab-trap", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaTrap n))
+  ("ab-guard", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaGuard n))
+  ("ab-phase", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaPhase defaultPhase n))
+  (k, ':' : d) | Just v <- stripPrefix "ab-phase-t" k, Just cfg <- phaseVariant v, Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaPhase cfg n))
+  ("ab-retreat-safe", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreatSafe defaultSafeRows n))
+  ("ab-retreat-safe-root", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreatSafe (-1) n))
+  (k, ':' : d) | Just v <- stripPrefix "ab-retreat-safe-r" k, Just r <- readMaybe v, r > 0, Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreatSafe r n))
+  ("ab-access", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaAccess defaultAccess n))
+  -- the T4 variants: ab-access/S/G/T:D
+  (name, ':' : d) | Just cfg <- accessVariant name, Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaAccess cfg n))
+  ("mcts", "") -> Just mctsLevel
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
@@ -381,6 +398,27 @@ parseLevel str = case break (== ':') str of
   _ -> levelById str
   where
     search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))
+    -- the offline variants of @ab-phase@ (E17): @ab-phase-tT:D@ zero at T
+    -- segments, @ab-phase-tTe:D@ the same with the escape terms
+    phaseVariant v = case span (`elem` ['0' .. '9']) v of
+      (t@(_ : _), "") -> fmap (\n -> PhaseConfig n False) (readMaybe t)
+      (t@(_ : _), "e") -> fmap (\n -> PhaseConfig n True) (readMaybe t)
+      _ -> Nothing
+
+-- | @ab-access/S/G/T@: the goal-access level with other constants (spec
+-- @.ai/specs/2026-11-29-goal-access-bot.md@, T4).
+accessVariant :: String -> Maybe AccessConfig
+accessVariant name = case splitOn '/' name of
+  ["ab-access", a, b, c] | Just sv <- readMaybe a, Just gv <- readMaybe b, Just tv <- readMaybe c -> Just (AccessConfig sv gv tv)
+  _ -> Nothing
+
+-- | A catalogue id as a level (spec C2, C4): 'parseLevel', but only for the
+-- ids 'catalogue' lists. An id 'parseLevel' knows but the catalogue does not
+-- list gives 'Nothing'.
+catalogueLevel :: String -> Maybe Level
+catalogueLevel i
+  | i `elem` map ceId catalogue = parseLevel i
+  | otherwise = Nothing
 
 -- Tuning the evaluation ---------------------------------------------------------------
 

@@ -6,7 +6,7 @@
 -- place is checked by the ordering series in @test/BotSpec.hs@):
 -- strength is measured offline with @bot-tune@ and recorded in
 -- @docs/engine.md@.
-module RetreatSpec (tests) where
+module RetreatSpec (tests, oneSafe, oneSafeMove, pastTheBeam, allConcede) where
 
 import Data.List (isPrefixOf, sortOn)
 import Data.Maybe (isNothing)
@@ -189,15 +189,15 @@ levelTests =
         fmap levelAlgorithm (parseLevel "mcts-retreat:5000") @?= Just (MctsRetreat 5000)
         fmap levelId (parseLevel "ab-retreat:x") @?= Nothing
         fmap levelId (parseLevel "mcts-retreat:x") @?= Nothing
-    , testCase "ab-retreat4 is the one public retreat level, ab-retreat:4 between mcts and strong (issue #60, R11)" $ do
+    , testCase "ab-retreat4 is the one public retreat level, rank 3 between ab4 and strong (issue #60, E14, R11)" $ do
         let retreatAlgo a = case a of
               AlphaBetaRetreat _ -> True
               MctsRetreat _ -> True
               _ -> False
         map (\l -> (levelId l, levelRank l, levelAlgorithm l)) (filter (retreatAlgo . levelAlgorithm) levels)
-          @?= [("ab-retreat4", 4, AlphaBetaRetreat 4)]
+          @?= [("ab-retreat4", 3, AlphaBetaRetreat 4)]
         let ids = map levelId levels
-        dropWhile (/= "mcts") ids `startsWith` ["mcts", "ab-retreat4", "strong"]
+        dropWhile (/= "ab4") ids `startsWith` ["ab4", "ab-retreat4", "strong"]
         levelById "ab-retreat:4" @?= Nothing
         fmap levelAlgorithm (parseLevel "ab-retreat4") @?= Just (AlphaBetaRetreat 4)
     , testCase "on the server, ab-retreat4 plays its depth-4 move when it finishes in time (issue #60)" $

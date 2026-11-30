@@ -26,14 +26,27 @@ module PaperSoccer.Api
   , botRequest
   , applyBotMove
   , botTurnWith
+    -- * Bot against bot (creator mode, E16)
+  , MatchRecord (..)
+  , SeatPass (..)
+  , NewMatch (..)
+  , newMatch
+  , matchRequest
+  , applyMatchMove
+  , matchNextWith
+  , matchOver
     -- * Errors
   , ApiError (..)
   , errorStatus
     -- * JSON
   , configJson
+  , configJsonWith
   , gameJson
+  , matchJson
   , errorJson
   , parseNewGame
+  , parseNewGameWith
+  , parseNewMatch
   , parsePoint
   ) where
 
@@ -46,7 +59,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), chooseMove, defaultLevel, levelById, levels)
+import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), catalogue, chooseMove, defaultLevel, groupName, levelById, levels)
 import PaperSoccer.Readable qualified as R
 
 -- | Who plays a seat in this app: the person or the bot.
@@ -214,6 +227,110 @@ resign g
   | isOver g = Left (Rejected GameOver)
   | otherwise = Right g {grResigned = True}
 
+-- Bot against bot (creator mode, E16) --------------------------------------------
+
+-- | One pass of a match, by seat.
+data SeatPass = SeatPass
+  { spFrom :: Point
+  , spTo :: Point
+  , spBy :: Player
+  , spMove :: Int
+  , spBounce :: Bool
+  }
+  deriving (Eq, Show)
+
+-- | Two catalogue bots playing each other (spec M1-M4). 'First' attacks the
+-- top goal, as in a game.
+data MatchRecord = MatchRecord
+  { mrId :: Text
+  , mrFirst :: Level
+  , mrSecond :: Level
+  , mrSeed :: Int
+  -- ^ the match's seed; the move with index @n@ is thought with
+  -- @seed * 1000 + n@, as in @bot-tune@ ('PaperSoccer.Ladder.playGame')
+  , mrPosition :: R.Position
+  , mrPasses :: [SeatPass]
+  -- ^ newest first
+  , mrDirections :: [Direction]
+  -- ^ newest first
+  , mrMove :: Int
+  -- ^ index of the next move
+  , mrLastMove :: [SeatPass]
+  -- ^ the passes of the move played last, in order
+  }
+  deriving (Show)
+
+data NewMatch = NewMatch
+  { nmSize :: Size
+  , nmFirst :: Level
+  , nmSecond :: Level
+  , nmSeed :: Maybe Int
+  -- ^ 'Nothing': the seed comes from the match id
+  }
+  deriving (Show)
+
+-- | A new match before any move, with the given id and seed.
+newMatch :: Text -> Int -> NewMatch -> MatchRecord
+newMatch mid seed nm =
+  MatchRecord
+    { mrId = mid
+    , mrFirst = nmFirst nm
+    , mrSecond = nmSecond nm
+    , mrSeed = seed
+    , mrPosition = R.newGame (nmSize nm)
+    , mrPasses = []
+    , mrDirections = []
+    , mrMove = 0
+    , mrLastMove = []
+    }
+
+matchOver :: MatchRecord -> Bool
+matchOver m = isJust (R.ending (mrPosition m))
+
+-- | What the side to move has to think about: its level, the seed for this
+-- move and the position on the bitboard engine. 'Nothing' once it is over.
+matchRequest :: MatchRecord -> Maybe (Level, Int, B.Position)
+matchRequest m
+  | matchOver m = Nothing
+  | otherwise = case B.replay (R.size pos) (reverse (mrDirections m)) of
+      Left _ -> Nothing -- cannot happen while the engines agree (R10)
+      Right bpos -> Just (lvl, mrSeed m * 1000 + mrMove m, bpos)
+  where
+    pos = mrPosition m
+    lvl = if R.toMove pos == First then mrFirst m else mrSecond m
+
+-- | Plays the chosen move, every pass checked again by the readable engine;
+-- it stops at a rejected pass. The move becomes 'mrLastMove'.
+applyMatchMove :: MatchRecord -> Maybe [Direction] -> MatchRecord
+applyMatchMove m0 mm = case mm of
+  _ | matchOver m0 -> m0
+  Nothing -> m0 {mrLastMove = []}
+  Just move ->
+    let m' = playAll m0 move
+        played = reverse (take (length (mrPasses m') - length (mrPasses m0)) (mrPasses m'))
+     in m' {mrMove = mrMove m0 + 1, mrLastMove = played}
+  where
+    playAll acc [] = acc
+    playAll acc (d : ds) = case R.pass d (mrPosition acc) of
+      Right p' -> playAll (record acc d p') ds
+      Left _ -> acc
+    record acc d p' =
+      let pos = mrPosition acc
+          over = isJust (R.ending p')
+          bounce = not over && R.toMove p' == R.toMove pos
+       in acc
+            { mrPosition = p'
+            , mrPasses = SeatPass (R.ball pos) (R.ball p') (R.toMove pos) (mrMove m0) bounce : mrPasses acc
+            , mrDirections = d : mrDirections acc
+            }
+
+-- | One complete move by the side to move (spec M2); @409 game-over@ when
+-- the match is over.
+matchNextWith :: Thinker -> MatchRecord -> IO (Either ApiError MatchRecord)
+matchNextWith think m = case matchRequest m of
+  Nothing -> pure (Left (Rejected GameOver))
+  Just (l, seed, bpos) -> Right . applyMatchMove m <$> think l seed bpos
+
 -- JSON -------------------------------------------------------------------------
 
 pointJson :: Point -> Value
@@ -237,10 +354,22 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     -- offline only
     algo (AlphaBetaRetreat d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat" :: Text)]
     algo (MctsRetreat n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n, "evaluation" .= ("retreat" :: Text)]
+    -- catalogue-only bots (E13), never public levels
+    algo (AlphaBetaTrap d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("trap" :: Text)]
+    algo (AlphaBetaGuard d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("guard" :: Text)]
+    algo (AlphaBetaAccess _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("access" :: Text)]
+    algo (AlphaBetaPhase _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("phase" :: Text)]
+    algo (AlphaBetaRetreatSafe _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat-safe" :: Text)]
 
+-- | The Config object with creator mode off.
 configJson :: Value
-configJson =
-  object
+configJson = configJsonWith False
+
+-- | The Config object; with creator mode on it also lists the 'catalogue'
+-- (spec S3, additive).
+configJsonWith :: Bool -> Value
+configJsonWith creator =
+  object $
     [ "sizes" .= map sizeJson allSizes
     , "levels" .= map levelJson levels
     , "defaults"
@@ -250,6 +379,9 @@ configJson =
           , "first" .= sideText (ngFirst defaultNewGame)
           ]
     ]
+      <> ["catalogue" .= map entryJson catalogue | creator]
+  where
+    entryJson e = object ["id" .= ceId e, "group" .= groupName (ceGroup e), "description" .= ceDescription e]
 
 passJson :: PassRecord -> Value
 passJson p =
@@ -296,6 +428,45 @@ gameJson g botMove =
       (p : _) -> prBounce p
       [] -> False
 
+seatText :: Player -> Text
+seatText First = "first"
+seatText Second = "second"
+
+seatPassJson :: SeatPass -> Value
+seatPassJson p =
+  object
+    [ "from" .= pointJson (spFrom p)
+    , "to" .= pointJson (spTo p)
+    , "by" .= seatText (spBy p)
+    , "move" .= spMove p
+    , "bounce" .= spBounce p
+    ]
+
+-- | The Match object (spec M1).
+matchJson :: MatchRecord -> Value
+matchJson m =
+  object
+    [ "id" .= mrId m
+    , "size" .= sizeJson (R.size pos)
+    , "first" .= levelId (mrFirst m)
+    , "second" .= levelId (mrSecond m)
+    , "seed" .= mrSeed m
+    , "ball" .= pointJson (R.ball pos)
+    , "passes" .= map seatPassJson (reverse (mrPasses m))
+    , "lastMove" .= map seatPassJson (mrLastMove m)
+    , "turn" .= (if matchOver m then Null else String (seatText (R.toMove pos)))
+    , "result" .= result
+    ]
+  where
+    pos = mrPosition m
+    result = case R.ending pos of
+      Nothing -> Null
+      Just e@(Goal p) -> r "goal" p (winner e) "R04"
+      Just e@(OwnGoal p) -> r "own-goal" p (winner e) "R04"
+      Just e@(Stuck p) -> r "stuck" p (winner e) "R07"
+    r :: Text -> Player -> Player -> Text -> Value
+    r kind by win rule = object ["kind" .= kind, "by" .= seatText by, "winner" .= seatText win, "rule" .= rule]
+
 errorJson :: ApiError -> Value
 errorJson e = object ["error" .= object (["code" .= code, "message" .= message] <> reason)]
   where
@@ -320,27 +491,55 @@ field :: Text -> Value -> Maybe Value
 field k (Object o) = KeyMap.lookup (Key.fromText k) o
 field _ _ = Nothing
 
--- | The NewGame body; every field is optional (@docs/api.md@).
+-- | The NewGame body; every field is optional (@docs/api.md@). Only the
+-- public levels are accepted.
 parseNewGame :: Maybe Value -> Either ApiError NewGame
-parseNewGame Nothing = Right defaultNewGame
-parseNewGame (Just v@(Object _)) = NewGame <$> size <*> level <*> first
+parseNewGame = parseNewGameWith levelById
+
+-- | 'parseNewGame' with the given level resolver: 'levelById' with creator
+-- mode off, @Ladder.catalogueLevel@ with it on (spec S3, C4).
+parseNewGameWith :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewGame
+parseNewGameWith _ Nothing = Right defaultNewGame
+parseNewGameWith resolve (Just v@(Object _)) = NewGame <$> size <*> level <*> first
   where
-    size = case field "size" v of
-      Nothing -> Right (ngSize defaultNewGame)
-      Just (String t) | Just s <- parseSize (T.unpack t) -> Right s
-      Just other' -> Left (BadRequest ("unknown board size " <> render other' <> "; use 10x8 or 8x8 (R05)"))
+    size = parseSizeField v
     level = case field "level" v of
       Nothing -> Right (ngLevel defaultNewGame)
-      Just (String t) | Just l <- levelById (T.unpack t) -> Right l
+      Just (String t) | Just l <- resolve (T.unpack t) -> Right l
       Just other' -> Left (BadRequest ("unknown bot level " <> render other'))
     first = case field "first" v of
       Nothing -> Right (ngFirst defaultNewGame)
       Just (String "human") -> Right Human
       Just (String "bot") -> Right Bot
       Just other' -> Left (BadRequest ("first must be \"human\" or \"bot\", not " <> render other'))
-    render (String t) = "\"" <> t <> "\""
-    render _ = "a non-string value"
-parseNewGame (Just _) = Left (BadRequest "the body must be a JSON object")
+parseNewGameWith _ (Just _) = Left (BadRequest "the body must be a JSON object")
+
+render :: Value -> Text
+render (String t) = "\"" <> t <> "\""
+render _ = "a non-string value"
+
+parseSizeField :: Value -> Either ApiError Size
+parseSizeField v = case field "size" v of
+  Nothing -> Right (ngSize defaultNewGame)
+  Just (String t) | Just s <- parseSize (T.unpack t) -> Right s
+  Just other' -> Left (BadRequest ("unknown board size " <> render other' <> "; use 10x8 or 8x8 (R05)"))
+
+-- | The NewMatch body (spec M1-M3): @first@ and @second@ are required
+-- catalogue ids, @size@ is optional, @seed@ an optional integer.
+parseNewMatch :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewMatch
+parseNewMatch resolve (Just v@(Object _)) = NewMatch <$> parseSizeField v <*> bot "first" <*> bot "second" <*> seed
+  where
+    bot k = case field k v of
+      Just (String t) | Just l <- resolve (T.unpack t) -> Right l
+      Nothing -> Left (BadRequest (k <> " is required: a catalogue id"))
+      Just other' -> Left (BadRequest ("unknown bot " <> render other' <> " for " <> k))
+    seed = case field "seed" v of
+      Nothing -> Right Nothing
+      Just Null -> Right Nothing
+      Just (Number n) | Just i <- toBoundedInteger n -> Right (Just i)
+      Just _ -> Left (BadRequest "seed must be an integer")
+parseNewMatch _ Nothing = Left (BadRequest "expected {\"first\": id, \"second\": id}")
+parseNewMatch _ (Just _) = Left (BadRequest "the body must be a JSON object")
 
 -- | The @{"to": {"x": …, "y": …}}@ body of a pass.
 parsePoint :: Maybe Value -> Either ApiError Point
