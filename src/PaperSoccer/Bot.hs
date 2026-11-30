@@ -194,6 +194,7 @@ catalogue =
   , CatalogueEntry "master:200000" GroupClassic "The search with the endgame solver at 200 000 nodes; slow late in a game."
   , CatalogueEntry "ab-trap:4" GroupExperiment "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."
   , CatalogueEntry "ab-guard:4" GroupExperiment "Alpha-beta, depth 4, the guard and no evaluation: every open position scores 0."
+  , CatalogueEntry "ab-access:4" GroupExperiment "Alpha-beta, depth 4, the goal-access evaluation and the guard: seals its own goal."
   ]
 
 -- | How long the server lets an @ab-retreat@ level think (issue #60): the

@@ -198,6 +198,7 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `master:200000` | classic | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | slow late in a game |
 | `ab-trap:4` | experiment | alpha-beta, depth 4 | trap-aware (fitted) | yes | counts, 60 s wall | `trap-g`: punishes early mistakes near the goal |
 | `ab-guard:4` | experiment | alpha-beta, depth 4 | none (0) | yes | counts, 60 s wall | `zero-g`: only the search and the guard play |
+| `ab-access:4` | experiment | alpha-beta, depth 4 | goal access (sealed, bottleneck, two passes) | yes | counts, 60 s wall | candidate C (E21, E22): wins by sealing its own goal |
 
 ### `ab-trap:D` and `ab-guard:D` (E13-S01)
 
@@ -207,3 +208,116 @@ Two alpha-beta levels from the evaluation analysis of 2026-11-29, which used the
 - **`ab-guard:D`**: no evaluation at all (`Bot.guardOnly`: 0 for every open position, ±1 000 000 for ended ones). Only the depth and the guard play, and the move order is the move generator's. It is the analysis' baseline: against it, retreat won 64 of 100 and progress 27 of 60, at depth 2, 3 and 4 alike.
 - **Tests** (`test/CatalogueSpec.hs`): parsing, determinism, legal complete moves, and never conceding when a safe move exists (the guard's fixed positions). Strength is not asserted.
 
+
+## Goal access: candidate C, `ab-access:D` (E20–E22)
+
+Spec: `.ai/specs/2026-11-29-goal-access-bot.md`. Every undrawn segment the geometry allows is an edge of a graph whose nodes are the grid points and the goal points. The ball's whole future is one trail in it. Edges only disappear, so a goal the ball can no longer reach is **sealed** for good: nobody scores there again, own goals included.
+
+### The primitives (`PaperSoccer.Bitboard`, E20)
+
+- **`goalSealed p g`** (P1) and **`goalDistance p g`** (P3): one breadth-first search from the ball on 128-bit sets. Each layer is eight shifts of the frontier, masked by the open edges of each forward plane: the geometry's segments per plane (computed once per board size, from either end, so a pass into the goal counts) minus the drawn ones. Goal points are sinks and are never passed through. `goalDistance` is the pass distance from the ball into the goal (dOwn for the own goal), or `Nothing` when sealed.
+- **`goalPaths cap p g`** (P2): k, the number of edge-disjoint paths from the ball to any point of the goal, capped. It is a unit-capacity max flow by at most `cap` augmenting-path searches. Each search is a layered breadth-first search on bitboards over the residual arcs, followed by a walk back through the layers. Edge-disjointness gives passability for free: a point of degree d is passed at most ⌊d/2⌋ times, and a degree-1 point not at all. **`goalAccess cap p g`** returns k and the distance from the same searches, since the first augmenting path is a shortest one.
+- **A game that is over** has no access to any goal: k is 0 and the distance is `Nothing`.
+- **Empty 10×8 board**: dOwn is 6 for both goals. k is 7 uncapped, which is the seven passes into the goal: two from each post and three from the middle.
+- **Correctness (P5)**, in `test/AccessSpec.hs`. The reference is built from scratch on the readable engine's segment set (`Readable.usedSegments`, `Board.geometryReason`). It is a `Map` adjacency graph, with a `Set` breadth-first search for the distance and a depth-first Ford–Fulkerson for k. The bitboard primitives agree with it on:
+  - 300 random openings and game ends;
+  - every position of 12 bot games (`ab2` against `ab4`, both colours, both sizes; caps 3 and 8).
+
+  Those positions include more than 20 each of sealed goals, k = 1, k = 2 and degree-1 dead ends in the ball's component, plus balls on the goal line. Also tested: a sealed goal stays sealed along random games, and the cap is respected.
+- **Cost (P4)**, measured with `cabal run bot-tune -- access --seeds 3`: one core, 648 positions along 6 `ab2`/`ab4` games, both goals. The 4-core machine was shared with another task's battle test while this ran.
+
+  | primitive | per call | target |
+  |---|---|---|
+  | `goalSealed` | 0.5 µs | under 5 µs |
+  | `goalPaths 3` | 3.3 µs | under 20 µs |
+  | `goalDistance` | 0.5 µs | |
+  | `goalAccess 3` (k and distance) | 4.0 µs | |
+  | `Bot.accessEval` (whole evaluation, from scratch) | 7.7 µs | |
+
+  A first version of `goalPaths` built the walk back from lists and kept the bitboards boxed: 5.7 µs per call. The level's average move time then fell from about 280 ms to about 200 ms on a fixed set of positions.
+
+### The level (`Bot.AlphaBetaAccess`, E21)
+
+- **Evaluation (`Bot.accessEval`, E1–E5)**, from one player's view, first match wins:
+  - a game over: ±1 000 000;
+  - own goal sealed and the attacked goal open: +S; the reverse: −S;
+  - both sealed: −S/2 for the side to move;
+  - neither sealed: own goal a bottleneck (k ≤ 2) and the attacked goal wide (k ≥ 3): +G; the reverse: −G;
+  - otherwise the opening plan: −100 × |dOwn − target|.
+
+  The defaults are S = 20 000, G = 2 000 and target 2 (`Bot.defaultAccess`, spec Q1 default: dOwn is the pass distance along undrawn segments). E1–E3 are zero-sum. E4 reads only the own goal, so it is not; alpha-beta scores every node from the root player's view, so this only affects the opponent's move order. The endgame solver of E2 is not available to this level.
+- **Search (R1–R3, E6)**: the code of `ab-retreat:D`, with its own section at the end of `Bot.hs`. It is alpha-beta over complete moves, with the 1500-position move generator, the 12-move beam and the no-concede guard at every node, plus the one-ply threat check at the leaves.
+  - Move order uses the same evaluation, from the mover's view. A child that seals the goal the mover attacks is ordered last.
+  - Each node passes its sealed goals down (R3). A sealed goal is never searched again in the subtree, and the guard skips a check against a sealed goal: nobody scores there.
+  - Each child's k and distance are computed once and shared by the move order and the leaf.
+- **Ids**: `ab-access:D`, and for the T4 sweep `ab-access/S/G/T:D` (`Ladder.parseLevel`). Accepted under T2, so `ab-access:4` joined `Bot.catalogue` (group experiment; row above). The public levels, the API and the UI are unchanged. The server plays it by its counts under creator mode's 60 s wall: there is no depth-2 fallback as for `ab-retreat4`.
+- **Tests** (`test/AccessSpec.hs`):
+  - parsing, including the variants and rejected forms;
+  - determinism and a legal complete move;
+  - the tiers on fixed positions;
+  - E1–E3 zero-sum along the bot games;
+  - a fixed position (`sealsOwn`, 10×8, 45 passes): of 40 complete moves, 2 seal the mover's own goal without conceding. `ab-access` plays one of them at depths 1, 2 and 4; `ab-retreat:4` does not.
+
+### The battle test (E22)
+
+Played on 2026-11-30 with `cabal run bot-tune -- trace A B --seeds N`. That is `match` plus the T3 trace: which goal got sealed first, and each side's losses under 30 complete moves. The setup:
+- 10×8, colours alternating, four random opening passes;
+- the 4-core machine, every run serialized with another task's battle test under `flock /tmp/paper-soccer-battle.lock`;
+- `strong` at its 200 000-node test budget, without `--timed`;
+- no game was cut off.
+
+Noise: at 40 games, one standard deviation of a win count is about ±3 games (±8 points); at 60 games, about ±4 games. Candidates A (`ab-phase`) and B (`ab-retreat-safe`) were built in parallel on another branch, so **the comparison with the best A and B (T1) is left for the merge**.
+
+**T1, the panel:**
+
+| match | `ab-access:4` won | `ab-retreat:4` for comparison | time per move, `ab-access:4` avg / max | opponent avg / max |
+|---|---|---|---|---|
+| vs `ab-retreat:4` | **48 of 60** (80%) | 22 of 40 in self-play | 492 / 16 737 ms | 281 / 15 146 ms |
+| vs `mcts` | **30 of 40** | 26 of 40 (above) | 324 / 4 672 ms | 414 / 3 234 ms |
+| vs `ab-trap:4` | 21 of 40 | 20 of 40 | 348 / 5 939 ms | 471 / 9 293 ms |
+| vs `strong` | 16 of 40 | 17 of 40 (above) | 403 / 10 514 ms | 867 / 5 909 ms |
+
+**T2, verdict: accepted.**
+- 80% against `ab-retreat:4`, over 60 games: the brief's count, not the spec's 100. The bar is 55%, more than 6 standard deviations below.
+- Not worse than `ab-retreat:4` against `mcts` (30 against 26) and `strong` (16 against 17, inside the noise).
+- 492 ms per move on average in its slowest match, and 324–403 ms in the others. This is under 0.5 s, but only just. It was measured with the machine shared: `ab-retreat:4`'s own average was 281 ms here, against about 150–250 ms when measured alone. Single moves still peak at 10–17 s late in a game, about as `ab-retreat:4`'s do.
+
+**T3, the mechanism check: half holds.**
+
+| opponent | `ab-access:4`'s own goal sealed first | the opponent's sealed first | no goal sealed | losses under 30 moves |
+|---|---|---|---|---|
+| `ab-retreat:4` (60 games) | 29 games, won 27 | 5, won 2 | 26, won 19 | 4 (opponent 3) |
+| `ab-trap:4` (40) | 25, won 21 | 2, won 0 | 13, won 0 | 13 |
+| `mcts` (40) | 25, won 23 | 1, won 0 | 14, won 7 | 5 |
+| `strong` (40) | 18, won 15 | 6, won 0 | 16, won 1 | 17 |
+| baseline `ab-retreat:4` vs `ab-retreat:4` (40) | 19 + 14 (either seat) | | 7 | 1 + 0 |
+| baseline `ab-retreat:4` vs `ab-trap:4` (40) | 20, won 19 | 7, won 0 | 13, won 1 | 13 |
+
+- **Its own goal is sealed first far more often than the opponent's: yes.** Against `ab-retreat:4` it was 29 to 5, and against `ab-trap:4` 25 to 2. Against `ab-retreat:4` it seals about 4 moves earlier than `ab-retreat:4` does (move 42 against 47). Once its own goal is sealed it nearly always wins (86–93%).
+- **Short-game losses halved: no.**
+  - Against `ab-trap:4` it lost 13 games under 30 moves, exactly as many as `ab-retreat:4` did.
+  - Against `ab-retreat:4` it lost 4 of 60. In self-play `ab-retreat:4` lost 1 of 40, but there are too few short games here to compare.
+  - Against `ab-trap:4` and `strong` it won almost no game in which no goal got sealed (1 of 29): those are the early tactical losses.
+
+  The goal-access tiers do not help before a goal is sealed or a bottleneck forms. The opening plan (E4) does not stop the trap-aware attacks of the first 30 moves either.
+
+**T4, sensitivity**: 40 games each against `ab-retreat:4`, seeds 1–40. The default was re-run on the same 40 seeds.
+
+| S | G | target | won of 40 | time per move avg |
+|---|---|---|---|---|
+| 20 000 (default) | 2 000 (default) | 2 (default) | 32 (48 of 60 over seeds 1–60) | 495 ms |
+| 10 000 | 2 000 | 2 | 32 | 495 ms |
+| 20 000 | 1 000 | 2 | 32 | 495 ms |
+| 20 000 | 4 000 | 2 | 32 | 496 ms |
+| 10 000 | 1 000 | 2 | 32 | 493 ms |
+| 10 000 | 4 000 | 2 | 32 | 496 ms |
+| 20 000 | 2 000 | 3 | 32 | 449 ms |
+| 10 000 | 2 000 | 3 | 32 | 449 ms |
+| 20 000 | 1 000 | 3 | 32 | 450 ms |
+| 20 000 | 4 000 | 3 | 32 | 450 ms |
+| 10 000 | 1 000 | 3 | 32 | 449 ms |
+| 10 000 | 4 000 | 3 | 32 | 449 ms |
+
+- **S and G do not matter** in this range. At each target, every S/G variant played the default's games, with identical traces. The tiers are ordered by sign: any S above G above the opening term (at most a few hundred) gives the same choices.
+- **Target 3** changed a few games (its own goal sealed first in 20 games instead of 18), but not the score. It was about 10% faster (449 ms against 495 ms).
+- **The defaults stay.** No variant wins more clearly.
