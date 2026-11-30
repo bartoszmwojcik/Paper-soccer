@@ -7,6 +7,8 @@
 -- > bot-tune fit [--size 10x8] [--seeds N] [LEVEL]
 -- > bot-tune verify FILE
 -- > bot-tune tactics FILE [LEVEL ...]
+-- > bot-tune access [--size 10x8] [--seeds N]
+-- > bot-tune trace A B [--size 10x8] [--seeds N]
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -23,7 +25,7 @@ import Data.Maybe (isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels)
+import PaperSoccer.Bot (Algorithm (..), Level (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels)
 import PaperSoccer.Eval (handWeights, weightList)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
@@ -63,6 +65,8 @@ usage =
     , "       bot-tune solve FILE CAP     (the endgame solver on positions along the suite's games)"
     , "       bot-tune verify FILE"
     , "       bot-tune tactics FILE [LEVEL ...]"
+    , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
+    , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
     , "LEVEL: a level id, ab:D or mcts:N"
     ]
 
@@ -181,6 +185,12 @@ run "tactics" o = case oRest o of
       unless (k == length cases) (putStrLn ("  missed: " <> unwords [tcName c | (c, False) <- zip cases solved]))
       hFlush stdout
   _ -> die' usage
+run "access" o = accessBench o
+run "trace" o = case oRest o of
+  [ia, ib] -> do
+    [a, b] <- levelsOr [ia, ib]
+    traceMatch a b o
+  _ -> die' usage
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 
 -- | 'parMapIO' forces only to weak head normal form; this forces every
@@ -259,3 +269,99 @@ timedGame clock a b s seed = do
     opening sd k p = case B.legalPasses p of
       [] -> p
       ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
+
+-- Goal access (E20, E22) --------------------------------------------------------------
+
+-- | P4: the goal-access primitives timed on one core, over every position
+-- along @--seeds@ games of @ab2@ against @ab4@ (both colours). Each
+-- primitive runs on every position for both goals, repeated until about a
+-- second has passed.
+accessBench :: Opts -> IO ()
+accessBench o = do
+  let lv i = maybe (error i) id (parseLevel i)
+      games = [grPasses (playGameRecord (lv a) (lv b) (oSize o) sd) | sd <- [1 .. oSeeds o], (a, b) <- [("ab2", "ab4"), ("ab4", "ab2")]]
+      ps = [p | g <- games, k <- [0 .. length g - 1], Right p <- [B.replay (oSize o) (take k g)], B.ending p == Nothing]
+  _ <- X.evaluate (sum (map B.segmentCount ps))
+  let n = length ps
+      sealedShare g = length (filter (`B.goalSealed` g) ps)
+  printf "%d positions from %d games (%s); sealed: top %d, bottom %d\n" n (length games) (sizeName (oSize o)) (sealedShare TopGoal) (sealedShare BottomGoal)
+  let bench :: String -> (Int -> B.Position -> Goal -> Int) -> IO ()
+      bench name f = do
+        let once r = sum [f r p g | p <- ps, g <- if even r then [TopGoal, BottomGoal] else [BottomGoal, TopGoal]]
+            loop r t0 acc = do
+              v <- X.evaluate (once r)
+              t <- getMonotonicTime
+              if t - t0 > 1 then pure (r + 1, t - t0, acc + v) else loop (r + 1) t0 (acc + v)
+        t0 <- getMonotonicTime
+        (reps, dt, v) <- loop 0 t0 0
+        printf "%-24s %8.2f us per call  (%d calls, checksum %d)\n" name (dt * 1e6 / fromIntegral (reps * 2 * n)) (reps * 2 * n) v
+  bench "goalSealed" (\_ p g -> if B.goalSealed p g then 1 else 0)
+  bench "goalPaths 3" (\_ p g -> B.goalPaths 3 p g)
+  bench "goalDistance" (\_ p g -> maybe 99 id (B.goalDistance p g))
+  bench "goalAccess 3" (\_ p g -> let (k, d) = B.goalAccess 3 p g in k + maybe 99 id d)
+  bench "accessEval (default)" (\_ p g -> accessEval defaultAccess (if g == TopGoal then First else Second) p `mod` 7)
+  hFlush stdout
+
+-- | One game seeded as 'playGameRecord', each bot move timed: the first
+-- level's result, the seconds per move of each level, the number of
+-- complete moves, and the goal sealed first with the number of the move
+-- that sealed it.
+tracedGame :: Level -> Level -> Size -> Int -> IO (Maybe Bool, [Double], [Double], Int, Maybe (Goal, Int))
+tracedGame a b s seed = do
+  let aSeat = if even seed then First else Second
+      start = opening seed (4 :: Int) (B.newGame s)
+      firstSealed p = [g | g <- [TopGoal, BottomGoal], B.goalSealed p g]
+      play p n ta tb sealedFirst
+        | isJust (B.ending p) || n > 300 = pure (p, ta, tb, n, sealedFirst)
+        | otherwise = do
+            let isA = (B.toMove p == First) == even seed
+                lvl = if isA then a else b
+            t0 <- getMonotonicTime
+            mm <- X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
+            t1 <- getMonotonicTime
+            let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
+            case mm of
+              Nothing -> pure (p, ta', tb', n, sealedFirst)
+              Just m -> do
+                let q = foldl (flip B.passUnchecked) p m
+                    sf = case (sealedFirst, firstSealed q) of
+                      (Nothing, g : _) | B.ending q == Nothing -> Just (g, n + 1)
+                      _ -> sealedFirst
+                play q (n + 1) ta' tb' sf
+  (final, ta, tb, n, sf) <- play start (0 :: Int) [] [] Nothing
+  pure (fmap ((== aSeat) . winner) (B.ending final), ta, tb, n, sf)
+  where
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
+    opening _ 0 p = p
+    opening sd k p = case B.legalPasses p of
+      [] -> p
+      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
+
+-- | @match@ with the mechanism check of T3: whose own goal got sealed
+-- first, how those games ended, and each side's short-game losses (under
+-- 30 complete moves).
+traceMatch :: Level -> Level -> Opts -> IO ()
+traceMatch a b o = do
+  rs <- parForIO [1 .. oSeeds o] (\sd -> do r <- tracedGame a b (oSize o) sd; pure (sd, r))
+  let aWins = length [() | (_, (Just True, _, _, _, _)) <- rs]
+      bWins = length [() | (_, (Just False, _, _, _, _)) <- rs]
+      avg xs = if null xs then 0 else sum xs / fromIntegral (length xs) :: Double
+      ta = concat [t | (_, (_, t, _, _, _)) <- rs]
+      tb = concat [t | (_, (_, _, t, _, _)) <- rs]
+      aSeat sd = if even sd then First else Second
+      -- whose own goal was sealed first: Just True for the first level's
+      ownOfA sd g = g == attacks (other (aSeat sd))
+      sealedBy who = [(w, k) | (sd, (w, _, _, _, Just (g, k))) <- rs, ownOfA sd g == who]
+      unsealed = [w | (_, (w, _, _, _, Nothing)) <- rs]
+      count v ws = length (filter (== Just v) ws)
+      short v = length [() | (_, (w, _, _, n, _)) <- rs, w == Just v, n < 30]
+      avgK xs = avg (map (fromIntegral . snd) xs)
+  printf "%s: %s won %d, %s won %d, %d cut off, of %d games\n" (sizeName (oSize o)) (levelId a) aWins (levelId b) bWins (length rs - aWins - bWins) (length rs)
+  printf "time per move: %s avg %.0f ms max %.0f ms; %s avg %.0f ms max %.0f ms\n" (levelId a) (avg ta * 1000) (maximum (0 : ta) * 1000) (levelId b) (avg tb * 1000) (maximum (0 : tb) * 1000)
+  printf "%s's own goal sealed first: %d games (at move %.1f on average), %s won %d\n" (levelId a) (length (sealedBy True)) (avgK (sealedBy True)) (levelId a) (count True (map fst (sealedBy True)))
+  printf "%s's own goal sealed first: %d games (at move %.1f on average), %s won %d\n" (levelId b) (length (sealedBy False)) (avgK (sealedBy False)) (levelId a) (count True (map fst (sealedBy False)))
+  printf "no goal sealed: %d games, %s won %d\n" (length unsealed) (levelId a) (count True unsealed)
+  printf "losses under 30 moves: %s %d, %s %d\n" (levelId a) (short False) (levelId b) (short True)
+  hFlush stdout
