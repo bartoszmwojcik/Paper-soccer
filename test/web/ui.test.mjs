@@ -8,12 +8,15 @@
 // It starts test/web/mock-server.mjs twice on free ports — once without flags
 // and once with `--creator --seed 1` — and drives headless Chrome through the
 // DevTools protocol over a pipe (--remote-debugging-pipe). Clicks are real mouse
-// events at the element's centre, so a hidden or covered button fails the test.
+// events at the element's centre, so a hidden or covered button fails the test;
+// only the Odtwarzaj → Pauza pair is clicked in-page, in one task, to read the
+// state right after each click.
 //
 // Chrome is found through $CHROME_BIN, then google-chrome / chromium on PATH,
 // then the Chrome for Testing cached by agent-browser (~/.agent-browser/browsers).
 // With no browser it prints "skipped" and exits 0, unless --require (or
-// UI_TEST_REQUIRE=1) is given, which makes a missing browser a failure.
+// UI_TEST_REQUIRE=1, or CI=true as on GitHub Actions) makes a missing browser a
+// failure. A CHROME_BIN that names no file is always a failure.
 // --shots <dir> saves a PNG per scenario. Exit code: 0 pass or skip, 1 failure.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, statSync } from "node:fs";
@@ -25,13 +28,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes("--" + n);
 const opt = (n) => { const i = argv.indexOf("--" + n); return i >= 0 ? argv[i + 1] : null; };
-const REQUIRE = flag("require") || process.env.UI_TEST_REQUIRE === "1";
+const REQUIRE = flag("require") || process.env.UI_TEST_REQUIRE === "1" || process.env.CI === "true";
 const SHOTS = opt("shots") ? resolve(opt("shots")) : null;
 const WAIT_MS = 15000;
 
 /* ---------- Finding a browser ---------- */
 function findChrome() {
-  if (process.env.CHROME_BIN) return existsSync(process.env.CHROME_BIN) ? process.env.CHROME_BIN : null;
+  if (process.env.CHROME_BIN) {
+    if (existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
+    console.error("FAIL ui.test: CHROME_BIN names no file: " + process.env.CHROME_BIN);
+    process.exit(1);
+  }
   const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
   for (const d of (process.env.PATH || "").split(delimiter)) for (const n of names) {
     const p = join(d, n);
@@ -97,6 +104,7 @@ function launchChrome(bin) {
   const toChrome = proc.stdio[3], fromChrome = proc.stdio[4];
   let nextId = 1, buf = "";
   const pending = new Map(), listeners = [];
+  fromChrome.setEncoding("utf8"); // keeps a multi-byte character split across chunks whole
   fromChrome.on("data", (d) => {
     buf += d;
     let i;
@@ -118,7 +126,9 @@ function launchChrome(bin) {
     if (sessionId) msg.sessionId = sessionId;
     const p = new Promise((ok, bad) => pending.set(id, { ok, bad, method }));
     toChrome.write(JSON.stringify(msg) + "\0");
-    return Promise.race([p, dead]);
+    let timer;
+    const late = new Promise((_, bad) => { timer = setTimeout(() => bad(new Error(method + ": no answer from Chrome in " + (2 * WAIT_MS) + " ms")), 2 * WAIT_MS); });
+    return Promise.race([p, dead, late]).finally(() => clearTimeout(timer));
   };
   return { send, on: (f) => listeners.push(f), proc };
 }
@@ -283,8 +293,26 @@ async function creatorMatch(page, url, first, second) {
   expect(!m.over && !m.step && !m.newMatch, "after Pauza (the move in progress drawn) Krok and Nowy mecz are enabled again", m);
   expect(m.moves === 2, "the pause took effect after the move in progress", m.moves);
 
-  // Play to the end.
+  // Between moves while playing (no request out), Krok stays disabled. This
+  // needs real pauses, so the same match is reopened without still=1, at "wolno".
+  const id = await page.evaluate(() => location.hash.replace(/^#match\//, ""));
+  await page.goto(url + "?lang=pl#match/" + id);
+  await page.waitFor("the reopened match", () => !document.getElementById("match").hidden && document.querySelectorAll("#moves li:not(.empty)").length === 2);
+  await page.click("[data-speed=slow]");
   await page.click("#btn-play");
+  m = await page.waitFor("a pause between moves while playing", () => {
+    const b = document.getElementById("btn-play");
+    return document.body.dataset.busy === "false" && b.getAttribute("aria-pressed") === "true" && document.querySelectorAll("#moves li:not(.empty)").length > 2;
+  }).then(() => page.evaluate(matchState));
+  expect(m.step && m.pressed === "true", "between moves while playing, Krok stays disabled", m);
+  await page.click("#btn-play");
+  m = await page.waitFor("the pause", () => document.body.dataset.busy === "false" && document.getElementById("btn-play").getAttribute("aria-pressed") === "false").then(() => page.evaluate(matchState));
+  expect(!m.step || m.over, "after Pauza, Krok is enabled again", m);
+
+  // Play to the end (still=1 again, so it is quick).
+  await page.goto(url + "?lang=pl&still=1#match/" + id);
+  await page.waitFor("the reopened match", () => !document.getElementById("match").hidden && document.body.dataset.busy === "false");
+  if (!(await page.evaluate(() => !document.getElementById("match-result").hidden))) await page.click("#btn-play");
   m = await page.waitFor("the result card", () => !document.getElementById("match-result").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(matchState));
   expect(m.over && m.step && m.play, "at the end Krok and Odtwarzaj are disabled", m);
   const seed = await page.evaluate(() => {

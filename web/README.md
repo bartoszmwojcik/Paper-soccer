@@ -64,9 +64,9 @@ node test/web/ui.test.mjs --shots /tmp/ui   # and save a screenshot per scenario
 node test/web/ui.test.mjs --require         # fail, rather than skip, when no Chrome is found
 ```
 
-It needs Node 18 or later and a Chrome or Chromium binary, and no npm package: it speaks the DevTools protocol over a pipe and clicks with real mouse events. It finds Chrome through `CHROME_BIN`, then `google-chrome` or `chromium` on `PATH`, then the Chrome for Testing that `agent-browser` caches under `~/.agent-browser/browsers`. With no browser it prints `skipped` and exits 0, so `check.mjs` still passes on a machine without Chrome; the CI runners have Chrome, so CI runs it. It covers:
+It needs Node 18 or later and a Chrome or Chromium binary, and no npm package: it speaks the DevTools protocol over a pipe and clicks with real mouse events. It finds Chrome through `CHROME_BIN`, then `google-chrome` or `chromium` on `PATH`, then the Chrome for Testing that `agent-browser` caches under `~/.agent-browser/browsers`. With no browser it prints `skipped` and exits 0, so `check.mjs` still passes on a machine without Chrome. Under `CI=true` (GitHub Actions sets it), or with `--require` or `UI_TEST_REQUIRE=1`, a missing browser fails instead, and a `CHROME_BIN` that names no file always fails. It covers:
 - default mode: exactly the five level radios, and no "Gra z botem twórcy" or "Bot kontra bot" region;
 - creator mode: picking the catalogue id `ab-trap:4` starts a game whose header and legend name it;
-- the match screen: one Krok adds one move; right after Odtwarzaj, Krok and Nowy mecz are disabled, and after Pauza (once the move in progress is drawn) they are enabled again; at the end Krok and Odtwarzaj are disabled and the result card shows Ziarno as a non-negative integer; Nowy mecz clears the move list.
+- the match screen: one Krok adds one move; right after Odtwarzaj, Krok and Nowy mecz are disabled, and after Pauza (once the move in progress is drawn) they are enabled again; in the pauses between moves while playing (at "wolno", without `still=1`) Krok stays disabled; at the end Krok and Odtwarzaj are disabled and the result card shows Ziarno as a non-negative integer; Nowy mecz clears the move list.
 
-The page runs with `still=1`, so nothing waits for animations.
+The page runs with `still=1`, so nothing waits for animations, except the one check of the pauses between moves.
