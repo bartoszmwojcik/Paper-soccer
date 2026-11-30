@@ -60,6 +60,7 @@ fallbackLevel l = l {levelAlgorithm = shallower (levelAlgorithm l)}
       AlphaBetaRetreat d -> AlphaBetaRetreat (min 2 d)
       AlphaBetaTrap d -> AlphaBetaTrap (min 2 d)
       AlphaBetaGuard d -> AlphaBetaGuard (min 2 d)
+      AlphaBetaAccess c d -> AlphaBetaAccess c (min 2 d)
       Mcts n -> Mcts (min mctsFallbackIterations n)
       MctsRetreat n -> MctsRetreat (min mctsFallbackIterations n)
       Search c -> Search c

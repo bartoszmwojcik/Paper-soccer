@@ -357,6 +357,7 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     -- catalogue-only bots (E13), never public levels
     algo (AlphaBetaTrap d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("trap" :: Text)]
     algo (AlphaBetaGuard d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("guard" :: Text)]
+    algo (AlphaBetaAccess _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("access" :: Text)]
     -- a constructor added later: listed by its rank, as docs/api.md asks of
     -- a client that does not know the algorithm
     algo _ = ["algorithm" .= ("other" :: Text)]
