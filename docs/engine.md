@@ -371,4 +371,3 @@ Noise: at 40 games, one standard deviation of a win count is about ±3 games (±
 - `ab-phase:4` is clearly the stronger candidate: it wins the middle-length games (18 of 21), before a goal gets sealed, while `ab-access:4` holds its own only in long games (10 of 17).
 - `ab-access:4` beats B as clearly as it beats `ab-retreat:4`, which matches B's 54 of 100 against `ab-retreat:4`.
 - Both still join the catalogue: A and C are not compared for a place there (owner, Q3: nothing replaces anything). A promotion to a public level is a separate owner decision.
-
