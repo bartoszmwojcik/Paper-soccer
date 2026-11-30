@@ -110,6 +110,8 @@ data ApiError
   | NotFound Text
   | Rejected PassError
   | NotANeighbour
+  | BotNoMove
+  -- ^ the bot played no pass on a live match position (#89)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -118,6 +120,7 @@ errorStatus e = case e of
   NotFound _ -> 404
   Rejected _ -> 409
   NotANeighbour -> 409
+  BotNoMove -> 500
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -300,15 +303,20 @@ matchRequest m
     lvl = if R.toMove pos == First then mrFirst m else mrSecond m
 
 -- | Plays the chosen move, every pass checked again by the readable engine;
--- it stops at a rejected pass. The move becomes 'mrLastMove'.
-applyMatchMove :: MatchRecord -> Maybe [Direction] -> MatchRecord
+-- it stops at a rejected pass. The move becomes 'mrLastMove'. A move that
+-- plays no pass on a live position (the bot found none, or its first pass
+-- is rejected) is @500 bot-no-move@ and leaves the match as it was: a match
+-- answered unchanged would have play/pause asking again forever (#89). It
+-- cannot happen while the engines agree, as a legal pass always exists
+-- until the game ends. On a match that is over it is @409 game-over@.
+applyMatchMove :: MatchRecord -> Maybe [Direction] -> Either ApiError MatchRecord
 applyMatchMove m0 mm = case mm of
-  _ | matchOver m0 -> m0
-  Nothing -> m0 {mrLastMove = []}
+  _ | matchOver m0 -> Left (Rejected GameOver)
+  Nothing -> Left BotNoMove
   Just move ->
     let m' = playAll m0 move
         played = reverse (take (length (mrPasses m') - length (mrPasses m0)) (mrPasses m'))
-     in m' {mrMove = mrMove m0 + 1, mrLastMove = played}
+     in if null played then Left BotNoMove else Right m' {mrMove = mrMove m0 + 1, mrLastMove = played}
   where
     playAll acc [] = acc
     playAll acc (d : ds) = case R.pass d (mrPosition acc) of
@@ -325,11 +333,11 @@ applyMatchMove m0 mm = case mm of
             }
 
 -- | One complete move by the side to move (spec M2); @409 game-over@ when
--- the match is over.
+-- the match is over, @500 bot-no-move@ when the bot plays no pass.
 matchNextWith :: Thinker -> MatchRecord -> IO (Either ApiError MatchRecord)
 matchNextWith think m = case matchRequest m of
   Nothing -> pure (Left (Rejected GameOver))
-  Just (l, seed, bpos) -> Right . applyMatchMove m <$> think l seed bpos
+  Just (l, seed, bpos) -> applyMatchMove m <$> think l seed bpos
 
 -- JSON -------------------------------------------------------------------------
 
@@ -474,6 +482,7 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       BadRequest m -> ("bad-request" :: Text, [], m)
       NotFound m -> ("not-found", [], m)
       NotANeighbour -> ("illegal-pass", ["reason" .= ("not-neighbour" :: Text)], "the ball can only pass to a neighbouring point (R02)")
+      BotNoMove -> ("bot-no-move", [], "the bot found no move in a match that is not over")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
