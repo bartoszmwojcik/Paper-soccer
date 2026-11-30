@@ -2,7 +2,7 @@
 
 Extends: `.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md` (the battle test, the candidates A and B)
 Evidence: the goal-access analysis of 2026-11-29 (cockpit artifact `dostep-do-bramek.md`, harness patch `experiment-harness-v4.patch`, command `bot-tune conn`)
-Status: requirements from the owner's idea and decisions (2026-11-29). Not implemented.
+Status: requirements from the owner's idea and decisions (2026-11-29). Implemented (E20–E22); `ab-access:4` accepted into the catalogue (`docs/engine.md`).
 
 ## 📝 TLDR
 

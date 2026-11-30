@@ -305,7 +305,7 @@ Played on 2026-11-30 with `cabal run bot-tune -- trace A B --seeds N`. That is `
 - `strong` at its 200 000-node test budget, without `--timed`;
 - no game was cut off.
 
-Noise: at 40 games, one standard deviation of a win count is about ±3 games (±8 points); at 60 games, about ±4 games. Candidates A (`ab-phase`) and B (`ab-retreat-safe`) were built in parallel on another branch, so **the comparison with the best A and B (T1) is left for the merge**.
+Noise: at 40 games, one standard deviation of a win count is about ±3 games (±8 points); at 60 games, about ±4 games. Candidates A (`ab-phase`) and B (`ab-retreat-safe`) were built in parallel on another branch, so the comparison with the best A and B (T1) was played on the merged branch (below, "T1, against A and B").
 
 **T1, the panel:**
 
@@ -360,3 +360,15 @@ Noise: at 40 games, one standard deviation of a win count is about ±3 games (±
 - **S and G do not matter** in this range. At each target, every S/G variant played the default's games, with identical traces. The tiers are ordered by sign: any S above G above the opening term (at most a few hundred) gives the same choices.
 - **Target 3** changed a few games (its own goal sealed first in 20 games instead of 18), but not the score. It was about 10% faster (449 ms against 495 ms).
 - **The defaults stay.** No variant wins more clearly.
+
+**T1, against A and B** (played on the merged branch, 2026-11-30, `cabal run bot-tune -- match ab-access:4 X --seeds 40`, seeds 1–40, the machine not shared with another battle test; noise ±3 games):
+
+| match | `ab-access:4` won | time per move, `ab-access:4` avg / max | opponent avg / max | by game length (under 30 / 30–44 / 45+ moves), `ab-access:4`'s wins |
+|---|---|---|---|---|
+| vs `ab-phase:4` (best A, accepted) | 13 of 40 | 605 / 13 232 ms | 432 / 9 297 ms | 0 of 2 / 3 of 21 / 10 of 17 |
+| vs `ab-retreat-safe:4` (best B, rejected) | **30 of 40** | 532 / 18 273 ms | 561 / 35 351 ms | 1 of 3 / 12 of 14 / 17 of 23 |
+
+- `ab-phase:4` is clearly the stronger candidate: it wins the middle-length games (18 of 21), before a goal gets sealed, while `ab-access:4` holds its own only in long games (10 of 17).
+- `ab-access:4` beats B as clearly as it beats `ab-retreat:4`, which matches B's 54 of 100 against `ab-retreat:4`.
+- Both still join the catalogue: A and C are not compared for a place there (owner, Q3: nothing replaces anything). A promotion to a public level is a separate owner decision.
+

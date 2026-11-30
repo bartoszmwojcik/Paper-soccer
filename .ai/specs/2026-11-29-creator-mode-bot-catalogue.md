@@ -2,7 +2,7 @@
 
 Extends: `docs/api.md` (Config, NewGame, a new Match resource), `docs/engine.md` ("Bot (R11)", "Measuring strength"), `web/`
 Related: `.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md` (new candidate bots)
-Status: requirements confirmed by the owner (2026-11-29). Not implemented yet.
+Status: requirements confirmed by the owner (2026-11-29). Implemented (E13–E16).
 
 ## 📝 TLDR
 
