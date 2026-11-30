@@ -20,11 +20,12 @@ Add each surface to the table when it lands, then remove it from this list.
   executables depend on them.
 - **Game rules as implemented**: once games are stored or played online, a rule change
   that alters the outcome of an existing game.
-- **CLI flags / config files** of the server executable.
 
 | Surface | Breaking change means | Required path |
 |---|---|---|
 | Backend ↔ frontend wire format: `/api/v1` endpoints and the JSON shapes in `docs/api.md` (Config, NewGame, Game, Result, Error) | removing or renaming an endpoint, field or enum value (`kind`, `code`, `reason`, `turn`), changing a field's type or meaning, or changing the coordinate convention | Pre-release: allowed, stated in the PR body, with `docs/api.md`, `test/ApiSpec.hs` and `web/` changed together. After the first release: the default path below, and a new `/api/v2` for a change that cannot be made additive. |
+| Creator-mode wire surfaces (E15, E16, 2026-11-29): the additive `catalogue` field of Config, catalogue ids as a NewGame `level`, and the Match resource (`/api/v1/matches`, Match and NewMatch shapes in `docs/api.md`). All appear only with `--creator`; without it the API is unchanged and the match paths answer `404` | the same as for the wire format above; also renaming a catalogue id (ids are documented in `docs/engine.md` and used in notes and `bot-tune`) | As for the wire format above. A catalogue id is removed or renamed only with `docs/engine.md`, `docs/api.md` and `test/ApiSpec.hs` changed together. |
+| CLI flags of `paper-soccer-server`: `--port N`, `--host H`, `--web DIR`, `--creator` (since E15), and the `PORT` environment variable | removing or renaming a flag, changing its default (in particular turning creator mode on by default), or changing what it does | Pre-release: allowed, stated in the PR body, with `README.md` and `app/Main.hs` changed together. After the first release: keep the old flag as an alias for a deprecation period. |
 
 ## Default required path (after the first release)
 

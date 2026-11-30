@@ -1,7 +1,9 @@
 /* strings.js — UI text in Polish (default) and English.
  * Both languages must have the same keys (web/check.mjs). Polish addresses the
  * player without gender-marked past tense ("Nie masz ruchu", not "Utknąłeś").
- * Level names come from the server's config (rank and algorithm), never from ids. */
+ * Level names come from the server's config (rank and algorithm), never from ids.
+ * Creator mode (catalogue bots, matches) names a bot by its catalogue id, which
+ * the server sends; the catalogue's descriptions come from the server as they are. */
 
 const seconds = (ms) => String(Math.round(ms / 100) / 10);
 const plural = (n, one, few, many) => (n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many);
@@ -11,11 +13,13 @@ export const STR = {
     title: "Piłkarzyki na kartce", settings: "Ustawienia", theme: "Motyw", light: "jasny", night: "noc",
     language: "Język", dots: "Zaznaczaj zajęte punkty",
     subStart: "Gra z botem na kartce w kratkę",
-    subGame: (lvl, size) => "Ty kontra bot · poziom " + lvl + " · boisko " + size,
+    subGame: (bot, size) => "Ty kontra bot · " + bot + " · boisko " + size,
+    subMatch: (a, b, size) => a + " kontra " + b + " · boisko " + size,
     newGameH: "Nowa gra", startIntro: "Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.",
     boardSize: "Boisko", sizeLong: "dłuższe", sizeSquare: "kwadratowe, krótsza gra",
     botLevel: "Poziom bota",
     levelName: (rank) => "Poziom " + rank,
+    levelShort: (rank) => "poziom " + rank,
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + " " + plural(lv.iterations, "iteracja", "iteracje", "iteracji")
       : lv.algorithm === "search"
@@ -28,7 +32,7 @@ export const STR = {
     moves: "Ruchy", noMoves: "Jeszcze pusto — pierwszy ruch pojawi się tutaj.",
     resign: "Poddaj partię", again: "Zagraj jeszcze raz", change: "Zmień ustawienia", retry: "Spróbuj jeszcze raz",
     penName: ["niebieski długopis", "czerwony długopis"], penLine: ["gruba kreska", "cienka kreska"],
-    you: "Ty", bot: (l) => "Bot · poziom " + l,
+    you: "Ty", bot: (l) => "Bot · " + l,
     turnYou: "Twój ruch — ", turnAgain: "Odbicie — podajesz jeszcze raz, ", turnBot: "Ruch bota — ",
     startHint: "Piłka leży na środku boiska. Kółka pokazują, dokąd możesz podać.",
     botStart: "Bot zaczyna. Za chwilę narysuje pierwszy ruch.",
@@ -66,17 +70,37 @@ export const STR = {
       resign: ["Partia poddana", "Przegrywasz.", "Poddanie partii kończy grę od razu."]
     },
     stuckWho: { human: "ty", bot: "bot" },
-    facts: { board: "Boisko", level: "Bot", moves: "Ruchy", passes: "Podania", pen: "Twój długopis", stuck: "Bez ruchu" }
+    facts: { board: "Boisko", level: "Bot", moves: "Ruchy", passes: "Podania", pen: "Twój długopis", stuck: "Bez ruchu", first: "Pierwszy", second: "Drugi", seed: "Ziarno" },
+    creatorGameH: "Gra z botem twórcy",
+    creatorGameIntro: "Tryb twórcy: każdy bot z katalogu, pod swoim identyfikatorem. Wybierz go tutaj i zacznij grę przyciskiem niżej. Bot spoza listy publicznej może myśleć do minuty na ruch.",
+    groupName: { public: "publiczne poziomy", classic: "klasyczne", experiment: "eksperymentalne" },
+    matchH: "Bot kontra bot",
+    matchIntro: "Wybierz dwa boty z katalogu i boisko, a potem oglądaj mecz ruch po ruchu.",
+    matchFirst: "Pierwszy — niebieski długopis", matchSecond: "Drugi — czerwony długopis",
+    startMatch: "Zacznij mecz", newMatch: "Nowy mecz",
+    step: "Krok", play: "Odtwarzaj", pause: "Pauza", speed: "Tempo", speedSlow: "wolno", speedNormal: "normalnie", speedFast: "szybko",
+    seatName: ["pierwszy", "drugi"],
+    matchTurn: "Ruch: ",
+    matchStart: "Mecz gotowy. „Krok” gra jeden ruch, „Odtwarzaj” gra ruch za ruchem.",
+    matchThinking: (id) => id + " się zastanawia…",
+    goalFor: (id) => "tu strzela " + id,
+    matchResult: (kind, by, win) => kind === "goal"
+      ? ["Gol!", win + " wygrywa.", "Bot " + by + " wbił piłkę do bramki rywala."]
+      : kind === "own-goal"
+        ? ["Gol samobójczy", win + " wygrywa.", "Bot " + by + " podał piłkę do własnej bramki."]
+        : ["Bez ruchu", win + " wygrywa.", "Bot " + by + " nie ma już ruchu: z tego punktu nie prowadzi żadne wolne podanie."]
   },
   en: {
     title: "Paper Soccer", settings: "Settings", theme: "Theme", light: "light", night: "night",
     language: "Language", dots: "Mark occupied points",
     subStart: "A game against the bot on squared paper",
-    subGame: (lvl, size) => "You vs the bot · level " + lvl + " · " + size + " pitch",
+    subGame: (bot, size) => "You vs the bot · " + bot + " · " + size + " pitch",
+    subMatch: (a, b, size) => a + " vs " + b + " · " + size + " pitch",
     newGameH: "New game", startIntro: "Pick the pitch and your opponent. Whoever puts the ball into the other goal wins.",
     boardSize: "Pitch", sizeLong: "longer", sizeSquare: "square, shorter game",
     botLevel: "Bot level",
     levelName: (rank) => "Level " + rank,
+    levelShort: (rank) => "level " + rank,
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + (lv.iterations === 1 ? " iteration" : " iterations")
       : lv.algorithm === "search"
@@ -89,7 +113,7 @@ export const STR = {
     moves: "Moves", noMoves: "Nothing yet — the first move will be written here.",
     resign: "Resign", again: "Play again", change: "Change settings", retry: "Try again",
     penName: ["blue pen", "red pen"], penLine: ["thick line", "thin line"],
-    you: "You", bot: (l) => "Bot · level " + l,
+    you: "You", bot: (l) => "Bot · " + l,
     turnYou: "Your move — ", turnAgain: "Bounce — pass again, ", turnBot: "Bot's move — ",
     startHint: "The ball is on the centre spot. The rings show where you can pass.",
     botStart: "The bot starts. It will draw its first move in a moment.",
@@ -127,6 +151,24 @@ export const STR = {
       resign: ["You resigned", "You lose.", "Resigning ends the game at once."]
     },
     stuckWho: { human: "you", bot: "the bot" },
-    facts: { board: "Pitch", level: "Bot", moves: "Moves", passes: "Passes", pen: "Your pen", stuck: "Stuck" }
+    facts: { board: "Pitch", level: "Bot", moves: "Moves", passes: "Passes", pen: "Your pen", stuck: "Stuck", first: "First", second: "Second", seed: "Seed" },
+    creatorGameH: "Play a creator bot",
+    creatorGameIntro: "Creator mode: every bot in the catalogue, under its id. Pick one here and start with the button below. A bot outside the public list may think up to a minute per move.",
+    groupName: { public: "public levels", classic: "classic", experiment: "experiments" },
+    matchH: "Bot against bot",
+    matchIntro: "Pick two catalogue bots and a pitch, then watch the match move by move.",
+    matchFirst: "First — blue pen", matchSecond: "Second — red pen",
+    startMatch: "Start the match", newMatch: "New match",
+    step: "Step", play: "Play", pause: "Pause", speed: "Speed", speedSlow: "slow", speedNormal: "normal", speedFast: "fast",
+    seatName: ["first", "second"],
+    matchTurn: "To move: ",
+    matchStart: "The match is ready. “Step” plays one move, “Play” plays move after move.",
+    matchThinking: (id) => id + " is thinking…",
+    goalFor: (id) => id + " scores here",
+    matchResult: (kind, by, win) => kind === "goal"
+      ? ["Goal!", win + " wins.", "The bot " + by + " put the ball into the other goal."]
+      : kind === "own-goal"
+        ? ["Own goal", win + " wins.", "The bot " + by + " passed into its own goal."]
+        : ["No move left", win + " wins.", "The bot " + by + " is stuck: no free pass leads out of this point."]
   }
 };

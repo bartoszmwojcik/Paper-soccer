@@ -4,7 +4,11 @@
  * shows the `legal` points it receives, sends the point the player picked and
  * draws the passes it gets back, the bot's `botMove` one pass at a time.
  *
- * Routes (location.hash): #start, #game/<id>, #result/<id>.
+ * Creator mode (the config lists `catalogue`) adds every catalogue bot to the
+ * start screen and the match screen, where two bots play each other one
+ * `next` request at a time (step, or play/pause at a chosen speed).
+ *
+ * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>.
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
  * Theme, language and the dots setting are remembered in localStorage.
  */
@@ -30,7 +34,7 @@ const ui = {
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { size: null, level: null, first: null };
+const setup = { size: null, level: null, first: null, mFirst: null, mSecond: null, mSize: null };
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
 /* How long a pass request may take before the bot-thinking indicator shows. */
@@ -38,6 +42,12 @@ const THINKING_AFTER_MS = 350;
 let busy = false;                  // a request is out or the bot's passes are being drawn
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
+let match = null;                  // the last Match the server sent (creator mode)
+let matchWarn = null;
+let playing = false, thinking = false;
+/* The pause between moves while a match plays, by speed. */
+const SPEEDS = { slow: 1500, normal: 600, fast: 150 };
+let speed = "normal";
 
 const t = () => STR[ui.lang];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
@@ -49,18 +59,26 @@ const seatOf = (g, by) => (by === "human" ? humanSeat(g) : 1 - humanSeat(g));
 const sizeLabel = (s) => s.length + " × " + s.width;
 const levelOf = (id) => (config ? config.levels.find((l) => l.id === id) : null);
 const levelRank = (id) => { const l = levelOf(id); return l ? l.rank : "?"; };
+/* A public level by its rank; a creator game's bot by its catalogue id (U3). */
+const botLabel = (id) => { const l = levelOf(id); return l ? t().levelShort(l.rank) : id; };
+const botTitle = (id) => { const l = levelOf(id); return l ? t().levelName(l.rank) : id; };
+const GROUPS = ["public", "classic", "experiment"];
 const penWord = (seat) => "<span class=\"pen-word p" + seat + "\">" + esc(t().penName[seat]) + "</span>";
 const badge = (r) => "<span class=\"rule-badge\">" + r + "</span>";
 
-/* Screen direction of a pass: the board is turned when the human plays second. */
-function dir(g, from, to) {
-  const k = g.human === "first" ? 1 : -1;
+/* Screen direction of a pass: the board is turned when the human plays second
+ * (a match is never turned). */
+function dir(flip, from, to) {
+  const k = flip ? -1 : 1;
   return (k * (to.x - from.x)) + "," + (k * (to.y - from.y));
 }
 function viewPasses(g, passes) {
   return passes.map((p) => ({ from: p.from, to: p.to, seat: seatOf(g, p.by), move: p.move, bounce: p.bounce }));
 }
-const shownBall = () => (shown.passes.length ? shown.passes[shown.passes.length - 1].to : game.ball);
+const shownBall = () => (shown.passes.length ? shown.passes[shown.passes.length - 1].to : screen === "match" ? match.ball : game.ball);
+const matchSeat = (by) => (by === "first" ? 0 : 1);
+const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce }));
+const matchIdOf = (m, seat) => (seat === 0 ? m.first : m.second);
 function movesOf(passes) {
   const out = [];
   passes.forEach((p) => { (out[p.move] = out[p.move] || []).push(p); });
@@ -80,7 +98,9 @@ function renderTexts() {
   document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === ui.lang)));
   document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === ui.theme)));
   $("opt-dots").checked = ui.dots;
-  $("subtitle").textContent = screen === "start" || !game ? s.subStart : s.subGame(levelRank(game.level), sizeLabel(game.size));
+  document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
+  $("subtitle").textContent = screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
+    : screen === "start" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
 }
 
 function renderStart() {
@@ -102,12 +122,34 @@ function renderStart() {
     "<span class=\"face\"><span class=\"name\">" + esc(s.levelName(l.rank)) + "</span><span class=\"hint\">" + esc(s.levelHint(l)) + "</span></span></label>").join("");
   const first = document.querySelector("input[name=first][value=\"" + setup.first + "\"]");
   if (first) first.checked = true;
+  renderCreator();
+}
+
+/* The creator sections (U2), only when the config lists the catalogue. */
+function renderCreator() {
+  const s = t(), cat = config && config.catalogue;
+  $("creator-game").hidden = !cat;
+  $("creator-match").hidden = !cat;
+  if (!cat) return;
+  const groups = GROUPS.concat(cat.map((e) => e.group).filter((g, i, a) => !GROUPS.includes(g) && a.indexOf(g) === i));
+  const byGroup = groups.map((g) => [g, cat.filter((e) => e.group === g)]).filter(([, es]) => es.length);
+  // a public level is checked in the levels above; the same id here shares the radio group
+  $("catalogue").innerHTML = byGroup.map(([g, es]) =>
+    "<h3 class=\"cat-group\">" + esc(s.groupName[g] || g) + "</h3><div class=\"opts\">" + es.map((e) =>
+      "<label class=\"choice wide cat\"><input type=\"radio\" name=\"level\" value=\"" + esc(e.id) + "\"" + (setup.level === e.id && !levelOf(e.id) ? " checked" : "") + ">" +
+      "<span class=\"face\"><span class=\"name bot-id\">" + esc(e.id) + "</span><span class=\"hint\">" + esc(e.description) + "</span></span></label>").join("") + "</div>").join("");
+  const options = (sel) => byGroup.map(([g, es]) => "<optgroup label=\"" + esc(s.groupName[g] || g) + "\">" +
+    es.map((e) => "<option value=\"" + esc(e.id) + "\"" + (sel === e.id ? " selected" : "") + ">" + esc(e.id) + "</option>").join("") + "</optgroup>").join("");
+  $("match-first").innerHTML = options(setup.mFirst);
+  $("match-second").innerHTML = options(setup.mSecond);
+  $("match-size").innerHTML = config.sizes.map((z) => "<option value=\"" + esc(z.id) + "\"" + (setup.mSize === z.id ? " selected" : "") + ">" + esc(sizeLabel(z)) + "</option>").join("");
+  $("btn-match").disabled = busy;
 }
 
 function legendHtml(g) {
   const s = t(), h = humanSeat(g);
   return [0, 1].map((seat) => {
-    const who = "<strong>" + esc(seat === h ? s.you : s.bot(levelRank(g.level))) + "</strong>";
+    const who = "<strong>" + esc(seat === h ? s.you : s.bot(botLabel(g.level))) + "</strong>";
     return "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span>" + who + " — " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>";
   }).join("");
 }
@@ -117,9 +159,10 @@ function renderMoves() {
   const ol = $("moves"), s = t(), passes = shown.passes;
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(passes), last = passes[passes.length - 1].move;
+  const flip = screen !== "match" && game.human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
-    const ds = ps.map((p) => dir(game, p.from, p.to));
+    const ds = ps.map((p) => dir(flip, p.from, p.to));
     return "<li class=\"p" + ps[0].seat + (m === last ? " mark-last" : "") + "\"><span class=\"n\">" + (m + 1) + ".</span>" +
       "<span class=\"arrows\" aria-label=\"" + esc(ds.map((d) => s.dirs[d]).join(", ")) + "\">" + ds.map((d) => ARROWS[d]).join("") + "</span></li>";
   }).join("");
@@ -199,7 +242,7 @@ function renderResult() {
   $("result-verdict").textContent = txt[1];
   $("result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind === "goal" || r.kind === "own-goal" ? badge("R06") : "");
   const moves = g.passes.length ? g.passes[g.passes.length - 1].move + 1 : 0;
-  const facts = [[s.facts.board, sizeLabel(g.size)], [s.facts.level, s.levelName(levelRank(g.level))], [s.facts.moves, moves], [s.facts.passes, g.passes.length]];
+  const facts = [[s.facts.board, sizeLabel(g.size)], [s.facts.level, botTitle(g.level)], [s.facts.moves, moves], [s.facts.passes, g.passes.length]];
   if (r.kind === "stuck") facts.unshift([s.facts.stuck, s.stuckWho[r.by]]);
   $("result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
     "<dt>" + esc(s.facts.pen) + "</dt><dd>" + penWord(humanSeat(g)) + "</dd>";
@@ -217,6 +260,8 @@ function show(name) {
   $("game").hidden = name !== "game";
   $("game-tools").hidden = name !== "game";
   $("result").hidden = name !== "result";
+  $("match").hidden = name !== "match";
+  $("match-tools").hidden = name !== "match";
   renderAll();
 }
 
@@ -224,9 +269,154 @@ function renderAll() {
   renderTexts();
   if (screen === "start") return renderStart();
   renderMoves();
-  renderBoard();
-  if (screen === "game") renderGame(); else renderResult();
+  if (screen === "match") { renderMatchBoard(); renderMatch(); }
+  else {
+    renderBoard();
+    if (screen === "game") renderGame(); else renderResult();
+  }
   document.body.dataset.busy = String(busy);
+}
+
+/* ---------- Match screen (creator mode, U4) ---------- */
+/* Is the whole match drawn? The result shows only once its last pass is. */
+const matchDrawn = () => !!match && shown.passes.length === match.passes.length;
+
+function renderMatchBoard() {
+  const s = t(), m = match, passes = shown.passes, ball = shownBall();
+  const over = !!m.result && matchDrawn();
+  let goalMark = null;
+  if (over && (m.result.kind === "goal" || m.result.kind === "own-goal")) goalMark = m.ball.y < 0 ? "top" : "bottom";
+  Board.draw($("board"), {
+    size: m.size, flip: false, passes, ball,
+    lastMove: passes.length ? passes[passes.length - 1].move : -1,
+    animateFrom: ui.still ? -1 : animateFrom, dots: ui.dots,
+    padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
+    targets: [], targetSeat: 0, onTarget: () => {}, onMiss: null,
+    labels: { top: s.goalFor(m.first), bottom: s.goalFor(m.second) },
+    dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
+    ariaLabel: s.boardLabel(sizeLabel(m.size), passes.length, ball.x, ball.y),
+    goalMark, stuck: over && m.result.kind === "stuck"
+  });
+  animateFrom = -1;
+}
+
+function renderMatch() {
+  const s = t(), m = match, passes = shown.passes, last = passes.length ? passes[passes.length - 1] : null;
+  const over = !!m.result && matchDrawn();
+  $("match-legend").innerHTML = [0, 1].map((seat) =>
+    "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span><strong class=\"bot-id\">" + esc(matchIdOf(m, seat)) + "</strong> — " +
+    esc(s.seatName[seat]) + ", " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>").join("");
+  drawSamples($("match-legend"));
+  if (over) {
+    $("match-turn").hidden = true; $("match-explain").hidden = true;
+  } else {
+    $("match-turn").hidden = false; $("match-explain").hidden = false;
+    const seat = shown.turn === "second" ? 1 : 0, id = matchIdOf(m, seat);
+    $("match-turn").innerHTML = esc(s.matchTurn) + "<span class=\"bot-id\">" + esc(id) + "</span> " + penWord(seat) +
+      (thinking ? "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>" : "");
+    if (thinking) $("match-explain").innerHTML = esc(s.matchThinking(id));
+    else if (!last) $("match-explain").innerHTML = esc(s.matchStart) + badge("R01");
+    else {
+      const ps = movesOf(passes)[last.move] || [], bounces = ps.filter((p) => p.bounce).length;
+      $("match-explain").innerHTML = esc(s.lastMove(matchIdOf(m, last.seat), ps.length, bounces)) + (bounces ? badge("R03") : "");
+    }
+  }
+  const w = $("match-warn");
+  if (matchWarn) { $("match-warn-msg").textContent = s.warn[matchWarn] || s.warn.server; w.hidden = false; } else w.hidden = true;
+  const card = $("match-result");
+  card.hidden = !over;
+  if (over) {
+    const r = m.result, by = matchIdOf(m, matchSeat(r.by)), win = matchIdOf(m, matchSeat(r.winner));
+    const txt = s.matchResult(r.kind, by, win);
+    card.dataset.kind = r.kind;
+    $("match-result-h").textContent = txt[0];
+    $("match-result-verdict").textContent = txt[1];
+    $("match-result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind !== "stuck" ? badge("R06") : "");
+    const moves = m.passes.length ? m.passes[m.passes.length - 1].move + 1 : 0;
+    const facts = [[s.facts.first, m.first], [s.facts.second, m.second], [s.facts.board, sizeLabel(m.size)], [s.facts.moves, moves], [s.facts.passes, m.passes.length], [s.facts.seed, m.seed]];
+    $("match-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
+  }
+  $("btn-step").disabled = busy || playing || !!m.result;
+  $("btn-play").disabled = !!m.result;
+  $("btn-play").textContent = playing ? s.pause : s.play;
+  $("btn-play").setAttribute("aria-pressed", String(playing));
+  $("btn-new-match").disabled = busy;
+}
+
+/* One `next`: the side to move plays one complete move, drawn pass by pass.
+ * While the request is out longer than THINKING_AFTER_MS the thinking
+ * indicator shows. Resolves true when a move was drawn. */
+async function matchStep() {
+  if (!match || busy || match.result) return false;
+  const my = epoch, from = match.passes.length;
+  busy = true; matchWarn = null; renderAll();
+  const timer = setTimeout(() => { if (busy && my === epoch && screen === "match") { thinking = true; renderAll(); } }, THINKING_AFTER_MS);
+  try {
+    const m = await api.nextMove(match.id);
+    clearTimeout(timer); thinking = false;
+    if (my !== epoch) return false;
+    match = m;
+    const all = matchView(m);
+    for (let i = from; i < all.length; i++) {
+      shown = { passes: all.slice(0, i + 1), turn: shown.turn };
+      animateFrom = i;
+      renderAll();
+      await sleep(motion("motion-pen-stagger") + 60);
+      if (my !== epoch) return false;
+    }
+    shown = { passes: all, turn: m.turn };
+    busy = false;
+    renderAll();
+    return true;
+  } catch (e) {
+    clearTimeout(timer); thinking = false;
+    if (my !== epoch) return false;
+    busy = false; playing = false; matchWarn = failure(e);
+    renderAll();
+    if (e instanceof api.ApiError && e.code === "game-over") reloadMatch();
+    return false;
+  }
+}
+
+/* Play/pause: `next` after `next`, with the chosen pause between moves. A
+ * pause takes effect after the move in progress. */
+async function togglePlay() {
+  if (!match || match.result) return;
+  if (playing) { playing = false; renderAll(); return; }
+  playing = true; renderAll();
+  const my = epoch;
+  while (playing && my === epoch && !match.result) {
+    if (!(await matchStep())) break;
+    if (!playing || match.result) break;
+    await sleep(SPEEDS[speed]);
+  }
+  if (my === epoch) { playing = false; renderAll(); }
+}
+
+function enterMatch(m) {
+  match = m; matchWarn = null; playing = false; thinking = false; busy = false;
+  shown = { passes: matchView(m), turn: m.turn };
+  show("match");
+}
+
+/* A new match. From the match screen: the same bots and pitch, another seed. */
+async function startMatch(first, second, size) {
+  if (!config || busy) return;
+  busy = true; startWarn = null; matchWarn = null; playing = false; renderAll();
+  try {
+    const m = await api.newMatch({ first, second, size });
+    busy = false; ++epoch;
+    history.pushState(null, "", "#match/" + m.id);
+    enterMatch(m);
+  } catch (e) {
+    busy = false;
+    if (screen === "match") { matchWarn = failure(e); renderAll(); } else { startWarn = failure(e); renderAll(); }
+  }
+}
+
+async function reloadMatch() {
+  if (!match) return;
+  try { const m = await api.getMatch(match.id); match = m; shown = { passes: matchView(m), turn: m.turn }; renderAll(); } catch { /* keep the warning */ }
 }
 
 /* ---------- Play ---------- */
@@ -382,10 +572,20 @@ function go(hash) {
 
 async function route() {
   const h = (location.hash || "#start").slice(1);
-  const m = /^(game|result)\/([A-Za-z0-9_-]+)$/.exec(h);
+  const m = /^(game|result|match)\/([A-Za-z0-9_-]+)$/.exec(h);
   ++epoch;
+  playing = false; thinking = false;
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
+  if (want === "match") {
+    if (match && match.id === id) { enterMatch(match); return; }
+    try { enterMatch(await api.getMatch(id)); } catch (e) {
+      startWarn = failure(e); match = null; busy = false;
+      history.replaceState(null, "", "#start");
+      show("start");
+    }
+    return;
+  }
   if (!game || game.id !== id) {
     try {
       const g = await api.getGame(id);
@@ -414,6 +614,10 @@ async function loadConfig() {
     const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
     setup.level = levels.some((l) => l.id === d.level) ? d.level : levels[0].id;
     setup.first = d.first === "bot" ? "bot" : "human";
+    const cat = config.catalogue || [];
+    setup.mFirst = cat.length ? cat[0].id : null;
+    setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
+    setup.mSize = setup.size;
   } catch (e) {
     config = null; startWarn = failure(e);
   }
@@ -426,7 +630,10 @@ document.addEventListener("change", (e) => {
   if (n.name === "size") setup.size = n.value;
   else if (n.name === "level") setup.level = n.value;
   else if (n.name === "first") setup.first = n.value;
-  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); if (screen !== "start") renderBoard(); }
+  else if (n.id === "match-first") setup.mFirst = n.value;
+  else if (n.id === "match-second") setup.mSecond = n.value;
+  else if (n.id === "match-size") setup.mSize = n.value;
+  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); if (screen === "match") renderMatchBoard(); else if (screen !== "start") renderBoard(); }
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -437,7 +644,12 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
   else if (b.id === "btn-again") startGame();
-  else if (b.id === "btn-change") { startWarn = null; go("start"); }
+  else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("start"); }
+  else if (b.id === "btn-match") startMatch(setup.mFirst, setup.mSecond, setup.mSize);
+  else if (b.id === "btn-new-match" && match) startMatch(match.first, match.second, match.size.id);
+  else if (b.id === "btn-step") matchStep();
+  else if (b.id === "btn-play") togglePlay();
+  else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); }
@@ -445,7 +657,7 @@ document.addEventListener("keydown", (e) => {
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (screen !== "start" && game) renderBoard(); }, 150);
+  resizeTimer = setTimeout(() => { if (screen === "match" && match) renderMatchBoard(); else if (screen !== "start" && game) renderBoard(); }, 150);
 });
 window.addEventListener("popstate", route);
 window.addEventListener("hashchange", route);

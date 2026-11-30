@@ -53,6 +53,11 @@ module PaperSoccer.Bot
   , trapTreeCap
   , trapCheck
   , trapSafeFilter
+    -- * The goal-access evaluation (E21, @ab-access:D@)
+  , AccessConfig (..)
+  , defaultAccess
+  , accessEval
+  , accessMoves
   ) where
 
 import Control.Exception qualified as X
@@ -102,6 +107,9 @@ data Algorithm
     -- only, r > 0 also within r rows of the mover's own goal), the second
     -- the depth
     AlphaBetaRetreatSafe Int Int
+  | -- | alpha-beta with the goal-access evaluation ('accessEval') and the
+    -- no-concede guard (E21, @ab-access:D@, offline)
+    AlphaBetaAccess AccessConfig Int
   deriving (Eq, Show)
 
 -- | How long the search may think. The server applies 'scTimeMs'
@@ -205,6 +213,7 @@ catalogue =
   , CatalogueEntry "ab-trap:4" GroupExperiment "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."
   , CatalogueEntry "ab-guard:4" GroupExperiment "Alpha-beta, depth 4, the guard and no evaluation: every open position scores 0."
   , CatalogueEntry "ab-phase:4" GroupExperiment "Alpha-beta, depth 4, the phase-aware evaluation and the guard: retreats on an open board, attacks once it fills up."
+  , CatalogueEntry "ab-access:4" GroupExperiment "Alpha-beta, depth 4, the goal-access evaluation and the guard: seals its own goal."
   ]
 
 -- | How long the server lets an @ab-retreat@ level think (issue #60): the
@@ -621,6 +630,7 @@ chooseMove lvl seed p
       AlphaBetaGuard d -> chooseAlphaBeta guardClassic (max 1 d) g p
       AlphaBetaPhase cfg d -> chooseAlphaBeta (phaseClassic cfg) (max 1 d) g p
       AlphaBetaRetreatSafe r d -> chooseAlphaBeta (safeRetreatClassic r) (max 1 d) g p
+      AlphaBetaAccess cfg d -> chooseAccess cfg (max 1 d) g p
       Search c
         | scSolver c && denseEnough p
         , r <- S.solve (solverShare (scNodes c)) p ->
@@ -803,3 +813,181 @@ trapFilterAt isRoot c p ms
       | r == 0 = False
       | isRoot = True
       | otherwise = r > 0 && rowsFromOwn <= r
+
+-- The goal-access evaluation (E21) -----------------------------------------------------
+
+-- | The constants of @ab-access@ (spec
+-- @.ai/specs/2026-11-29-goal-access-bot.md@, E1-E4, T4).
+data AccessConfig = AccessConfig
+  { acSealed :: Int
+  -- ^ S: one goal sealed (E1); both sealed is S/2 against the side to move (E2)
+  , acBottleneck :: Int
+  -- ^ G: a bottleneck at one goal while the other is wide (E3)
+  , acTarget :: Int
+  -- ^ the pass distance from the own goal the opening plan keeps (E4)
+  }
+  deriving (Eq, Show)
+
+-- | S = 20 000, G = 2 000, two passes from the own goal.
+defaultAccess :: AccessConfig
+defaultAccess = AccessConfig {acSealed = 20000, acBottleneck = 2000, acTarget = 2}
+
+-- | Which goals are sealed: the top one, the bottom one. A sealed goal
+-- stays sealed, so the search passes this down and never recomputes a
+-- sealed goal in the subtree (R3).
+type Sealed = (Bool, Bool)
+
+isSealed :: Sealed -> Goal -> Bool
+isSealed (t, _) TopGoal = t
+isSealed (_, b) BottomGoal = b
+
+-- | The goal access of one position, computed once per position (the move
+-- order and the leaf share it): the sealed goals, k and the pass distance
+-- per goal, from one 'B.goalAccess' per open goal.
+data Access = Access
+  { axSealed :: !Sealed
+  , axKTop :: Int
+  , axKBottom :: Int
+  , axDTop :: Maybe Int
+  , axDBottom :: Maybe Int
+  }
+
+-- | The access of a position reached from one whose goals @s@ were sealed.
+accessAfter :: Sealed -> B.Position -> Access
+accessAfter s q =
+  Access
+    { axSealed = (fst s || kTop == 0, snd s || kBottom == 0)
+    , axKTop = kTop
+    , axKBottom = kBottom
+    , axDTop = dTop
+    , axDBottom = dBottom
+    }
+  where
+    -- a goal sealed before stays sealed: no search for it (R3)
+    (kTop, dTop) = if fst s then (0, Nothing) else B.goalAccess 3 q TopGoal
+    (kBottom, dBottom) = if snd s then (0, Nothing) else B.goalAccess 3 q BottomGoal
+
+axK :: Access -> Goal -> Int
+axK a TopGoal = axKTop a
+axK a BottomGoal = axKBottom a
+
+axD :: Access -> Goal -> Maybe Int
+axD a TopGoal = axDTop a
+axD a BottomGoal = axDBottom a
+
+-- | The goal a player defends.
+ownGoal :: Player -> Goal
+ownGoal = attacks . other
+
+-- | The goal-access evaluation from one player's view (E1-E5), first
+-- match wins:
+--
+-- * a game over: +-'winScore';
+-- * own goal sealed, the attacked one open: +S; the reverse: -S;
+-- * both sealed: -S/2 for the side to move;
+-- * neither: own goal a bottleneck (k <= 2) and the attacked one wide
+--   (k >= 3): +G; the reverse: -G;
+-- * otherwise the opening plan, -100 * |dOwn - target|, dOwn the pass
+--   distance from the ball to the own goal along undrawn segments.
+accessEval :: AccessConfig -> Player -> B.Position -> Int
+accessEval cfg pl q = accessScore cfg (accessAfter (False, False) q) pl q
+
+accessScore :: AccessConfig -> Access -> Player -> B.Position -> Int
+accessScore cfg ax pl q = case B.ending q of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing -> case (isSealed sealed own, isSealed sealed att) of
+    (True, False) -> acSealed cfg
+    (False, True) -> negate (acSealed cfg)
+    (True, True) -> if B.toMove q == pl then negate half else half
+    (False, False)
+      | kOwn <= 2 && kAtt >= 3 -> acBottleneck cfg
+      | kAtt <= 2 && kOwn >= 3 -> negate (acBottleneck cfg)
+      | otherwise -> case axD ax own of
+          Just d -> negate (100 * abs (d - acTarget cfg))
+          Nothing -> 0
+  where
+    sealed = axSealed ax
+    own = ownGoal pl
+    att = attacks pl
+    half = acSealed cfg `div` 2
+    kOwn = axK ax own
+    kAtt = axK ax att
+
+-- | The guard on a child whose sealed goals are known: nobody scores in a
+-- sealed goal, so only an open one needs the check.
+accessConcedes :: Sealed -> B.Position -> Bool
+accessConcedes sealed q
+  | isSealed sealed (attacks (B.toMove q)) = False
+  | otherwise = concedes q
+
+-- | The moves @ab-access@ searches at a node, for the player to move (R1,
+-- R2): ordered by 'accessScore' from the mover's view, a child that seals
+-- the goal the mover attacks last; then as 'searchMoves': a winning move
+-- alone, the guard before the 12-move beam. Each comes with its goal
+-- access, for the subtree (R3) and the leaf.
+accessMoves :: AccessConfig -> Sealed -> B.Position -> [(Move, (Access, B.Position))]
+accessMoves cfg sealed p =
+  let me = B.toMove p
+      att = attacks me
+      scored =
+        [ (sealsAtt, Down (accessScore cfg ax me q), (m, (ax, q)))
+        | (m, q) <- completeMoves p
+        , let ax = accessAfter sealed q
+              sealsAtt = not (isSealed sealed att) && isSealed (axSealed ax) att
+        ]
+      ms = [x | (_, _, x) <- sortOn (\(a, b, _) -> (a, b)) scored]
+      wins = [x | x@(_, (_, q)) <- ms, fmap winner (B.ending q) == Just me]
+      open = [x | x@(_, (_, q)) <- ms, B.ending q == Nothing]
+      safe = case [x | x@(_, (ax, q)) <- open, not (accessConcedes (axSealed ax) q)] of
+        [] -> open
+        xs -> xs
+   in case (wins, open) of
+        (w : _, _) -> [w]
+        ([], []) -> take 1 ms
+        ([], _) -> take beamWidth safe
+
+-- | Alpha-beta for @ab-access@, valued from the root player's view; the
+-- code of 'alphaBeta' with the goal access passed down (R3) and the guard
+-- always on (E6).
+accessAlphaBeta :: AccessConfig -> Player -> Int -> Int -> Int -> Int -> Access -> B.Position -> Int
+accessAlphaBeta cfg root depth ply alpha beta ax p
+  | Just e <- B.ending p = if winner e == root then winScore - ply else ply - winScore
+  | depth == 0 =
+      if accessConcedes (axSealed ax) p
+        then if B.toMove p == root then winScore - (ply + 1) else ply + 1 - winScore
+        else accessScore cfg ax root p
+  | B.toMove p == root = maxLoop alpha (map snd (accessMoves cfg (axSealed ax) p)) (negate winScore - 1)
+  | otherwise = minLoop beta (map snd (accessMoves cfg (axSealed ax) p)) (winScore + 1)
+  where
+    child a b (ax', q) = accessAlphaBeta cfg root (depth - 1) (ply + 1) a b ax' q
+    maxLoop _ [] best = best
+    maxLoop a (q : qs) best =
+      let v = child a beta q
+          best' = max best v
+          a' = max a v
+       in if a' >= beta then best' else maxLoop a' qs best'
+    minLoop _ [] best = best
+    minLoop b (q : qs) best =
+      let v = child alpha b q
+          best' = min best v
+          b' = min b v
+       in if alpha >= b' then best' else minLoop b' qs best'
+
+chooseAccess :: AccessConfig -> Int -> SMGen -> B.Position -> Maybe Move
+chooseAccess cfg depth g p = case accessMoves cfg sealed0 p of
+  [] -> Nothing
+  ms ->
+    let scored = go (negate winScore - 1) ms []
+        best = maximum (map fst scored)
+        top = [m | (v, m) <- scored, v == best]
+        (i, _) = nextInt g
+     in Just (top !! (i `mod` length top))
+  where
+    me = B.toMove p
+    sealed0 = axSealed (accessAfter (False, False) p)
+    go _ [] acc = reverse acc
+    go a ((m, (ax, q)) : rest) acc =
+      let v = accessAlphaBeta cfg me (depth - 1) 1 (a - 1) (winScore + 1) ax q
+       in go (max a v) rest ((v, m) : acc)

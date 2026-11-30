@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -60,6 +60,13 @@
         <div class="opts" id="levels"></div>
       </fieldset>
 
+      <!-- Creator mode only (the config lists `catalogue`): every catalogue bot. -->
+      <fieldset class="choices creator" id="creator-game" hidden>
+        <legend data-i18n="creatorGameH">Gra z botem twórcy</legend>
+        <p class="note" data-i18n="creatorGameIntro"></p>
+        <div id="catalogue"></div>
+      </fieldset>
+
       <fieldset class="choices">
         <legend data-i18n="whoFirst">Kto zaczyna</legend>
         <div class="opts">
@@ -73,6 +80,20 @@
         <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame" disabled>Zacznij grę</button>
         <button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry" hidden>Spróbuj jeszcze raz</button>
       </div>
+
+      <!-- Creator mode only: two catalogue bots play each other. -->
+      <section class="creator match-form" id="creator-match" aria-labelledby="match-form-h" hidden>
+        <h2 class="t-title" id="match-form-h" data-i18n="matchH">Bot kontra bot</h2>
+        <p class="t-soft" data-i18n="matchIntro"></p>
+        <div class="pickers">
+          <label class="picker"><span class="lbl" data-i18n="matchFirst"></span><select id="match-first"></select></label>
+          <label class="picker"><span class="lbl" data-i18n="matchSecond"></span><select id="match-second"></select></label>
+          <label class="picker"><span class="lbl" data-i18n="boardSize"></span><select id="match-size"></select></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn-doodle" id="btn-match" data-i18n="startMatch">Zacznij mecz</button>
+        </div>
+      </section>
     </section>
 
     <!-- ===== Screen: game (also the result screen's board) ===== -->
@@ -98,6 +119,36 @@
       <ul class="legend" id="legend"></ul>
       <div class="actions">
         <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: match (creator mode, bot against bot) ===== -->
+    <section class="side screen" id="match" data-screen="match" aria-live="polite" hidden>
+      <p class="turn" id="match-turn"></p>
+      <p class="explain" id="match-explain"></p>
+      <div class="warn" id="match-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="match-warn-msg"></span></div>
+      <div class="result-card" id="match-result" hidden>
+        <h2 class="t-title" id="match-result-h"></h2>
+        <p class="verdict" id="match-result-verdict"></p>
+        <p id="match-result-why"></p>
+        <dl id="match-result-facts"></dl>
+      </div>
+      <div class="actions match-controls">
+        <button type="button" class="btn-doodle" id="btn-step" data-i18n="step">Krok</button>
+        <button type="button" class="btn-doodle" id="btn-play" aria-pressed="false" data-i18n="play">Odtwarzaj</button>
+      </div>
+      <div class="row speeds" role="group" aria-labelledby="lbl-speed">
+        <span class="lbl" id="lbl-speed" data-i18n="speed">Tempo</span>
+        <button type="button" class="chip" data-speed="slow" data-i18n="speedSlow">wolno</button>
+        <button type="button" class="chip" data-speed="normal" data-i18n="speedNormal">normalnie</button>
+        <button type="button" class="chip" data-speed="fast" data-i18n="speedFast">szybko</button>
+      </div>
+    </section>
+    <section class="tools screen" id="match-tools" hidden>
+      <ul class="legend" id="match-legend"></ul>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-new-match" data-i18n="newMatch">Nowy mecz</button>
+        <button type="button" class="btn-doodle" id="btn-match-change" data-i18n="change">Zmień ustawienia</button>
       </div>
     </section>
 

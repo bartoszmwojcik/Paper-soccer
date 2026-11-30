@@ -207,6 +207,27 @@ path.draw-in { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pen-draw va
 .note { font-size: var(--size-small); color: var(--ink-soft); margin-top: var(--space-2); }
 .noscript { margin: 2rem calc(var(--margin-x) + 1rem); }
 
+/* ---------- Creator mode (catalogue bots, bot against bot) ---------- */
+/* A section only the creator sees: set off by a pencil rule. */
+.creator { border-top: 2px dashed var(--ink-soft); padding-top: var(--space-4); margin-top: var(--space-5); }
+.creator .cat-group { font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; margin: var(--space-3) 0 var(--space-2); color: var(--ink-soft); }
+.choice.cat { flex: 1 1 15rem; }
+.choice.cat .face { width: 100%; }
+/* A catalogue id is code-like: keep it whole. */
+.bot-id { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pickers { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-3); }
+.picker { display: flex; flex-direction: column; gap: var(--space-1); min-width: 12rem; }
+.picker .lbl { font-size: var(--size-small); color: var(--ink-soft); }
+.picker select {
+  font: inherit; color: var(--ink); background: var(--paper-sheet);
+  border: 2px solid var(--ink); border-radius: var(--radius-doodle);
+  padding: 0.35rem 0.6rem; min-height: 2.75rem;
+}
+.match-controls { margin-bottom: var(--space-3) !important; }
+.speeds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
+.speeds .lbl { min-width: 4rem; }
+#btn-play[aria-pressed="true"] { background: var(--selected-fill); }
+
 /* ---------- App layout ---------- */
 .app { display: grid; column-gap: var(--space-6); padding: var(--space-4) var(--space-5) var(--space-6) 0; min-height: 100vh;
   grid-template-columns: var(--margin-x) minmax(0, 34rem) minmax(16rem, 22rem);

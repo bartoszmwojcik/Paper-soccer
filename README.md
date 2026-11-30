@@ -1,6 +1,6 @@
 # Paper Soccer vs Bot
 
-Paper soccer against a bot in the browser. The backend is Haskell: a readable rules engine, a bitboard engine that must agree with it, a bot with six levels, and a small web server. The frontend is plain JavaScript and SVG, with no build step.
+Paper soccer against a bot in the browser. The backend is Haskell: a readable rules engine, a bitboard engine that must agree with it, a bot with five public levels (and a wider catalogue in creator mode), and a small web server. The frontend is plain JavaScript and SVG, with no build step.
 
 ## Run
 
@@ -12,7 +12,15 @@ cabal run paper-soccer-server -- --port 8080 --web web
 # open http://127.0.0.1:8080/
 ```
 
-Options: `--port N` (or the `PORT` environment variable), `--host H` (default `127.0.0.1`), `--web DIR` (default `web`).
+Options: `--port N` (or the `PORT` environment variable), `--host H` (default `127.0.0.1`), `--web DIR` (default `web`), `--creator` (off by default).
+
+### Creator mode
+
+```bash
+cabal run paper-soccer-server -- --port 8080 --creator
+```
+
+`--creator` lets the game's creator play every bot in the catalogue (`docs/engine.md`, "The bot catalogue") and watch two bots play each other. The start screen then shows two more sections: "Gra z botem twórcy" (a game against any catalogue id) and "Bot kontra bot" (a match, played with step or play/pause). A catalogue bot outside the public list plays by its counts and may think up to 60 s per move, so do not turn this on for a public instance. Without the flag the API is exactly the public one and the match endpoints answer `404` (`docs/api.md`).
 
 ## Check
 
