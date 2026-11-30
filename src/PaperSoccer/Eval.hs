@@ -25,6 +25,7 @@ module PaperSoccer.Eval
   , weightList
   , fromWeightList
   , featureList
+  , escapeFeatures
   ) where
 
 import PaperSoccer.Bitboard qualified as B
@@ -148,3 +149,14 @@ score wts p = sum (zipWith (*) (weightList wts) (featureList (features p)))
 -- takes): the side to move's score, negated for the other player.
 evaluateWith :: Weights -> Player -> B.Position -> Int
 evaluateWith wts pl p = let v = score wts p in if pl == B.toMove p then v else negate v
+
+-- | 'fFewReplies' and 'fAllOwnHalf' alone, without the other features (the
+-- escape terms of @ab-phase@, E17): one flood fill, nothing else.
+escapeFeatures :: B.Position -> (Int, Int)
+escapeFeatures p = (max 0 (3 - length ends), if not (null ends) && all (< half) ends then 1 else 0)
+  where
+    me = B.toMove p
+    l = sizeLength (B.size p)
+    half = l `div` 2
+    fromOwn yy = if attacks me == TopGoal then l - yy else yy
+    ends = map (fromOwn . snd) (B.reachableEnds p)

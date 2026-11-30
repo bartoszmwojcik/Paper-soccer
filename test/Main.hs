@@ -9,6 +9,7 @@ import SearchSpec qualified
 import TacticsSpec qualified
 import RetreatSpec qualified
 import CatalogueSpec qualified
+import CandidatesSpec qualified
 import AccessSpec qualified
 import Test.Tasty
 
@@ -26,6 +27,7 @@ main =
       , TacticsSpec.tests
       , RetreatSpec.tests
       , CatalogueSpec.tests
+      , CandidatesSpec.tests
       , AccessSpec.tests
       , ApiSpec.tests
       ]

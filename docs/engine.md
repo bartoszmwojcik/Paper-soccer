@@ -117,7 +117,7 @@ cabal run bot-tune -- verify test/fixtures/tactics.txt
 cabal run bot-tune -- tactics test/fixtures/tactics.txt
 ```
 
-A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations), and the offline retreat experiment `ab-retreat:D` and `mcts-retreat:N` (below). Games run on every core.
+A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations), and the offline retreat experiment `ab-retreat:D` and `mcts-retreat:N` and its follow-ups `ab-phase:D` and `ab-retreat-safe:D` (below). `match --first S` starts at seed S, so a longer series can extend a shorter one; `match` also splits the results by game length. Games run on every core.
 
 ### Measured: `mcts` at 10 000 iterations (phase 0, step 4)
 
@@ -171,6 +171,44 @@ The owner decided to promote `ab-retreat:4` and place it by measured strength. R
 - **Time bound.** Depth 4 averages about 0.2 s per move, but one late-game move took 20 s. On the server (`Bot.chooseMoveTimed`), the level first finds its depth-2 move (same evaluation and guard), then searches depth 4 for what is left of 2 s (`Bot.retreatTimeMs`). When depth 4 runs out of time, it plays the depth-2 move and logs it. The pure `chooseMove` and the gate always play depth 4.
 - **Wire.** The level is `{"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"}` (`docs/api.md`).
 
+### Two follow-ups: `ab-phase:D` and `ab-retreat-safe:D` (E17–E19)
+
+Spec: `.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md`. Two offline alpha-beta candidates, each testing one fix for `ab-retreat4`'s weaknesses found in the evaluation analysis of 2026-11-29. Both are the code of `ab-retreat:D` (complete moves, the 12-move beam, the guard at every node with the leaf threat check, R1) with one change; `Bot.Classic` gained a field `cTrap` (0 for every older level, so `ab2`, `ab4`, `mcts` and `ab-retreat4` play exactly as before, R4: the pinned-moves tests stay green).
+
+- **A, `ab-phase:D`** (`Bot.AlphaBetaPhase`, `Bot.phaseAware`). The ball-position weight depends on the phase: `Bot.phaseBall T s prog = 100 · prog · clamp(s − T, −T, T) / T`, where `s` is the drawn segments and `prog` the rows of progress. It is −100 · progress (retreat) on the empty board, 0 at `T` segments and +100 · progress (progress) from `2T` on (A1), rounded towards zero so it stays zero-sum. With the escape terms (A3) the side to move also scores −100 per missing reachable end point under three (`Eval.fFewReplies`) and −300 when all of them lie in its own half (`Eval.fAllOwnHalf`); `Eval.escapeFeatures` computes just these two with one flood fill. `ab-phase:D` is `T = 120` with the escape terms (`Bot.defaultPhase`, chosen below). Offline variants: `ab-phase-tT:D` (zero at `T`, no escape terms) and `ab-phase-tTe:D` (with them).
+- **B, `ab-retreat-safe:D`** (`Bot.AlphaBetaRetreatSafe`). The retreat evaluation and guard (B1), plus a stuck-trap filter (B2): a move is dropped when the opponent has a reply after which every move of ours loses at once (stuck or an own goal, R07); when nothing survives, every move is kept. `Search.stuckTrap` is the second half of `strong`'s root trap filter for one position, with the cheap proof `Bitboard.noStuckReply` first (B5). It runs after the guard and before the beam: at the root always, and inside the tree where the ball is within `r` rows of the mover's own goal line (B3). Caps (B4): 300 000 expanded positions per root check, 20 000 per check in the tree; a capped check counts as "not a trap". `ab-retreat-safe:D` is `r = 3`; `ab-retreat-safe-root:D` filters at the root only, `ab-retreat-safe-rR:D` uses `r = R`.
+- **Tactical suite** (44 cases, `test/fixtures/tactics.txt`): `ab-retreat-safe:4` and `ab-retreat-safe-root:4` choose a proved-safe move in all 44; `ab-retreat:4` misses `ab2-ab4-s5-145` and `mcts-ab4-s2-148`, both stuck traps (42 of 44).
+- **Tests** (`test/CandidatesSpec.hs`): the phase term's sign at 0 and `2T` segments, zero at `T`, ±1 000 000 on ended positions, zero-sum, the escape terms against `Eval.features`; parsing; determinism; never conceding when a safe move exists; and on `ab2-ab4-s5-145`, where `ab-retreat:2` walks into a stuck trap, the safe levels never do. Strength is not asserted.
+
+#### The battle test (E19, 2026-11-30)
+
+Panel (T1): `ab-retreat:4`, `mcts` (3000), `ab-trap:4` (the trap-aware evaluation with the guard) and `strong` at its 200 000-node test budget (no `--timed`). 10×8, `bot-tune match CANDIDATE OPPONENT --seeds N --first S`, colours alternating with the seed, four seeded opening passes; no game was cut off. Each run was serialized with the sibling experiment's under `flock /tmp/paper-soccer-battle.lock`; four games at a time on the 4-core machine, load average 2.3–4.2 during the runs (the runs' own four threads). `--first S` plays seeds S to S + N − 1, so the decision series extends the screening series: the screening seeds are part of the totals below.
+
+**Screening reduced (T2).** The spec asks for 40 games per pair (60 against `ab-retreat:4`). Because the machine was shared, screening used **20 games per pair (40 against `ab-retreat:4`)**, seeds 1–20 (1–40). At 20 games one result is noisy by about ±22 points (95%), at 40 by ±15, at 60 by ±13, at 100 by ±10. The prototype screening of 2026-11-29 (the same algorithms under temporary `x:` ids, 40 and 60 games, on a loaded machine) ranked the candidates the same way.
+
+| candidate | vs `ab-retreat:4` (40) | vs `mcts` (20) | vs `ab-trap:4` (20) | vs `strong` (20) | time per move, avg (per match) / max |
+|---|---|---|---|---|---|
+| A, T = 120 + escape (`ab-phase:4`) | **34** | 14 | 13 | 11 | 310–459 ms / 19 s |
+| A, T = 100 (`ab-phase-t100:4`) | 32 | 15 | 4 | 7 | 91–165 ms / 6 s |
+| B, root only (`ab-retreat-safe-root:4`) | 22 | 17 | 14 | 9 | 199–354 ms / 12 s |
+| B, r = 3 (`ab-retreat-safe:4`) | 22 | 17 | 14 | 8 | 456–768 ms / 35 s |
+| baseline `ab-retreat:4`, same seeds | — | 14 | 10 | 8 | 174–271 ms / 9 s |
+
+- A at T = 100 without the escape terms only exploits retreat: it loses to `ab-trap:4` 4 of 20 (13 short games, all lost) and to `strong` 7 of 20. The escape terms are what make A strong.
+- B at r = 3 played the same games as root only in three of the four matches (the in-tree filter rarely changes a move) at about twice the time; root only goes to the decision.
+
+**Decision** (seeds 41–100 against `ab-retreat:4`, 21–60 against `strong`, 21–40 against `mcts` and `ab-trap:4`; the baseline `ab-retreat:4` on the same seeds):
+
+| | vs `ab-retreat:4` | vs `strong` | vs `mcts` | vs `ab-trap:4` | time per move, avg / max |
+|---|---|---|---|---|---|
+| `ab-phase:4` | **85 of 100** | **33 of 60** | **29 of 40** | 13 of 20 | 198–459 ms (about 0.3 s overall) / 19 s |
+| `ab-retreat-safe-root:4` | 54 of 100 | 29 of 60 | 30 of 40 | 27 of 40 | 147–354 ms / 12 s |
+| `ab-retreat:4` (baseline) | — | 25 of 60 | 26 of 40 | 20 of 40 | 116–271 ms / 11 s |
+
+- **A, `ab-phase:4`: accepted (T3).** It beats `ab-retreat:4` 85 of 100 (> 55). Against `strong` 33 of 60 versus the baseline's 25 of 60, against `mcts` 29 of 40 versus 26 of 40: better than `ab-retreat:4` in both series, though within the noise. Its time per move averages about 0.3 s (per-match averages 198–459 ms), under 0.5 s; the slowest move took 19 s, so on the server it would need `ab-retreat4`'s 2 s bound with the depth-2 fallback before any promotion. It still loses short games: against `strong` it won 1 of its 15 games under 30 moves and 21 of 24 of 45 moves or more. It joins the catalogue as `ab-phase:4` (group experiment); promotion to a public level stays an owner decision (R2). Not measured: T = 140 and T = 120 without the escape terms.
+- **B, `ab-retreat-safe`: rejected.** It beats `ab-retreat:4` 54 of 100, not more than the 55 needed (T3). Against `strong` (29 of 60), `mcts` (30 of 40) and `ab-trap:4` (27 of 40) it does a little better than the baseline (25, 26 and 20), within the noise except perhaps against `ab-trap:4`. T4 fails too: against `ab-trap:4` it lost all 11 of its games under 30 moves in 40 (the baseline `ab-retreat:4` lost all 13 of its games under 30 moves on the same seeds); the filter does not halve the short-game losses. What it fixes is real but rare: 0 capped checks, and 1–7% of the root moves that needed the full check were stuck traps. The short losses come from deeper traps than one reply and from the attack near the goal, which a root filter does not see. It stays an offline `parseLevel` id only (`ab-retreat-safe:D`, `ab-retreat-safe-root:D`).
+- **Checks at the cap: none.** The guard's root census (`bot-tune match` prints it) found 0 capped checks in every series; the stuck-trap census found 0 capped checks of 300 000 at B's roots (241 793 full checks in all).
+
 ## The bot catalogue (creator mode, E13)
 
 Spec: `.ai/specs/2026-11-29-creator-mode-bot-catalogue.md`. `Bot.catalogue` lists every bot worth playing, under the ids below, each with a group and a one-line description; the app shows the description. `Ladder.parseLevel` resolves the ids, so the app and `bot-tune` share one parser, and `Ladder.catalogueLevel` accepts only the ids listed here (an id `parseLevel` knows but this table does not list, such as `ab:7`, is rejected). A new variant enters the catalogue in code, with a row here; `test/CatalogueSpec.hs` checks that every catalogue id parses and has a row in this table.
@@ -198,6 +236,7 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `master:200000` | classic | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | slow late in a game |
 | `ab-trap:4` | experiment | alpha-beta, depth 4 | trap-aware (fitted) | yes | counts, 60 s wall | `trap-g`: punishes early mistakes near the goal |
 | `ab-guard:4` | experiment | alpha-beta, depth 4 | none (0) | yes | counts, 60 s wall | `zero-g`: only the search and the guard play |
+| `ab-phase:4` | experiment | alpha-beta, depth 4 | phase-aware (T = 120, escape terms) | yes | counts, 60 s wall | beat `ab-retreat:4` 85 of 100 (E19) |
 | `ab-access:4` | experiment | alpha-beta, depth 4 | goal access (sealed, bottleneck, two passes) | yes | counts, 60 s wall | candidate C (E21, E22): wins by sealing its own goal |
 
 ### `ab-trap:D` and `ab-guard:D` (E13-S01)

@@ -43,6 +43,16 @@ module PaperSoccer.Bot
   , CatalogueEntry (..)
   , catalogue
   , mctsLevel
+    -- * The phase-aware and safe-retreat candidates (E17, E18)
+  , PhaseConfig (..)
+  , defaultPhase
+  , phaseBall
+  , phaseAware
+  , defaultSafeRows
+  , trapRootCap
+  , trapTreeCap
+  , trapCheck
+  , trapSafeFilter
     -- * The goal-access evaluation (E21, @ab-access:D@)
   , AccessConfig (..)
   , defaultAccess
@@ -89,6 +99,14 @@ data Algorithm
   | -- | 'AlphaBeta' with the no-concede guard and no evaluation at all: every
     -- open position scores 0 (E13, @ab-guard:D@; @zero-g@ in the analysis)
     AlphaBetaGuard Int
+  | -- | offline candidate A (E17, @ab-phase:D@): 'AlphaBeta' with the
+    -- phase-aware evaluation ('phaseAware') and the no-concede guard
+    AlphaBetaPhase PhaseConfig Int
+  | -- | offline candidate B (E18, @ab-retreat-safe:D@): 'AlphaBetaRetreat'
+    -- plus the stuck-trap filter; the first number is 'cTrap' (-1 the root
+    -- only, r > 0 also within r rows of the mover's own goal), the second
+    -- the depth
+    AlphaBetaRetreatSafe Int Int
   | -- | alpha-beta with the goal-access evaluation ('accessEval') and the
     -- no-concede guard (E21, @ab-access:D@, offline)
     AlphaBetaAccess AccessConfig Int
@@ -194,6 +212,7 @@ catalogue =
   , CatalogueEntry "master:200000" GroupClassic "The search with the endgame solver at 200 000 nodes; slow late in a game."
   , CatalogueEntry "ab-trap:4" GroupExperiment "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."
   , CatalogueEntry "ab-guard:4" GroupExperiment "Alpha-beta, depth 4, the guard and no evaluation: every open position scores 0."
+  , CatalogueEntry "ab-phase:4" GroupExperiment "Alpha-beta, depth 4, the phase-aware evaluation and the guard: retreats on an open board, attacks once it fills up."
   , CatalogueEntry "ab-access:4" GroupExperiment "Alpha-beta, depth 4, the goal-access evaluation and the guard: seals its own goal."
   ]
 
@@ -380,23 +399,27 @@ safeFilter ms = case [x | x@(_, q) <- ms, isNothing (B.ending q), not (concedes 
 data Classic = Classic
   { cEval :: Player -> B.Position -> Int
   , cGuard :: Bool
+  , cTrap :: Int
+  -- ^ the stuck-trap filter (E18, B3): 0 off (every level before E18), -1
+  -- at the root only, r > 0 at the root and at every node where the ball is
+  -- within r rows of the mover's own goal line
   }
 
 -- | The older levels: exactly their behaviour before the experiment.
 progressClassic :: Classic
-progressClassic = Classic evaluate False
+progressClassic = Classic evaluate False 0
 
 -- | The retreat levels (E10, E11).
 retreatClassic :: Classic
-retreatClassic = Classic retreat True
+retreatClassic = Classic retreat True 0
 
 -- | @ab-trap@ (E13): the trap-aware evaluation with the guard.
 trapClassic :: Classic
-trapClassic = Classic trapAware True
+trapClassic = Classic trapAware True 0
 
 -- | @ab-guard@ (E13): the guard alone.
 guardClassic :: Classic
-guardClassic = Classic guardOnly True
+guardClassic = Classic guardOnly True 0
 
 -- Alpha-beta -------------------------------------------------------------------
 
@@ -410,7 +433,12 @@ beamWidth :: Int
 beamWidth = 12
 
 searchMoves :: Classic -> Player -> B.Position -> [(Move, B.Position)]
-searchMoves c pl p =
+searchMoves = searchMovesAt False
+
+-- | 'searchMoves' at the root ('True') or inside the tree: the stuck-trap
+-- filter ('cTrap') runs after the guard and before the beam, lazily.
+searchMovesAt :: Bool -> Classic -> Player -> B.Position -> [(Move, B.Position)]
+searchMovesAt isRoot c pl p =
   let ms = orderedMoves c pl p
       me = B.toMove p
       wins = [x | x@(_, q) <- ms, fmap winner (B.ending q) == Just me]
@@ -419,7 +447,7 @@ searchMoves c pl p =
         (w : _, _) -> [w]
         ([], []) -> take 1 ms
         -- the guard runs before the beam, lazily, one check per move walked
-        ([], _) -> take beamWidth (if cGuard c then safeFilter open else open)
+        ([], _) -> take beamWidth (trapFilterAt isRoot c p (if cGuard c then safeFilter open else open))
 
 -- | Minimax with alpha-beta pruning, valued from the root player's view.
 -- Faster wins and slower losses score better. With the guard on, a leaf
@@ -460,7 +488,7 @@ retreatLeaf :: Player -> Int -> B.Position -> Int
 retreatLeaf = leafScore retreatClassic
 
 chooseAlphaBeta :: Classic -> Int -> SMGen -> B.Position -> Maybe Move
-chooseAlphaBeta c depth g p = case searchMoves c me p of
+chooseAlphaBeta c depth g p = case searchMovesAt True c me p of
   [] -> Nothing
   ms ->
     let scored = go (negate winScore - 1) ms []
@@ -600,6 +628,8 @@ chooseMove lvl seed p
       MctsRetreat n -> chooseMcts retreatClassic (max 1 n) g p
       AlphaBetaTrap d -> chooseAlphaBeta trapClassic (max 1 d) g p
       AlphaBetaGuard d -> chooseAlphaBeta guardClassic (max 1 d) g p
+      AlphaBetaPhase cfg d -> chooseAlphaBeta (phaseClassic cfg) (max 1 d) g p
+      AlphaBetaRetreatSafe r d -> chooseAlphaBeta (safeRetreatClassic r) (max 1 d) g p
       AlphaBetaAccess cfg d -> chooseAccess cfg (max 1 d) g p
       Search c
         | scSolver c && denseEnough p
@@ -681,6 +711,108 @@ chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
           then hPutStrLn stderr (levelId lvl <> ": " <> show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
           else pure ()
         pure (Just (S.itMove it))
+
+-- The phase-aware and safe-retreat candidates (E17, E18) ----------------------
+--
+-- Spec @.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md@. Both are
+-- offline alpha-beta levels over the code above: complete moves, the 12-move
+-- beam, the guard at every node (R1). Neither changes a level before them
+-- (R4): their 'Classic' fields are the only difference.
+
+-- | Candidate A's parameters: where the ball-position weight crosses zero
+-- (A2, in drawn segments) and whether the escape terms are on (A3).
+data PhaseConfig = PhaseConfig
+  { phT :: Int
+  , phEscape :: Bool
+  }
+  deriving (Eq, Show)
+
+-- | @ab-phase:D@'s configuration, chosen by the battle test (E19,
+-- @docs/engine.md@): zero at 120 segments, escape terms on.
+defaultPhase :: PhaseConfig
+defaultPhase = PhaseConfig {phT = 120, phEscape = True}
+
+-- | The ball-position term (A1) at @t@ (the zero crossing), @s@ drawn
+-- segments and @prog@ rows of progress (rows from the own goal line minus
+-- rows to the goal attacked): from @-100 * prog@ at no segment (retreat) to
+-- @+100 * prog@ at @2t@ segments and beyond (progress), zero at @t@. The
+-- phase is clamped to 0..1. Rounds towards zero, so it stays zero-sum.
+phaseBall :: Int -> Int -> Int -> Int
+phaseBall t s prog = (100 * prog * k) `quot` t'
+  where
+    t' = max 1 t
+    k = max (negate t') (min t' (s - t'))
+
+-- | The phase-aware evaluation (E17) from one player's view: 'phaseBall',
+-- plus with 'phEscape' the escape terms for the side to move (A3,
+-- @-100 * Eval.fFewReplies - 300 * Eval.fAllOwnHalf@, negated for the other
+-- player). Wins and losses are +-'winScore'.
+phaseAware :: PhaseConfig -> Player -> B.Position -> Int
+phaseAware cfg pl p = case B.ending p of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing ->
+    let (_, y) = B.ball p
+        l = sizeLength (B.size p)
+        towardsTop = (l + 1 - y) - (y + 1)
+        progress = if attacks pl == TopGoal then towardsTop else negate towardsTop
+        ball = phaseBall (phT cfg) (B.segmentCount p) progress
+        escape
+          | phEscape cfg =
+              let (few, allOwn) = E.escapeFeatures p
+                  v = negate (100 * few + 300 * allOwn)
+               in if pl == B.toMove p then v else negate v
+          | otherwise = 0
+     in ball + escape
+
+phaseClassic :: PhaseConfig -> Classic
+phaseClassic cfg = Classic (phaseAware cfg) True 0
+
+-- | Candidate B (E18): the retreat evaluation and guard (B1) plus the
+-- stuck-trap filter at 'cTrap' @r@.
+safeRetreatClassic :: Int -> Classic
+safeRetreatClassic r = Classic retreat True r
+
+-- | @ab-retreat-safe:D@'s rows (B3), chosen by the battle test (E19).
+defaultSafeRows :: Int
+defaultSafeRows = 3
+
+-- | The stuck-trap check's caps on expanded positions (B4): per root check
+-- and per check inside the tree.
+trapRootCap, trapTreeCap :: Int
+trapRootCap = 300000
+trapTreeCap = 20000
+
+-- | The stuck-trap check on one position reached by a complete move, the
+-- opponent to move: can it reply so that every move of ours loses at once?
+-- 'Nothing' when the check hit its cap (root or tree, B4).
+trapCheck :: Bool -> B.Position -> Maybe Bool
+trapCheck isRoot q = S.stuckTrap (if isRoot then trapRootCap else trapTreeCap) (other (B.toMove q)) q
+
+-- | The stuck-trap filter (B2): the moves that are not stuck traps, in
+-- order, or every move when none survives. A capped check counts as "not a
+-- trap". Lazy, like 'safeFilter'.
+trapSafeFilter :: Bool -> [(Move, B.Position)] -> [(Move, B.Position)]
+trapSafeFilter isRoot ms = case [x | x@(_, q) <- ms, trapCheck isRoot q /= Just True] of
+  [] -> ms
+  ok -> ok
+
+-- | Where the filter applies (B3): never at 'cTrap' 0; at the root always
+-- otherwise; inside the tree within @r@ rows of the mover's own goal line.
+trapFilterAt :: Bool -> Classic -> B.Position -> [(Move, B.Position)] -> [(Move, B.Position)]
+trapFilterAt isRoot c p ms
+  | here = trapSafeFilter isRoot ms
+  | otherwise = ms
+  where
+    r = cTrap c
+    (_, y) = B.ball p
+    l = sizeLength (B.size p)
+    rowsFromOwn = if attacks (B.toMove p) == TopGoal then l - y else y
+    here
+      | r == 0 = False
+      | isRoot = True
+      | otherwise = r > 0 && rowsFromOwn <= r
 
 -- The goal-access evaluation (E21) -----------------------------------------------------
 
