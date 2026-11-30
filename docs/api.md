@@ -147,7 +147,7 @@ A rejected pass changes nothing (R02, negative).
 
 - `first` and `second` are required catalogue ids. `first` sits in the first seat: it moves first, draws in blue and attacks the top goal.
 - `size` is optional (default `10x8`).
-- `seed` is an optional integer. Without it the seed comes from the match id (the id read as a 64-bit hexadecimal number), so the id alone replays the match. The move with index `n` (from 0) is thought with seed `seed * 1000 + n`, as in `bot-tune`'s games. `bot-tune` also opens a game with four seeded random passes, which a match does not play.
+- `seed` is an optional integer. Without it the seed comes from the match id (the id read as a hexadecimal number; ids stay below 2^53, so the seed is non-negative and exact as a JavaScript number), so the id alone replays the match. The move with index `n` (from 0) is thought with seed `seed * 1000 + n`, as in `bot-tune`'s games. `bot-tune` also opens a game with four seeded random passes, which a match does not play.
 - A missing or unknown id, an unknown size or a non-integer `seed` is rejected with `400`, code `bad-request`.
 
 ### Match

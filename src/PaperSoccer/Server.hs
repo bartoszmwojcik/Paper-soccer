@@ -18,6 +18,7 @@ module PaperSoccer.Server
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
 import Control.Exception qualified as X
 import Data.Aeson (Value, decode, encode)
+import Data.Bits ((.&.))
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isAlphaNum)
@@ -27,6 +28,7 @@ import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Word (Word64)
 import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
@@ -154,12 +156,14 @@ matchApi store m path req = case path of
     pure (either fromError (\mr -> (200, matchJson mr)) r)
   _ -> pure (notFound "unknown API path")
 
--- | Adds a match. Its id is a random 64-bit number in hex; unless the body
--- names a seed, the seed is that number, so the id alone replays the match
--- (M3). The oldest matches are dropped beyond 'maxGames' (M4).
+-- | Adds a match. Its id is a random 53-bit number in hex ('matchIdMask');
+-- unless the body names a seed, the seed is that number, so the id alone
+-- replays the match (M3). The oldest matches are dropped beyond 'maxGames'
+-- (M4).
 createMatch :: Store -> NewMatch -> IO MatchRecord
 createMatch (Store var _ _) nm = modifyMVar var $ \st -> do
-  let (w, g1) = nextWord64 (gen st)
+  let (w0, g1) = nextWord64 (gen st)
+      w = w0 .&. matchIdMask
       mid = T.pack (pad16 (showHex w ""))
       record = newMatch mid (maybe (fromIntegral w) id (nmSeed nm)) nm
       (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchOrder st) + 1 - maxGames)) (matchOrder st)
@@ -180,6 +184,12 @@ withMatch (Store var _ _) mid f = do
         Left e -> pure (mr, Left e)
         -- the move is played (and so thought) under the lock, not later
         Right (mr', a) -> length (mrPasses mr') `seq` length (mrLastMove mr') `seq` pure (mr', Right a)
+
+-- | A match id, and so its default seed, keeps 53 bits: the seed is exact
+-- as a JSON number in a browser (2^53 - 1 is JavaScript's largest safe
+-- integer) and non-negative, so the id read as hex is the seed (M3).
+matchIdMask :: Word64
+matchIdMask = 2 ^ (53 :: Int) - 1
 
 pad16 :: String -> String
 pad16 s = replicate (16 - length s) '0' <> s

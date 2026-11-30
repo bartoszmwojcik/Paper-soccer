@@ -325,6 +325,26 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         (c2, m2) <- call a methodGet ("/api/v1/matches/" <> str "id" m) Nothing
         c2 @?= 200
         m2 @?= m
+    , testCase "a match's default seed is its id read as hex, exact in a browser, and a new match with that seed gets it back (M3)" $ do
+        a <- getApp
+        let body = object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text)]
+        -- 40 ids: before the fix about half of the random 64-bit ids gave a
+        -- negative seed, and almost every seed was past 2^53
+        mapM_
+          ( \_ -> do
+              (_, m) <- call a methodPost "/api/v1/matches" (Just body)
+              seed <- case field "seed" m of
+                Number n | Just s <- toBoundedInteger n -> pure (toInteger (s :: Int))
+                other' -> assertFailure ("the seed is not an integer: " <> show other')
+              case readHex (T.unpack (str "id" m)) of
+                [(w, "")] -> seed @?= w
+                _ -> assertFailure "the id is not hex"
+              assertBool ("the seed is a safe JavaScript integer: " <> show seed) (seed >= 0 && seed <= 2 ^ (53 :: Int) - 1)
+              (c, m2) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= seed]))
+              c @?= 201
+              field "seed" m2 @?= field "seed" m
+          )
+          [1 .. 40 :: Int]
     , testCase "a match runs to its end with next, one complete move per request, and next after the end gives 409 (M1, M2)" $ do
         a <- getApp
         (_, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab:3" :: Text), "second" .= ("ab-retreat:2" :: Text), "seed" .= (3 :: Int)]))
