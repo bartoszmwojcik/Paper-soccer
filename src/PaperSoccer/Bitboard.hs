@@ -544,8 +544,8 @@ goalAccess cap p g
   | cap <= 0 = (0, Nothing)
   | otherwise = case search noFlow of
       Nothing -> (0, Nothing)
-      Just (Nothing, d) -> (1, Just d)
-      Just (Just fl, d) -> (augment 1 fl, Just d)
+      -- the flow of the last path counted is never traced (it is lazy)
+      Just (mfl, d) -> (if cap <= 1 then 1 else maybe 1 (augment 1) mfl, Just d)
   where
     t = pTables p
     cols = tCols t
@@ -560,8 +560,9 @@ goalAccess cap p g
       | k >= cap = k
       | otherwise = case search fl of
           Nothing -> k
-          Just (Nothing, _) -> k + 1
-          Just (Just fl', _) -> augment (k + 1) fl'
+          Just (mfl, _)
+            | k + 1 >= cap -> k + 1
+            | otherwise -> maybe (k + 1) (augment (k + 1)) mfl
     -- one augmenting-path search: breadth-first layers from the source over
     -- the residual arcs (an edge is usable unless it already carries flow
     -- in that direction), then the walk back from the goal. Gives the new

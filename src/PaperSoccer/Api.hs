@@ -333,10 +333,11 @@ applyMatchMove m0 mm = case mm of
             }
 
 -- | One complete move by the side to move (spec M2); @409 game-over@ when
--- the match is over, @500 bot-no-move@ when the bot plays no pass.
+-- the match is over, @500 bot-no-move@ when the bot plays no pass (or the
+-- live position cannot be replayed on the bitboard engine, R10).
 matchNextWith :: Thinker -> MatchRecord -> IO (Either ApiError MatchRecord)
 matchNextWith think m = case matchRequest m of
-  Nothing -> pure (Left (Rejected GameOver))
+  Nothing -> pure (Left (if matchOver m then Rejected GameOver else BotNoMove))
   Just (l, seed, bpos) -> applyMatchMove m <$> think l seed bpos
 
 -- JSON -------------------------------------------------------------------------
