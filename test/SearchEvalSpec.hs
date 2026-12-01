@@ -37,8 +37,11 @@ tests =
         fmap levelAlgorithm (parseLevel "search-phase:200000") @?= searchAt 200000 (PhaseEval defaultPhase)
         fmap levelAlgorithm (parseLevel "search-access:20000") @?= searchAt 20000 (AccessEval defaultAccess)
         fmap levelId (parseLevel "search-access:200000") @?= Just "search-access:200000"
-    , testCase "malformed budgets and the bare ids do not parse (negative)" $
-        mapM_ (\i -> fmap levelId (parseLevel i) @?= Nothing) ["search-access:x", "search-phase:", "search-access", "search-phase"]
+    , testCase "the bare search-access is the public level 5 (E26), search-access:200000 its count twin" $ do
+        fmap levelRank (parseLevel "search-access") @?= Just 5
+        fmap levelAlgorithm (parseLevel "search-access") @?= fmap levelAlgorithm (parseLevel "search-access:200000")
+    , testCase "malformed budgets and the bare search-phase do not parse (negative)" $
+        mapM_ (\i -> fmap levelId (parseLevel i) @?= Nothing) ["search-access:x", "search-phase:", "search-phase"]
     , testCase "the same position and budget give the same move, whatever the seed (determinism, pinned)" $
         mapM_
           ( \(k, ms) -> do

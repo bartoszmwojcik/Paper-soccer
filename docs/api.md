@@ -48,15 +48,17 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 
 - `sizes` lists exactly the sizes R05 allows.
 - `levels` are ordered weakest first (R11). `rank` starts at 1.
-- `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves), `"mcts"` (with `iterations`) or `"search"` (with `timeMs`, the most the bot thinks per move). `"search"` was added before the first release for the `strong` and `master` levels (spec `.ai/specs/2026-11-28-stronger-bot-level.md`); a client that does not know an `algorithm` value should still list the level by its rank.
+- `algorithm` is `"alpha-beta"` (with `depth`, counted in complete moves), `"mcts"` (with `iterations`) or `"search"` (with `timeMs`, the most the bot thinks per move). `"search"` was added before the first release for the `strong` and `master` levels (spec `.ai/specs/2026-11-28-stronger-bot-level.md`). Since E26 the public search levels are `strong` and `search-access`. A client that does not know an `algorithm` value should still list the level by its rank.
 
   ```json
   {"id": "ab-retreat4", "rank": 3, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"},
   {"id": "strong", "rank": 4, "algorithm": "search", "timeMs": 1000},
-  {"id": "master", "rank": 5, "algorithm": "search", "timeMs": 5000}
+  {"id": "search-access", "rank": 5, "algorithm": "search", "timeMs": 1000, "evaluation": "goal-access"}
   ```
 - An alpha-beta level may carry `evaluation`. Only `"retreat"` exists: the bot prefers moves that end near its own goal and never lets the opponent score at once when it can avoid it (`docs/engine.md`). Without the field the level uses the usual progress evaluation. `evaluation` and `ab-retreat4` were added before the first release (issue #60). Adding `ab-retreat4` at rank 4 moved `strong` to rank 5 and `master` to rank 6; their ids did not change.
-- Since E14 (before the first release) the public list has five levels: `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `master` (5). `mcts` left it; a new game with `"level": "mcts"` is rejected with `400` unless creator mode is on. The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did.
+- A search level may carry `evaluation` too (since E26, additive): `"goal-access"` on `search-access`, which searches with the goal-access evaluation (it keeps the way into its own goal closed, `docs/engine.md`). Without the field a search level uses the trap-aware evaluation, as `strong` does. In creator mode a catalogue search id may also carry `"phase"` (`search-phase:N`).
+- Since E26 (before the first release, spec `.ai/specs/2026-11-30-tournament-and-search-access.md`, D3) the public list is `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `search-access` (5). `master` left it: a new game with `"level": "master"` is rejected with `400` unless creator mode is on, where `master` stays a catalogue id. This changed rank 5 (pre-release, `BACKWARD_COMPATIBILITY.md`).
+- From E14 to E26 the public list had five levels: `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `master` (5). `mcts` left it; a new game with `"level": "mcts"` is rejected with `400` unless creator mode is on. The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did.
 - The client shows the levels by rank and must not hard-code their ids.
 - In [creator mode](#creator-mode) only, Config also has `catalogue`: every bot the creator may play, in order, the public levels first. Each entry is `{"id": "ab-trap:4", "group": "experiment", "description": "…"}`; `group` is `public`, `classic` or `experiment`, and `description` is one line in English, shown as it is. The field is additive: a client that does not know it ignores it. With creator mode off the field is absent.
 

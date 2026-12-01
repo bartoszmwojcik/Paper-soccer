@@ -3,11 +3,12 @@
 -- once), mined from the owner's trap game and from bot-vs-bot games
 -- (@bot-tune mine@). Every case re-verifies under the proof cap, and each
 -- level's pass rate is reported. The existing levels' rates are recorded,
--- not asserted; @strong@ must reach 90% and @master@ every case (R11c).
+-- not asserted; @strong@ and @search-access@ must reach 90% and @master@
+-- (catalogue) every case (R11c).
 module TacticsSpec (tests, loadSuite, suiteFile) where
 
 import Data.List (isPrefixOf)
-import PaperSoccer.Bot (Level (..), levels)
+import PaperSoccer.Bot (Level (..), levels, masterLevel)
 import PaperSoccer.Ladder
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -18,7 +19,9 @@ import Text.Printf (printf)
 required :: Level -> Maybe Int
 required l = case levelId l of
   "strong" -> Just 90
-  "master" -> Just 100
+  -- E25-S01, B3: search-access keeps strong's floor, 40 of the 44 cases;
+  -- the public level at its 200 000-node test budget is search-access:200000
+  "search-access" -> Just 90
   _ -> Nothing
 
 suiteFile :: FilePath
@@ -56,12 +59,11 @@ tests =
         hand <- rate "search-hand:200000"
         assertBool ("fitted " <> show fitted <> ", hand-picked " <> show hand) (fitted >= hand)
         pure ("fitted " <> show fitted <> ", hand-picked " <> show hand <> " of " <> show (length cs))
-    , testCaseInfo "search-access:200000 keeps strong's floor: at least 40 of the 44 cases (E25-S01, B3, R11c)" $ do
+    , testCaseInfo "master, in the catalogue since E26, plays the safe move in every case (R11c)" $ do
         cs <- loadSuite
-        let l = maybe (error "search-access:200000") id (parseLevel "search-access:200000")
-        k <- sum <$> parMapIO (\c -> fst (tacticalScore l [c])) cs
+        k <- sum <$> parMapIO (\c -> fst (tacticalScore masterLevel [c])) cs
         let summary = show k <> " of " <> show (length cs) <> " safe"
-        assertBool summary (k >= 40 && length cs >= 44)
+        assertBool summary (k == length cs)
         pure summary
     , testGroup
         "pass rate per level (recorded for ab2, ab4, mcts; asserted for the search levels, R11c)"

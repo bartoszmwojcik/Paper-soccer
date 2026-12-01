@@ -43,7 +43,7 @@ const CONFIG = {
     { id: "ab4", rank: 2, algorithm: "alpha-beta", depth: 4 },
     { id: "ab-retreat4", rank: 3, algorithm: "alpha-beta", depth: 4, evaluation: "retreat" },
     { id: "strong", rank: 4, algorithm: "search", timeMs: 1000 },
-    { id: "master", rank: 5, algorithm: "search", timeMs: 5000 }
+    { id: "search-access", rank: 5, algorithm: "search", timeMs: 1000, evaluation: "goal-access" }
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" }
 };

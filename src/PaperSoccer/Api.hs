@@ -51,6 +51,7 @@ module PaperSoccer.Api
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Maybe (isJust)
@@ -59,7 +60,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), catalogue, chooseMove, defaultLevel, groupName, levelById, levels)
+import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), SearchEval (..), catalogue, chooseMove, defaultLevel, groupName, levelById, levels)
 import PaperSoccer.Readable qualified as R
 
 -- | Who plays a seat in this app: the person or the bot.
@@ -357,7 +358,7 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
   where
     algo (AlphaBeta d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d]
     algo (Mcts n) = ["algorithm" .= ("mcts" :: Text), "iterations" .= n]
-    algo (Search c) = ["algorithm" .= ("search" :: Text), "timeMs" .= scTimeMs c]
+    algo (Search c) = ["algorithm" .= ("search" :: Text), "timeMs" .= scTimeMs c] <> searchEval (scEval c)
     -- the retreat evaluation (E10, E11): @ab-retreat4@ is on the wire since
     -- issue #60, with the extra field @evaluation@; @mcts-retreat@ stays
     -- offline only
@@ -369,6 +370,17 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
     algo (AlphaBetaAccess _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("access" :: Text)]
     algo (AlphaBetaPhase _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("phase" :: Text)]
     algo (AlphaBetaRetreatSafe _ d) = ["algorithm" .= ("alpha-beta" :: Text), "depth" .= d, "evaluation" .= ("retreat-safe" :: Text)]
+
+-- | The leaf evaluation of a search level on the wire (spec
+-- @.ai/specs/2026-11-30-tournament-and-search-access.md@, P2, Q3; additive):
+-- @goal-access@ for @search-access@, @phase@ for @search-phase:N@. The
+-- trap-aware and the old evaluation carry no field, so @strong@ is unchanged.
+searchEval :: SearchEval -> [Pair]
+searchEval e = case e of
+  AccessEval _ -> ["evaluation" .= ("goal-access" :: Text)]
+  PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
+  TrapAware _ -> []
+  OldEval -> []
 
 -- | The Config object with creator mode off.
 configJson :: Value

@@ -32,7 +32,7 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 
 - **Search engine.** The bot searches with the bitboard engine. The server's position is kept by the readable engine, and every bot pass is checked again by it.
 - **Depth (Q03).** Depth counts complete moves, not passes. A complete move is all the passes of one turn.
-- **Think time (Q03), answered for the new levels** (owner, 2026-11-28): `strong` up to 1 s per move, `master` up to 5 s, on the server's clock. The older levels keep their count bounds. The product brief should record this in a later docs change.
+- **Think time (Q03), answered for the new levels** (owner, 2026-11-28): `strong` up to 1 s per move, `master` up to 5 s (until E26; since then catalogue-only, playing by its counts in creator mode), on the server's clock; since E26 the public level 5, `search-access`, up to 1 s like `strong` (Q2). The older levels keep their count bounds. The product brief should record this in a later docs change.
 - **Public levels**, weakest first (five distinct steps since E14, owner's decision Q1 of 2026-11-29):
 
   | rank | id | algorithm | notes |
@@ -41,9 +41,11 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   | 2 | `ab4` | alpha-beta, depth 4 | |
   | 3 | `ab-retreat4` | alpha-beta, depth 4, the retreat evaluation and the guard | up to 2 s with a depth-2 fallback (issue #60) |
   | 4 | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
-  | 5 | `master` | the search with the endgame solver, up to 5 s per move | 1 000 000 nodes in tests (5× `strong`), plus the solver |
+  | 5 | `search-access` | the search (below), up to 1 s per move | the goal-access evaluation of `ab-access` at the leaves (E25); 200 000 nodes in tests |
 
   `mcts` (Monte Carlo tree search, 3000 iterations, UCT with heuristic playouts) was rank 3 until E14. It left the public list and stays in the bot catalogue (below). The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did (pre-release, `BACKWARD_COMPATIBILITY.md`).
+
+  `master` (the search with the endgame solver, up to 5 s per move, 1 000 000 nodes in tests) was rank 5 until E26 (spec `.ai/specs/2026-11-30-tournament-and-search-access.md`, D3). `search-access` took its place: the measured best bot of the tournament of 2026-11-30, thinking about as long as `strong`. `master` stays in the catalogue with its algorithm and its own tests (the solver, 5 s under the clock); in creator mode it now plays by its counts under the 60 s wall (pre-release, `BACKWARD_COMPATIBILITY.md`).
 
 - **Bounds.** `ab2`, `ab4` and `mcts` have no time limit; each is bounded by counts instead:
   - move generation expands at most 1500 intermediate positions per turn, after merging pass orders that reach the same position;
@@ -55,11 +57,11 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   - `mcts` beat `ab4` in 11 of 20 games. This margin is slim.
   - `strong` (200 000 nodes) beat `mcts` in 15 of 20 games in the gate, and in 33 of 40 with `cabal run bot-tune -- match strong mcts --seeds 40`.
   - The stronger level of each pair must win more than half its games, or the test fails. A search level must win at least 70%.
-  - Since E14 the gate's series cover the public list only: `ab2 < ab4`, `ab4 < ab-retreat4`, `ab-retreat4 < strong` (more than half, issue #60), `strong < master`. `ab4 < ab-retreat4` replaced the two pairs through `mcts`. Measured before: `ab-retreat:4` beat `ab4` 15 of 20, and 76 of 100 in the analysis of 2026-11-29.
+  - Since E14 the gate's series cover the public list only: `ab2 < ab4`, `ab4 < ab-retreat4`, `ab-retreat4 < strong` (more than half, issue #60), and since E26 `strong < search-access` (20 games, seeds 1–20, 70%: `search-access` won 15, 14 needed). It replaced the scaled `strong < master` pair. `ab4 < ab-retreat4` replaced the two pairs through `mcts`. Measured before: `ab-retreat:4` beat `ab4` 15 of 20, and 76 of 100 in the analysis of 2026-11-29.
 - **Tactical suite** (`test/fixtures/tactics.txt`, 44 cases): `ab2`, `ab4` and `mcts` play the safe move in 2 cases each; `strong` at 200 000 nodes plays it in 43 (R11c asks for 90%). At 60 000 nodes it managed 41.
 - **Time per move**, on the developer machine on 10×8: well under a second for every level. MCTS takes about 0.1–0.4 s per move, and a full MCTS-vs-`ab4` game takes 3–10 s. This answers A02 only roughly; time each level against the Q03 limit once it is set.
   - `strong` under the clock (`bot-tune match strong mcts --seeds 8 --timed`, four games at a time on a 4-core machine): 921 ms per move on average, 1142 ms at most, within 1 s plus 20% (A02, R11a). It won 7 of the 8 games against `mcts`. At its 200 000-node test budget it averages 0.86 s per move under the same load.
-  - The test gate now takes about 9 minutes on that machine, up from about one. The series dominate: `mcts` vs `strong`, the two 40-game evaluation series, and the scaled `strong` vs `master` series.
+  - The test gate now takes about 9 minutes on that machine, up from about one. The series dominate: `mcts` vs `strong`, the two 40-game evaluation series, and the scaled `strong` vs `master` series (until E26; since then the 20-game `strong` vs `search-access` series).
 
 ## The search (`strong`, E07)
 
@@ -104,7 +106,7 @@ The end points come from a flood fill over the points a chain can bounce on (`Bi
 > Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e07e09-the-search-the-trap-aware-evaluation-the-solver).
 
 - **Solver** (`Search.solve`): an exact proof attempt. It is the same search with every unresolved position scored 0 and no reductions, deepened one complete move at a time. It stops at the first depth that gives a win or a loss score, or when its node cap runs out. A win or loss score can only come from real endings and from the leaf threat check, and both are exact. So a proof is never wrong. Running out of nodes gives "unknown", and so does any move generation that hit the safety cap, since its move list may be incomplete. The first win found is the fastest; for a proven loss, the move kept is the one that holds out longest. Tests check every proof the solver gives on the suite's positions against the exhaustive proof in `Ladder`, and check that a tiny cap gives "unknown".
-- **When it runs.** `master` tries the solver first in a dense position: 40 or more drawn segments. The thresholds come from `bot-tune solve test/fixtures/tactics.txt 300000`. Over 317 positions along the suite's games, it proved 28. Proofs appeared from about 40 passes on, at any root move count, and cost from a few hundred to about 280 000 nodes. The solver gets a fifth of the budget: 200 000 nodes in tests, at most 1 s on the server. A proof is played at once; otherwise the normal search runs in what is left.
+- **When it runs.** `master` tries the solver first in a dense position: 40 or more drawn segments. The thresholds come from `bot-tune solve test/fixtures/tactics.txt 300000`. Over 317 positions along the suite's games, it proved 28. Proofs appeared from about 40 passes on, at any root move count, and cost from a few hundred to about 280 000 nodes. The solver gets a fifth of the budget: 200 000 nodes in tests, at most 1 s on the server (until E26; since then `master` is catalogue-only and plays by its counts in creator mode). A proof is played at once; otherwise the normal search runs in what is left.
 - **Measured** (10×8, 4-core machine):
   - the gate's scaled pair, which keeps the 5× ratio and the solver (`master:200000` vs `search:40000`, 40 games): 27 of 40 (25 of 40 before the solver was limited to positions with 40 or more drawn segments);
   - at equal budget the solver is neutral: `master:200000` vs `search:200000`, 10 of 20. `master`'s edge comes from its budget; the solver only shortcuts proved endings;
@@ -246,7 +248,8 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab4` | public | alpha-beta, depth 4 | progress | no | counts | |
 | `ab-retreat4` | public | alpha-beta, depth 4 | retreat | yes | 2 s, depth-2 fallback | wins by filling its own half early |
 | `strong` | public | the search | trap-aware (fitted) | root trap filter | 1 s | |
-| `master` | public | the search and the endgame solver | trap-aware (fitted) | root trap filter | 5 s | |
+| `search-access` | public | the search | goal access (sealed, bottleneck, two passes) | root trap filter | 1 s | the best bot of the tournament (E26) |
+| `master` | classic | the search and the endgame solver, 1 000 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | the former public level 5 (until E26) |
 | `mcts` | classic | MCTS, 3000 iterations | progress | no | counts, 60 s wall | the former public level 3 |
 | `ab:3` | classic | alpha-beta, depth 3 | progress | no | counts, 60 s wall | odd depth: the leaves score the opponent's start |
 | `ab:5` | classic | alpha-beta, depth 5 | progress | no | counts, 60 s wall | |
