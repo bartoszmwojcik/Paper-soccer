@@ -108,6 +108,31 @@
         <span class="tape tape-r" aria-hidden="true"></span>
         <svg id="board"></svg>
       </div>
+      <!-- Move replay (E28): only once a game or match is over. The board shows a prefix of its passes. -->
+      <div class="replay" id="replay" role="group" aria-labelledby="replay-h" hidden>
+        <span class="visually-hidden" id="replay-h" data-i18n="replayH">Powtórka</span>
+        <div class="replay-steps">
+          <button type="button" class="btn-doodle replay-btn" id="rp-first" data-rp="first">⏮</button>
+          <button type="button" class="btn-doodle replay-btn" id="rp-prev" data-rp="prev">◀</button>
+          <button type="button" class="btn-doodle replay-btn" id="rp-play" data-rp="play" aria-pressed="false">⏯</button>
+          <button type="button" class="btn-doodle replay-btn" id="rp-next" data-rp="next">▶</button>
+          <button type="button" class="btn-doodle replay-btn" id="rp-last" data-rp="last">⏭</button>
+          <output class="replay-pos" id="replay-pos" aria-live="polite"></output>
+        </div>
+        <div class="replay-opts">
+          <div class="row" role="group" aria-labelledby="lbl-unit">
+            <span class="lbl" id="lbl-unit" data-i18n="replayUnit">Krok o</span>
+            <button type="button" class="chip" data-unit="move" data-i18n="unitMove">ruch</button>
+            <button type="button" class="chip" data-unit="pass" data-i18n="unitPass">podanie</button>
+          </div>
+          <div class="row" role="group" aria-labelledby="lbl-rp-speed">
+            <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
+            <button type="button" class="chip" data-speed="slow" data-i18n="speedSlow">wolno</button>
+            <button type="button" class="chip" data-speed="normal" data-i18n="speedNormal">normalnie</button>
+            <button type="button" class="chip" data-speed="fast" data-i18n="speedFast">szybko</button>
+          </div>
+        </div>
+      </div>
     </main>
 
     <section class="side screen" id="game" data-screen="game" aria-live="polite" hidden>
@@ -131,6 +156,7 @@
         <h2 class="t-title" id="match-result-h"></h2>
         <p class="verdict" id="match-result-verdict"></p>
         <p id="match-result-why"></p>
+        <p class="replay-note" id="match-result-replay" hidden></p>
         <dl id="match-result-facts"></dl>
       </div>
       <div class="actions match-controls">
@@ -158,6 +184,7 @@
         <h2 class="t-title" id="result-h"></h2>
         <p class="verdict" id="result-verdict"></p>
         <p id="result-why"></p>
+        <p class="replay-note" id="result-replay" hidden></p>
         <dl id="result-facts"></dl>
       </div>
       <ul class="legend" id="legend-r"></ul>

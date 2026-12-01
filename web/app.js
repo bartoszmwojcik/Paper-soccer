@@ -8,12 +8,17 @@
  * start screen and the match screen, where two bots play each other one
  * `next` request at a time (step, or play/pause at a chosen speed).
  *
+ * Once a game or a match is over, the replay bar (E28) moves the board through
+ * it by whole moves or single passes: the board shows a prefix of `passes`,
+ * with no server request (replay.js).
+ *
  * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>.
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
  * Theme, language and the dots setting are remembered in localStorage.
  */
 import * as api from "./api.js";
 import * as Board from "./board.js";
+import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
@@ -48,6 +53,10 @@ let playing = false, thinking = false;
 /* The pause between moves while a match plays, by speed. */
 const SPEEDS = { slow: 1500, normal: 600, fast: 150 };
 let speed = "normal";
+/* Move replay (E28): null, or the cursor over a finished Game's or Match's passes. */
+let rp = null;
+let replayUnit = stored("replay-unit") === "pass" ? "pass" : "move";
+let rpScroll = false;              // scroll the current move-list entry into view on the next render
 
 const t = () => STR[ui.lang];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
@@ -75,7 +84,16 @@ function dir(flip, from, to) {
 function viewPasses(g, passes) {
   return passes.map((p) => ({ from: p.from, to: p.to, seat: seatOf(g, p.by), move: p.move, bounce: p.bounce }));
 }
-const shownBall = () => (shown.passes.length ? shown.passes[shown.passes.length - 1].to : screen === "match" ? match.ball : game.ball);
+/* The ball of the shown position; before any pass it is where the first pass
+ * started (the centre, R01), not where the game ended. */
+function shownBall() {
+  if (shown.passes.length) return shown.passes[shown.passes.length - 1].to;
+  const src = screen === "match" ? match : game;
+  return src.passes.length ? src.passes[0].from : src.ball;
+}
+/* The final position shows (no replay, or replay at its end): only then the goal
+ * or stuck mark and the result card (D16). */
+const atFinal = () => !rp || Replay.atEnd(rp);
 const matchSeat = (by) => (by === "first" ? 0 : 1);
 const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce }));
 const matchIdOf = (m, seat) => (seat === 0 ? m.first : m.second);
@@ -155,17 +173,29 @@ function legendHtml(g) {
 }
 function drawSamples(root) { root.querySelectorAll("svg[data-pen]").forEach((svg) => Board.penSample(svg, Number(svg.dataset.pen))); }
 
+/* The move list. In replay every entry is a button that jumps to the position
+ * after that move; the current entry is marked and later ones are faded (D16). */
 function renderMoves() {
-  const ol = $("moves"), s = t(), passes = shown.passes;
+  const ol = $("moves"), s = t(), passes = rp ? rp.all : shown.passes;
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
-  const moves = movesOf(passes), last = passes[passes.length - 1].move;
+  const moves = movesOf(passes);
+  const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
   const flip = screen !== "match" && game.human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
-    const ds = ps.map((p) => dir(flip, p.from, p.to));
-    return "<li class=\"p" + ps[0].seat + (m === last ? " mark-last" : "") + "\"><span class=\"n\">" + (m + 1) + ".</span>" +
-      "<span class=\"arrows\" aria-label=\"" + esc(ds.map((d) => s.dirs[d]).join(", ")) + "\">" + ds.map((d) => ARROWS[d]).join("") + "</span></li>";
+    const ds = ps.map((p) => dir(flip, p.from, p.to)), said = ds.map((d) => s.dirs[d]).join(", ");
+    const cls = "p" + ps[0].seat + (m === cur ? " mark-last" : "") + (rp && m > cur ? " is-later" : "");
+    const n = "<span class=\"n\">" + (m + 1) + ".</span>", arrows = ds.map((d) => ARROWS[d]).join("");
+    if (!rp) return "<li class=\"" + cls + "\">" + n + "<span class=\"arrows\" aria-label=\"" + esc(said) + "\">" + arrows + "</span></li>";
+    return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
+      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span></button></li>";
   }).join("");
+  if (rp && rpScroll) {
+    rpScroll = false;
+    const c = ol.querySelector("[aria-current]");
+    // On a phone the list is under the board: scrolling to it would hide the board.
+    if (c && !matchMedia("(max-width: 720px)").matches) c.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human"; }
@@ -174,7 +204,7 @@ function renderBoard() {
   const s = t(), g = game, L = g.size.length, flip = g.human !== "first";
   const ball = shownBall(), passes = shown.passes;
   let goalMark = null;
-  if (screen === "result" && g.result && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
+  if (screen === "result" && g.result && atFinal() && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
     const top = g.ball.y < 0;
     goalMark = (top !== flip) ? "top" : "bottom";
   }
@@ -189,7 +219,7 @@ function renderBoard() {
     labels: { top: s.goalTopYou, bottom: s.goalTopBot },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(g.size), passes.length, bv.x, bv.y),
-    goalMark, stuck: screen === "result" && !!g.result && g.result.kind === "stuck"
+    goalMark, stuck: screen === "result" && !!g.result && atFinal() && g.result.kind === "stuck"
   });
   animateFrom = -1;
 }
@@ -238,6 +268,7 @@ function resultKind(r) {
 function renderResult() {
   const s = t(), g = game, r = g.result, k = resultKind(r), txt = s.result[k];
   $("result-card").dataset.kind = k;
+  replayNote("result");
   $("result-h").textContent = txt[0];
   $("result-verdict").textContent = txt[1];
   $("result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind === "goal" || r.kind === "own-goal" ? badge("R06") : "");
@@ -267,6 +298,8 @@ function show(name) {
 
 function renderAll() {
   renderTexts();
+  syncReplay();
+  renderReplay();
   if (screen === "start") return renderStart();
   renderMoves();
   if (screen === "match") { renderMatchBoard(); renderMatch(); }
@@ -283,7 +316,7 @@ const matchDrawn = () => !!match && shown.passes.length === match.passes.length;
 
 function renderMatchBoard() {
   const s = t(), m = match, passes = shown.passes, ball = shownBall();
-  const over = !!m.result && matchDrawn();
+  const over = !!m.result && (rp ? atFinal() : matchDrawn());
   let goalMark = null;
   if (over && (m.result.kind === "goal" || m.result.kind === "own-goal")) goalMark = m.ball.y < 0 ? "top" : "bottom";
   Board.draw($("board"), {
@@ -302,7 +335,7 @@ function renderMatchBoard() {
 
 function renderMatch() {
   const s = t(), m = match, passes = shown.passes, last = passes.length ? passes[passes.length - 1] : null;
-  const over = !!m.result && matchDrawn();
+  const over = !!m.result && (!!rp || matchDrawn());
   $("match-legend").innerHTML = [0, 1].map((seat) =>
     "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span><strong class=\"bot-id\">" + esc(matchIdOf(m, seat)) + "</strong> — " +
     esc(s.seatName[seat]) + ", " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>").join("");
@@ -335,7 +368,11 @@ function renderMatch() {
     const moves = m.passes.length ? m.passes[m.passes.length - 1].move + 1 : 0;
     const facts = [[s.facts.first, m.first], [s.facts.second, m.second], [s.facts.board, sizeLabel(m.size)], [s.facts.moves, moves], [s.facts.passes, m.passes.length], [s.facts.seed, m.seed]];
     $("match-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
+    replayNote("match-result");
   }
+  // In replay the live controls (step, play/pause, speed) give way to the replay bar.
+  $("match").querySelector(".match-controls").hidden = !!rp;
+  $("match").querySelector(".speeds").hidden = !!rp;
   $("btn-step").disabled = busy || playing || !!m.result;
   $("btn-play").disabled = !!m.result;
   $("btn-play").textContent = playing ? s.pause : s.play;
@@ -395,6 +432,7 @@ async function togglePlay() {
 
 function enterMatch(m) {
   match = m; matchWarn = null; playing = false; thinking = false; busy = false;
+  stopReplay(); rp = null;
   shown = { passes: matchView(m), turn: m.turn };
   show("match");
 }
@@ -402,6 +440,7 @@ function enterMatch(m) {
 /* A new match. From the match screen: the same bots and pitch, another seed. */
 async function startMatch(first, second, size) {
   if (!config || busy) return;
+  closeReplay();
   busy = true; startWarn = null; matchWarn = null; playing = false; renderAll();
   try {
     const m = await api.newMatch({ first, second, size });
@@ -417,6 +456,110 @@ async function startMatch(first, second, size) {
 async function reloadMatch() {
   if (!match) return;
   try { const m = await api.getMatch(match.id); match = m; shown = { passes: matchView(m), turn: m.turn }; renderAll(); } catch { /* keep the warning */ }
+}
+
+/* ---------- Move replay (E28, D14–D16) ---------- */
+/* What replay can open on, or null: the result screen of a game with a result
+ * (a resigned one included), and in creator mode a match with a result whose
+ * last pass is drawn (no request out). Never during an unfinished game (N04). */
+function replaySource() {
+  if (screen === "result" && game && game.result) return { key: "g" + game.id + ":" + game.passes.length, all: () => viewPasses(game, game.passes) };
+  if (screen === "match" && match && match.result && !busy) return { key: "m" + match.id + ":" + match.passes.length, all: () => matchView(match) };
+  return null;
+}
+
+/* Opens replay at the final position when its source appears, closes it when
+ * it goes, and points `shown` at the replayed prefix. */
+function syncReplay() {
+  const src = replaySource();
+  if (!src) { if (rp) closeReplay(); return; }
+  if (!rp || rp.key !== src.key) rp = Replay.create(src.key, src.all(), replayUnit);
+  shown = { passes: Replay.shownPasses(rp), turn: shown ? shown.turn : null };
+}
+
+/* Leaves replay ("new game", "new match", another route): the board shows every pass again. */
+function closeReplay() {
+  if (!rp) return;
+  stopReplay();
+  if (shown) shown = { passes: rp.all, turn: shown.turn };
+  rp = null;
+}
+
+function stopReplay() { if (rp && rp.playing) { rp.playing = false; rp.gen++; } }
+
+function renderReplay() {
+  const bar = $("replay");
+  bar.hidden = !rp;
+  if (!rp) return;
+  const s = t(), pos = Replay.position(rp), n = rp.all.length;
+  $("replay-pos").textContent = s.replayPos(pos.move, pos.moves, pos.pass, pos.passes);
+  const set = (id, off, label) => { const b = $(id); b.disabled = off; b.setAttribute("aria-label", label); b.title = label; };
+  set("rp-first", rp.cursor === 0, s.replayBtn.first);
+  set("rp-prev", rp.cursor === 0, s.replayBtn.prev);
+  set("rp-play", n === 0, rp.playing ? s.replayBtn.pause : s.replayBtn.play);
+  $("rp-play").setAttribute("aria-pressed", String(rp.playing));
+  set("rp-next", rp.cursor === n, s.replayBtn.next);
+  set("rp-last", rp.cursor === n, s.replayBtn.last);
+  document.querySelectorAll("[data-unit]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === rp.unit)));
+}
+
+/* The result card away from the final position: the outcome hides and the card
+ * says which position is shown (D16). `id` is the card's id prefix. */
+function replayNote(id) {
+  const fin = atFinal(), note = $(id + "-replay");
+  ["-h", "-verdict", "-why"].forEach((x) => { $(id + x).hidden = !fin; });
+  note.hidden = fin;
+  if (!fin) {
+    const s = t(), p = Replay.position(rp);
+    note.innerHTML = "<strong>" + esc(s.replayAt(p.move, p.pass, p.passes)) + "</strong> " + esc(s.replayHint);
+  }
+}
+
+/* Shows the position at `cursor`. A single forward step draws with the pen
+ * animation; a jump (or a step back) redraws at once. */
+function replayGo(cursor, animate) {
+  if (!rp) return;
+  cursor = Math.max(0, Math.min(rp.all.length, cursor));
+  if (cursor !== rp.cursor) {
+    animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
+    rp.cursor = cursor;
+    rpScroll = true;
+  }
+  renderAll();
+}
+
+/* A replay control: first, prev, next, last or play. `other` steps by the
+ * other unit (Shift with ← →, D16). Any control stops auto-play first. */
+function replayAction(what, other) {
+  if (!rp) return;
+  if (what === "play") return replayToggle();
+  stopReplay();
+  const unit = other ? (rp.unit === "move" ? "pass" : "move") : rp.unit;
+  if (what === "first") replayGo(0, false);
+  else if (what === "last") replayGo(rp.all.length, false);
+  else if (what === "prev") replayGo(Replay.step(rp, -1, unit), false);
+  else if (what === "next") replayGo(Replay.step(rp, 1, unit), true);
+}
+
+/* ⏯: plays forward by the chosen unit at the chosen speed (SPEEDS, the match
+ * screen's choice) and stops at the end. At the final position it starts from
+ * the empty board. Pressing it again stops. */
+async function replayToggle() {
+  if (!rp || !rp.all.length) return;
+  if (rp.playing) { stopReplay(); renderAll(); return; }
+  const me = rp, my = ++me.gen;
+  if (Replay.atEnd(me)) { me.cursor = 0; rpScroll = true; }
+  me.playing = true;
+  renderAll();
+  const live = () => rp === me && me.playing && me.gen === my;
+  while (live() && !Replay.atEnd(me)) {
+    await sleep(SPEEDS[speed]);
+    if (!live()) return;
+    const from = me.cursor;
+    replayGo(Replay.step(me, 1, me.unit), true);
+    await sleep(Math.max(0, me.cursor - from - 1) * motion("motion-pen-stagger") + motion("motion-pen"));
+  }
+  if (rp === me && me.gen === my) { me.playing = false; renderAll(); }
 }
 
 /* ---------- Play ---------- */
@@ -467,6 +610,7 @@ async function present(g, from, drawn, started) {
 
 async function startGame() {
   if (!config || busy) return;
+  closeReplay();
   busy = true; startWarn = null; renderAll();
   const started = performance.now();
   try {
@@ -575,6 +719,7 @@ async function route() {
   const m = /^(game|result|match)\/([A-Za-z0-9_-]+)$/.exec(h);
   ++epoch;
   playing = false; thinking = false;
+  stopReplay(); rp = null;
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
   if (want === "match") {
@@ -649,10 +794,21 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-new-match" && match) startMatch(match.first, match.second, match.size.id);
   else if (b.id === "btn-step") matchStep();
   else if (b.id === "btn-play") togglePlay();
+  else if (b.dataset.rp) replayAction(b.dataset.rp, e.shiftKey);
+  else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
+  else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
 });
+/* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and
+ * End. Only while replay is open, and never while typing in a form control. */
+const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); }
+  if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); return; }
+  const act = REPLAY_KEYS[e.key];
+  if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;
+  e.preventDefault();
+  replayAction(act, e.shiftKey);
 });
 let resizeTimer = null;
 window.addEventListener("resize", () => {

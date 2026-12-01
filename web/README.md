@@ -8,6 +8,7 @@ Plain JavaScript ES modules, an SVG board and CSS. There is no framework, no bui
 |---|---|
 | `index.html` | Entry, served at `/`. It has four screens: start, game, result and (creator mode) match. |
 | `app.js` | Screens, routing (`#start`, `#game/<id>`, `#result/<id>`, `#match/<id>`), the play loop, the match player and settings. |
+| `replay.js` | Move replay after the end (E28): a cursor over a finished Game's or Match's `passes`, stepped by a whole move or a single pass. Pure; no rule and no request. |
 | `api.js` | The client of `/api/v1` (config, games, passes, resign, matches) with typed errors. |
 | `board.js` | The Board component: pitch, pens, highlighter, ball, targets, dots and the goal circle. It only draws. |
 | `wobble.js` | Our own seeded hand-drawn line wobble (it replaces Rough.js). |
@@ -24,6 +25,7 @@ Port notes, compared with the design-system prototype:
 - When the human plays second, the board is turned half a circle, so the goal the human attacks is always at the top of the screen.
 - Each legal point's tap area is a square one board square wide (`target-hit-radius` = half of `board-unit`), so neighbouring targets tile without gaps. On a 360 px phone the sheet runs to the screen edges and a square is about 39 px.
 - Creator mode (the server's `--creator`, `docs/api.md`): when the config has `catalogue`, the start screen shows "Gra z botem twórcy" (every catalogue id, grouped, picked like a level) and "Bot kontra bot" (two ids and a size). A game against a non-public id names the bot by its id instead of "Poziom N". The match screen draws the board unturned (the first seat attacks the top goal) and plays with **step** (one `next`), **play/pause** (`next` after `next`, with a slow, normal or fast pause) and **new match** (same bots and size, another seed). The thinking dots show while a `next` is out longer than 350 ms.
+- Move replay (E28, brief › Key flows › Move replay, D14–D16): once a game has a result (the result screen, a resigned game included) or, in creator mode, a match has a result and its last pass is drawn, a replay bar under the board shows ⏮ ◀ ⏯ ▶ ⏭, a "ruch | podanie" step switch, a position indicator ("ruch 12 / 31 · podanie 2 / 3") and the slow/normal/fast speed. The board shows a prefix of `passes` with no server request. Move-list entries become buttons that jump to the position after that move (later entries fade). The keys are ← → by the chosen unit, Shift+← → by the other unit, and Home/End; they are ignored in form controls. The goal or stuck mark and the outcome on the result card show only at the final position; elsewhere the card says which position shows. ⏯ at the final position starts from the empty board. While a match replays, the live Krok / Odtwarzaj / Tempo controls are hidden. The step unit is kept in `localStorage`.
 - Query parameters: `lang=pl|en`, `theme=light|dark`, `dots=1`, and `still=1` (no pen animation and no pauses, for tests). Theme, language and dots are kept in `localStorage`.
 
 ## Run
@@ -52,6 +54,7 @@ node web/build-tokens.mjs     # after editing tokens.json
 - PL and EN strings have the same keys, and the same function arity;
 - `tokens.css` matches `tokens.json`, and every token in use is defined;
 - the browser code has no rule logic (no `rules.js`, no `legalPass` and the like);
+- **replay**: `test/web/replay.test.mjs`, the cursor arithmetic of `replay.js` (no browser);
 - **ui**: the browser test below passes (`node web/check.mjs --no-ui` leaves it out).
 
 ## Browser test
@@ -68,5 +71,6 @@ It needs Node 18 or later and a Chrome or Chromium binary, and no npm package: i
 - default mode: exactly the five level radios, and no "Gra z botem twórcy" or "Bot kontra bot" region;
 - creator mode: picking the catalogue id `ab-trap:4` starts a game whose header and legend name it;
 - the match screen: one Krok adds one move; right after Odtwarzaj, Krok and Nowy mecz are disabled, and after Pauza (once the move in progress is drawn) they are enabled again; in the pauses between moves while playing (at "wolno", without `still=1`) Krok stays disabled; at the end Krok and Odtwarzaj are disabled and the result card shows Ziarno as a non-negative integer; Nowy mecz clears the move list.
+- move replay (E28): during a game there is no replay bar, the move list cannot be clicked and the replay keys do nothing. On the result screen of a scenario game: it opens at the final position with the goal mark; by pass, ◀ takes off exactly one pass, hides the mark and the card says which position shows, and ▶ puts the pass back; by move, ◀ goes to the end of the previous move; ⏮ / ⏭ show the empty board (ball at the centre) / the final position; a move-list click jumps and fades the later entries; Home, →, Shift+→, Shift+← and End; ⏯ plays to the end; replay makes no API request (`/__mock/log`); a new game has no replay bar. A game resigned before any pass reads "ruch 0 / 0" with the step buttons disabled. A finished match replays on the match screen with the live controls hidden, and Nowy mecz leaves replay.
 
 The page runs with `still=1`, so nothing waits for animations, except the one check of the pauses between moves.
