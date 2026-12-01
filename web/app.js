@@ -177,6 +177,8 @@ function drawSamples(root) { root.querySelectorAll("svg[data-pen]").forEach((svg
  * after that move; the current entry is marked and later ones are faded (D16). */
 function renderMoves() {
   const ol = $("moves"), s = t(), passes = rp ? rp.all : shown.passes;
+  // Keep keyboard focus on a move-list button across the redraw.
+  const a = document.activeElement, refocus = a && a.classList && a.classList.contains("move-jump") && ol.contains(a) ? a.dataset.move : null;
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(passes);
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
@@ -190,6 +192,7 @@ function renderMoves() {
     return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
       "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span></button></li>";
   }).join("");
+  if (rp && refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus(); }
   if (rp && rpScroll) {
     rpScroll = false;
     const c = ol.querySelector("[aria-current]");
@@ -463,7 +466,7 @@ async function reloadMatch() {
  * (a resigned one included), and in creator mode a match with a result whose
  * last pass is drawn (no request out). Never during an unfinished game (N04). */
 function replaySource() {
-  if (screen === "result" && game && game.result) return { key: "g" + game.id + ":" + game.passes.length, all: () => viewPasses(game, game.passes) };
+  if (screen === "result" && game && game.result && !busy) return { key: "g" + game.id + ":" + game.passes.length, all: () => viewPasses(game, game.passes) };
   if (screen === "match" && match && match.result && !busy) return { key: "m" + match.id + ":" + match.passes.length, all: () => matchView(match) };
   return null;
 }
@@ -472,12 +475,14 @@ function replaySource() {
  * it goes, and points `shown` at the replayed prefix. */
 function syncReplay() {
   const src = replaySource();
-  if (!src) { if (rp) closeReplay(); return; }
+  // Gone: whoever left replay has already set `shown` (a new game, a route).
+  if (!src) { stopReplay(); rp = null; return; }
   if (!rp || rp.key !== src.key) rp = Replay.create(src.key, src.all(), replayUnit);
   shown = { passes: Replay.shownPasses(rp), turn: shown ? shown.turn : null };
 }
 
-/* Leaves replay ("new game", "new match", another route): the board shows every pass again. */
+/* Leaves replay before "new game" or "new match": the board shows every pass
+ * again while the request is out. */
 function closeReplay() {
   if (!rp) return;
   stopReplay();

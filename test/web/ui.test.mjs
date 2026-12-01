@@ -452,8 +452,20 @@ async function resultReplay(page, url) {
 
   // "Zagraj jeszcze raz" leaves replay.
   await page.click("#btn-again");
-  r = await page.waitFor("a new game", () => !document.getElementById("game").hidden).then(() => page.evaluate(replayState));
+  r = await page.waitFor("a new game", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(replayState));
   expect(!r.bar && r.jumps === 0, "a new game has no replay bar", r);
+  expect(r.pens === 0 && r.entries === 0, "the new game's board and move list are empty (human first), not the old game's", r);
+
+  // Focus stays on a move-list button after it is activated with the keyboard.
+  await page.goto(url + "?lang=pl&still=1#result/" + sc.id);
+  await page.waitFor("the replay bar", () => !document.getElementById("replay").hidden);
+  const kept = await page.evaluate(() => {
+    const b = document.querySelector("#moves li:nth-child(2) .move-jump");
+    b.focus(); b.click();
+    const f = document.activeElement;
+    return !!f && f.classList.contains("move-jump") && f.dataset.move === "1";
+  });
+  expect(kept, "a move-list button keeps focus after it is activated");
 }
 
 /* E28-S01: a game resigned before any pass. */
