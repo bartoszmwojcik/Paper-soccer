@@ -79,6 +79,14 @@ export const STR = {
     matchFirst: "Pierwszy — niebieski długopis", matchSecond: "Drugi — czerwony długopis",
     startMatch: "Zacznij mecz", newMatch: "Nowy mecz",
     step: "Krok", play: "Odtwarzaj", pause: "Pauza", speed: "Tempo", speedSlow: "wolno", speedNormal: "normalnie", speedFast: "szybko",
+    replayH: "Powtórka", replayUnit: "Krok o", unitMove: "ruch", unitPass: "podanie",
+    replayBtn: { first: "Na początek: pusta plansza", prev: "Krok wstecz", play: "Odtwarzaj powtórkę", pause: "Zatrzymaj powtórkę", next: "Krok dalej", last: "Na koniec: pozycja końcowa" },
+    replayPos: (m, ms, p, ps) => "ruch " + m + " / " + ms + (ps ? " · podanie " + p + " / " + ps : ""),
+    replayAt: (m, p, ps) => m === 0 ? "Przeglądasz pustą planszę, przed pierwszym ruchem."
+      : p < ps ? "Przeglądasz pozycję w trakcie ruchu " + m + " (podanie " + p + " / " + ps + ")."
+        : "Przeglądasz pozycję po ruchu " + m + ".",
+    replayHint: "Wynik pokaże się na końcu powtórki (⏭ lub End).",
+    jumpTo: (m) => "Pokaż pozycję po ruchu " + m,
     seatName: ["pierwszy", "drugi"],
     matchTurn: "Ruch: ",
     matchStart: "Mecz gotowy. „Krok” gra jeden ruch, „Odtwarzaj” gra ruch za ruchem.",
@@ -160,6 +168,14 @@ export const STR = {
     matchFirst: "First — blue pen", matchSecond: "Second — red pen",
     startMatch: "Start the match", newMatch: "New match",
     step: "Step", play: "Play", pause: "Pause", speed: "Speed", speedSlow: "slow", speedNormal: "normal", speedFast: "fast",
+    replayH: "Replay", replayUnit: "Step by", unitMove: "move", unitPass: "pass",
+    replayBtn: { first: "To the start: the empty board", prev: "Step back", play: "Play the replay", pause: "Stop the replay", next: "Step forward", last: "To the end: the final position" },
+    replayPos: (m, ms, p, ps) => "move " + m + " / " + ms + (ps ? " · pass " + p + " / " + ps : ""),
+    replayAt: (m, p, ps) => m === 0 ? "You are looking at the empty board, before the first move."
+      : p < ps ? "You are looking at the position during move " + m + " (pass " + p + " / " + ps + ")."
+        : "You are looking at the position after move " + m + ".",
+    replayHint: "The result shows at the end of the replay (⏭ or End).",
+    jumpTo: (m) => "Show the position after move " + m,
     seatName: ["first", "second"],
     matchTurn: "To move: ",
     matchStart: "The match is ready. “Step” plays one move, “Play” plays move after move.",

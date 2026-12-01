@@ -9,6 +9,7 @@
 //   strings      PL and EN strings have the same keys (and functions the same arity)
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
+//   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
 //   ui           test/web/ui.test.mjs in headless Chrome (skips without Chrome; --no-ui skips it)
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, extname, sep } from "node:path";
@@ -174,6 +175,13 @@ async function asyncChecks() {
 }
 
 await asyncChecks();
+
+/* The replay unit test (no browser). */
+const REPLAY_TEST = join(WEB, "..", "test", "web", "replay.test.mjs");
+if (existsSync(REPLAY_TEST)) check("replay", (bad) => {
+  const r = spawnSync(process.execPath, [REPLAY_TEST], { encoding: "utf8", timeout: 60000 });
+  if (r.status !== 0) bad.push(rel(REPLAY_TEST) + " failed:\n" + ((r.stdout || "") + (r.stderr || "")).trim().split("\n").map((l) => "       " + l).join("\n"));
+});
 
 /* The browser test (test/web/ui.test.mjs): the start screen, creator mode and the
  * match screen in headless Chrome against test/web/mock-server.mjs. It skips

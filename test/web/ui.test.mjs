@@ -188,7 +188,14 @@ async function openPage(chrome) {
     const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     writeFileSync(join(SHOTS, name + ".png"), Buffer.from(data, "base64"));
   }
-  return { evaluate, waitFor, goto, click, shot, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
+  /* A real key press (Input.dispatchKeyEvent), optionally with Shift. */
+  const KEYS = { ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35 };
+  async function key(name, shift) {
+    const k = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], nativeVirtualKeyCode: KEYS[name], modifiers: shift ? 8 : 0 };
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+  }
+  return { evaluate, waitFor, goto, click, key, shot, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
 }
 
 /* ---------- Assertions ---------- */
@@ -220,6 +227,25 @@ const matchState = () => {
     over: !b("match-result").hidden, subtitle: b("subtitle").textContent
   };
 };
+
+/* The replay bar and the board as shown (E28). */
+const replayState = () => {
+  const b = (id) => document.getElementById(id), bar = b("replay");
+  const cur = document.querySelector("#moves li[aria-current]");
+  const all = [...document.querySelectorAll("#moves li:not(.empty)")];
+  return {
+    bar: !!bar && !bar.hidden && !!bar.offsetParent,
+    pos: b("replay-pos").textContent,
+    pens: document.querySelectorAll("#board .pens path").length,
+    goalMark: !!document.querySelector("#board .goal-mark"),
+    first: b("rp-first").disabled, prev: b("rp-prev").disabled, play: b("rp-play").disabled,
+    next: b("rp-next").disabled, last: b("rp-last").disabled, playing: b("rp-play").getAttribute("aria-pressed"),
+    unit: document.querySelector("#replay [data-unit][aria-pressed=true]")?.dataset.unit,
+    jumps: document.querySelectorAll("#moves .move-jump").length,
+    current: cur ? all.indexOf(cur) : -1, later: document.querySelectorAll("#moves li.is-later").length, entries: all.length
+  };
+};
+const apiCount = (url) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.length);
 
 /* ---------- Scenarios ---------- */
 async function defaultMode(page, url) {
@@ -304,7 +330,7 @@ async function creatorMatch(page, url, first, second) {
   const id = await page.evaluate(() => location.hash.replace(/^#match\//, ""));
   await page.goto(url + "?lang=pl#match/" + id);
   await page.waitFor("the reopened match", () => !document.getElementById("match").hidden && document.querySelectorAll("#moves li:not(.empty)").length === 2);
-  await page.click("[data-speed=slow]");
+  await page.click("#match [data-speed=slow]");
   await page.click("#btn-play");
   m = await page.waitFor("a pause between moves while playing", () => {
     const b = document.getElementById("btn-play");
@@ -328,10 +354,153 @@ async function creatorMatch(page, url, first, second) {
   });
   expect(/^\d+$/.test(seed || "") && Number.isSafeInteger(Number(seed)), "the result card shows Ziarno as a non-negative integer", seed);
   await page.shot("05-match-finished");
+  await matchReplay(page);
 
   await page.click("#btn-new-match");
   m = await page.waitFor("a fresh match", () => document.body.dataset.busy === "false" && document.getElementById("match-result").hidden).then(() => page.evaluate(matchState));
   expect(m.moves === 0 && !m.step && !m.play, "Nowy mecz clears the move list and enables Krok and Odtwarzaj", m);
+  const fresh = await page.evaluate(replayState);
+  expect(!fresh.bar && fresh.jumps === 0, "a new match has no replay bar", fresh);
+}
+
+/* E28: replay on the result screen of a finished game (default mode). */
+async function resultReplay(page, url) {
+  console.log("move replay on the result screen (E28-S01…S04)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  const sc = await page.evaluate((u) => fetch(u + "__mock/scenario", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ size: "8x8", first: "human", outcome: "goal" }) }).then((r) => r.json()), url);
+  await page.goto(url + "?lang=pl&still=1#game/" + sc.id);
+  let r = await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(replayState));
+  expect(!r.bar && r.jumps === 0 && r.later === 0, "during a game there is no replay bar and the move list cannot be clicked (N04)", r);
+  await page.key("ArrowLeft"); await page.key("Home");
+  const midGame = await page.evaluate(() => ({ pens: document.querySelectorAll("#board .pens path").length, game: !document.getElementById("game").hidden }));
+  expect(midGame.game && midGame.pens === r.pens, "replay keys do nothing during a game", midGame);
+  for (const p of sc.hint) await page.click("#board .target[data-x=\"" + p.x + "\"][data-y=\"" + p.y + "\"]");
+  r = await page.waitFor("the result screen with the replay bar", () => !document.getElementById("result").hidden && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
+  const total = r.pens, moves = r.entries;
+  const m = /^ruch (\d+) \/ (\d+) · podanie (\d+) \/ (\d+)$/.exec(r.pos);
+  expect(r.bar && m && m[1] === m[2] && Number(m[2]) === moves && m[3] === m[4], "the result screen opens at the final position: ruch M / M · podanie k / k", r.pos);
+  expect(r.goalMark && r.next && r.last && !r.prev && !r.first, "at the final position the goal mark shows and ▶ ⏭ are disabled", r);
+  expect(r.jumps === moves && r.current === moves - 1 && r.later === 0, "every move-list entry is a button and the last one is current", r);
+  await page.shot("06-replay-final");
+  const before = await page.evaluate(apiCount, url);
+
+  // By pass: ◀ removes exactly one pass, ▶ brings it back.
+  await page.click("#replay [data-unit=pass]");
+  await page.click("#rp-prev");
+  r = await page.evaluate(replayState);
+  expect(r.unit === "pass" && r.pens === total - 1 && !r.goalMark, "by pass, ◀ takes exactly one pass off and hides the goal mark", r);
+  const note = await page.evaluate(() => ({ note: document.getElementById("result-replay").textContent, h: document.getElementById("result-h").hidden }));
+  expect(note.h && /Przeglądasz pozycję/.test(note.note), "away from the end the result card says which position shows", note);
+  await page.click("#rp-next");
+  r = await page.evaluate(replayState);
+  expect(r.pens === total && r.goalMark, "▶ draws the pass again and the mark returns", r);
+
+  // By move: ◀ goes to the end of the previous move.
+  await page.click("#replay [data-unit=move]");
+  await page.click("#rp-prev");
+  r = await page.evaluate(replayState);
+  expect(r.current === moves - 2 && new RegExp("^ruch " + (moves - 1) + " / " + moves).test(r.pos) && r.later === 1, "by move, ◀ shows the end of the previous move", r);
+  const afterPrev = await page.evaluate(() => /po ruchu (\d+)/.exec(document.getElementById("result-replay").textContent)?.[1]);
+  expect(Number(afterPrev) === moves - 1, "the card reads \"przeglądasz pozycję po ruchu N\"", afterPrev);
+
+  // ⏮ and ⏭.
+  await page.click("#rp-first");
+  r = await page.evaluate(replayState);
+  const ball = await page.evaluate(() => document.getElementById("board").getAttribute("aria-label"));
+  expect(r.pens === 0 && r.pos === "ruch 0 / " + moves && r.first && r.prev && r.later === moves, "⏮ shows the empty board, ruch 0 / M, every entry faded", r);
+  expect(/kolumnie 5, rzędzie 5/.test(ball), "the empty board has the ball at the centre (R01)", ball);
+  await page.shot("07-replay-start");
+  await page.click("#rp-last");
+  r = await page.evaluate(replayState);
+  expect(r.pens === total && r.goalMark, "⏭ shows the final position", r);
+
+  // The move list: jump to move 2.
+  await page.click("#moves li:nth-child(2) .move-jump");
+  r = await page.evaluate(replayState);
+  expect(r.current === 1 && r.later === moves - 2 && r.pos.startsWith("ruch 2 / " + moves), "clicking move 2 shows the position after it; later entries fade", r);
+  await page.shot("08-replay-move-list");
+  await page.click("#moves li:nth-child(" + moves + ") .move-jump");
+  r = await page.evaluate(replayState);
+  expect(r.pens === total && r.later === 0, "a faded later entry jumps forward again", r);
+
+  // Keys: Home, → (by move), Shift+→ (by pass), ←, End.
+  await page.key("Home");
+  r = await page.evaluate(replayState);
+  expect(r.pens === 0, "Home shows the empty board", r);
+  await page.key("ArrowRight");
+  r = await page.evaluate(replayState);
+  expect(r.pos.startsWith("ruch 1 / ") && r.current === 0, "→ steps one move forward", r);
+  const oneMove = r.pens;
+  await page.key("ArrowRight", true);
+  r = await page.evaluate(replayState);
+  expect(r.pens === oneMove + 1, "Shift+→ steps one pass (the other unit)", r);
+  await page.key("ArrowLeft", true);
+  r = await page.evaluate(replayState);
+  expect(r.pens === oneMove, "Shift+← steps one pass back", r);
+  await page.key("End");
+  r = await page.evaluate(replayState);
+  expect(r.pens === total, "End shows the final position", r);
+
+  // ⏯ from the end starts from the empty board and stops at the end (still=1: quick).
+  await page.click("#replay [data-speed=fast]");
+  await page.click("#rp-play");
+  r = await page.waitFor("auto-play to finish", () => document.getElementById("rp-play").getAttribute("aria-pressed") === "false" && document.getElementById("rp-next").disabled).then(() => page.evaluate(replayState));
+  expect(r.pens === total && r.goalMark && r.playing === "false", "⏯ plays forward to the final position and stops", r);
+  const after = await page.evaluate(apiCount, url);
+  expect(after === before, "replay made no API request", { before, after });
+
+  // "Zagraj jeszcze raz" leaves replay.
+  await page.click("#btn-again");
+  r = await page.waitFor("a new game", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(replayState));
+  expect(!r.bar && r.jumps === 0, "a new game has no replay bar", r);
+  expect(r.pens === 0 && r.entries === 0, "the new game's board and move list are empty (human first), not the old game's", r);
+
+  // Focus stays on a move-list button after it is activated with the keyboard.
+  await page.goto(url + "?lang=pl&still=1#result/" + sc.id);
+  await page.waitFor("the replay bar", () => !document.getElementById("replay").hidden);
+  const kept = await page.evaluate(() => {
+    const b = document.querySelector("#moves li:nth-child(2) .move-jump");
+    b.focus(); b.click();
+    const f = document.activeElement;
+    return !!f && f.classList.contains("move-jump") && f.dataset.move === "1";
+  });
+  expect(kept, "a move-list button keeps focus after it is activated");
+}
+
+/* E28-S01: a game resigned before any pass. */
+async function resignedReplay(page, url) {
+  console.log("move replay of a game resigned before any pass");
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.click("input[name=first][value=human]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
+  await page.click("#btn-resign");
+  const r = await page.waitFor("the result screen", () => !document.getElementById("result").hidden && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
+  expect(r.pos === "ruch 0 / 0" && r.first && r.prev && r.play && r.next && r.last, "a game resigned before any pass reads ruch 0 / 0 with the step buttons disabled", r);
+}
+
+/* E28-S05: a finished bot match replays on the match screen (creator mode). */
+async function matchReplay(page) {
+  console.log("move replay of a finished match (E28-S05)");
+  let r = await page.evaluate(replayState);
+  const total = r.pens;
+  const live = await page.evaluate(() => ({ step: !!document.getElementById("btn-step").offsetParent, speeds: !!document.querySelector("#match .speeds").offsetParent }));
+  expect(r.bar && r.next && r.jumps === r.entries, "a finished match opens the replay bar at the end, with a clickable move list", r);
+  expect(!live.step && !live.speeds, "in replay the live Krok / Odtwarzaj / Tempo controls give way to the replay bar", live);
+  await page.click("#rp-prev");
+  r = await page.evaluate(replayState);
+  const card = await page.evaluate(() => ({ h: document.getElementById("match-result-h").hidden, note: document.getElementById("match-result-replay").textContent }));
+  expect(r.pens < total && card.h && /Przeglądasz/.test(card.note), "◀ steps back and the card says which position shows", { r, card });
+  await page.key("Home");
+  r = await page.evaluate(replayState);
+  expect(r.pens === 0, "Home shows the empty board on the match screen", r);
+  await page.click("#moves li:nth-child(1) .move-jump");
+  r = await page.evaluate(replayState);
+  expect(r.current === 0 && r.pos.startsWith("ruch 1 / "), "the move list jumps on the match screen", r);
+  await page.shot("09-match-replay");
+  await page.key("End");
 }
 
 /* ---------- Main ---------- */
@@ -350,6 +519,8 @@ try {
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
   await defaultMode(page, plain.url);
+  await resultReplay(page, plain.url);
+  await resignedReplay(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
