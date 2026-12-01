@@ -31,6 +31,7 @@ library
     PaperSoccer.Bot
     PaperSoccer.Ladder
     PaperSoccer.Tournament
+    PaperSoccer.TournamentElo
     PaperSoccer.Creator
     PaperSoccer.Api
     PaperSoccer.Server
@@ -82,6 +83,7 @@ test-suite paper-soccer-test
     CandidatesSpec
     AccessSpec
     TournamentSpec
+    TournamentEloSpec
     ApiSpec
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
