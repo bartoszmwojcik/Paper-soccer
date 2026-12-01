@@ -126,11 +126,14 @@ cabal run bot-tune -- mine --seeds 6 --game test/fixtures/owner-trap-1.txt ab2 a
 cabal run bot-tune -- verify test/fixtures/tactics.txt
 cabal run bot-tune -- tactics test/fixtures/tactics.txt
 cabal run bot-tune -- tournament out.csv --first 1001 --seeds 50 [--with ID] strong ab-phase:4 ab-access:4
+cabal run bot-tune -- elo out.csv [more.csv ...] [--anchor ID] [--boot 1000]
 ```
 
 A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations), and the offline retreat experiment `ab-retreat:D` and `mcts-retreat:N` and its follow-ups `ab-phase:D` and `ab-retreat-safe:D` (below). `match --first S` starts at seed S, so a longer series can extend a shorter one; `match` also splits the results by game length. Games run on every core.
 
 **Tournament** (`bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL...`, `PaperSoccer.Tournament`, E24). Every unordered pair of the levels (only the pairs containing `ID` with `--with`) plays each seed `S .. S+N-1` (defaults 1 and 10) in both argument orders, so every opening is played with colours swapped, seeded exactly as `playGameRecord`. Bots play by their counts; each move is timed. One row per game, in the record's CSV schema (`.ai/specs/research/2026-11-30-bot-tournament/README.md`), is appended to `OUT.csv` as soon as the game ends. Games already in the file are skipped, so an interrupted run resumes and a later round (`--with NEW`) extends an earlier file. The level ids are written as given. The file does not record the board size, so keep one file per `--size`.
+
+**Elo from tournament files** (`bot-tune elo FILE.csv... [--anchor ID] [--boot N]`, `PaperSoccer.TournamentElo`, E24). It reads the files together and prints the Bradley-Terry fit on every counted game (half a win added each way per pair, a game cut off counts half to each side, Elo = 400·log₁₀ of the strength ratio, the anchor at 0: `--anchor`, else `ab-guard:4` when present, else the first id) with 95% intervals from `N` bootstrap resamples over seeds (default 1000), the win matrix with the model's expectation and χ² (pairs off by more than 2σ listed), time per move (avg, median, p95, max) and the score by game length (under 30, 30–44, 45+ complete moves; a game cut off counts half here too). Seeds whose every game ended after one move are dropped and listed. It only reads ids, so a file may name levels this build cannot parse. It is a port of the analysis script that produced the record, down to its random numbers (CPython's Mersenne Twister, seed 1), so the committed files give the published table, intervals included (`test/TournamentEloSpec.hs`). `ladder`'s `eloEstimates` is a separate, unchanged fit.
 
 ### Measured: `mcts` at 10 000 iterations (phase 0, step 4)
 
