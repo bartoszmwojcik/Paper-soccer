@@ -56,6 +56,13 @@ tests =
         hand <- rate "search-hand:200000"
         assertBool ("fitted " <> show fitted <> ", hand-picked " <> show hand) (fitted >= hand)
         pure ("fitted " <> show fitted <> ", hand-picked " <> show hand <> " of " <> show (length cs))
+    , testCaseInfo "search-access:200000 keeps strong's floor: at least 40 of the 44 cases (E25-S01, B3, R11c)" $ do
+        cs <- loadSuite
+        let l = maybe (error "search-access:200000") id (parseLevel "search-access:200000")
+        k <- sum <$> parMapIO (\c -> fst (tacticalScore l [c])) cs
+        let summary = show k <> " of " <> show (length cs) <> " safe"
+        assertBool summary (k >= 40 && length cs >= 44)
+        pure summary
     , testGroup
         "pass rate per level (recorded for ab2, ab4, mcts; asserted for the search levels, R11c)"
         [ testCaseInfo (levelId l <> maybe "" (\r -> " (needs " <> show r <> "%)") (required l)) $ do

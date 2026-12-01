@@ -75,6 +75,7 @@ test-suite paper-soccer-test
     RulesSpec
     AgreementSpec
     SearchSpec
+    SearchEvalSpec
     EvalSpec
     BotSpec
     TacticsSpec

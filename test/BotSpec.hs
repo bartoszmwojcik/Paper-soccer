@@ -3,7 +3,7 @@
 -- beat weaker ones in a seeded series (R11). E06-S02 (issue #32): the seeded
 -- round robin is deterministic. E10-S01 (issue #57): today's moves of the
 -- alpha-beta and MCTS levels are pinned.
-module BotSpec (tests, playSeries) where
+module BotSpec (tests, playSeries, bb, checkComplete, pinnedGame, randomSamples) where
 
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar)
 import Control.Exception qualified as X
@@ -107,6 +107,11 @@ samplePositions s seed count =
     , R.ending (either (error . show) id (R.replay s (take k ds))) == Nothing
     ]
 
+-- | Seeded random-play positions on both sizes, the ones every level
+-- answers in 'levelTests'.
+randomSamples :: [(Size, [Direction])]
+randomSamples = [(Size10x8, h) | h <- samplePositions Size10x8 41 6] <> [(Size8x8, h) | h <- samplePositions Size8x8 43 6]
+
 endingOf :: Size -> [Direction] -> Move -> Maybe Ending
 endingOf s history move = B.ending (bb s (history <> move))
 
@@ -204,7 +209,7 @@ levelTests =
                   Nothing -> assertFailure (levelId l <> ": no move after " <> show h)
                   Just m -> either (\e -> assertFailure (levelId l <> ": " <> e <> " after " <> show h)) (const (pure ())) (checkComplete s h m)
               )
-              ([(Size10x8, h) | h <- samplePositions Size10x8 41 6] <> [(Size8x8, h) | h <- samplePositions Size8x8 43 6])
+              randomSamples
           )
           -- legality does not depend on the budget; the random-play positions
           -- here are far denser than real games, so the budget is kept small
