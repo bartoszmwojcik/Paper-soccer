@@ -214,19 +214,24 @@ levelTests :: TestTree
 levelTests =
   testGroup
     "E03-S02 stronger levels"
-    [ testCase "levels: the five public levels, depth-2 alpha-beta first, ordered by rank (R11, E14)" $ do
+    [ testCase "levels: the five public levels, depth-2 alpha-beta first, ordered by rank (R11, E14, E26)" $ do
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
-        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
         -- mcts left the public list and stays in the catalogue (E14)
         levelById "mcts" @?= Nothing
         fmap levelAlgorithm (parseLevel "mcts") @?= Just (Mcts 3000)
         fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "strong") @?= Just (Just 1000)
-        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just 5000)
-        fmap (fmap scSolver . searchOf . levelAlgorithm) (levelById "master") @?= Just (Just True)
-        -- master's test budget is five times strong's (R11)
-        let nodesOf i = levelById i >>= fmap scNodes . searchOf . levelAlgorithm
-        fmap (* 5) (nodesOf "strong") @?= nodesOf "master"
+        -- search-access is level 5 (E26, P1, Q2): strong's 1 s and test
+        -- budget with the goal-access evaluation at the leaves
+        fmap levelAlgorithm (levelById "search-access")
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = AccessEval defaultAccess})
+        -- master left the public list and stays in the catalogue (E26)
+        levelById "master" @?= Nothing
+        fmap levelRank (parseLevel "master") @?= Just 0
+        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (parseLevel "master") @?= Just (Just 5000)
+        fmap (fmap scSolver . searchOf . levelAlgorithm) (parseLevel "master") @?= Just (Just True)
+        fmap (fmap scNodes . searchOf . levelAlgorithm) (parseLevel "master") @?= Just (Just 1000000)
         map levelRank levels @?= [1 .. length levels]
         map levelId (sortOn levelRank levels) @?= map levelId levels
         mapM_ (\l -> levelById (levelId l) @?= Just l) levels
@@ -249,10 +254,9 @@ levelTests =
     , testGroup
         "seeded series on 10x8: each level beats the one below it"
         [ testCaseInfo (levelId weak <> " < " <> levelId strong <> marginNote weak strong) $ do
-            let (w', s', seeds, need) = seriesFor weak strong
-            (strongWins, n) <- playSeriesParallel s' w' Size10x8 seeds
+            (strongWins, n) <- playSeriesParallel strong weak Size10x8 seriesSeeds
             let summary = levelId strong <> " won " <> show strongWins <> " of " <> show n
-            assertBool summary (strongWins >= need n)
+            assertBool summary (strongWins >= requiredWins weak strong n)
             pure summary
         | (weak, strong) <- zip levels (drop 1 levels)
         ]
@@ -268,7 +272,11 @@ seriesSeeds = [1 .. 20]
 -- PR #62). The owner placed
 -- @ab-retreat4@ by measured strength (issue #60), and @strong@ beats it 23
 -- of 40, not 70%. The 40-game numbers are measured with @bot-tune match@
--- (@docs/engine.md@); the gate plays 20 to bound CI time.
+-- (@docs/engine.md@); the gate plays 20 to bound CI time. The last pair,
+-- @strong < search-access@ (E26, Q1), keeps the 70% bar: on these seeds,
+-- with @search-access@ as the first argument of 'playGame', it wins 15 of
+-- 20 (14 needed). The gate is deterministic, but the margin is one game: a
+-- change to either bot re-measures the pair before it touches the bar.
 requiredWins :: Level -> Level -> Int -> Int
 requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) of
   (AlphaBetaRetreat _, _) -> n `div` 2 + 1
@@ -277,30 +285,9 @@ requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) o
 
 marginNote :: Level -> Level -> String
 marginNote weak strong = case (levelAlgorithm weak, levelAlgorithm strong) of
-  (_, Search c) | scSolver c -> " (scaled: 200 000 + solver vs 40 000 nodes, 40 games, needs 23)"
   (AlphaBetaRetreat _, Search _) -> " (needs more than half, issue #60)"
   (_, Search _) -> " (needs 70%)"
   _ -> ""
-
--- | The levels a pair plays with, its seeds and the wins the stronger needs.
--- @master@ against @strong@ at their full test budgets (1 000 000 and
--- 200 000 nodes) takes over 4 s per move, too long for the gate; it plays
--- both at a fifth of them, keeping the 5x ratio and the solver, over 40
--- games. The full-budget numbers are in @docs/engine.md@.
-seriesFor :: Level -> Level -> (Level, Level, [Int], Int -> Int)
-seriesFor weak strong = case levelAlgorithm strong of
-  Search c
-    | scSolver c ->
-        ( scaled 40000 weak
-        , scaled 200000 strong
-        , [1 .. 40]
-        , const 23
-        )
-  _ -> (weak, strong, seriesSeeds, requiredWins weak strong)
-  where
-    scaled n l = case levelAlgorithm l of
-      Search c -> l {levelAlgorithm = Search c {scNodes = n}}
-      _ -> l
 
 -- | 'playSeries', one thread per game (the suite runs with @-N@).
 playSeriesParallel :: Level -> Level -> Size -> [Int] -> IO (Int, Int)

@@ -9,7 +9,7 @@ import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import GHC.Clock (getMonotonicTime)
-import PaperSoccer.Bot (Level (..), chooseMoveTimed, completeMoves, evaluate, levelById)
+import PaperSoccer.Bot (Level (..), chooseMoveTimed, completeMoves, evaluate, levelById, masterLevel)
 import PaperSoccer.Engine (bitboard)
 import PaperSoccer.Ladder (TacticCase (..), casePosition, exhaustiveMoves, forcedWin)
 import TacticsSpec (loadSuite)
@@ -207,9 +207,22 @@ tests =
               assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
           )
           hs
-    , testCase "master under the clock answers within 5 s plus 20% on 10x8 (R11b)" $ do
+    , testCase "search-access under the clock answers within 1 s plus 20% on 10x8 (E26, P4)" $ do
+        hs <- samplePositions Size10x8 53 4
+        let sa = maybe (error "no search-access level") id (levelById "search-access")
+        mapM_
+          ( \h -> do
+              let p = bb Size10x8 h
+              t0 <- getMonotonicTime
+              m <- chooseMoveTimed sa 1 p
+              t1 <- getMonotonicTime
+              assertBool "no move" (isJust m)
+              assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
+          )
+          hs
+    , testCase "master (catalogue since E26) under the clock answers within 5 s plus 20% on 10x8 (R11b)" $ do
         hs <- samplePositions Size10x8 59 3
-        let master = maybe (error "no master level") id (levelById "master")
+        let master = masterLevel
         mapM_
           ( \h -> do
               t0 <- getMonotonicTime
@@ -255,7 +268,7 @@ solverTests =
         mapM_ (\p -> solvedProof (solve 50 p) @?= Unknown) costly
     , testCase "master plays a proved win at once, well inside its 5 s (R11b)" $ do
         proved <- provedSamples
-        let master = maybe (error "no master level") id (levelById "master")
+        let master = masterLevel
             wins = [(h, p) | (h, p, ProvenWin _ _) <- proved, B.segmentCount p >= 40]
         assertBool "a dense position with a proved win" (not (null wins))
         mapM_

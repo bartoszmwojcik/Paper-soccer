@@ -114,7 +114,7 @@ phaseTests =
         catalogueLevel "ab-retreat-safe-root:4" @?= Nothing
         catalogueLevel "ab-phase-t100:4" @?= Nothing
         -- the public levels are unchanged
-        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
     , testCase "is deterministic and plays a legal complete move, never conceding when a safe move exists" $ do
         lvl <- level "ab-phase:2"
         let p = bb Size10x8 oneSafe

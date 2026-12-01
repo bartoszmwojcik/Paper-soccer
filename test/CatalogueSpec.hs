@@ -100,7 +100,7 @@ catalogueTests =
     , testCase "the spec's ids are listed in their groups (C2)" $ do
         let inGroup g = [ceId e | e <- catalogue, ceGroup e == g]
         mapM_ (\i -> assertBool (i <> " is classic") (i `elem` inGroup GroupClassic))
-          ["mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000", "master:200000"]
+          ["mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000", "master:200000", "master"]
         mapM_ (\i -> assertBool (i <> " is an experiment") (i `elem` inGroup GroupExperiment))
           ["ab-trap:4", "ab-guard:4"]
         fmap levelAlgorithm (catalogueLevel "mcts") @?= Just (Mcts 3000)

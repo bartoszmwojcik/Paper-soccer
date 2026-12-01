@@ -43,6 +43,7 @@ module PaperSoccer.Bot
   , CatalogueEntry (..)
   , catalogue
   , mctsLevel
+  , masterLevel
     -- * The phase-aware and safe-retreat candidates (E17, E18)
   , PhaseConfig (..)
   , defaultPhase
@@ -154,20 +155,31 @@ data Level = Level
 -- seeded series on 10x8 (@test/BotSpec.hs@): each level beats the one
 -- before it. Five distinct steps (spec
 -- @.ai/specs/2026-11-29-creator-mode-bot-catalogue.md@, Q1, P1): @mcts@
--- left the public list and stays in the 'catalogue'.
+-- left the public list and stays in the 'catalogue'. Since E26 (spec
+-- @.ai/specs/2026-11-30-tournament-and-search-access.md@, D3, P1) level 5
+-- is @search-access@, the measured best bot of the tournament of
+-- 2026-11-30; @master@ left the public list and stays in the catalogue
+-- ('masterLevel').
 levels :: [Level]
 levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "ab-retreat4" 3 (AlphaBetaRetreat 4)
   , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
-  , Level "master" 5 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
+  , Level "search-access" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess}))
   ]
 
 -- | The former public level @mcts@ (3000 iterations), now in the catalogue
 -- only. Its rank is 0, as for every level outside the public list.
 mctsLevel :: Level
 mctsLevel = Level "mcts" 0 (Mcts 3000)
+
+-- | The former public level @master@ (the search with the endgame solver,
+-- up to 5 s per move; 1 000 000 nodes in tests), in the catalogue only
+-- since E26 (spec @.ai/specs/2026-11-30-tournament-and-search-access.md@,
+-- P1). Its rank is 0, as for every level outside the public list.
+masterLevel :: Level
+masterLevel = Level "master" 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
 
 -- | Where a catalogue entry belongs.
 data Group
@@ -204,7 +216,8 @@ catalogue =
   , CatalogueEntry "ab4" GroupPublic "Alpha-beta, depth 4, the progress evaluation."
   , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
   , CatalogueEntry "strong" GroupPublic "The search with the trap-aware evaluation, up to 1 s per move."
-  , CatalogueEntry "master" GroupPublic "The search with the endgame solver, up to 5 s per move."
+  , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament (+243 Elo)."
+  , CatalogueEntry "master" GroupClassic "The search with the endgame solver, 1 000 000 nodes: the former public level 5."
   , CatalogueEntry "mcts" GroupClassic "Monte Carlo tree search, 3000 iterations: the former public level 3."
   , CatalogueEntry "ab:3" GroupClassic "Alpha-beta, depth 3, the progress evaluation."
   , CatalogueEntry "ab:5" GroupClassic "Alpha-beta, depth 5, the progress evaluation."

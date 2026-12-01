@@ -51,7 +51,7 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
         map (str "id") (arr "sizes" v) @?= ["10x8", "8x8"]
         map (num "rank") (arr "levels" v) @?= [1 .. length (arr "levels" v)]
         str "first" (obj "defaults" v) @?= "human"
-    , testCase "config: the five public levels (E14): ab2 and ab4 alpha-beta, ab-retreat4 alpha-beta with the retreat evaluation, strong and master searches with a time limit (R11, R11a, R11b, issue #60)" $ do
+    , testCase "config: the five public levels (E14, E26): ab2 and ab4 alpha-beta, ab-retreat4 alpha-beta with the retreat evaluation, strong and search-access searches with a time limit, search-access with the goal-access evaluation (R11, R11a, issue #60, P2)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
         arr "levels" v
@@ -59,7 +59,7 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
               , object ["id" .= ("ab4" :: Text), "rank" .= (2 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int)]
               , object ["id" .= ("ab-retreat4" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int), "evaluation" .= ("retreat" :: Text)]
               , object ["id" .= ("strong" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int)]
-              , object ["id" .= ("master" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (5000 :: Int)]
+              , object ["id" .= ("search-access" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int), "evaluation" .= ("goal-access" :: Text)]
               ]
     , testCase "a game against mcts, no longer a public level, is rejected (E14, negative)" $ do
         a <- getApp
@@ -244,7 +244,7 @@ creatorOffTests = withResource setupOff (const (pure ())) $ \getApp ->
     [ testCase "config lists the five public levels and no catalogue" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
         assertBool "no catalogue field" (not (KeyMap.member "catalogue" (asObject v)))
     , testCase "a catalogue-only id is rejected with 400 (C4, negative)" $ do
         a <- getApp
@@ -254,7 +254,7 @@ creatorOffTests = withResource setupOff (const (pure ())) $ \getApp ->
               code @?= 400
               str "code" (obj "error" e) @?= "bad-request"
           )
-          ["ab-trap:4", "ab:3", "mcts"]
+          ["ab-trap:4", "ab:3", "mcts", "master"]
     , testCase "the match endpoints answer 404" $ do
         a <- getApp
         (c1, e1) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= ("ab2" :: Text), "second" .= ("ab4" :: Text)]))
@@ -274,7 +274,7 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
     [ testCase "config lists the catalogue, in order, after the same five levels (S3)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "master"]
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
         map (\e -> (str "id" e, str "group" e, str "description" e)) (arr "catalogue" v)
           @?= [(T.pack (ceId e), T.pack (groupName (ceGroup e)), T.pack (ceDescription e)) | e <- catalogue]
         assertBool "a classic and an experiment entry" (all (`elem` map (str "group") (arr "catalogue" v)) ["public", "classic", "experiment"])
@@ -294,6 +294,14 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         str "level" g @?= "ab-guard:4"
         assertBool "the bot moved" (not (null (arr "botMove" g)))
         str "turn" g @?= "human"
+    , testCase "master, no longer a public level, still starts a game in creator mode (E26, P1)" $ do
+        a <- getApp
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("master" :: Text)]))
+        code @?= 201
+        str "level" g @?= "master"
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        [str "group" e | e <- arr "catalogue" v, str "id" e == "master"] @?= ["classic"]
+        [str "group" e | e <- arr "catalogue" v, str "id" e == "search-access"] @?= ["public"]
     , testCase "an id outside the catalogue gives 400 (C4, negative)" $ do
         a <- getApp
         mapM_
