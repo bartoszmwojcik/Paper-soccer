@@ -9,6 +9,7 @@
 -- > bot-tune tactics FILE [LEVEL ...]
 -- > bot-tune access [--size 10x8] [--seeds N]
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
+-- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -18,6 +19,10 @@
 -- results by game length.
 -- @match --first S@ plays seeds S to S + N - 1, so a longer series can
 -- extend a shorter one without replaying it (E19).
+-- @tournament@ plays a resumable round robin into a CSV file
+-- ("PaperSoccer.Tournament", E24): every pair of the levels (only those with
+-- @--with ID@) on each seed in both argument orders, one row per game appended
+-- as soon as it ends; games already in the file are skipped.
 -- Games run on every core (@+RTS -N@ is the default). @--timed@ plays the
 -- search levels under their time limit, as the server does, instead of at
 -- their node budget.
@@ -35,6 +40,7 @@ import PaperSoccer.Bot (trapCheck, trapRootCap)
 import PaperSoccer.Eval (handWeights, weightList)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
+import PaperSoccer.Tournament (playTimed, runTournament, tournamentPlan)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
@@ -49,11 +55,13 @@ data Opts = Opts
   -- ^ @match@'s first seed (@--first@, default 1): seeds @first .. first + N - 1@
   , oGames :: [FilePath]
   , oTimed :: Bool
+  , oWith :: Maybe String
+  -- ^ @tournament --with ID@: only the pairs containing @ID@
   , oRest :: [String]
   }
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -61,6 +69,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False [])
     go o ("--first" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oFirst = n} r
     go o ("--game" : v : r) = go o {oGames = oGames o <> [v]} r
     go o ("--timed" : r) = go o {oTimed = True} r
+    go o ("--with" : v : r) = go o {oWith = Just v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -76,6 +85,7 @@ usage =
     , "       bot-tune tactics FILE [LEVEL ...]"
     , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
+    , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...   (resumable round robin, CSV)"
     , "LEVEL: a level id, ab:D or mcts:N"
     ]
 
@@ -209,6 +219,18 @@ run "trace" o = case oRest o of
     [a, b] <- levelsOr [ia, ib]
     traceMatch a b o
   _ -> die' usage
+run "tournament" o = case oRest o of
+  out : ids@(_ : _ : _) -> do
+    ls <- mapM (\i -> maybe (die' ("unknown level " <> i)) (\l -> pure (i, l)) (parseLevel i)) ids
+    case oWith o of
+      Just w | w `notElem` ids -> die' ("--with " <> w <> " is not among the levels")
+      _ -> pure ()
+    let plan = tournamentPlan (oWith o) ids [oFirst o .. oFirst o + oSeeds o - 1]
+        level i = maybe (error ("unknown level " <> i)) id (lookup i ls)
+        say l = putStrLn l >> hFlush stdout
+    _ <- runTournament (\(x, y, sd) -> playTimed (level x) (level y) (oSize o) sd) out plan say
+    pure ()
+  _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 
 -- | 'parMapIO' forces only to weak head normal form; this forces every

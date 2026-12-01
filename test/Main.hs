@@ -11,6 +11,7 @@ import RetreatSpec qualified
 import CatalogueSpec qualified
 import CandidatesSpec qualified
 import AccessSpec qualified
+import TournamentSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -29,5 +30,6 @@ main =
       , CatalogueSpec.tests
       , CandidatesSpec.tests
       , AccessSpec.tests
+      , TournamentSpec.tests
       , ApiSpec.tests
       ]
