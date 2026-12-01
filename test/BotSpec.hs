@@ -28,6 +28,34 @@ tests =
     , ladderTests
     , evalSeries
     , pinnedMoves
+    , abProgressTests
+    ]
+
+-- | E25-S02 (issue #105, spec B4): @ab-progress:D@ is alpha-beta at depth D
+-- with the progress evaluation, the algorithm of @ab:D@ and @ab4@, under the
+-- name of the classic group. @ab-progress:4@ plays @ab4@'s pinned moves.
+abProgressTests :: TestTree
+abProgressTests =
+  testGroup
+    "E25-S02 ab-progress:D plays exactly as ab4"
+    [ testCase "ab-progress:D parses to alpha-beta at depth D with the progress evaluation" $ do
+        fmap levelAlgorithm (parseLevel "ab-progress:4") @?= Just (AlphaBeta 4)
+        fmap levelAlgorithm (parseLevel "ab-progress:2") @?= Just (AlphaBeta 2)
+        fmap levelId (parseLevel "ab-progress:4") @?= Just "ab-progress:4"
+        fmap levelAlgorithm (levelById "ab4") @?= Just (AlphaBeta 4)
+    , testCase "ab:D still parses as a bot-tune id, and malformed ids do not (negative)" $ do
+        fmap levelAlgorithm (parseLevel "ab:4") @?= Just (AlphaBeta 4)
+        fmap levelAlgorithm (parseLevel "ab:3") @?= Just (AlphaBeta 3)
+        mapM_ (\i -> fmap levelId (parseLevel i) @?= Nothing) ["ab-progress:x", "ab-progress", "ab-progress4"]
+    , testGroup
+        "ab-progress:4 plays ab4's pinned moves (seed 1, 10x8)"
+        [ testCase ("after " <> show k <> " passes") $ do
+            let p = bb Size10x8 (take k pinnedGame)
+            ab4Move <- maybe (assertFailure "no pinned ab4 move") pure (lookup "ab4" (zip ["ab2", "ab4", "mcts"] ms))
+            fmap (\l -> chooseMove l 1 p) (parseLevel "ab-progress:4") @?= Just (Just ab4Move)
+            fmap (\l -> chooseMove l 1 p) (levelById "ab4") @?= Just (Just ab4Move)
+        | (k, ms) <- pinnedCases
+        ]
     ]
 
 -- | E10-S01-T01 (issue #57): a characterization test. It pins the moves
