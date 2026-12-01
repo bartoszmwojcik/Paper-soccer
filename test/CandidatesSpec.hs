@@ -107,8 +107,8 @@ phaseTests =
         fmap levelId (parseLevel "ab-phase-t140e:2") @?= Just "ab-phase-t140e:2"
         mapM_ (\i -> fmap levelId (parseLevel i) @?= Nothing) ["ab-phase:x", "ab-phase", "ab-phase-t:4", "ab-phase-tx:4", "ab-phase-t100f:4", "ab-phase-t100ee:4"]
         fmap levelRank (parseLevel "ab-phase:4") @?= Just 0
-    , testCase "the battle test's verdicts (E19): ab-phase:4 is in the catalogue as an experiment, ab-retreat-safe is not" $ do
-        [ceGroup e | e <- catalogue, ceId e == "ab-phase:4"] @?= [GroupExperiment]
+    , testCase "the battle test's verdicts (E19): ab-phase:4 is in the catalogue (classic since E27), ab-retreat-safe is not" $ do
+        [ceGroup e | e <- catalogue, ceId e == "ab-phase:4"] @?= [GroupClassic]
         fmap levelAlgorithm (catalogueLevel "ab-phase:4") @?= Just (AlphaBetaPhase defaultPhase 4)
         catalogueLevel "ab-retreat-safe:4" @?= Nothing
         catalogueLevel "ab-retreat-safe-root:4" @?= Nothing

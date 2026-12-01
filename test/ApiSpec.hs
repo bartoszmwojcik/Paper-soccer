@@ -6,6 +6,7 @@
 -- rejected passes leave the game unchanged, and endings.
 module ApiSpec (tests) where
 
+import Data.List (nub)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -277,8 +278,11 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
         map (\e -> (str "id" e, str "group" e, str "description" e)) (arr "catalogue" v)
           @?= [(T.pack (ceId e), T.pack (groupName (ceGroup e)), T.pack (ceDescription e)) | e <- catalogue]
-        assertBool "a classic and an experiment entry" (all (`elem` map (str "group") (arr "catalogue" v)) ["public", "classic", "experiment"])
-    , testCase "a game against a classic id starts, keeps its id and the bot answers (S3)" $ do
+        -- the four groups, in order, each id once (E27, C1)
+        dedupe (map (str "group") (arr "catalogue" v)) @?= ["public", "classic", "experiment", "rejected"]
+        let ids = map (str "id") (arr "catalogue" v)
+        length ids @?= length (nub ids)
+    , testCase "a game against a rejected id starts, keeps its id and the bot answers (S3, E27)" $ do
         a <- getApp
         (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("ab:3" :: Text), "size" .= ("8x8" :: Text)]))
         code @?= 201
@@ -287,7 +291,7 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         c2 @?= 200
         assertBool "the bot answered" (not (null (arr "botMove" g2)))
         str "level" g2 @?= "ab:3"
-    , testCase "a game against an experiment id with the bot first starts and answers (S3)" $ do
+    , testCase "a game against a classic id with the bot first starts and answers (S3, E27)" $ do
         a <- getApp
         (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("ab-guard:4" :: Text), "first" .= ("bot" :: Text), "size" .= ("8x8" :: Text)]))
         code @?= 201
@@ -300,7 +304,7 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         code @?= 201
         str "level" g @?= "master"
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        [str "group" e | e <- arr "catalogue" v, str "id" e == "master"] @?= ["classic"]
+        [str "group" e | e <- arr "catalogue" v, str "id" e == "master"] @?= ["rejected"]
         [str "group" e | e <- arr "catalogue" v, str "id" e == "search-access"] @?= ["public"]
     , testCase "an id outside the catalogue gives 400 (C4, negative)" $ do
         a <- getApp
@@ -483,6 +487,10 @@ setup = do
   dir <- webDirNamed "paper-soccer-api-test-web"
   store <- newStoreWith pureThinker
   pure (app store dir)
+
+-- | Consecutive duplicates dropped: the groups in the order they come.
+dedupe :: Eq a => [a] -> [a]
+dedupe = foldr (\x acc -> case acc of (y : _) | y == x -> acc; _ -> x : acc) []
 
 -- | A web directory of its own per test group: the groups run in parallel.
 webDirNamed :: String -> IO FilePath
