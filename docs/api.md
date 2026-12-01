@@ -60,11 +60,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 - Since E26 (before the first release, spec `.ai/specs/2026-11-30-tournament-and-search-access.md`, D3) the public list is `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `search-access` (5). `master` left it: a new game with `"level": "master"` is rejected with `400` unless creator mode is on, where `master` stays a catalogue id. This changed rank 5 (pre-release, `BACKWARD_COMPATIBILITY.md`).
 - From E14 to E26 the public list had five levels: `ab2` (1), `ab4` (2), `ab-retreat4` (3), `strong` (4), `master` (5). `mcts` left it; a new game with `"level": "mcts"` is rejected with `400` unless creator mode is on. The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did.
 - The client shows the levels by rank and must not hard-code their ids.
-- In [creator mode](#creator-mode) only, Config also has `catalogue`: every bot the creator may play, in order, the public levels first. Each entry is `{"id": "ab-trap:4", "group": "experiment", "description": "…"}`; `group` is `public`, `classic` or `experiment`, and `description` is one line in English, shown as it is. The field is additive: a client that does not know it ignores it. With creator mode off the field is absent.
+- In [creator mode](#creator-mode) only, Config also has `catalogue`: every bot the creator may play, in order, the public levels first. Each entry is `{"id": "ab-trap:4", "group": "classic", "description": "…"}`; `group` is `public`, `classic`, `experiment` or `rejected` (since E27, spec `.ai/specs/2026-11-30-tournament-and-search-access.md`, C1; `rejected` is a new value, before the first release), in that order: `public` holds exactly the public levels by rank, `classic` the measured reference set, `experiment` the open experiments and `rejected` the bots set aside. A client that does not know a group shows it under its raw name. Each id appears once, and `description` is one line in English, shown as it is. The field is additive: a client that does not know it ignores it. With creator mode off the field is absent.
 
   ```json
   "catalogue": [{"id": "ab2", "group": "public", "description": "Alpha-beta, depth 2: the weakest public level."}, …,
-                {"id": "ab-trap:4", "group": "experiment", "description": "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."}]
+                {"id": "ab-trap:4", "group": "classic", "description": "Alpha-beta, depth 4, the trap-aware evaluation and the guard, punishes early mistakes: tournament Elo +102."}, …,
+                {"id": "search-old:200000", "group": "rejected", "description": "The search with the old progress evaluation at 200 000 nodes: lost to the trap-aware evaluation (E08)."}]
   ```
 
 ### NewGame

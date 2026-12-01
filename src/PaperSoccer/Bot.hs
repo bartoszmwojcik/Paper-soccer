@@ -182,13 +182,19 @@ masterLevel :: Level
 masterLevel = Level "master" 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
 
 -- | Where a catalogue entry belongs.
+-- (spec @.ai/specs/2026-11-30-tournament-and-search-access.md@, C1, D4,
+-- D5): the public levels, shown separately; then the measured reference set,
+-- the open experiments and the bots set aside, in that order (Q5).
 data Group
   = -- | a public level ('levels')
     GroupPublic
-  | -- | a former public level or a variant of one by its counts
+  | -- | the tournament set of 2026-11-30 by its counts, plus the alpha-beta
+    -- twins of @ab4@ and @ab-retreat4@
     GroupClassic
-  | -- | an analysis bot or a candidate
+  | -- | an open experiment
     GroupExperiment
+  | -- | a settled bot, set aside
+    GroupRejected
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 -- | The group's id on the wire and in the docs.
@@ -196,6 +202,7 @@ groupName :: Group -> String
 groupName GroupPublic = "public"
 groupName GroupClassic = "classic"
 groupName GroupExperiment = "experiment"
+groupName GroupRejected = "rejected"
 
 -- | One bot the owner can play in creator mode.
 data CatalogueEntry = CatalogueEntry
@@ -207,9 +214,13 @@ data CatalogueEntry = CatalogueEntry
   }
   deriving (Eq, Show)
 
--- | Every bot worth playing, under its documented id (spec C1-C2; the
--- table in @docs/engine.md@ lists the same ids). The public levels come
--- first, by rank. Only these ids are accepted from the app (C4).
+-- | Every bot worth playing, under its documented id (spec
+-- @.ai/specs/2026-11-30-tournament-and-search-access.md@, C1-C4; the table
+-- in @docs/engine.md@ lists the same ids). The groups come in order: the
+-- public levels by rank, then classic, experiment and rejected. Each id is
+-- in one group only. A classic entry names its Elo in the tournament of
+-- 2026-11-30 (@ab-guard:4@ = 0); a rejected one says why it is set aside.
+-- Only these ids are accepted from the app (C4).
 catalogue :: [CatalogueEntry]
 catalogue =
   [ CatalogueEntry "ab2" GroupPublic "Alpha-beta, depth 2: the weakest public level."
@@ -217,23 +228,28 @@ catalogue =
   , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
   , CatalogueEntry "strong" GroupPublic "The search with the trap-aware evaluation, up to 1 s per move."
   , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament (+243 Elo)."
-  , CatalogueEntry "master" GroupClassic "The search with the endgame solver, 1 000 000 nodes: the former public level 5."
-  , CatalogueEntry "mcts" GroupClassic "Monte Carlo tree search, 3000 iterations: the former public level 3."
-  , CatalogueEntry "ab:3" GroupClassic "Alpha-beta, depth 3, the progress evaluation."
-  , CatalogueEntry "ab:5" GroupClassic "Alpha-beta, depth 5, the progress evaluation."
-  , CatalogueEntry "mcts:5000" GroupClassic "Monte Carlo tree search, 5000 iterations."
-  , CatalogueEntry "mcts:10000" GroupClassic "Monte Carlo tree search, 10 000 iterations."
-  , CatalogueEntry "ab-retreat:2" GroupClassic "Alpha-beta, depth 2, the retreat evaluation and the guard."
-  , CatalogueEntry "ab-retreat:5" GroupClassic "Alpha-beta, depth 5, the retreat evaluation and the guard; slow late in a game."
-  , CatalogueEntry "mcts-retreat:5000" GroupClassic "Monte Carlo tree search, 5000 iterations, the retreat evaluation and the guard."
-  , CatalogueEntry "search:20000" GroupClassic "The search with the trap-aware evaluation at 20 000 nodes."
-  , CatalogueEntry "search-hand:20000" GroupClassic "The search with the hand-set trap-aware weights at 20 000 nodes."
-  , CatalogueEntry "search-old:200000" GroupClassic "The search with the old progress evaluation at 200 000 nodes."
-  , CatalogueEntry "master:200000" GroupClassic "The search with the endgame solver at 200 000 nodes; slow late in a game."
-  , CatalogueEntry "ab-trap:4" GroupExperiment "Alpha-beta, depth 4, the trap-aware evaluation and the guard: punishes early mistakes near the goal."
-  , CatalogueEntry "ab-guard:4" GroupExperiment "Alpha-beta, depth 4, the guard and no evaluation: every open position scores 0."
-  , CatalogueEntry "ab-phase:4" GroupExperiment "Alpha-beta, depth 4, the phase-aware evaluation and the guard: retreats on an open board, attacks once it fills up."
-  , CatalogueEntry "ab-access:4" GroupExperiment "Alpha-beta, depth 4, the goal-access evaluation and the guard: seals its own goal."
+  , CatalogueEntry "search-access:200000" GroupClassic "The search with the goal-access evaluation at 200 000 nodes: tournament Elo +243, the best."
+  , CatalogueEntry "ab-phase:4" GroupClassic "Alpha-beta, depth 4, the phase-aware evaluation and the guard: tournament Elo +181."
+  , CatalogueEntry "ab-access:4" GroupClassic "Alpha-beta, depth 4, the goal-access evaluation and the guard, seals its own goal: tournament Elo +138."
+  , CatalogueEntry "search:200000" GroupClassic "The search with the trap-aware evaluation at 200 000 nodes (strong by counts): tournament Elo +107."
+  , CatalogueEntry "ab-trap:4" GroupClassic "Alpha-beta, depth 4, the trap-aware evaluation and the guard, punishes early mistakes: tournament Elo +102."
+  , CatalogueEntry "ab-guard:4" GroupClassic "Alpha-beta, depth 4, the guard and no evaluation: tournament Elo 0, the anchor."
+  , CatalogueEntry "ab-progress:4" GroupClassic "Alpha-beta, depth 4, the progress evaluation (ab4 by counts): not in the tournament."
+  , CatalogueEntry "ab-retreat:4" GroupClassic "Alpha-beta, depth 4, the retreat evaluation and the guard (ab-retreat4 by counts): not in the tournament."
+  , CatalogueEntry "search-phase:200000" GroupExperiment "The search with the phase-aware evaluation at 200 000 nodes: even with strong, below its twin ab-phase:4."
+  , CatalogueEntry "master" GroupRejected "The search with the endgame solver, 1 000 000 nodes: superseded by search-access as level 5, about 4.4 s per move."
+  , CatalogueEntry "master:200000" GroupRejected "The search with the endgame solver at 200 000 nodes: superseded by search-access."
+  , CatalogueEntry "mcts" GroupRejected "Monte Carlo tree search, 3000 iterations: the former public level 3, superseded by ab-retreat4 and strong."
+  , CatalogueEntry "ab:3" GroupRejected "Alpha-beta, depth 3, the progress evaluation: odd depth, the leaves score the opponent's start."
+  , CatalogueEntry "ab:5" GroupRejected "Alpha-beta, depth 5, the progress evaluation: not measured against the tournament set; ab-progress:4 is the classic progress bot."
+  , CatalogueEntry "mcts:5000" GroupRejected "Monte Carlo tree search, 5000 iterations: MCTS is superseded by the search."
+  , CatalogueEntry "mcts:10000" GroupRejected "Monte Carlo tree search, 10 000 iterations: 1.6 s per move, superseded by strong."
+  , CatalogueEntry "ab-retreat:2" GroupRejected "Alpha-beta, depth 2, the retreat evaluation and the guard: only ab-retreat4's fallback depth."
+  , CatalogueEntry "ab-retreat:5" GroupRejected "Alpha-beta, depth 5, the retreat evaluation and the guard: about 5x the time of depth 4, up to 36 s per move."
+  , CatalogueEntry "mcts-retreat:5000" GroupRejected "Monte Carlo tree search, 5000 iterations, the retreat evaluation and the guard: lost to its twin mcts:5000 8 of 20."
+  , CatalogueEntry "search:20000" GroupRejected "The search with the trap-aware evaluation at 20 000 nodes: superseded by search:200000."
+  , CatalogueEntry "search-hand:20000" GroupRejected "The search with the hand-set trap-aware weights at 20 000 nodes: lost to the fitted weights (E08)."
+  , CatalogueEntry "search-old:200000" GroupRejected "The search with the old progress evaluation at 200 000 nodes: lost to the trap-aware evaluation (E08)."
   ]
 
 -- | How long the server lets an @ab-retreat@ level think (issue #60): the

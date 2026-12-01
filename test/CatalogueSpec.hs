@@ -6,7 +6,7 @@
 -- @docs/engine.md@.
 module CatalogueSpec (tests) where
 
-import Data.List (isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
@@ -97,13 +97,45 @@ catalogueTests =
         map ceId (takeWhile ((== GroupPublic) . ceGroup) catalogue) @?= map levelId levels
         map ceId (filter ((== GroupPublic) . ceGroup) catalogue) @?= map levelId levels
         mapM_ (\l -> catalogueLevel (levelId l) @?= Just l) levels
-    , testCase "the spec's ids are listed in their groups (C2)" $ do
+    , testCase "the groups hold exactly the ids of C2, in the order public, classic, experiment, rejected (E27, C1, C2)" $ do
         let inGroup g = [ceId e | e <- catalogue, ceGroup e == g]
-        mapM_ (\i -> assertBool (i <> " is classic") (i `elem` inGroup GroupClassic))
-          ["mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000", "master:200000", "master"]
-        mapM_ (\i -> assertBool (i <> " is an experiment") (i `elem` inGroup GroupExperiment))
-          ["ab-trap:4", "ab-guard:4"]
+        map groupName [minBound .. maxBound] @?= ["public", "classic", "experiment", "rejected"]
+        -- the groups come one after another, in that order
+        map ceGroup catalogue @?= concatMap (\g -> replicate (length (inGroup g)) g) [minBound .. maxBound]
+        inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
+        inGroup GroupClassic @?= ["search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
+        inGroup GroupExperiment @?= ["search-phase:200000"]
+        inGroup GroupRejected
+          @?= ["master", "master:200000", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000"]
         fmap levelAlgorithm (catalogueLevel "mcts") @?= Just (Mcts 3000)
+    , testCase "no id was lost or renamed: every earlier id, the four new ones and ab-retreat:4 parse and are listed (C3)" $
+        mapM_
+          (\i -> do
+              fmap levelId (catalogueLevel i) @?= Just i
+              assertBool (i <> " is not in the catalogue") (i `elem` map ceId catalogue))
+          ( [ "ab2", "ab4", "ab-retreat4", "strong", "master", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5"
+            , "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000", "master:200000", "ab-trap:4", "ab-guard:4", "ab-phase:4", "ab-access:4" ]
+              <> ["ab-progress:4", "search:200000", "search-access:200000", "search-phase:200000", "ab-retreat:4"]
+          )
+    , testCase "a classic entry names its tournament Elo; a rejected one says why in one line (C4)" $ do
+        mapM_
+          (\e -> case ceGroup e of
+              GroupClassic | ceId e `notElem` ["ab-progress:4", "ab-retreat:4"] ->
+                assertBool (ceId e <> ": no Elo") ("tournament Elo" `isInfixOf` ceDescription e)
+              GroupClassic -> assertBool (ceId e <> ": not marked as outside the tournament") ("not in the tournament" `isInfixOf` ceDescription e)
+              GroupRejected -> case lookup (ceId e) rejectedReasons of
+                Just r -> assertBool (ceId e <> ": the reason " <> show r <> " is missing") (r `isInfixOf` ceDescription e && '\n' `notElem` ceDescription e)
+                Nothing -> assertFailure (ceId e <> ": no pinned reason")
+              _ -> pure ())
+          catalogue
+    , testCase "the classic and experiment ids play by their counts, the public twins keep their bounds (C2, negative)" $ do
+        fmap levelAlgorithm (catalogueLevel "search-access:200000") @?= fmap levelAlgorithm (levelById "search-access")
+        fmap levelAlgorithm (catalogueLevel "search:200000") @?= fmap levelAlgorithm (levelById "strong")
+        fmap levelAlgorithm (catalogueLevel "ab-progress:4") @?= fmap levelAlgorithm (levelById "ab4")
+        fmap levelAlgorithm (catalogueLevel "ab-retreat:4") @?= fmap levelAlgorithm (levelById "ab-retreat4")
+        -- the count twins are not public levels, so the server plays them by counts
+        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= Just 0) ["search-access:200000", "search:200000", "ab-progress:4", "ab-retreat:4", "search-phase:200000"]
+        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "strong", "ab4", "ab-retreat4"]
     , testCase "an id parseLevel knows but the catalogue does not list is rejected (C4, negative)" $ do
         fmap levelId (parseLevel "ab:7") @?= Just "ab:7"
         catalogueLevel "ab:7" @?= Nothing
@@ -117,3 +149,22 @@ catalogueTests =
           (\e -> assertBool (ceId e <> " is not documented") (any (("| `" <> ceId e <> "` |") `isPrefixOf`) rows))
           catalogue
     ]
+
+-- | Why each rejected bot is set aside (C4), pinned so a description cannot
+-- lose its reason.
+rejectedReasons :: [(String, String)]
+rejectedReasons =
+  [ ("master", "superseded by search-access")
+  , ("master:200000", "superseded by search-access")
+  , ("mcts", "superseded by ab-retreat4 and strong")
+  , ("ab:3", "odd depth")
+  , ("ab:5", "not measured against the tournament set")
+  , ("mcts:5000", "superseded by the search")
+  , ("mcts:10000", "superseded by strong")
+  , ("ab-retreat:2", "fallback depth")
+  , ("ab-retreat:5", "up to 36 s per move")
+  , ("mcts-retreat:5000", "lost to its twin mcts:5000 8 of 20")
+  , ("search:20000", "superseded by search:200000")
+  , ("search-hand:20000", "lost to the fitted weights")
+  , ("search-old:200000", "lost to the trap-aware evaluation")
+  ]
