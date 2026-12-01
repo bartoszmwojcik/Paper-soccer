@@ -1,0 +1,6 @@
+# D14 — After a game or bot match ends, the player can step back and forth through its moves
+- Date, owner: 2026-12-01, product owner (session user)
+- Context and the options weighed: the owner misses this "every time" they analyse bot matches (interview note 2026-12-01). Asked for: "on the game screen, after a finished game or a bot-vs-bot show, I want to scroll through the moves. There is a move list; going along it, the moves made disappear from or appear on the board. In every launch mode."
+- Decision and why: replay is available once the game is over, "in every launch mode" (owner). The agent reads this as every kind of game: the result screen of a game against a public level (with or without `--creator`) or a catalogue bot (`--creator`), including a resigned game, and the match screen after a bot-vs-bot match ends (matches exist only with `--creator`). The owner confirmed that reading on 2026-12-01. Reason: the owner's need when analysing bot matches.
+- Consequences, and what would make us revisit it: every finished Game and Match already carries all its passes with their move index (`docs/api.md`), so the agent's reading is that this is a frontend-only change with no wire-format change; to be confirmed by the spec. Replay during an unfinished game is not part of this decision.
+- Status: active

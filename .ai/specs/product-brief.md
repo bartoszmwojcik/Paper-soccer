@@ -1,23 +1,46 @@
 # Paper Soccer vs Bot — product brief
 
-- Date: 2026-11-27
-- Mode: own; Owner: product owner (session user); Pass: full
+- Date: 2026-11-27; refreshed 2026-12-01 (move replay)
+- Mode: own (2026-11-27); existing for the 2026-12-01 refresh, with the own-mode assumption checks kept; Owner: product owner (session user); Pass: full
 - Evidence basis:
-  - There is no user research, usage data or benchmark.
-  - Every claim is either the owner's decision from this session (records D01–D10) or an untested belief.
+  - There is no user research, usage data or benchmark from anyone other than the owner.
+  - Every claim is either the owner's decision (records D01–D16) or an untested belief.
+  - One direct account (2026-12-01): the owner, as the bots' creator, misses move replay whenever they analyse bot matches. It is the only observation of need in this brief, and it covers the owner's own work only.
   - The rules are the owner's own house rules, stated directly. The Wikipedia page the owner referenced could not be read in this session, so nothing here is checked against it.
   - The most consequential untested belief is that people other than the owner want to play paper soccer against a bot on the web (A01).
-- Coverage: 39 claims — 33 sourced (interview 0, data 0, document 33, product 0, benchmark 0), 0 synthetic, 6 assumed; 1 entry on the collection plan
+  - This refresh covers move replay only. Creator mode, the bot catalogue and the bot-strength work (E13–E24) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
+- Coverage: 53 claims — 47 sourced (interview 2, data 0, document 43, product 2, benchmark 0), 0 synthetic, 6 assumed; 1 entry on the collection plan. The 2026-11-27 header said 39; recounting that version by the same rule gives 41.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
   - This rests on the owner's decision to proceed with outside demand untested (D12). Problems and Target group have no support beyond the owner's decisions.
   - Not ready for: public-launch work (A01).
-- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D10-bitboard-in-first-version.md`; the session request (2026-11-27).
+  - Move replay (D14–D16): ready for a feature spec. Signed by the owner (session user), 2026-12-01. See the Definition of Ready addendum (existing).
+- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D16-replay-controls.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`; the session requests (2026-11-27, 2026-12-01); `docs/api.md`, `web/app.js` as read on 2026-12-01.
 
 ## Decision summary
 
-The decision is what the first playable version contains and which rules it follows. The owner agreed on the content below and signed off on 2026-11-27, including the default rules R01, R04 and R06 (D11).
+**Current decision (2026-12-01): what move replay after the end of a game contains.**
+
+The owner analyses bot-vs-bot matches and misses a way to step back through their moves every time (interview note 2026-12-01). They decided:
+- **Where:** replay opens once a game or match is over (D14). It covers every kind of game the app runs:
+  - the result screen of a game against a public level, with or without `--creator`;
+  - the result screen of a game against a catalogue bot, `--creator` only;
+  - the match screen after a bot-vs-bot match ends, `--creator` only, because matches do not exist without the flag.
+
+  This counts a resigned game as finished. The owner confirmed that "every launch mode" means every kind of game.
+- **Step size:** a whole move or a single pass. The user switches between the two (D15).
+- **Controls:** clicking the move list, step buttons, keys and an optional auto-play. These were proposed by the agent and the owner accepted them in full (D16, see Key flows).
+
+The scope is in Scope › Now. Replay of an unfinished game and any server change are excluded (N04, N05).
+
+**Cost and risk:** every finished Game and Match already carries all its passes with their move index (`docs/api.md`), including a resigned game. The agent's reading is that replay can live in `web/` alone and the wire format can stay as it is; the spec should confirm this.
+
+**What could change this:** nothing known blocks it. The only evidence of need is the owner's own analysis work. Whether other players use replay after a human-vs-bot game is unknown and does not block, because the owner chose to include it (D14).
+
+**Next action:** a feature spec for move replay (`om-spec-writing` or `om-auto-write-spec`).
+
+**Earlier decision (2026-11-27):** what the first playable version contains and which rules it follows. The owner agreed on the content below and signed off on 2026-11-27, including the default rules R01, R04 and R06 (D11).
 
 There is no observed problem or user yet. The owner wants a public web app where anyone can play paper soccer against a bot (D01). No evidence shows whether outside players want it; the owner chose to proceed without testing that (A01, D12).
 
@@ -33,7 +56,7 @@ There is no observed problem or user yet. The owner wants a public web app where
 - The think-time limit per move is unset (Q03), which affects whether the stronger levels are practical (A02).
 - Edge cases at the goal mouth are still open (Q07).
 
-**Next action:** specify the rules engines, resolving the goal-mouth edge case (Q07). Then time the bot levels once a think-time limit is set (Q03).
+The 2026-11-27 next action (specify the rules engines, then time the bot levels) is superseded. Both engines and the bot levels have since been built (`README.md`), and Q07 was closed by D13. Q03 is still open in this brief.
 
 ## Vision
 
@@ -45,12 +68,16 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - User (uses): anyone who can reach the web app, playing anonymously at first. `[DOCUMENT]` D01
 - Outside players want to play paper soccer against a bot online. `[ASSUMPTION]` owner's belief, no material (A01)
 - Stakeholders: the owner, who builds the engines, reads the readable one and proposes improvements. `[DOCUMENT]` D04
+- The owner, as the bots' creator, analyses bot-vs-bot matches in creator mode. `[INTERVIEW]` owner, 2026-12-01 (`research/interviews/2026-12-01-owner-bot-match-analysis.md`)
 - Decider for scope decisions: the product owner (session user)
 
 ## Problems, with evidence
 
 - No observed problem has been recorded. There are no accounts from players who wanted to play paper soccer online, and none about what they use today. See the collection plan.
 - The owner wants an engine they can read and understand, and a separate fast one. This is the owner's goal, a decision rather than a user problem. `[DOCUMENT]` D04
+- When analysing bot matches, the owner misses a way to step through the moves "every time". This is one account of the owner's own work. How often they analyse matches, and what the missing replay costs them, were not described. `[INTERVIEW]` owner, 2026-12-01
+- Today the move list is shown as arrows only and is not interactive. The board always shows every pass drawn so far. `[PRODUCT]` `web/app.js` `renderMoves`, `renderBoard`, read 2026-12-01
+- Whether players other than the owner want replay after a human-vs-bot game is unknown. The owner chose to include it anyway (D14). Deferred: it does not change this decision.
 
 ## Product and how it stands out
 
@@ -78,6 +105,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - Readable Haskell engine and bitboard Haskell engine, with tests that check they agree (D04, D10, R10).
   - A responsive web UI for desktop and phone (D02).
   - Anonymous play (D01).
+  - Added 2026-12-01: move replay once a game or match is over (D14). It covers the result screen of every game, plus a finished bot match in `--creator`. The step is a whole move or a single pass (D15), with the controls in D16. Frontend only, in `web/`. See Key flows › Move replay.
+  - This list predates creator mode, the bot catalogue and bot-vs-bot matches (E13–E24). Those are described in `README.md` and `docs/api.md`.
 - **Later:**
   - Tournaments of many games, scored per R08–R09 (D03).
   - User login (D01).
@@ -106,6 +135,21 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - The result is shown.
   - Who moves first is open (Q04). `[ASSUMPTION]` agent proposal
 
+### Move replay (D14–D16)
+
+- When it opens: a human-vs-bot game has a result (goal, own goal, stuck or resign), against a public level or, in `--creator`, a catalogue bot. A bot match opens replay once it has a result and its last pass is drawn; matches exist only in `--creator`. `[DOCUMENT]` D14
+- What it uses: the Game's or Match's `passes`, each carrying its `move` index. A resigned game keeps its passes. `[PRODUCT]` `docs/api.md` (Game, Match); `src/PaperSoccer/Api.hs` resign
+- The board is redrawn from a prefix of that list, without any server request. This was the agent's proposal and the owner confirmed it (D16, N05). `[DOCUMENT]` D16
+- Step size: a whole move or a single pass, switched by the user. `[DOCUMENT]` D15
+- The flow below was proposed by the agent and confirmed by the owner (D16):
+  - The board first shows the final position, as today. A replay bar under the board shows ⏮ ◀ ▶ ⏭, ⏯, a step switch "ruch | podanie" and a position indicator, e.g. "ruch 12 / 31 · podanie 2 / 3".
+  - Clicking an entry in the move list shows the board right after that move. Passes after it disappear from the board. Later entries stay in the list, faded, so the user can jump forward again. The current entry is highlighted and scrolled into view.
+  - ◀ ▶ and the ← → keys step by the chosen unit. Shift+← → steps by the other unit. Home and End (and ⏮ ⏭) go to the empty board and to the final position.
+  - ⏯ plays forward from the current position and stops at the end. Its speed uses the slow/normal/fast choice the match screen already has (`SPEEDS` in `web/app.js`). The replay bar shows the same speed choice, so it is also there on the result screen, which has none today.
+  - The goal or stuck mark and the result card show only at the final position. Stepping back hides the mark, and the card shows "przeglądasz pozycję po ruchu N".
+  - A single forward step draws with the pen animation; a jump redraws at once.
+  - "New game" and "new match" work as today and leave replay.
+
 ## Business rules
 
 | Id | Rule | Applies to | Source | Status | Review by | Required path to change | Owner | Supersedes |
@@ -130,6 +174,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N01 | Tournaments or multi-game series in the first version | deferred to a later epic | owner | active | when the tournament epic is planned | owner approves a superseding row | `[DOCUMENT]` D03 | none |
 | N02 | User accounts or login in the first version | deferred to a later stage | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D01 | none |
 | N03 | Native mobile apps | one responsive web app covers desktop and phone | owner | active | if store presence or offline play becomes needed | owner approves a superseding row | `[DOCUMENT]` D02 | none |
+| N04 | Replay or take-back during an unfinished game or match | the owner asked for replay after the end (D14); take-back would change a live game | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D16 (agent proposal, confirmed 2026-12-01) | none |
+| N05 | Server or wire-format changes, saved or exported replays, move notation | the finished Game and Match already carry every pass; persistence and notation would become protected surfaces once they exist (`BACKWARD_COMPATIBILITY.md`) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D16 (agent proposal, confirmed 2026-12-01); data presence per `docs/api.md` | none |
 
 ## Decisions
 
@@ -148,6 +194,9 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D11 | 2026-11-27 | Confirm R01, R04 and R06 | accepted agent proposals at sign-off; keeping them as proposals was the alternative | owner | active | any rule change | owner approves a superseding row | `[DOCUMENT]` research/decisions/D11-confirmed-default-rules.md | none |
 | D12 | 2026-11-27 | Proceed to implementation planning with A01 untested | the owner's choice to take the risk; interviewing players first was the alternative. Not evidence of demand. | owner | active | before public-launch work, or if Q05 is answered "product" | owner approves a superseding row | `[DOCUMENT]` research/decisions/D12-accept-demand-risk-untested.md | none |
 | D13 | 2026-11-27 | At the goal mouth the middle point of the goal line is not occupied, and a pass may run along the goal line (R12) | the owner's answer to Q07 | owner | active | any rule change | owner approves a superseding row | `[DOCUMENT]` research/decisions/D13-goal-line-rules.md | R02, R03 (goal-line part only) |
+| D14 | 2026-12-01 | Move replay once a game or match is over: the result screen of every human-vs-bot game, and a finished bot match (`--creator` only) | the owner misses it whenever they analyse bot matches | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D14-move-replay-after-the-end.md | none |
+| D15 | 2026-12-01 | Replay steps by a whole move or by a single pass; the user switches | the owner's choice; the agent had recommended whole moves only | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D15-replay-step-move-or-pass.md | none |
+| D16 | 2026-12-01 | Replay controls as in Key flows › Move replay (a clickable move list, a replay bar with a step switch and speeds, keys, auto-play), plus exclusions N04 and N05 | the owner asked the agent to propose something convenient and accepted the proposal in full | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D16-replay-controls.md | none |
 
 ## Riskiest assumptions
 
@@ -183,6 +232,22 @@ None. No synthetic walkthrough was run.
 - **Decisions still open in Now:** Q07 (goal-mouth edge case, which the spec must resolve) and Q03 (think time, needed to tune the bot levels).
 - **Ready for:** implementation planning of Scope › Now. Signed by the owner on 2026-11-27.
 - **Not ready for:** public-launch work (A01).
+
+## Definition of Ready addendum (existing) — move replay, 2026-12-01
+
+- **Support for the problem:** one account from the owner about their own bot-match analysis (interview note 2026-12-01). It supports the owner's need. It does not support a need among other players, and the owner chose to include the human-vs-bot result screen anyway (D14).
+- **Affected screens:** the result screen (`#result/<id>`) and the match screen after the end (`#match/<id>`), on desktop and phone. The start screen and the screen of a game still in progress are unchanged.
+- **Affected users:** every player after a finished game, and the owner in creator mode after a bot match.
+- **What stays unchanged:** rules and both engines, the bot, the API, and play during a game.
+- **Impact on existing data:** none; games stay in server memory only.
+- **Compatibility surfaces touched:** none, provided N05 holds. The frontend checks (`node web/check.mjs`) and the creator-mode browser test (`.ai/specs/2026-11-30-creator-mode-browser-test.md`) must stay green.
+- **Migration and rollback:** a frontend-only change; rollback is reverting `web/`.
+- **Decisions still open:** none. D16, N04, N05 and the reading of "every launch mode" were confirmed on 2026-12-01.
+- **For the spec, not the owner:**
+  - A game resigned mid-move, after a bounce, ends with a partial move.
+  - A game can be resigned before any pass.
+  - Today the goal and stuck marks are computed from the final ball, not from the position on screen.
+- **Ready for:** a feature spec. Signed by the owner (session user), 2026-12-01.
 
 ## Collection plan
 

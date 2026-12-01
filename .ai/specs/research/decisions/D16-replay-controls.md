@@ -1,0 +1,14 @@
+# D16 — Replay controls: clickable move list, replay bar, keys, auto-play; no replay mid-game, no server change
+- Date, owner: 2026-12-01, product owner (session user)
+- Context and the options weighed: the owner asked the agent to "propose something convenient". The agent offered the full set below and two smaller ones: without auto-play, or only clicks and arrows.
+- Decision and why: the agent's proposal, accepted in full by the owner.
+  - When replay opens, the board shows the final position. A replay bar under the board holds ⏮ ◀ ▶ ⏭ ⏯, a step switch "ruch | podanie" (D15), a slow/normal/fast speed choice and a position indicator.
+  - Clicking a move-list entry shows the board right after that move, and later passes disappear. Later entries stay in the list, faded. The current entry is highlighted and scrolled into view.
+  - ← → step by the chosen unit, Shift+← → by the other. Home and End go to the empty board and to the end.
+  - ⏯ plays forward to the end at the chosen speed.
+  - A single forward step animates the pen; a jump redraws at once.
+  - The goal or stuck mark shows only at the final position. Away from it, the result card says which position is being viewed.
+  - Redrawing uses the passes already in the Game or Match, with no server request.
+  - Exclusions, accepted at the same time: N04, no replay or take-back during an unfinished game or match; N05, no server or wire-format change, no saved or exported replays and no move notation.
+- Consequences, and what would make us revisit it: frontend-only work in `web/`. Revisit if replay is wanted mid-game or for sharing or saving games, which would touch protected surfaces.
+- Status: active
