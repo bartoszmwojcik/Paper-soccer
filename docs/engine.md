@@ -104,6 +104,8 @@ The end points come from a flood fill over the points a chain can bounce on (`Bi
 
 "Stronger" is a number, measured two ways. Both live in `PaperSoccer.Ladder` (pure, shared by the tests and the tool). The offline tool `bot-tune` (a cabal executable, not shipped with the server) runs them at full length.
 
+> Each study in this file was measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
+
 - **Tactical suite** (`test/fixtures/tactics.txt`, `test/TacticsSpec.hs`). Each case is a position given as its pass list, plus the moves proved safe there. A move is *safe* when it wins, or when it does not lose at once and the opponent has no reply that scores or that leaves every one of our moves losing at once (stuck or an own goal, R07) — R11c's "scores or leaves the bot stuck". The proof is exhaustive: every complete move, no 1500 cap, under a budget of 10^7 expanded positions per case. A case is kept only when the proof fits the budget, some move is safe and some move is not. Pass orders that reach the same position count as one move.
   - Cases come from the owner's trap game (`test/fixtures/owner-trap-1.txt`, from `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`) and from bot-vs-bot games: the positions before the loser's last three moves where it chose an unsafe move although a safe one existed (`bot-tune mine`).
   - The test suite re-proves every case and reports a pass rate per level. For `ab2`, `ab4` and `mcts` the rate is recorded, not asserted.
@@ -135,6 +137,8 @@ A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D
 ## Retreat evaluation (experiment, E10–E12)
 
 Spec: `.ai/specs/2026-11-28-retreat-evaluation-experiment.md`. Two ad hoc levels, accepted by `bot-tune` and the tests (`Ladder.parseLevel`): `ab-retreat:D` (alpha-beta at depth D) and `mcts-retreat:N` (MCTS with N iterations). Since issue #60, `ab-retreat:4` is also a public level, `ab-retreat4` (see "Promotion" below). `mcts-retreat` stays offline only. Apart from the evaluation and the guard below, they are the code of `ab4`/`mcts`. A `Classic` record (evaluation, guard on or off) is threaded through the shared code. `ab2`, `ab4` and `mcts` use `Classic evaluate False` and play exactly as before; the pinned-moves test in `test/BotSpec.hs` checks this.
+
+> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
 
 - **Formula.** `Bot.retreat pl p = −100 · progress`: the progress term of `evaluate` with its sign flipped and no pull to the middle. On 10×8 it runs from −1000 at the goal attacked to +1000 at the own goal line. Every point of a row scores the same, and wins and losses are ±1 000 000. It is zero-sum.
 - **The guard.** A move *concedes* when, after it, the opponent has a complete move that ends in our goal. The cheap flood fill (`Bitboard.goalMaybeReachable`) runs first. When it does not rule a goal out, `Search.scoresWithin 20000` generates moves until the first scoring chain. A check that hits the 20 000-position cap counts as "does not concede". The filter keeps the moves that do not concede and whose game is still on. When none survives, it keeps every move. Only conceding a goal is guarded; getting stuck is not (spec Q3).
@@ -251,6 +255,8 @@ Two alpha-beta levels from the evaluation analysis of 2026-11-29, which used the
 ## Goal access: candidate C, `ab-access:D` (E20–E22)
 
 Spec: `.ai/specs/2026-11-29-goal-access-bot.md`. Every undrawn segment the geometry allows is an edge of a graph whose nodes are the grid points and the goal points. The ball's whole future is one trail in it. Edges only disappear, so a goal the ball can no longer reach is **sealed** for good: nobody scores there again, own goals included.
+
+> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
 
 ### The primitives (`PaperSoccer.Bitboard`, E20)
 
@@ -371,3 +377,50 @@ Noise: at 40 games, one standard deviation of a win count is about ±3 games (±
 - `ab-phase:4` is clearly the stronger candidate: it wins the middle-length games (18 of 21), before a goal gets sealed, while `ab-access:4` holds its own only in long games (10 of 17).
 - `ab-access:4` beats B as clearly as it beats `ab-retreat:4`, which matches B's 54 of 100 against `ab-retreat:4`.
 - Both still join the catalogue: A and C are not compared for a place there (owner, Q3: nothing replaces anything). A promotion to a public level is a separate owner decision.
+
+## The tournament (2026-11-30)
+
+The record, with the method, the CSV schema, the control run, the gate series and the raw game files: `.ai/specs/research/2026-11-30-bot-tournament/`. Spec: `.ai/specs/2026-11-30-tournament-and-search-access.md`.
+
+A round robin of the strongest bots on fresh seeds (1001–1050), every opening played twice with colours swapped. 10×8, bots by their counts without the clock: `strong` and `search-access:200000` at 200 000 nodes, the alpha-beta bots at depth 4. Seeds 1001, 1008 and 1015 are degenerate (a goal in the first move) and dropped, leaving 1410 games. Elo: a Bradley-Terry fit on all games, half a win added each way per pair, `ab-guard:4` = 0, 95% bootstrap intervals over seeds.
+
+| # | bot | Elo | 95% CI | score | time per move avg / p95 / max |
+|---|---|---|---|---|---|
+| 1 | `search-access:200000` | **+243** | +197 … +292 | 322/470 (69%) | 950 / 2213 / 27 737 ms |
+| 2 | `ab-phase:4` | +181 | +140 … +226 | 276/470 (59%) | 338 / 1124 / 12 974 ms |
+| 3 | `ab-access:4` | +138 | +98 … +177 | 242/470 (51%) | 458 / 1680 / 21 405 ms |
+| 4 | `strong` | +107 | +67 … +150 | 218/470 (46%) | 841 / 1699 / 14 263 ms |
+| 5 | `ab-trap:4` | +102 | +57 … +151 | 214/470 (46%) | 432 / 1440 / 35 305 ms |
+| 6 | `ab-guard:4` | 0 | — | 138/470 (29%) | 208 / 875 / 19 407 ms |
+
+χ² = 18.7 on 10 degrees of freedom, close to transitive; the one pair off by more than 2σ is `ab-phase:4` over `ab-access:4`, 65 of 94 against 53 expected. The full win matrix is in the record.
+
+**Game length decides the style.** Score by length in complete moves (median 53, range 10–62):
+
+| bot | < 30 | 30–44 | 45+ |
+|---|---|---|---|
+| `search-access:200000` | 20/45 (44%) | 43/88 (49%) | 259/337 (77%) |
+| `ab-phase:4` | 4/56 (7%) | 74/89 (83%) | 198/325 (61%) |
+| `ab-access:4` | 1/81 (1%) | 11/94 (12%) | 230/295 (78%) |
+| `strong` | 111/111 (100%) | 39/44 (89%) | 68/315 (22%) |
+| `ab-trap:4` | 78/82 (95%) | 32/48 (67%) | 104/340 (31%) |
+| `ab-guard:4` | 24/101 (24%) | 7/49 (14%) | 107/320 (33%) |
+
+`strong`'s search wins every short game; the goal-access and phase evaluations win the long ones. `search-access` keeps `ab-access`'s long-game strength and lifts its short games from 1% to 44%. A control run on seeds 2001–2020 confirmed it (+112 over `strong`), while its twin `search-phase:200000` gained nothing (+8); see the record.
+
+### Reproducing it
+
+From the committed CSVs (`bot-tune elo`, E24):
+
+```
+cabal run bot-tune -- elo .ai/specs/research/2026-11-30-bot-tournament/round1.csv .ai/specs/research/2026-11-30-bot-tournament/round2.csv
+```
+
+Replaying the games, or extending the round robin with a new bot (`bot-tune tournament`, E24; games already in the file are skipped):
+
+```
+cabal run bot-tune -- tournament round1.csv --first 1001 --seeds 50 strong ab-phase:4 ab-access:4 ab-trap:4 ab-guard:4
+cabal run bot-tune -- tournament round2.csv --first 1001 --seeds 50 --with search-access:200000 search-access:200000 strong ab-phase:4 ab-access:4 ab-trap:4 ab-guard:4
+```
+
+The bots are deterministic at a fixed budget, so a replay gives the same games; only the times depend on the machine.
