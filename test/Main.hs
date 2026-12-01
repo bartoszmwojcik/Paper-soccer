@@ -6,6 +6,7 @@ import BotSpec qualified
 import RulesSpec qualified
 import EvalSpec qualified
 import SearchSpec qualified
+import SearchEvalSpec qualified
 import TacticsSpec qualified
 import RetreatSpec qualified
 import CatalogueSpec qualified
@@ -26,6 +27,7 @@ main =
       , SearchSpec.solverTests
       , EvalSpec.tests
       , BotSpec.tests
+      , SearchEvalSpec.tests
       , TacticsSpec.tests
       , RetreatSpec.tests
       , CatalogueSpec.tests

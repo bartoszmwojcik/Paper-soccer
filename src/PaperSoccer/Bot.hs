@@ -132,6 +132,13 @@ data SearchEval
     OldEval
   | -- | the trap-aware evaluation of "PaperSoccer.Eval" (E08)
     TrapAware E.Weights
+  | -- | the phase-aware evaluation of @ab-phase@ ('phaseAware', E17), at the
+    -- leaves of the search (@search-phase:N@, spec
+    -- @.ai/specs/2026-11-30-tournament-and-search-access.md@, B1)
+    PhaseEval PhaseConfig
+  | -- | the goal-access evaluation of @ab-access@ ('accessEval', E21), at the
+    -- leaves of the search (@search-access:N@, B1)
+    AccessEval AccessConfig
   deriving (Eq, Show)
 
 data Level = Level
@@ -649,6 +656,8 @@ searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate}
     atLeaves = case scEval c of
       OldEval -> evaluate
       TrapAware w -> E.evaluateWith w
+      PhaseEval cfg -> phaseAware cfg
+      AccessEval cfg -> accessEval cfg
 
 -- | Under a time limit, the node budget is only a ceiling.
 timedNodeCeiling :: Int
