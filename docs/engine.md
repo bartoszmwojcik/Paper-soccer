@@ -125,9 +125,12 @@ cabal run bot-tune -- match mcts:10000 mcts --seeds 40
 cabal run bot-tune -- mine --seeds 6 --game test/fixtures/owner-trap-1.txt ab2 ab4 mcts
 cabal run bot-tune -- verify test/fixtures/tactics.txt
 cabal run bot-tune -- tactics test/fixtures/tactics.txt
+cabal run bot-tune -- tournament out.csv --first 1001 --seeds 50 [--with ID] strong ab-phase:4 ab-access:4
 ```
 
 A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D) or `mcts:N` (MCTS with N iterations), and the offline retreat experiment `ab-retreat:D` and `mcts-retreat:N` and its follow-ups `ab-phase:D` and `ab-retreat-safe:D` (below). `match --first S` starts at seed S, so a longer series can extend a shorter one; `match` also splits the results by game length. Games run on every core.
+
+**Tournament** (`bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL...`, `PaperSoccer.Tournament`, E24). Every unordered pair of the levels (only the pairs containing `ID` with `--with`) plays each seed `S .. S+N-1` (defaults 1 and 10) in both argument orders, so every opening is played with colours swapped, seeded exactly as `playGameRecord`. Bots play by their counts; each move is timed. One row per game, in the record's CSV schema (`.ai/specs/research/2026-11-30-bot-tournament/README.md`), is appended to `OUT.csv` as soon as the game ends. Games already in the file are skipped, so an interrupted run resumes and a later round (`--with NEW`) extends an earlier file. The level ids are written as given. The file does not record the board size, so keep one file per `--size`.
 
 ### Measured: `mcts` at 10 000 iterations (phase 0, step 4)
 
