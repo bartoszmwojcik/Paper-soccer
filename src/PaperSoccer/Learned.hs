@@ -110,11 +110,13 @@ weightsModel w = Model s s s s (Training 0 "E08" Nothing)
 -- | The leaf score for the side to move (M1, M2). Meant for a position
 -- whose game is not over.
 modelScore :: Model -> B.Position -> Int
-modelScore m p = max (negate leafCap) (min leafCap (round (1000 * v)))
+modelScore m p = round (max (negate cap) (min cap (1000 * v)))
   where
     (s, xs) = featureVector p
     WeightSet b ws = weightSet m s
     v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
+    -- clamped before rounding, so a huge score cannot overflow 'Int'
+    cap = fromIntegral leafCap :: Double
 
 -- The file ---------------------------------------------------------------------------
 
@@ -143,7 +145,8 @@ encodeModel m =
 
 -- | Reads a model file's bytes. Refused, with the reason: not JSON, another
 -- format version, a feature list that differs from 'featureNames' (M3), a
--- missing seal state, a weight list of the wrong length, or an MLP's
+-- missing seal state, a weight list of the wrong length, a number too large
+-- for a 'Double', or an MLP's
 -- @layers@ (M4 is not in this build).
 decodeModel :: BL.ByteString -> Either String Model
 decodeModel bytes = do
@@ -184,7 +187,11 @@ decodeModel bytes = do
     asArray what _ = Left (what <> " is not a list")
     asString _ (String s) = Right (T.unpack s)
     asString what _ = Left (what <> " is not a string")
-    asDouble _ (Number x) = Right (toRealFloat x)
+    asDouble what (Number x)
+      | isInfinite d || isNaN d = Left (what <> " is not a finite number")
+      | otherwise = Right d
+      where
+        d = toRealFloat x
     asDouble what _ = Left (what <> " is not a number")
     asInt _ (Number x) | Just i <- toBoundedInteger x = Right i
     asInt what _ = Left (what <> " is not an integer")

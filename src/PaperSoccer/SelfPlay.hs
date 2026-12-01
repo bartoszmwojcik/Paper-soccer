@@ -33,6 +33,7 @@ module PaperSoccer.SelfPlay
   , parseRow
     -- * The writer (S1, S2)
   , indexPath
+  , selfPlayConfig
   , runSelfPlay
   , readRows
   ) where
@@ -42,9 +43,12 @@ import Control.Concurrent (forkIO, getNumCapabilities)
 import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
 import Control.Exception qualified as X
 import Control.Monad (forM_, unless, when)
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Bits (xor)
 import Data.List (intercalate)
+import Data.Word (Word64)
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
@@ -61,14 +65,19 @@ import Text.Read (readMaybe)
 -- Seeds ----------------------------------------------------------------------------------
 
 -- | The @j@-th training seed of iteration @i@: @100000 + 10000 i + j@, for
--- @0 <= j < 10000@ (S3).
+-- @0 <= j < 10000@ and @0 <= i < 40@ (S3): iteration 40 would reach the
+-- gate seeds, so it is an error.
 trainingSeed :: Int -> Int -> Int
-trainingSeed i j = 100000 + 10000 * i + j
+trainingSeed i j
+  | i < 0 || i >= 40 || j < 0 || j >= 10000 = error ("trainingSeed " <> show i <> " " <> show j <> ": iteration 0..39, game 0..9999 (beyond, it reaches the gate seeds)")
+  | otherwise = 100000 + 10000 * i + j
 
 -- | The @j@-th gate seed of iteration @i@: @500000 + 1000 i + j@, for
 -- @0 <= j < 1000@ (S3).
 gateSeed :: Int -> Int -> Int
-gateSeed i j = 500000 + 1000 * i + j
+gateSeed i j
+  | i < 0 || j < 0 || j >= 1000 = error ("gateSeed " <> show i <> " " <> show j <> ": game 0..999")
+  | otherwise = 500000 + 1000 * i + j
 
 -- | The control-match seeds, never used for training (S3, L3).
 controlSeeds :: [Int]
@@ -215,16 +224,27 @@ indexHeader = "seed,moves,rows,winner,status,end"
 member :: String -> BL.ByteString
 member txt = GZ.compress (BLC.pack txt)
 
+-- | The configuration a self-play file is written with, for its index: the
+-- level id, the random moves, the board and a hash of the model, so a
+-- resume with another model, budget or R is refused instead of mixing rows.
+selfPlayConfig :: String -> Model -> Int -> Size -> String
+selfPlayConfig lvlId m r s =
+  "selfplay level=" <> lvlId <> " random=" <> show r <> " size=" <> sizeName s <> " model-fnv=" <> show (fnv (encodeModel m))
+  where
+    fnv = BL.foldl' (\h w -> (h `xor` fromIntegral w) * 1099511628211) (14695981039346656037 :: Word64)
+
 -- | Plays the games of @seeds@ that are not yet in the index, on every core,
 -- and appends each game's rows to @out@ (gzip CSV) in seed order, with one
--- index line per game. An interrupted run resumes: the data file is cut
+-- index line per game, under a first line naming @config@
+-- ('selfPlayConfig'). An interrupted run resumes: the data file is cut
 -- back to the last game in the index, so no row is duplicated, and the
 -- games done are skipped. The same arguments give the same bytes. The data
 -- file without its index, or an index that does not match the data file,
--- is refused rather than extended. Returns (games played now, rows written
+-- is refused rather than extended, and so is an index of another
+-- configuration. Returns (games played now, rows written
 -- now).
-runSelfPlay :: (Int -> SelfPlayGame) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
-runSelfPlay game out seeds say = do
+runSelfPlay :: String -> (Int -> SelfPlayGame) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
+runSelfPlay config game out seeds say = do
   let idx = indexPath out
       base = BL.length (member (csvHeader <> "\n"))
   outExists <- doesFileExist out
@@ -236,12 +256,15 @@ runSelfPlay game out seeds say = do
         txt <- readFile idx
         length txt `seq` pure ()
         case lines txt of
-          h : _ | h /= indexHeader -> X.throwIO (userError (idx <> ": not a self-play index (unexpected header)"))
-          _ -> pure ()
+          c : h : _
+            | h /= indexHeader -> X.throwIO (userError (idx <> ": not a self-play index (unexpected header)"))
+            | c /= configLine -> X.throwIO (userError (idx <> ": written by another configuration (" <> drop 2 c <> "), not " <> config <> "; use another OUT"))
+            | otherwise -> pure ()
+          _ -> X.throwIO (userError (idx <> ": not a self-play index (no header)"))
         -- a last line cut short is not a finished game
         let complete = if not (null txt) && last txt /= '\n' then init (lines txt) else lines txt
-        entries <- mapM (\l -> maybe (X.throwIO (userError (idx <> ": malformed line: " <> l))) pure (parseIndex l)) (drop 1 complete)
-        writeFile idx (unlines (indexHeader : drop 1 complete))
+        entries <- mapM (\l -> maybe (X.throwIO (userError (idx <> ": malformed line: " <> l))) pure (parseIndex l)) (drop 2 complete)
+        writeFile idx (unlines (configLine : indexHeader : drop 2 complete))
         let end = if null entries then fromIntegral base else maximum (map snd entries)
         size <- if outExists then getFileSize out else pure 0
         if size == 0 && null entries
@@ -249,11 +272,13 @@ runSelfPlay game out seeds say = do
           else do
             when (size < end) $ X.throwIO (userError (out <> ": shorter than its index says (" <> show size <> " < " <> show end <> " bytes)"))
             withFile out ReadWriteMode (\h -> hSetFileSize h end)
-            hdr <- takeWhile (/= '\n') . BLC.unpack . BL.take 4096 . GZ.decompress <$> BL.readFile out
+            -- read strictly: a lazy read would keep the file open (and
+            -- locked) while the games are appended
+            hdr <- takeWhile (/= '\n') . BLC.unpack . BL.take 4096 . GZ.decompress . BL.fromStrict <$> BS.readFile out
             unless (hdr == csvHeader) $ X.throwIO (userError (out <> ": the header differs from this build's features"))
         pure (Set.fromList (map fst entries))
       else do
-        writeFile idx (indexHeader <> "\n")
+        writeFile idx (unlines [configLine, indexHeader])
         BL.writeFile out (member (csvHeader <> "\n"))
         pure Set.empty
   let todo = filter (`Set.notMember` done) seeds
@@ -268,6 +293,7 @@ runSelfPlay game out seeds say = do
     say ("seed " <> show (spSeed g) <> ": " <> show (spMoves g) <> " moves, " <> winnerName (spWinner g) <> ", " <> show (length (spRows g)) <> " rows" <> statusNote (spStatus g) <> " [" <> show k <> "/" <> show (length todo) <> ", " <> show nr <> " rows]")
   modifyMVar counts (\c -> pure (c, c))
   where
+    configLine = "# " <> config
     force g = sum (map (sum . rowFeatures) (spRows g)) `seq` g
     statusNote Kept = ""
     statusNote Degenerate = " (degenerate opening, dropped)"

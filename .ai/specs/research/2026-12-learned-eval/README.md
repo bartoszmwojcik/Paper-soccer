@@ -28,7 +28,7 @@ learn/measure.sh OUTDIR
 | `zero` | 14 263 (300 games) | 5 744 (150) | 1 312 (60) |
 | `e08` | 11 616 (300) | 5 142 (150) | 1 357 (60) |
 
-- A game lasts about 40 complete moves (38–44 on average by series). No game reached the 300-move cut-off.
+- A game lasts 39–44 complete moves on average by series, and gives 38–43 rows (the moves after the 2 random ones). No game reached the 300-move cut-off.
 - Some seeds give no rows, 6 of 300 at 2 000 nodes. One or two of these per series are degenerate openings, decided in the first move (S1). The others ended during the random moves.
 - From 10 000 to 50 000 nodes a game costs 3.8–4.4× more, a bit less than the 5× in nodes.
 
@@ -53,14 +53,15 @@ The searches ran at 200 000 nodes on 29 positions: every 8th complete move of 4 
 
 | | value |
 |---|---|
-| rows per game | 38–43 (41.1 over a mixed window) |
+| rows per game | 38–43 by series (41.1 over a mixed window) |
 | gzip CSV per 1 000 games | 0.54 MB |
-| rows by seal state (neither / own / attacked / both) | 92.4% / 3.5% / 3.6% / 0.5% |
-| load time, `learn/load.py`, numpy | 0.09–0.11 s per 1 000 games |
+| rows by seal state (neither / own / attacked / both), the M3 window | 92.4% / 3.5% / 3.6% / 0.5% |
+| both sealed, by model | `zero` 0.68% (134 of 19 773 rows), `e08` 0.22% (46 of 21 111) |
+| load time, `learn/load.py`, numpy | 0.09–0.13 s per 1 000 games |
 
 - A window of three files (732 games, 30 068 rows) loads in 0.08 s. A window of W = 3 iterations of 5 000 games each would be about 8 MB and load in about 1.5 s.
 - **Loading is not a bottleneck, so the format stays gzip CSV (S2).**
-- **The both-sealed state is rare.** It is 0.5% of rows with zero weights and 0.2% with `e08`: about one row in every 5 games. That is the endgame the space features are for, so it sets how many games an iteration needs. 1 000 both-sealed rows take about 5 000 games.
+- **The both-sealed state is rare.** It is 0.68% of rows with zero weights and 0.22% with `e08`: about one row in every 4 to 10 games. That is the endgame the space features are for, so it sets how many games an iteration needs. 1 000 both-sealed rows take about 4 000 to 11 000 games.
 - **`space` sits at its cap (255) through the opening on 10×8.** It carries information only once the board fills up, as intended.
 
 ### Q7: the app while self-play runs
@@ -72,7 +73,7 @@ A creator-mode match of `strong` against `search-access` (both 1 s levels) on th
 | idle | 1.00 s | 1.00 s |
 | self-play on 3 cores (load 3.0) | 1.00 s | 1.01 s |
 
-The 1 s levels stay playable. Under load they think on one core, so they search less deeply within their second.
+The raw timings are in [`measurement/q7.txt`](measurement/q7.txt). The 1 s levels stay playable. Under load they think on one core, so they search less deeply within their second.
 
 ### Proposal for G2 (for the owner)
 
@@ -80,9 +81,9 @@ The spec aims at one iteration per night on prodesk1, or per hour on the pod. pr
 
 | option | N (self-play) | games per iteration | prodesk1, 3 cores | rows | both-sealed rows |
 |---|---|---|---|---|---|
-| A (proposed) | 10 000 | 5 000 | about 55 min | about 200 000 | about 1 000 |
-| B | 50 000 | 5 000 | about 3.8 h (one night) | about 200 000 | about 1 000 |
-| C | 2 000 | 10 000 | about 50 min | about 400 000 | about 2 000 |
+| A (proposed) | 10 000 | 5 000 | about 55 min | about 200 000 | 400–1 400 |
+| B | 50 000 | 5 000 | about 3.8 h (one night) | about 200 000 | 400–1 400 |
+| C | 2 000 | 10 000 | about 50 min | about 400 000 | 900–2 700 |
 
 - **Option A is proposed.** About an hour per iteration on prodesk1 alone. The gate (100 games at the self-play budget, L2) adds about 1 min at 10 000 nodes.
 - **Pod speed is an estimate until R0.** At 16 vCPU against 3 cores, and if the speed per core holds, the pod would play about 5× prodesk1's games per hour. An A iteration would then take about 12 min there.

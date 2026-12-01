@@ -184,6 +184,12 @@ modelTests =
     , testCase "zero weights score 0 on every position (S4)" $
         forM_ (randomSamples <> take 300 botPositions) $ \(s, ds) ->
           let p = bb s ds in if B.ending p == Nothing then modelScore zeroModel p @?= 0 else pure ()
+    , testCase "a huge score is clamped, not wrapped; a non-finite weight is refused (negative)" $ do
+        let huge b = zeroModel {mdNeither = WeightSet b (replicate featureCount 0)}
+            p = bb Size10x8 []
+        modelScore (huge 1.0e19) p @?= 100000
+        modelScore (huge (-1.0e300)) p @?= -100000
+        expectLeft "not a finite number" (decodeModel (edited "\"bias\":0" "\"bias\":1e400"))
     , testCase "any weights: round (1000 * (b + w . x)), clamped to +-100 000 (M2)" $
         forM_ (randomSamples <> take 300 botPositions) $ \(s, ds) -> do
           let p = bb s ds
@@ -269,8 +275,15 @@ levelTests =
 
 -- Self-play (S1-S4) -------------------------------------------------------------------
 
+zeroLevelModel :: Model
+zeroLevelModel = zeroModel
+
 zeroLevel :: Level
-zeroLevel = learnedLevel "z" 200 zeroModel
+zeroLevel = learnedLevel "z" 200 zeroLevelModel
+
+-- | The configuration the self-play tests write with.
+cfg :: String
+cfg = selfPlayConfig "z" zeroLevelModel 2 Size10x8
 
 selfPlayTests :: TestTree
 selfPlayTests =
@@ -308,7 +321,7 @@ selfPlayTests =
           length (filter (== ',') (renderRow r)) @?= length (filter (== ',') csvHeader)
     , testCase "the same arguments twice give the same bytes; a resumed run equals an uninterrupted one" $
         withTemp "selfplay" $ \dir -> do
-          let run f sds = runSelfPlay (selfPlayGame zeroLevel 2 Size10x8) f sds (const (pure ()))
+          let run f sds = runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f sds (const (pure ()))
               a = dir </> "a.csv.gz"
               b = dir </> "b.csv.gz"
               c = dir </> "c.csv.gz"
@@ -338,15 +351,28 @@ selfPlayTests =
         withTemp "orphan" $ \dir -> do
           let f = dir </> "x.csv.gz"
           BL.writeFile f "not ours"
-          r <- tryIO (runSelfPlay (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ())))
+          r <- tryIO (runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ())))
           either (const (pure ())) (const (assertFailure "extended")) r
           BL.readFile f >>= (@?= "not ours")
+    , testCase "a resume with another model, budget or R is refused, not mixed in (negative)" $
+        withTemp "config" $ \dir -> do
+          let f = dir </> "x.csv.gz"
+              otherLevel = learnedLevel "z" 300 zeroLevelModel
+          _ <- runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ()))
+          before <- BL.readFile f
+          forM_ [selfPlayConfig "z" zeroLevelModel 3 Size10x8, selfPlayConfig "other" zeroLevelModel 2 Size10x8, selfPlayConfig "z" sample 2 Size10x8] $ \c -> do
+            r <- tryIO (runSelfPlay c (selfPlayGame otherLevel 2 Size10x8) f [100000, 100001] (const (pure ())))
+            either (\e -> assertBool (show e) ("another configuration" `isInfixOf` show e)) (const (assertFailure "mixed in")) r
+          BL.readFile f >>= (@?= before)
     , testCase "the seed helpers: training 100000 + 10000 i + j, gates 500000 + 1000 i + j" $ do
         trainingSeed 0 0 @?= 100000
         trainingSeed 3 17 @?= 130017
         gateSeed 0 0 @?= 500000
         gateSeed 2 5 @?= 502005
         controlSeeds @?= [3001 .. 3030]
+        trainingSeed 39 9999 @?= 499999
+        r <- X.try (X.evaluate (trainingSeed 40 0))
+        either (\e -> assertBool "names the range" ("gate seeds" `isInfixOf` show (e :: X.ErrorCall))) (\v -> assertFailure ("iteration 40 gave " <> show v)) r
     , testProperty "training and gate seeds never reach the control seeds 3001-3030, nor each other (negative)" $
         QC.forAll ((,,) <$> QC.choose (0, 39) <*> QC.choose (0, 9999) <*> QC.choose (0, 999)) $ \(i, j, k) ->
           let t = trainingSeed i j

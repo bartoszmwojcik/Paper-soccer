@@ -63,7 +63,7 @@ import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEva
 import PaperSoccer.Bot (trapCheck, trapRootCap)
 import PaperSoccer.Eval (fittedWeights, handWeights, weightList)
 import PaperSoccer.Learned (readModel, weightsModel, writeModel, zeroModel)
-import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfPlay, selfPlayGame)
+import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfPlay, selfPlayConfig, selfPlayGame)
 import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
@@ -93,8 +93,8 @@ data Opts = Opts
   -- ^ @selfplay --model FILE@
   , oModels :: [FilePath]
   -- ^ every @--model@, in order (@leafcost@)
-  , oNodes :: Int
-  -- ^ @selfplay --nodes N@ (default 2000)
+  , oNodes :: Maybe Int
+  -- ^ @--nodes N@: @selfplay@ (default 2000), @leafcost@ (default 200 000)
   , oRandom :: Int
   -- ^ @selfplay --random R@ (default 2, Q6)
   , oWeights :: String
@@ -103,7 +103,7 @@ data Opts = Opts
   }
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] 2000 2 "zero" [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing 2 "zero" [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -115,7 +115,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] 2000
     go o ("--anchor" : v : r) = go o {oAnchor = Just v} r
     go o ("--boot" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oBoot = n} r
     go o ("--model" : v : r) = go o {oModel = Just v, oModels = oModels o <> [v]} r
-    go o ("--nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oNodes = n} r
+    go o ("--nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oNodes = Just n} r
     go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = n} r
     go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
@@ -292,14 +292,15 @@ run "selfplay" o = case (oRest o, oModel o) of
   ([out], Just file) -> do
     m <- readModel file >>= either die' pure
     let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
-        lvl = learnedLevel ("search-learned:" <> show (oNodes o) <> "@" <> file) (oNodes o) m
+        nodes = maybe 2000 id (oNodes o)
+        lvl = learnedLevel ("search-learned:" <> show nodes <> "@" <> file) nodes m
         say l = putStrLn l >> hFlush stdout
     unless (null (filter isControlSeed seeds)) $
       die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
     t0 <- getMonotonicTime
-    (games, rows) <- runSelfPlay (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
+    (games, rows) <- runSelfPlay (selfPlayConfig (levelId lvl) m (oRandom o) (oSize o)) (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
     t1 <- getMonotonicTime
-    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) (oNodes o) (oRandom o) =<< getNumCapabilities
+    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (oRandom o) =<< getNumCapabilities
   ([_], Nothing) -> die' ("selfplay needs --model FILE\n" <> usage)
   _ -> die' usage
 run "model" o = case oRest o of
@@ -310,7 +311,7 @@ run "model" o = case oRest o of
   _ -> die' usage
 run "leafcost" o = do
   models <- mapM (\f -> (,) f <$> (readModel f >>= either die' pure)) (oModels o)
-  let nodes = if oNodes o == 2000 then 200000 else oNodes o
+  let nodes = maybe 200000 id (oNodes o)
       evals =
         [("TrapAware (fitted)", TrapAware fittedWeights), ("accessEval", AccessEval defaultAccess)]
           <> [("LearnedEval " <> f, LearnedEval m) | (f, m) <- if null models then [("zero", zeroModel)] else models]
