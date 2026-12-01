@@ -1,0 +1,5 @@
+29 positions (every 8th complete move of 4 games of search:2000, 10x8); search at 200000 nodes, one core
+TrapAware (fitted)                    827.8 ms per search (92286 nodes avg, 8.97 us per node, 1.79 s per 200000 nodes),   6.65 us per evaluation
+accessEval                           1173.6 ms per search (75291 nodes avg, 15.59 us per node, 3.12 s per 200000 nodes),   5.49 us per evaluation
+LearnedEval zero.json                1072.0 ms per search (103912 nodes avg, 10.32 us per node, 2.06 s per 200000 nodes),  14.11 us per evaluation
+LearnedEval e08.json                  920.2 ms per search (92286 nodes avg, 9.97 us per node, 1.99 s per 200000 nodes),  14.09 us per evaluation

@@ -1,0 +1,3 @@
+# The training side of the learned evaluation (spec .ai/specs/2026-12-01-learned-eval-bot.md, T1, Q3).
+# numpy only for the linear model; torch joins only at the MLP stage (M4).
+numpy>=1.26
