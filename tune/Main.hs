@@ -11,6 +11,26 @@
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
 -- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...
 -- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N]
+-- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
+-- > bot-tune model OUT.json [--weights zero|e08]
+-- > bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]
+--
+-- Every command that takes levels also takes @search-learned:N\@FILE@: the
+-- search at N nodes with the learned model in FILE at its leaves (E29, spec
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, I2). A file that does not
+-- load, or whose feature list differs from this build's, stops the run.
+-- @selfplay@ plays the model against itself ("PaperSoccer.SelfPlay", S1):
+-- the seeded opening, R random complete moves (default 2), then the search;
+-- one training row per position after the random moves, appended per game
+-- to a gzip CSV with an index next to it (@OUT.index.csv@), so an
+-- interrupted run resumes. Use @+RTS -N3@ on a machine that also serves
+-- the app (Q7). @model@ writes a model file: zero weights (the loop's start,
+-- S4) or the fitted E08 weights mapped to the model (for measuring, M1).
+-- @leafcost@ is measurement M2 (F4): the search at @--nodes@ (default
+-- 200 000) with each leaf evaluation, on one core, over the same positions
+-- (every 8th complete move of @--seeds@ games of @search:2000@ against
+-- itself), and each evaluation alone per call; the models of @--model@
+-- (default zero weights) against @accessEval@ and the trap-aware one.
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -39,9 +59,12 @@ import Data.Maybe (isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels, searchOptions)
 import PaperSoccer.Bot (trapCheck, trapRootCap)
-import PaperSoccer.Eval (handWeights, weightList)
+import PaperSoccer.Eval (fittedWeights, handWeights, weightList)
+import PaperSoccer.Learned (readModel, weightsModel, writeModel, zeroModel)
+import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfPlay, selfPlayGame)
+import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
 import PaperSoccer.Tournament (parseRows, playTimed, runTournament, tournamentPlan)
@@ -66,11 +89,21 @@ data Opts = Opts
   -- ^ @elo --anchor ID@: the bot at Elo 0
   , oBoot :: Int
   -- ^ @elo --boot N@: bootstrap resamples (default 1000)
+  , oModel :: Maybe FilePath
+  -- ^ @selfplay --model FILE@
+  , oModels :: [FilePath]
+  -- ^ every @--model@, in order (@leafcost@)
+  , oNodes :: Int
+  -- ^ @selfplay --nodes N@ (default 2000)
+  , oRandom :: Int
+  -- ^ @selfplay --random R@ (default 2, Q6)
+  , oWeights :: String
+  -- ^ @model --weights zero|e08@ (default zero)
   , oRest :: [String]
   }
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] 2000 2 "zero" [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -81,6 +114,10 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 [])
     go o ("--with" : v : r) = go o {oWith = Just v} r
     go o ("--anchor" : v : r) = go o {oAnchor = Just v} r
     go o ("--boot" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oBoot = n} r
+    go o ("--model" : v : r) = go o {oModel = Just v, oModels = oModels o <> [v]} r
+    go o ("--nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oNodes = n} r
+    go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = n} r
+    go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -98,7 +135,10 @@ usage =
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
     , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...   (resumable round robin, CSV)"
     , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N]   (Elo from tournament files, bootstrap over seeds)"
-    , "LEVEL: a level id, ab:D or mcts:N"
+    , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
+    , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
+    , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
+    , "LEVEL: a level id, ab:D, mcts:N, ..., or search-learned:N@FILE"
     ]
 
 die' :: String -> IO a
@@ -106,7 +146,7 @@ die' msg = hPutStrLn stderr msg >> exitFailure
 
 levelsOr :: [String] -> IO [Level]
 levelsOr [] = pure levels
-levelsOr ids = mapM (\i -> maybe (die' ("unknown level " <> i)) pure (parseLevel i)) ids
+levelsOr ids = mapM (\i -> resolveLevel i >>= either die' pure) ids
 
 main :: IO ()
 main = do
@@ -233,7 +273,7 @@ run "trace" o = case oRest o of
   _ -> die' usage
 run "tournament" o = case oRest o of
   out : ids@(_ : _ : _) -> do
-    ls <- mapM (\i -> maybe (die' ("unknown level " <> i)) (\l -> pure (i, l)) (parseLevel i)) ids
+    ls <- mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ids
     case oWith o of
       Just w | w `notElem` ids -> die' ("--with " <> w <> " is not among the levels")
       _ -> pure ()
@@ -248,7 +288,63 @@ run "elo" o = case oRest o of
   files -> do
     rows <- concat <$> mapM (\f -> readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseRows) files
     either die' putStr (eloReport files (oAnchor o) (oBoot o) rows)
+run "selfplay" o = case (oRest o, oModel o) of
+  ([out], Just file) -> do
+    m <- readModel file >>= either die' pure
+    let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+        lvl = learnedLevel ("search-learned:" <> show (oNodes o) <> "@" <> file) (oNodes o) m
+        say l = putStrLn l >> hFlush stdout
+    unless (null (filter isControlSeed seeds)) $
+      die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
+    t0 <- getMonotonicTime
+    (games, rows) <- runSelfPlay (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
+    t1 <- getMonotonicTime
+    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) (oNodes o) (oRandom o) =<< getNumCapabilities
+  ([_], Nothing) -> die' ("selfplay needs --model FILE\n" <> usage)
+  _ -> die' usage
+run "model" o = case oRest o of
+  [out] -> do
+    let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel
+    writeModel out m
+    putStrLn ("wrote " <> out <> " (" <> oWeights o <> " weights)")
+  _ -> die' usage
+run "leafcost" o = do
+  models <- mapM (\f -> (,) f <$> (readModel f >>= either die' pure)) (oModels o)
+  let nodes = if oNodes o == 2000 then 200000 else oNodes o
+      evals =
+        [("TrapAware (fitted)", TrapAware fittedWeights), ("accessEval", AccessEval defaultAccess)]
+          <> [("LearnedEval " <> f, LearnedEval m) | (f, m) <- if null models then [("zero", zeroModel)] else models]
+  leafCost (oSize o) (oSeeds o) nodes evals
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
+
+-- | Measurement M2 (spec @.ai/specs/2026-12-01-learned-eval-bot.md@, F4):
+-- each leaf evaluation in the search at a node budget, sequentially on the
+-- calling thread over the same positions, and each evaluation alone.
+leafCost :: Size -> Int -> Int -> [(String, SearchEval)] -> IO ()
+leafCost s seeds nodes evals = do
+  let base = maybe (error "search:2000") id (parseLevel "search:2000")
+      games = [grPasses (playGameRecord base base s sd) | sd <- [1 .. seeds]]
+      ps = [p | g <- games, Right p0 <- [B.replay s []], (k, p) <- zip [0 :: Int ..] (starts p0 g), k `mod` 8 == 0, B.ending p == Nothing]
+      starts p0 g = [p | (_, p, _) <- moveStarts p0 [] g]
+  _ <- X.evaluate (sum (map B.segmentCount ps))
+  printf "%d positions (every 8th complete move of %d games of search:2000, %s); search at %d nodes, one core\n" (length ps) seeds (sizeName s) nodes
+  hFlush stdout
+  forM_ evals $ \(name, ev) -> do
+    let cfg = SearchConfig {scTimeMs = 1000, scNodes = nodes, scSolver = False, scEval = ev}
+        leaf = S.soEval (searchOptions cfg nodes)
+    t0 <- getMonotonicTime
+    ns <- mapM (\p -> X.evaluate (maybe 0 (\it -> length (S.itMove it) `seq` S.itNodes it) (S.bestAtBudget (searchOptions cfg nodes) p))) ps
+    t1 <- getMonotonicTime
+    -- the evaluation alone, repeated for about a second
+    let once r = sum [leaf (if even r then First else Second) p `mod` 7 | p <- ps]
+        loop r tA acc = do
+          v <- X.evaluate (once r)
+          t <- getMonotonicTime
+          if t - tA > 1 then pure (r + 1, t - tA, acc + v) else loop (r + 1) tA (acc + v)
+    tA <- getMonotonicTime
+    (reps, dt, _) <- loop (0 :: Int) tA 0
+    printf "%-34s %8.1f ms per search (%d nodes avg, %.2f us per node, %.2f s per %d nodes), %6.2f us per evaluation\n" name ((t1 - t0) * 1000 / fromIntegral (max 1 (length ps))) (sum ns `div` max 1 (length ns)) ((t1 - t0) * 1e6 / fromIntegral (max 1 (sum ns))) ((t1 - t0) * fromIntegral nodes / fromIntegral (max 1 (sum ns))) nodes (dt * 1e6 / fromIntegral (reps * length ps))
+    hFlush stdout
 
 -- | 'parMapIO' forces only to weak head normal form; this forces every
 -- mined case (each one's proof) on the worker thread.

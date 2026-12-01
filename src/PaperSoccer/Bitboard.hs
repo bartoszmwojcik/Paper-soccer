@@ -39,6 +39,8 @@ module PaperSoccer.Bitboard
   , goalPaths
   , goalDistance
   , goalAccess
+    -- * Space (E29, spec @.ai/specs/2026-12-01-learned-eval-bot.md@, F1)
+  , freeSpace
     -- * Playing
   , pass
   , passAs
@@ -612,3 +614,34 @@ goalAccess cap p g
       1 -> EdgeSets x0 (h x1) x2 x3
       2 -> EdgeSets x0 x1 (h x2) x3
       _ -> EdgeSets x0 x1 x2 (h x3)
+
+-- Space (E29) -----------------------------------------------------------------------
+
+-- | The space of a position (spec @.ai/specs/2026-12-01-learned-eval-bot.md@,
+-- F1): how many undrawn segments the ball can still reach. A flood fill
+-- from the ball over the goal-access graph ('openEdges'; goal points are
+-- entered but never passed through), then every undrawn segment with an end
+-- on a reached field point is counted. Every such segment leads to a reached
+-- point, so this is the number of segments in the ball's part of the graph.
+-- When both goals are sealed the game ends when a side is stuck, and this is
+-- what is left to play. 0 once the game is over. Pure, one breadth-first
+-- search on 128-bit sets, like 'goalDistance'.
+freeSpace :: Position -> Int
+freeSpace p
+  | pEnding p /= Nothing = 0
+  | otherwise = count e0 o0 + count e1 o1 + count e2 o2 + count e3 o3
+  where
+    t = pTables p
+    cols = tCols t
+    es@(EdgeSets e0 e1 e2 e3) = openEdges p
+    (o0, o1, o2, o3) = planeOffsets cols
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    start = setBB emptyBB (pBall p)
+    flood !visited frontier =
+      let next = minusBB (stepArcs cols es es (minusBB frontier goals)) visited
+       in if nullBB next then visited else flood (orBB visited next) next
+    field = minusBB (flood start start) goals
+    -- a segment of the plane is indexed by its first end i; its second end
+    -- i + o is reached when bit i + o of 'field' is set
+    count e o = popBB (andBB e (orBB field (shiftBB field (negate o))))
+    popBB (BB lo hi) = popCount lo + popCount hi

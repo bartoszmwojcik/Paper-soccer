@@ -27,6 +27,9 @@ library
     PaperSoccer.Bitboard
     PaperSoccer.Engine
     PaperSoccer.Eval
+    PaperSoccer.Features
+    PaperSoccer.Learned
+    PaperSoccer.SelfPlay
     PaperSoccer.Search
     PaperSoccer.Bot
     PaperSoccer.Ladder
@@ -47,6 +50,8 @@ library
     , wai          >= 3.2  && < 3.3
     , filepath     >= 1.4  && < 1.6
     , directory    >= 1.3  && < 1.4
+    , vector       >= 0.12 && < 0.14
+    , zlib         >= 0.6  && < 0.8
 
 executable paper-soccer-server
   import:           shared
@@ -83,6 +88,7 @@ test-suite paper-soccer-test
     CatalogueSpec
     CandidatesSpec
     AccessSpec
+    LearnedSpec
     TournamentSpec
     TournamentEloSpec
     ApiSpec
