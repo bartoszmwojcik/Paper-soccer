@@ -28,6 +28,8 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 
 ## Bot (R11)
 
+> The measurements behind this section are summarized by study in [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e06-measuring-strength) (E06) and [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e07e09-the-search-the-trap-aware-evaluation-the-solver) (E07–E09).
+
 - **Search engine.** The bot searches with the bitboard engine. The server's position is kept by the readable engine, and every bot pass is checked again by it.
 - **Depth (Q03).** Depth counts complete moves, not passes. A complete move is all the passes of one turn.
 - **Think time (Q03), answered for the new levels** (owner, 2026-11-28): `strong` up to 1 s per move, `master` up to 5 s, on the server's clock. The older levels keep their count bounds. The product brief should record this in a later docs change.
@@ -61,6 +63,8 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 
 ## The search (`strong`, E07)
 
+> Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e07e09-the-search-the-trap-aware-evaluation-the-solver).
+
 `PaperSoccer.Search`: negamax with principal-variation search over complete moves, deepened one complete move at a time.
 
 - **Moves.** A full generator: a depth-first search over passes on the bitboards, with pass orders that reach the same position merged by a Zobrist hash. The hash lives in the position (`Bitboard.hash`, updated on every pass) and covers the ball, the drawn segments and the side to move. There is no 1500 cap. It stops at the first chain that reaches the opponent's goal, since that move wins. A safety cap of 200 000 expanded positions stays in place; past it, the open branches are finished greedily, as the old generator did, and the server logs the event.
@@ -72,6 +76,8 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
 - **Client.** When a pass request is still out after 350 ms, the page shows the bot-thinking indicator. A bounce is answered at once; the browser does not judge whether the pass bounced.
 
 ## The evaluation (E08)
+
+> Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e07e09-the-search-the-trap-aware-evaluation-the-solver).
 
 `PaperSoccer.Eval` scores a position for the side to move as a linear sum of ten features:
 - progress and a pull to the middle (the old score);
@@ -92,6 +98,8 @@ The end points come from a flood fill over the points a chain can bounce on (`Bi
 
 ## The endgame solver and `master` (E09)
 
+> Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e07e09-the-search-the-trap-aware-evaluation-the-solver).
+
 - **Solver** (`Search.solve`): an exact proof attempt. It is the same search with every unresolved position scored 0 and no reductions, deepened one complete move at a time. It stops at the first depth that gives a win or a loss score, or when its node cap runs out. A win or loss score can only come from real endings and from the leaf threat check, and both are exact. So a proof is never wrong. Running out of nodes gives "unknown", and so does any move generation that hit the safety cap, since its move list may be incomplete. The first win found is the fastest; for a proven loss, the move kept is the one that holds out longest. Tests check every proof the solver gives on the suite's positions against the exhaustive proof in `Ladder`, and check that a tiny cap gives "unknown".
 - **When it runs.** `master` tries the solver first in a dense position: 40 or more drawn segments. The thresholds come from `bot-tune solve test/fixtures/tactics.txt 300000`. Over 317 positions along the suite's games, it proved 28. Proofs appeared from about 40 passes on, at any root move count, and cost from a few hundred to about 280 000 nodes. The solver gets a fifth of the budget: 200 000 nodes in tests, at most 1 s on the server. A proof is played at once; otherwise the normal search runs in what is left.
 - **Measured** (10×8, 4-core machine):
@@ -104,7 +112,7 @@ The end points come from a flood fill over the points a chain can bounce on (`Bi
 
 "Stronger" is a number, measured two ways. Both live in `PaperSoccer.Ladder` (pure, shared by the tests and the tool). The offline tool `bot-tune` (a cabal executable, not shipped with the server) runs them at full length.
 
-> Each study in this file was measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
+> Each study in this file was measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`. The studies side by side: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e06-measuring-strength).
 
 - **Tactical suite** (`test/fixtures/tactics.txt`, `test/TacticsSpec.hs`). Each case is a position given as its pass list, plus the moves proved safe there. A move is *safe* when it wins, or when it does not lose at once and the opponent has no reply that scores or that leaves every one of our moves losing at once (stuck or an own goal, R07) — R11c's "scores or leaves the bot stuck". The proof is exhaustive: every complete move, no 1500 cap, under a budget of 10^7 expanded positions per case. A case is kept only when the proof fits the budget, some move is safe and some move is not. Pass orders that reach the same position count as one move.
   - Cases come from the owner's trap game (`test/fixtures/owner-trap-1.txt`, from `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`) and from bot-vs-bot games: the positions before the loser's last three moves where it chose an unsafe move although a safe one existed (`bot-tune mine`).
@@ -138,7 +146,7 @@ A level argument is a level id or an ad hoc level: `ab:D` (alpha-beta at depth D
 
 Spec: `.ai/specs/2026-11-28-retreat-evaluation-experiment.md`. Two ad hoc levels, accepted by `bot-tune` and the tests (`Ladder.parseLevel`): `ab-retreat:D` (alpha-beta at depth D) and `mcts-retreat:N` (MCTS with N iterations). Since issue #60, `ab-retreat:4` is also a public level, `ab-retreat4` (see "Promotion" below). `mcts-retreat` stays offline only. Apart from the evaluation and the guard below, they are the code of `ab4`/`mcts`. A `Classic` record (evaluation, guard on or off) is threaded through the shared code. `ab2`, `ab4` and `mcts` use `Classic evaluate False` and play exactly as before; the pinned-moves test in `test/BotSpec.hs` checks this.
 
-> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
+> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`. Summary by study: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e10e12-and-60-the-retreat-evaluation).
 
 - **Formula.** `Bot.retreat pl p = −100 · progress`: the progress term of `evaluate` with its sign flipped and no pull to the middle. On 10×8 it runs from −1000 at the goal attacked to +1000 at the own goal line. Every point of a row scores the same, and wins and losses are ±1 000 000. It is zero-sum.
 - **The guard.** A move *concedes* when, after it, the opponent has a complete move that ends in our goal. The cheap flood fill (`Bitboard.goalMaybeReachable`) runs first. When it does not rule a goal out, `Search.scoresWithin 20000` generates moves until the first scoring chain. A check that hits the 20 000-position cap counts as "does not concede". The filter keeps the moves that do not concede and whose game is still on. When none survives, it keeps every move. Only conceding a goal is guarded; getting stuck is not (spec Q3).
@@ -163,6 +171,8 @@ Spec: `.ai/specs/2026-11-28-retreat-evaluation-experiment.md`. Two ad hoc levels
 
 ### Promotion: `ab-retreat4` (issue #60)
 
+> Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e10e12-and-60-the-retreat-evaluation).
+
 The owner decided to promote `ab-retreat:4` and place it by measured strength. Re-measured at 40 games (2026-11-29, 10×8, 4-core machine, `bot-tune match … --seeds 40`, no game cut off):
 
 | match | won | time per move, avg / max |
@@ -176,6 +186,8 @@ The owner decided to promote `ab-retreat:4` and place it by measured strength. R
 - **Wire.** The level is `{"id": "ab-retreat4", "rank": 4, "algorithm": "alpha-beta", "depth": 4, "evaluation": "retreat"}` (`docs/api.md`).
 
 ### Two follow-ups: `ab-phase:D` and `ab-retreat-safe:D` (E17–E19)
+
+> Summary of this study's measurements: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e17e19-the-phase-aware-and-the-safe-retreat-candidates); the analysis that led to it: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#the-evaluation-analysis-of-2026-11-29-trap-g-zero-g).
 
 Spec: `.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md`. Two offline alpha-beta candidates, each testing one fix for `ab-retreat4`'s weaknesses found in the evaluation analysis of 2026-11-29. Both are the code of `ab-retreat:D` (complete moves, the 12-move beam, the guard at every node with the leaf threat check, R1) with one change; `Bot.Classic` gained a field `cTrap` (0 for every older level, so `ab2`, `ab4`, `mcts` and `ab-retreat4` play exactly as before, R4: the pinned-moves tests stay green).
 
@@ -251,12 +263,14 @@ Two alpha-beta levels from the evaluation analysis of 2026-11-29, which used the
 - **`ab-guard:D`**: no evaluation at all (`Bot.guardOnly`: 0 for every open position, ±1 000 000 for ended ones). Only the depth and the guard play, and the move order is the move generator's. It is the analysis' baseline: against it, retreat won 64 of 100 and progress 27 of 60, at depth 2, 3 and 4 alike.
 - **Tests** (`test/CatalogueSpec.hs`): parsing, determinism, legal complete moves, and never conceding when a safe move exists (the guard's fixed positions). Strength is not asserted.
 
+> The analysis of 2026-11-29 in one table: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#the-evaluation-analysis-of-2026-11-29-trap-g-zero-g).
+
 
 ## Goal access: candidate C, `ab-access:D` (E20–E22)
 
 Spec: `.ai/specs/2026-11-29-goal-access-bot.md`. Every undrawn segment the geometry allows is an edge of a graph whose nodes are the grid points and the goal points. The ball's whole future is one trail in it. Edges only disappear, so a goal the ball can no longer reach is **sealed** for good: nobody scores there again, own goals included.
 
-> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`.
+> Measured on its own panel and seeds. The 2026-11-30 tournament puts the strongest bots on one Elo scale: see "The tournament (2026-11-30)" below and the record `.ai/specs/research/2026-11-30-bot-tournament/`. Summary by study: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#e20e22-the-goal-access-candidate-c-ab-access).
 
 ### The primitives (`PaperSoccer.Bitboard`, E20)
 
@@ -379,6 +393,8 @@ Noise: at 40 games, one standard deviation of a win count is about ±3 games (±
 - Both still join the catalogue: A and C are not compared for a place there (owner, Q3: nothing replaces anything). A promotion to a public level is a separate owner decision.
 
 ## The tournament (2026-11-30)
+
+> The earlier studies, one table each, and this one: [`history.md`](../.ai/specs/research/2026-11-30-bot-tournament/history.md#the-tournament-2026-11-30).
 
 The record, with the method, the CSV schema, the control run, the gate series and the raw game files: `.ai/specs/research/2026-11-30-bot-tournament/`. Spec: `.ai/specs/2026-11-30-tournament-and-search-access.md`.
 

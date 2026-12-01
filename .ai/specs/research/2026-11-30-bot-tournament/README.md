@@ -3,7 +3,7 @@
 A round-robin tournament that put the strongest bots of the project on one Elo scale,
 plus a control run of the two search prototypes and the gate series `strong < search-access`.
 Design authority: `.ai/specs/2026-11-30-tournament-and-search-access.md` (decision D1, requirement R1).
-The earlier studies are summarized in `history.md` (E23-S02); `docs/engine.md`, "The tournament (2026-11-30)", carries the short version.
+The earlier studies are summarized in [`history.md`](history.md) (E23-S02); `docs/engine.md`, "The tournament (2026-11-30)", carries the short version.
 
 The raw game files are copied unchanged from the out-of-tree run:
 
