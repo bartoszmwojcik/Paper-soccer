@@ -50,10 +50,11 @@ const CONFIG = {
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
   ...CONFIG.levels.map((l) => ({ id: l.id, group: "public", description: "The public level " + l.id + " (mock)." })),
-  { id: "mcts", group: "classic", description: "Monte Carlo tree search, 3000 iterations (mock)." },
-  { id: "ab:3", group: "classic", description: "Alpha-beta, depth 3 (mock)." },
-  { id: "ab-trap:4", group: "experiment", description: "Alpha-beta, depth 4, the trap-aware evaluation and the guard (mock)." },
-  { id: "ab-guard:4", group: "experiment", description: "Alpha-beta, depth 4, the guard and no evaluation (mock)." }
+  { id: "ab-trap:4", group: "classic", description: "Alpha-beta, depth 4, the trap-aware evaluation and the guard (mock)." },
+  { id: "ab-guard:4", group: "classic", description: "Alpha-beta, depth 4, the guard and no evaluation (mock)." },
+  { id: "search-phase:200000", group: "experiment", description: "The search with the phase-aware evaluation (mock)." },
+  { id: "mcts", group: "rejected", description: "Monte Carlo tree search, 3000 iterations (mock)." },
+  { id: "ab:3", group: "rejected", description: "Alpha-beta, depth 3 (mock)." }
 ];
 if (CREATOR) CONFIG.catalogue = CATALOGUE;
 

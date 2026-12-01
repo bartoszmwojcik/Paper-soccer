@@ -62,7 +62,7 @@ const levelRank = (id) => { const l = levelOf(id); return l ? l.rank : "?"; };
 /* A public level by its rank; a creator game's bot by its catalogue id (U3). */
 const botLabel = (id) => { const l = levelOf(id); return l ? t().levelShort(l.rank) : id; };
 const botTitle = (id) => { const l = levelOf(id); return l ? t().levelName(l.rank) : id; };
-const GROUPS = ["public", "classic", "experiment"];
+const GROUPS = ["public", "classic", "experiment", "rejected"];
 const penWord = (seat) => "<span class=\"pen-word p" + seat + "\">" + esc(t().penName[seat]) + "</span>";
 const badge = (r) => "<span class=\"rule-badge\">" + r + "</span>";
 

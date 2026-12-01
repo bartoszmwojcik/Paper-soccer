@@ -243,6 +243,12 @@ async function creatorGame(page, url, botId) {
   expect(s.creatorGame && /Gra z botem twórcy/.test(s.text), "the \"Gra z botem twórcy\" region shows");
   expect(s.creatorMatch && /Bot kontra bot/.test(s.text), "the \"Bot kontra bot\" region shows");
   expect(s.catalogue.includes(botId), "the catalogue lists " + botId, s.catalogue);
+  // E27 (U1, Q5): the four groups, in order, under their localized names
+  const heads = await page.evaluate(() => [...document.querySelectorAll("#catalogue h3.cat-group")].map((h) => h.textContent));
+  expect(JSON.stringify(heads) === JSON.stringify(["publiczne poziomy", "klasyczne", "eksperymentalne", "odrzucone"]),
+    "the catalogue sections are public, classic, experiment, rejected", heads);
+  const optgroups = await page.evaluate(() => ["#match-first", "#match-second"].map((sel) => [...document.querySelectorAll(sel + " optgroup")].map((g) => g.label)));
+  expect(optgroups.every((o) => JSON.stringify(o) === JSON.stringify(heads)), "both match pickers group the bots the same way", optgroups);
   await page.shot("02-creator-start");
   await page.click("#catalogue input[value=\"" + botId + "\"]");
   const checked = await page.evaluate((id) => document.querySelector("input[name=level]:checked")?.value === id, botId);
