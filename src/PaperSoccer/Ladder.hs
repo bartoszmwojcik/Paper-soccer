@@ -362,11 +362,14 @@ renderMatrix names m =
     pad x = x <> replicate (width - length x) ' '
 
 -- | A level by id (@ab2@, @strong@, …) or ad hoc: @ab:D@ for alpha-beta at
--- depth D, @mcts:N@ for MCTS with N iterations, @search:N@ for the search
--- at a budget of N nodes with the fitted weights (@search-hand:N@ with the
--- hand-picked ones, @search-old:N@ with the old evaluation, @search-phase:N@
--- with the phase-aware one of @ab-phase@ and @search-access:N@ with the
--- goal-access one of @ab-access@, spec
+-- depth D with the progress evaluation (also @ab-progress:D@, the id of the
+-- classic group, spec @.ai/specs/2026-11-30-tournament-and-search-access.md@
+-- B4; @ab4@ is @ab-progress:4@), @mcts:N@ for MCTS with N iterations,
+-- @search:N@ for the search at a budget of N nodes with the fitted
+-- weights (@search-hand:N@ with the hand-picked ones, @search-old:N@ with
+-- the old evaluation, @search-phase:N@ with the phase-aware one of
+-- @ab-phase@ and @search-access:N@ with the goal-access one of @ab-access@,
+-- spec
 -- @.ai/specs/2026-11-30-tournament-and-search-access.md@ B2), @master:N@ for
 -- the search with the endgame solver at N nodes. The retreat experiment
 -- (spec @.ai/specs/2026-11-28-retreat-evaluation-experiment.md@):
@@ -378,6 +381,8 @@ renderMatrix names m =
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
+  -- the same algorithm under its classic-group name (spec B4): ab4 is ab-progress:4
+  ("ab-progress", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
   ("mcts", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Mcts n))
   ("ab-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaRetreat n))
   ("mcts-retreat", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (MctsRetreat n))
