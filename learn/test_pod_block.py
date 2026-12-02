@@ -24,7 +24,7 @@ SECRET = "rp-test-secret-key"
 HEADER = "block,start,end,pod_type,usd_per_h,hours\n"
 
 CURL = r'''#!/usr/bin/env python3
-import fcntl, json, os, sys
+import fcntl, json, os, sys, time
 root = os.environ["FAKE"]
 body = json.load(sys.stdin)
 hdr = open(sys.argv[sys.argv.index("-H") + 1][1:]).read()
@@ -39,13 +39,21 @@ if "podTerminate" in q:
     out({"data": {"podTerminate": None}})
 if "podFindAndDeployOnDemand" in q or "deployCpuPod" in q:
     if mode == "nostock" or (mode == "anyonly" and "dataCenterId" in v["i"]):
-        out({"errors": [{"message": "no instances available"}], "data": {"pod": None}})
-    st["pods"].append({"id": "pod1", "name": v["i"]["name"]})
+        out({"errors": [{"message": "There are no longer any instances available with the requested specifications. Please refresh and try again."}], "data": {"pod": None}})
+    pod = {"id": "pod1", "name": v["i"]["name"]}
+    if mode == "never": sys.exit(28)
+    if mode == "late": st["late"] = [time.time() + 3, pod]; json.dump(st, open(root + "/state.json", "w")); sys.exit(28)
+    if mode == "odderror": st["pods"].append(pod); out({"errors": [{"message": "Internal server error"}], "data": None})
+    st["pods"].append(pod)
+    if mode == "slow": json.dump(st, open(root + "/state.json", "w")); time.sleep(3)
     if mode == "lostcreate": json.dump(st, open(root + "/state.json", "w")); sys.exit(28)
     out({"data": {"pod": {"id": "pod1", "costPerHr": 9.0 if mode == "dear" else 0.5, "vcpuCount": 16, "memoryInGb": 32, "machine": {"dataCenterId": "EU-RO-1"}}}})
 if "runtime" in q:
     out({"data": {"pod": {"runtime": {"ports": [{"ip": "10.0.0.1", "isIpPublic": True, "privatePort": 22, "publicPort": 2222}]}}}})
 if "myself" in q:
+    if st.get("late") and time.time() > st["late"][0]: st["pods"].append(st.pop("late")[1])
+    # right after a create the list may still be empty
+    if mode == "stale" and st["pods"] and st.setdefault("stale", 1): st["stale"] = 0; live = st["pods"]; st["pods"] = []; print(json.dumps({"data": {"myself": {"clientBalance": 15, "pods": []}}})); st["pods"] = live; json.dump(st, open(root + "/state.json", "w")); sys.exit(0)
     out({"data": {"myself": {"clientBalance": st["balance"], "pods": st["pods"]}}})
 out({"errors": [{"message": "unexpected"}]})
 '''
@@ -58,7 +66,11 @@ if "done" in sys.argv[-1] and "cat" in sys.argv[-1]:
 RSYNC = r'''#!/usr/bin/env python3
 import os, sys
 open(os.environ["FAKE"] + "/rsync.log", "a").write(" ".join(sys.argv[1:]) + "\n")
-if sys.argv[-2].endswith("/out/"): open(sys.argv[-1] + "/result.txt", "w").write("pulled")
+fail = os.environ["FAKE"] + "/pullfails"
+if sys.argv[-2].endswith("/out/"):
+    n = int(open(fail).read()) if os.path.exists(fail) else 0
+    if n: open(fail, "w").write(str(n - 1)); sys.exit(23)
+    open(sys.argv[-1] + "/result.txt", "w").write("pulled")
 '''
 
 
@@ -75,11 +87,19 @@ class PodBlock(unittest.TestCase):
             with open(f"{d}/{name}", "w") as f:
                 f.write(text)
         os.chmod(d + "/key", 0o600)
-        self.env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], FAKE=d, RUNPOD_KEY_FILE=d + "/key", RUNPOD_SSH_KEY=d + "/sshkey", RUNPOD_LEDGER=d + "/ledger.csv", POLL="1", RETRY="0.05", SSH_WAIT="20")
+        self.env = dict(os.environ, PATH=d + "/bin:" + os.environ["PATH"], FAKE=d, RUNPOD_KEY_FILE=d + "/key", RUNPOD_SSH_KEY=d + "/sshkey", RUNPOD_LEDGER=d + "/ledger.csv", POLL="1", RETRY="0.05", SSH_WAIT="20", LATE="8")
 
     def tearDown(self):
         subprocess.run(["pkill", "-f", "--", f"--watchdog ps-learn-T{os.getpid()}-"], check=False)
         self.tmp.cleanup()
+
+    def put(self, name, text):
+        with open(f"{self.d}/{name}", "w") as f:
+            f.write(text)
+
+    def watchdogs(self):
+        r = subprocess.run(["pgrep", "-f", "--", f"--watchdog ps-learn-T{os.getpid()}-"], capture_output=True, text=True)
+        return r.stdout.split()
 
     def start(self, mode="ok", hours="0.5", status="0", balance=15, pods=(), kind="gpu-3090"):
         with open(self.d + "/state.json", "w") as f:
@@ -142,10 +162,10 @@ class PodBlock(unittest.TestCase):
         (c,) = self.creates()
         end = datetime.strptime(c["terminateAfter"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         self.assertAlmostEqual(end - t0, 0.5 * 3600 + 15 * 60, delta=10)
-        # the switch on the pod: HOURS + 15 min after the start
-        m = re.fullmatch(r"bash -c '\(sleep (\d+); while :; do runpodctl remove pod \$RUNPOD_POD_ID; sleep 20; done\) >/dev/null 2>&1 & exec /start.sh'", c["dockerArgs"])
+        # the switch on the pod: an absolute time, HOURS + 15 min after the start
+        m = re.fullmatch(r"bash -c '\(while \[ \$\(date \+%s\) -lt (\d+) \]; do sleep 20; done; while :; do runpodctl remove pod \$RUNPOD_POD_ID; sleep 20; done\) >/dev/null 2>&1 & exec /start.sh'", c["dockerArgs"])
         self.assertIsNotNone(m, c["dockerArgs"])
-        self.assertAlmostEqual(int(m[1]), 0.5 * 3600 + 15 * 60, delta=10)
+        self.assertAlmostEqual(int(m[1]) - t0, 0.5 * 3600 + 15 * 60, delta=10)
         self.assertGreaterEqual(c["minVcpuCount"], 16)
         self.assertEqual([e["key"] for e in c["env"]], ["PUBLIC_KEY"])
         self.assertTrue(os.path.exists(self.d + "/out/result.txt"))
@@ -179,6 +199,84 @@ class PodBlock(unittest.TestCase):
         self.assertEqual(len(self.creates()), 1)
         self.assertGreater(float(self.ledger()[0]["hours"]), 0)
 
+    def test_a_late_pod_of_a_lost_create_is_found(self):
+        code, text = self.run_block(mode="late")
+        self.assertEqual((code, self.pods()), (1, []), text)
+        self.assertEqual(len(self.creates()), 1)
+        self.assertTrue(self.ledger()[0]["end"])
+        self.assertGreater(float(self.ledger()[0]["hours"]), 0)
+
+    def test_a_lost_create_without_a_pod_keeps_reservation_and_watchdog(self):
+        code, text = self.run_block(mode="never")
+        self.assertEqual(code, 1)
+        self.assertIn("CHECK THE ACCOUNT", text)
+        self.assertEqual(len(self.creates()), 1)
+        self.assertEqual((self.ledger()[0]["end"], self.ledger()[0]["hours"]), ("", "0.75"))
+        self.assertEqual(len(self.watchdogs()), 1)
+
+    def test_an_unknown_create_error_counts_as_uncertain(self):
+        self.assertEqual(self.run_block(mode="odderror")[0], 1)
+        self.assertEqual((len(self.creates()), self.pods()), (1, []))
+
+    def test_a_signal_during_the_create_call(self):
+        p = self.start(mode="slow")
+        end = time.time() + 20
+        while time.time() < end and not self.pods():
+            time.sleep(0.1)
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=40)
+        self.assertEqual(self.pods(), [])
+        self.assertGreater(float(self.ledger()[0]["hours"]), 0)
+
+    def test_a_stale_empty_list_does_not_hide_the_pod(self):
+        code, _ = self.run_block(mode="stale", status="7")
+        self.assertEqual((code, self.pods()), (1, []))
+
+    def test_the_last_pull_is_retried(self):
+        self.put("pullfails", "4")
+        code, text = self.run_block()
+        self.assertEqual(code, 0, text)
+        self.assertTrue(os.path.exists(self.d + "/out/result.txt"))
+
+    def test_results_that_never_arrive_are_a_failure(self):
+        self.put("pullfails", "100000")
+        code, text = self.run_block(hours="0.01")
+        self.assertEqual(code, 1)
+        self.assertIn("could not be pulled", text)
+        self.assertEqual(self.pods(), [])
+
+    def test_a_closed_output_does_not_stop_the_cleanup(self):
+        self.put("pullfails", "100000")
+        p = self.start(status=None)
+        end = time.time() + 20
+        while time.time() < end and not os.path.exists(self.d + "/rsync.log"):
+            time.sleep(0.1)
+        p.stdout.close()
+        time.sleep(3)
+        self.assertIsNone(p.poll())
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=30)
+        self.assertEqual(self.pods(), [])
+        self.assertTrue(self.ledger()[0]["end"])
+
+    def test_the_grace_is_part_of_the_budget_and_bad_numbers_refuse(self):
+        for row, hours, want in (("29.5", "0.5", 3), ("29.25", "0.5", 0), ("nan", "0.5", 3), ("0", "08", 3)):
+            with self.subTest(row=row, hours=hours):
+                self.put("ledger.csv", HEADER + f"R1,a,b,gpu-3090,0.5,{row}\n")
+                self.assertEqual(self.run_block(hours=hours)[0], want)
+
+    def test_the_pods_own_switch_command(self):
+        # the start command as the pod runs it, its time already past
+        self.run_block()
+        args = self.creates()[0]["dockerArgs"].replace("exec /start.sh", "sleep 1; kill %1")
+        args = re.sub(r"-lt \d+", "-lt 1000", args)
+        with open(self.d + "/bin/runpodctl", "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> "$FAKE/ctl.log"\n')
+        os.chmod(self.d + "/bin/runpodctl", 0o755)
+        subprocess.run(["bash", "-c", args], env=dict(self.env, RUNPOD_POD_ID="pod1"), timeout=30, check=False)
+        with open(self.d + "/ctl.log") as f:
+            self.assertEqual(f.read(), "remove pod pod1\n")
+
     def test_a_dear_pod_is_ended_at_once(self):
         self.assertEqual(self.run_block(mode="dear")[0], 1)
         self.assertEqual(self.pods(), [])
@@ -187,7 +285,7 @@ class PodBlock(unittest.TestCase):
         code, text = self.run_block(mode="immortal")
         self.assertEqual(code, 1)
         self.assertIn("CHECK THE ACCOUNT", text)
-        self.assertEqual((self.ledger()[0]["end"], self.ledger()[0]["hours"]), ("", "0.5"))
+        self.assertEqual((self.ledger()[0]["end"], self.ledger()[0]["hours"]), ("", "0.75"))
 
     def wait_for_job(self):
         end = time.time() + 20
@@ -220,7 +318,7 @@ class PodBlock(unittest.TestCase):
         while time.time() < end and self.pods():
             time.sleep(1)
         self.assertEqual(self.pods(), [])
-        self.assertEqual(self.ledger()[0]["hours"], "0.01")
+        self.assertEqual(self.ledger()[0]["hours"], "0.26")
 
 
 if __name__ == "__main__":

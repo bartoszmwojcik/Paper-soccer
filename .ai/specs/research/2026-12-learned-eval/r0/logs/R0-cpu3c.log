@@ -1,0 +1,5 @@
+07:32:26Z pod ibi56hv5zpohuj: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-02T07:48:00Z, the pod's own switch 2026-12-02T08:03:00Z
+07:33:17Z SSH after 53 s
+07:33:21Z job job-r0.sh started
+07:38:53Z job finished
+07:39:00Z pod terminated after 396 s; no pod of this block is left

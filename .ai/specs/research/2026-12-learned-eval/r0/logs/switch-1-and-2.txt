@@ -1,0 +1,6 @@
+# The first two dead-man tests (2026-12-02, cpu3c-2-4), noted from the terminal.
+1. terminateAfter, set to 07:19:51Z on a pod created at 07:15:51Z. The pod was RUNNING in
+   every check up to 542 s after the create (07:24:53Z); then it was ended by hand.
+2. A start command with a 150 s timer and `runpodctl remove pod $RUNPOD_POD_ID`. The pod was
+   listed at 147 s and gone at 160 s, with nothing else ending it.
+   Its host (lscpu): AMD EPYC 7713 64-Core Processor. runpodctl and rsync were there.

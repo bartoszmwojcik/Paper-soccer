@@ -1,0 +1,37 @@
+== a normal block
+08:23:04Z pod nhhiyhd2ddldne: cpu3c-2-4, 2 vCPU, 4 GB, $0.06/h, EU-RO-1; ends by 2026-12-02T08:29:03Z, the pod's own switch 2026-12-02T08:44:03Z
+08:23:40Z SSH after 37 s
+08:23:44Z job job-smoke.sh started
+08:23:58Z job finished
+08:24:04Z pod terminated after 61 s; no pod of this block is left
+exit 0
+wrote zero.json (zero weights)
+10 games, 370 rows in 10.2 s (3514.3 games per hour) at 500 nodes, 2 random moves, on 2 cores
+job.log
+pod.json
+t.csv.gz
+t.csv.gz.index.csv
+== the script and the watchdog killed with SIGKILL; HOURS 0.04, grace 1 min
+08:24:06Z pod 0g18a6w51szols: cpu3c-2-4, 2 vCPU, 4 GB, $0.06/h, EU-RO-1; ends by 2026-12-02T08:26:29Z, the pod's own switch 2026-12-02T08:27:29Z
+08:24:46Z SSH after 41 s
+08:24:50Z job job-smoke.sh started
+08:24:50 killed; helpers left: 1
+08:24:50 pods: 1
+08:25:01 pods: 1
+08:25:11 pods: 1
+08:25:21 pods: 1
+08:25:32 pods: 1
+08:25:42 pods: 1
+08:25:52 pods: 1
+08:26:03 pods: 1
+08:26:13 pods: 1
+08:26:23 pods: 1
+08:26:34 pods: 1
+08:26:44 pods: 1
+08:26:54 pods: 1
+08:27:05 pods: 1
+08:27:15 pods: 1
+08:27:26 pods: 1
+08:27:36 pods: 1
+08:27:46 pods: 0
+the pod removed itself

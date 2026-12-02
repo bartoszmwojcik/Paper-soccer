@@ -109,7 +109,7 @@ This is a starting setting. If the control matches stall, N can be raised toward
 
 **Two changes since the E30-S01 tables above**
 
-- `-A64m`, a larger GHC allocation area, gives prodesk1 more games per hour than the default: 18% more at 10 000 nodes, 33% more at 2 000. The tables below use it unless they say otherwise.
+- `-A64m`, a larger GHC allocation area, gives prodesk1 more games per hour than the default: 18% more at 10 000 nodes with zero weights (the first table below). The tables below use it unless they say otherwise.
 - "Split" means one single-threaded process per core, with the seeds divided between them. GHC's garbage collector makes all threads wait for each other, which costs little on 3 cores and a lot on 16.
 
 ### The layout, at 10 000 nodes, zero weights (games per hour)
@@ -148,8 +148,9 @@ The series have 900, 450 and 180 games. The split layout was measured only at 10
 ### What stopping a pod taught us
 
 - **RunPod accepts `terminateAfter` but did not enforce it.** A test pod was still running more than 5 minutes past its limit.
-- The dead-man switch therefore runs on the pod, from its start command. A second test pod removed itself on time, with no contact from prodesk1 (R3).
+- The dead-man switch therefore runs on the pod, from its start command (R3). It was proved on the final script: with the script and its watchdog killed by SIGKILL, the pod removed itself within 17 s of its limit.
 - The first 3090 job failed after 20 s: GHC started a thread for each of the host's 256 CPUs and ran out of open files. The job now sets the thread count itself.
+- The logs of every block and of these tests are in [`r0/logs/`](r0/logs/).
 
 ### Hours used (R4)
 
@@ -157,13 +158,13 @@ The ledger is [`learn/runpod-hours.csv`](../../../../learn/runpod-hours.csv).
 
 | what | hours |
 |---|---|
-| two tests of the dead-man switch | 0.202 |
+| three tests of the dead-man switch and one short run of the final script | 0.281 |
 | `cpu3c` (two runs) | 0.226 |
 | `cpu5c` | 0.111 |
 | 3090 (one failed try, one full run) | 0.229 |
-| **R0 in total** | **0.768** of 1 planned, about $0.30 |
+| **R0 in total** | **0.847** of 1 planned, about $0.30 |
 
-That leaves 29.2 h of the 30 h.
+That leaves 29.15 h of the 30 h. A block reserves its 15 minutes of grace too, so the last quarter of an hour cannot be planned.
 
 ### The block plan, recomputed (R6)
 
@@ -173,13 +174,13 @@ The pod is faster than the spec's plan assumed, so the limit is no longer the ho
 
 | block | hours, spec | hours, now | purpose |
 |---|---|---|---|
-| R0 | 1 | 0.77 (done) | this measurement |
+| R0 | 1 | 0.85 (done) | this measurement |
 | R1 | 1 | 0.5 | data for the sanity check G3: 15 000 games take about 20 min |
 | R2 | 5 | 2 | linear loop, about 12 iterations, then a control match |
 | R3 | 5 | 2 | about 12 more, if the control curve still rises |
 | R4 | 5 | 5 | if it flattens: a larger N (50 000 nodes, about 25 min of self-play per iteration), about 10 iterations |
 | R5 | 5 | 0 | not needed; its hours go to the reserve |
 | R6 | 4 | 4 | MLP stage, only after G4; needs the GPU only if training asks for it |
-| reserve | 4 | 15.7 | reruns, the final tournament, more data per iteration |
+| reserve | 4 | 15.6 | reruns, the final tournament, more data per iteration |
 
 Together that is 30 h. The last iterations of R4 stay within the 40 that the seeds allow.

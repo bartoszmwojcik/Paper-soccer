@@ -5,7 +5,7 @@
 #
 #   learn/build-static.sh OUT [BUILDDIR]
 set -euo pipefail
-out=${1:?usage: learn/build-static.sh OUT [BUILDDIR]}
+out=$(realpath -m "${1:?usage: learn/build-static.sh OUT [BUILDDIR]}")
 dir=${2:-dist-static}
 cd "$(dirname "$0")/.."
 mkdir -p "$dir"

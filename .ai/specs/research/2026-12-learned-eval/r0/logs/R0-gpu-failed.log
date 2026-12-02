@@ -1,0 +1,7 @@
+RunPod: There are no longer any instances available with the requested specifications. Please refresh and try again.
+07:55:46Z no pod in EU-RO-1
+07:55:47Z pod fxpobcjb6g41dz: gpu-3090, 32 vCPU, 125 GB, $0.5/h, EU-CZ-1; ends by 2026-12-02T08:11:21Z, the pod's own switch 2026-12-02T08:26:21Z
+07:57:34Z SSH after 109 s
+07:57:37Z job job-r0.sh started
+07:57:58Z ERROR: the job failed with status 1, see out-R0-gpu/job.log
+07:58:05Z pod terminated after 140 s; no pod of this block is left
