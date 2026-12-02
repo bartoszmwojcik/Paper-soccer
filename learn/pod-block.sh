@@ -19,8 +19,11 @@
 # The hours: the ledger is checked before anything is created, and the block
 # is reserved in it in full, so a crash counts too much and never too little.
 # The pod ends by whichever comes first: this script's cleanup (also on
-# errors and signals); a detached watchdog on this host; RunPod itself at
-# HOURS + 15 min (terminateAfter), which needs no contact with this host.
+# errors and signals); a detached watchdog on this host; a dead-man switch on
+# the pod at HOURS + 15 min, which needs no contact with this host. The switch
+# starts with the container and removes the pod with the pod-scoped key RunPod
+# itself puts there. (RunPod's `terminateAfter` is accepted but was not
+# enforced when tried on 2026-12-02, so it is set only as an extra.)
 # Pods are terminated, not stopped: a stopped pod keeps billing its disk.
 set -euo pipefail
 umask 077
@@ -183,7 +186,7 @@ finish() {
       fi
       [[ -n $watchdog ]] && kill "$watchdog" 2>/dev/null
     else
-      say "ERROR: could not confirm that $name is gone. The watchdog (pid $watchdog) and RunPod's own limit at $(iso $kill_at) remain; the ledger keeps the full $hours h. CHECK THE ACCOUNT." >&2
+      say "ERROR: could not confirm that $name is gone. The watchdog (pid $watchdog) and the pod's own switch at $(iso $kill_at) remain; the ledger keeps the full $hours h. CHECK THE ACCOUNT." >&2
       code=1
     fi
   else
@@ -200,10 +203,11 @@ trap 'exit 130' INT TERM HUP
 setsid "$here/$(basename "$0")" --watchdog "$name" "$deadline" </dev/null >/dev/null 2>&1 9>&- &
 watchdog=$!
 
-# Create the pod. terminateAfter is RunPod's own dead-man switch (R3).
-common=$(jq -nc --arg n "$name" --arg img "$IMAGE" --arg pk "$(cat "$SSH_KEY.pub")" --arg end "$(iso $kill_at)" \
+# Create the pod, with the dead-man switch in its start command (R3).
+switch="bash -c '(sleep $((kill_at - $(date +%s))); while :; do runpodctl remove pod \$RUNPOD_POD_ID; sleep 20; done) >/dev/null 2>&1 & exec /start.sh'"
+common=$(jq -nc --arg sw "$switch" --arg n "$name" --arg img "$IMAGE" --arg pk "$(cat "$SSH_KEY.pub")" --arg end "$(iso $kill_at)" \
   '{name: $n, imageName: $img, containerDiskInGb: 10, ports: "22/tcp", startSsh: true, supportPublicIp: true,
-    cloudType: "SECURE", terminateAfter: $end, env: [{key: "PUBLIC_KEY", value: $pk}]}')
+    cloudType: "SECURE", terminateAfter: $end, dockerArgs: $sw, env: [{key: "PUBLIC_KEY", value: $pk}]}')
 fields='{ id costPerHr vcpuCount memoryInGb machine { dataCenterId } }'
 if [[ $type == gpu-3090 ]]; then
   create="mutation(\$i: PodFindAndDeployOnDemandInput!) { pod: podFindAndDeployOnDemand(input: \$i) $fields }"
@@ -231,7 +235,7 @@ done
 id=$(jq -r .id <<<"$pod")
 usd=$(jq -r .costPerHr <<<"$pod")
 vcpus=$(jq -r '.vcpuCount | floor' <<<"$pod")
-say "pod $id: $type, $vcpus vCPU, $(jq -r .memoryInGb <<<"$pod") GB, \$$usd/h, $(jq -r '.machine.dataCenterId // "?"' <<<"$pod"); ends by $(iso $deadline), RunPod's own limit $(iso $kill_at)"
+say "pod $id: $type, $vcpus vCPU, $(jq -r .memoryInGb <<<"$pod") GB, \$$usd/h, $(jq -r '.machine.dataCenterId // "?"' <<<"$pod"); ends by $(iso $deadline), the pod's own switch $(iso $kill_at)"
 ledger_row '' "$hours"
 [[ $(calc "$usd <= $MAX_USD_H") == True ]] || die "the pod costs \$$usd/h, over \$$MAX_USD_H"
 printf '%s\n' "$pod" >"$out/pod.json"

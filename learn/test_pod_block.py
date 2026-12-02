@@ -10,6 +10,7 @@ Q3 keeps CI to Haskell and web); run it after changing pod-block.sh:
 import csv
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -141,6 +142,10 @@ class PodBlock(unittest.TestCase):
         (c,) = self.creates()
         end = datetime.strptime(c["terminateAfter"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
         self.assertAlmostEqual(end - t0, 0.5 * 3600 + 15 * 60, delta=10)
+        # the switch on the pod: HOURS + 15 min after the start
+        m = re.fullmatch(r"bash -c '\(sleep (\d+); while :; do runpodctl remove pod \$RUNPOD_POD_ID; sleep 20; done\) >/dev/null 2>&1 & exec /start.sh'", c["dockerArgs"])
+        self.assertIsNotNone(m, c["dockerArgs"])
+        self.assertAlmostEqual(int(m[1]), 0.5 * 3600 + 15 * 60, delta=10)
         self.assertGreaterEqual(c["minVcpuCount"], 16)
         self.assertEqual([e["key"] for e in c["env"]], ["PUBLIC_KEY"])
         self.assertTrue(os.path.exists(self.d + "/out/result.txt"))
