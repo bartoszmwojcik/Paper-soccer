@@ -1,0 +1,6 @@
+20:36:57Z pod x8ua4jrokw22zp: gpu-3090, 32 vCPU, 125 GB, $0.5/h, EU-CZ-1; ends by 2026-12-02T21:06:52Z, the pod's own switch 2026-12-02T21:21:52Z
+20:38:40Z SSH after 108 s
+20:38:42Z job job-loop.sh started
+21:03:16Z job finished
+21:03:23Z pod terminated after 1591 s; no pod of this block is left
+the results are in /home/claude-admin/learn-e31/learn/runs/g3-sanity

@@ -1,0 +1,6 @@
+pass: the average sealed position, scored as own goal sealed: 0.993
+pass: the average sealed position, scored as attacked goal sealed: 0.043
+pass: 2212 held-out positions, own goal sealed: model 0.970, result 0.977
+pass: 2294 held-out positions, attacked goal sealed: model 0.039, result 0.034
+both goals open: k_own -0.397 (expected below 0), k_attacked +0.249 (expected above 0)
+the known signs are learned

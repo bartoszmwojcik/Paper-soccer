@@ -1,0 +1,5 @@
+CPU(s):                                  256
+Model name:                              AMD EPYC 7763 64-Core Processor
+CPU(s) scaling MHz:                      67%
+cores used: 32
+9d86fe92ae9c4efee3a88dbc1f1cdef31f6b109be09fce9c99a0b5d71566d3a4  bundle/bot-tune

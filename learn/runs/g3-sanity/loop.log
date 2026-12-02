@@ -1,0 +1,9 @@
+2026-12-02T20:38:43Z it00: self-play of start, 50 of 50 chunks to play, seeds 100000-104999
+2026-12-02T20:48:04Z it00: self-play done in 561 s
+2026-12-02T20:48:04Z it01: self-play of start, 50 of 50 chunks to play, seeds 110000-114999
+2026-12-02T20:55:49Z it01: self-play done in 465 s
+2026-12-02T20:55:49Z it02: self-play of start, 50 of 50 chunks to play, seeds 120000-124999
+2026-12-02T21:02:55Z it02: self-play done in 425 s
+2026-12-02T21:03:37Z it02: trained: iteration 2, games 14616, rows 642008, rows_neither 597721, rows_own 20868, rows_attacked 21641, rows_both 1778, train_log_loss 0.64125, held_log_loss 0.63910, norm_neither 0.65085, norm_own 1.23807, norm_attacked 0.94703, norm_both 1.97505, l2 10, seeds 100000-104999 110000-114999 120000-124998
+2026-12-02T21:03:38Z it02: control match against search-access:200000, search:200000, ab-guard:4
+2026-12-02T21:27:59Z it02: control 35/60 against search-access:200000, 44/60 against search:200000, 52/60 against ab-guard:4; Elo +314 (+250 to +384), a gain; 1461 s

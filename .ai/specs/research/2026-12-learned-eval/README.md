@@ -2,7 +2,7 @@
 
 Spec: `.ai/specs/2026-12-01-learned-eval-bot.md` (it calls the study E28; the backlog tree is E29–E34, epics #127–#132). Tools: `docs/engine.md`, "The learned evaluation (E29–E34)".
 
-This record grows with the study: the measurement (E30), every iteration of the loop and the control Elo curve (E32), the final tournament and the answer to Q1 (E33). This first part is stage 1, the measurement on prodesk1 (E30-S01, #135).
+This record grows with the study: the measurement (E30), every iteration of the loop and the control Elo curve (E32), the final tournament and the answer to Q1 (E33). So far it holds the measurement on prodesk1 (E30-S01, #135), pod block R0 (E30-S02, #136) and the sanity check G3 (E31-S03, #139).
 
 ## Measurement on prodesk1 (E30-S01, 2026-12-01)
 
@@ -184,3 +184,59 @@ The pod is faster than the spec's plan assumed, so the limit is no longer the ho
 | reserve | 4 | 15.6 | reruns, the final tournament, more data per iteration |
 
 Together that is 30 h. The last iterations of R4 stay within the 40 that the seeds allow.
+
+## The sanity check G3 (E31-S03, #139, 2026-12-02)
+
+**Result: G3 passes.** A model trained once on the R1 games knows that a sealed own goal is good and a sealed attacked goal is bad, and it beats `ab-guard:4` by 52 to 8. The pipeline works end to end: self-play on a pod, training, a control match, the Elo scale.
+
+The run is [`learn/runs/g3-sanity/`](../../../../learn/runs/g3-sanity/): settings, models, logs, the control games and the Elo report. It started from the E08 weights, which serve this test only. The loop starts from zero weights (D2), and `loop.sh run` refuses anything else.
+
+### Block R1
+
+| what | value |
+|---|---|
+| games | 15 000 of the E08 model against itself at 10 000 nodes, seeds of iterations 0–2 |
+| pod | RTX 3090, 32 vCPU (EPYC 7763), EU-CZ-1, $0.50/h |
+| time | 0.442 h, $0.19 off the balance; 24 min of it self-play |
+| speed | 32 000, 39 000 and 42 000 games per hour by iteration |
+| ledger after it | 1.289 h of 30 h |
+
+- **The CPU pod of R0 was out of stock** for more than three hours (16:50–20:16 UTC, 15 tries), so the owner chose the 3090. The tries that got no pod are in the ledger with 0 hours.
+- **The speed is below R0's 61 000.** R0 measured that with zero weights, and `e08` is slower. The chunks of 100 games were also too coarse: 50 of them on 32 cores leave cores idle at the end of each iteration. The default is now 25.
+- The games are the same everywhere: the first 100 of iteration 2, replayed on prodesk1, match the pod's rows exactly.
+
+### The fit
+
+14 616 games gave 642 008 rows. The held-out log-loss is 0.639 (0.693 would be a coin toss).
+
+| seal state | rows | known sign | the average position, scored by the state's weights | held-out rows | model's chance | actual result |
+|---|---|---|---|---|---|---|
+| own goal sealed | 20 868 | good | 0.993 | 2 212 | 0.970 | 0.977 |
+| attacked goal sealed | 21 641 | bad | 0.043 | 2 294 | 0.039 | 0.034 |
+
+- "Chance" is the chance to win of the side to move, as `learn/signs.py` prints it. Its output is in [`signs.txt`](../../../../learn/runs/g3-sanity/signs.txt).
+- With both goals open, more paths to the own goal count against the side to move (k own −0.40) and more paths to the attacked goal for it (k attacked +0.25). The E08 weights it started from say nothing about goal access, so this was learned from the games.
+- `mobility` is 0 in every row: it is constant at the start of a move, where rows are taken, so the model cannot learn a weight for it.
+- Both goals sealed: 1 778 rows, 0.28% of all, and the parity of the space gets a clear weight (+0.67).
+
+### The control match
+
+At 200 000 nodes, seeds 3001–3030, both colours:
+
+| against | games won | Elo on the tournament's scale |
+|---|---|---|
+| `search-access:200000` | 35 of 60 | +246 |
+| `search:200000` (`strong`) | 44 of 60 | +111 |
+| `ab-guard:4` | 52 of 60 | 0 (the anchor) |
+| **the trained model** | 131 of 180 | **+314** (95% interval +250 to +384) |
+
+- Two of the 30 seeds are degenerate, and the Elo leaves them out.
+- The model wins the short games like `strong` (39 of 40 under 30 moves) and holds its own in the long ones (57 of 97 from 45 moves), where `strong` is weak.
+- Its lead over `search-access` is within the noise: 35 of 60 is about 1.3 standard deviations from even.
+- These matches are by node count. Under the server's clock the order may differ.
+
+This is not the answer to Q1: that needs a bot trained from zero weights. It does show that a linear model on these features can reach the level of the reference bots.
+
+### The owner's G3 decision
+
+Pending: start the loop from zero weights (E32).
