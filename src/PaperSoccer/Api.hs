@@ -381,8 +381,8 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
-  -- not reachable from the server yet: a learned model exists only in
-  -- bot-tune (@search-learned:N@FILE@, E29, I2)
+  -- not reachable from the server yet: @search-learned:N@ is not in the
+  -- catalogue (E33), so 'PaperSoccer.Ladder.catalogueLevel' refuses it
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.

@@ -7,8 +7,10 @@
 -- clamped to +-'leafCap' (M2), far from the search's win score (10^6), so
 -- mate scores keep their meaning. Zero weights score 0 everywhere (S4).
 --
--- The search level that uses it, @search-learned:N@FILE@, exists only in
--- @bot-tune@ ('parseLearnedId'); the server's @parseLevel@ never sees a file.
+-- The search level @search-learned:N@ plays the model compiled in from
+-- "PaperSoccer.Learned.Release" (@Ladder.parseLevel@). The form with a model
+-- file, @search-learned:N@FILE@, exists only in @bot-tune@
+-- ('parseLearnedId'); @parseLevel@ never sees a file.
 {-# LANGUAGE OverloadedStrings #-}
 
 module PaperSoccer.Learned

@@ -94,15 +94,16 @@ learnedLevel :: String -> Int -> Model -> Level
 learnedLevel i n m = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m})
 
 -- | A level id for @bot-tune@: @search-learned:N@FILE@ reads the model file
--- (refused with the loader's reason); any other id is 'parseLevel'.
+-- (refused with the loader's reason); any other id is 'parseLevel', the bare
+-- @search-learned:N@ with the release model included.
 resolveLevel :: String -> IO (Either String Level)
 resolveLevel i = case parseLearnedId i of
   Just (n, file) -> fmap (learnedLevel i n) <$> readModel file
-  Nothing
-    | take (length prefix) i == prefix -> pure (Left ("expected " <> prefix <> "N@FILE, got " <> i))
-    | otherwise -> pure (maybe (Left ("unknown level " <> i)) Right (parseLevel i))
+  Nothing -> pure (maybe (Left unknown) Right (parseLevel i))
   where
-    prefix = "search-learned:"
+    unknown
+      | "search-learned:" `isPrefixOf` i = "expected search-learned:N or search-learned:N@FILE, got " <> i
+      | otherwise = "unknown level " <> i
 
 -- Games and rows -------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | E29 (issues #133, #134, #143, #144): the learned evaluation's features,
+-- | E29 and E31 (issues #133, #134, #143, #144, #146): the learned evaluation's features,
 -- model file and search level, and the self-play data (spec
 -- @.ai/specs/2026-12-01-learned-eval-bot.md@, F1-F4, M1-M3, S1-S4, I1, I2,
 -- I4). No strength assertions: the model is measured offline.
@@ -14,15 +14,15 @@ import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
 import PaperSoccer.Eval qualified as E
 import PaperSoccer.Features
-import PaperSoccer.Ladder (parseLevel)
+import PaperSoccer.Ladder (catalogueLevel, parseLevel)
 import PaperSoccer.Learned
+import PaperSoccer.Learned.Release (releaseFeatures, releaseModel)
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Search qualified as S
 import PaperSoccer.SelfPlay
@@ -231,7 +231,7 @@ withTemp name act = do
 levelTests :: TestTree
 levelTests =
   testGroup
-    "search-learned:N@FILE (I1, I2)"
+    "search-learned:N and search-learned:N@FILE (I1, I2)"
     [ testCase "bot-tune resolves search-learned:N@FILE to the search with the model at its leaves" $
         withTemp "resolve" $ \dir -> do
           let f = dir </> "m.json"
@@ -248,11 +248,35 @@ levelTests =
           either (\e -> assertBool e ("features differ" `isInfixOf` e)) (const (assertFailure "accepted")) r
           r2 <- resolveLevel ("search-learned:3000@" <> (dir </> "none.json"))
           either (const (pure ())) (const (assertFailure "accepted")) r2
-          r3 <- resolveLevel "search-learned:x@m.json"
-          either (const (pure ())) (const (assertFailure "accepted")) r3
-    , testCase "the server's parseLevel does not accept the @FILE form, nor the bare id yet (negative)" $ do
-        assertBool "@FILE" (isNothing (parseLevel "search-learned:2000@model.json"))
-        assertBool "bare" (isNothing (parseLevel "search-learned:2000"))
+          forM_ ["search-learned:x@m.json", "search-learned:0@m.json", "search-learned:2000@", "search-learned:0", "search-learned:"] $ \i ->
+            resolveLevel i >>= either (\e -> assertBool e ("expected search-learned:N" `isInfixOf` e)) (const (assertFailure ("accepted " <> i)))
+    , testCase "the release model was exported for this build's features" $ do
+        releaseFeatures @?= featureNames
+        -- and passes the loader's checks (weight counts, finite numbers)
+        decodeModel (encodeModel releaseModel) @?= Right releaseModel
+    , testCase "search-learned:N is search:N with the release model at its leaves, in parseLevel and bot-tune" $ do
+        let i = "search-learned:3000"
+            withEval e l = case levelAlgorithm l of
+              Search c -> Just (Search c {scEval = e})
+              _ -> Nothing
+        fmap levelId (parseLevel i) @?= Just i
+        fmap levelRank (parseLevel i) @?= Just 0
+        fmap levelAlgorithm (parseLevel i) @?= (parseLevel "search:3000" >>= withEval (LearnedEval releaseModel))
+        resolveLevel i >>= (@?= parseLevel i) . either (const Nothing) Just
+    , testCase "search-learned:N plays as search-learned:N@FILE with the release model's file" $
+        withTemp "release" $ \dir -> do
+          let f = dir </> "release.json"
+          writeModel f releaseModel
+          Right fromFile <- resolveLevel ("search-learned:3000@" <> f)
+          Right compiled <- resolveLevel "search-learned:3000"
+          levelAlgorithm compiled @?= levelAlgorithm fromFile
+          forM_ randomSamples $ \(s, ds) -> chooseMove compiled 1 (bb s ds) @?= chooseMove fromFile 1 (bb s ds)
+    , testCase "the catalogue does not list search-learned:N yet (E33, negative)" $
+        forM_ ["search-learned:3000", "search-learned:200000", "search-learned:200000@model.json"] $ \i -> catalogueLevel i @?= Nothing
+    , testCase "parseLevel refuses the @FILE form, N = 0 and junk (negative)" $ do
+        forM_ ["2000@model.json", "2000@", "@model.json", "0", "-5", "", "x", " 2000", "2000 ", "2000x", "(2000)", "0x10", "1e3", "2000:1"] $ \n ->
+          parseLevel ("search-learned:" <> n) @?= Nothing
+        parseLevel "search-learned" @?= Nothing
         parseLearnedId "search-learned:2000@model.json" @?= Just (2000, "model.json")
         parseLearnedId "search-learned:0@model.json" @?= Nothing
         parseLearnedId "search-learned:2000@" @?= Nothing

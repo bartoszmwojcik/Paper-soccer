@@ -59,7 +59,7 @@ module PaperSoccer.Bot
   , defaultAccess
   , accessEval
   , accessMoves
-    -- * The learned evaluation (E29, @search-learned:N@FILE@)
+    -- * The learned evaluation (E29, @search-learned:N@)
   , learnedEval
   ) where
 
@@ -144,8 +144,8 @@ data SearchEval
     -- leaves of the search (@search-access:N@, B1)
     AccessEval AccessConfig
   | -- | a learned model ('learnedEval', E29, spec
-    -- @.ai/specs/2026-12-01-learned-eval-bot.md@, I1): @search-learned:N@FILE@
-    -- in @bot-tune@
+    -- @.ai/specs/2026-12-01-learned-eval-bot.md@, I1): @search-learned:N@ with
+    -- the release model, @search-learned:N@FILE@ in @bot-tune@
     LearnedEval L.Model
   deriving (Eq, Show)
 
