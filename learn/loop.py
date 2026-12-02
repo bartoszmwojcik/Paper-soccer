@@ -86,7 +86,7 @@ DEFAULTS = {
     "random": 2,
     "window": 3,
     "l2": 10.0,
-    "chunk": 100,
+    "chunk": 25,  # small, so that 32 cores end an iteration together
     "gate_seeds": 50,
     "gate_percent": 55,
     "control_nodes": 200000,
