@@ -29,6 +29,7 @@ library
     PaperSoccer.Eval
     PaperSoccer.Features
     PaperSoccer.Learned
+    PaperSoccer.Learned.Release
     PaperSoccer.SelfPlay
     PaperSoccer.Search
     PaperSoccer.Bot

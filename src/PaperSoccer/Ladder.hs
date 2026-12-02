@@ -48,7 +48,7 @@ module PaperSoccer.Ladder
 
 import Control.Concurrent (forkIO, getNumCapabilities, modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
 import Control.Exception qualified as X
-import Data.Char (isSpace)
+import Data.Char (isDigit, isSpace)
 import Data.List (intercalate, sortOn, stripPrefix)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, mapMaybe)
@@ -57,6 +57,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), Level (..), Move, PhaseConfig (..), SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, defaultAccess, defaultPhase, defaultSafeRows, evaluate, levelById, masterLevel, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
+import PaperSoccer.Learned.Release (releaseModel)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
@@ -379,6 +380,10 @@ renderMatrix names m =
 -- @.ai/specs/2026-11-29-phase-aware-and-safe-retreat-bots.md@ (E17, E18):
 -- @ab-phase:D@ (and the variants @ab-phase-tT:D@, @ab-phase-tTe:D@),
 -- @ab-retreat-safe:D@ (and @ab-retreat-safe-root:D@, @ab-retreat-safe-rR:D@).
+-- The learned evaluation (spec @.ai/specs/2026-12-01-learned-eval-bot.md@,
+-- I2): @search-learned:N@ (N >= 1) is the search at N nodes with the compiled
+-- 'releaseModel'. The form with a model file, @search-learned:N@FILE@, is
+-- @bot-tune@'s alone (@SelfPlay.resolveLevel@) and is refused here.
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
@@ -404,6 +409,7 @@ parseLevel str = case break (== ':') str of
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
   ("search-phase", ':' : d) | Just n <- readMaybe d -> Just (search n (PhaseEval defaultPhase))
   ("search-access", ':' : d) | Just n <- readMaybe d -> Just (search n (AccessEval defaultAccess))
+  ("search-learned", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval releaseModel))
   ("master", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = n, scSolver = True, scEval = TrapAware fittedWeights})))
   _ -> levelById str
   where

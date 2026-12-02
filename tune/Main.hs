@@ -17,7 +17,9 @@
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
--- @.ai/specs/2026-12-01-learned-eval-bot.md@, I2). A file that does not
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, I2). Without @\@FILE@ it is the
+-- release model, compiled in from "PaperSoccer.Learned.Release" (written by
+-- @learn/export.py@). A file that does not
 -- load, or whose feature list differs from this build's, stops the run.
 -- @selfplay@ plays the model against itself ("PaperSoccer.SelfPlay", S1):
 -- the seeded opening, R random complete moves (default 2), then the search;
@@ -138,7 +140,7 @@ usage =
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
     , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
-    , "LEVEL: a level id, ab:D, mcts:N, ..., or search-learned:N@FILE"
+    , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
 die' :: String -> IO a
