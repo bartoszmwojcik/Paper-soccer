@@ -1,0 +1,8 @@
+layout-default: 450 games, 17520 rows in 68.6 s (23615.1 games per hour) at 10000 nodes, 2 random moves, on 32 cores
+layout-split: 61026.2 games per hour, the sum of 32 processes
+m1-zero-10000: 450 games, 17520 rows in 68.8 s (23548.4 games per hour) at 10000 nodes, 2 random moves, on 32 cores
+m1-zero-2000: 900 games, 36665 rows in 42.5 s (76237.1 games per hour) at 2000 nodes, 2 random moves, on 32 cores
+m1-zero-50000: 180 games, 7031 rows in 97.6 s (6636.7 games per hour) at 50000 nodes, 2 random moves, on 32 cores
+m1-e08-10000: 450 games, 19060 rows in 63.3 s (25577.6 games per hour) at 10000 nodes, 2 random moves, on 32 cores
+m1-e08-2000: 900 games, 38192 rows in 68.4 s (47397.2 games per hour) at 2000 nodes, 2 random moves, on 32 cores
+m1-e08-50000: 180 games, 7609 rows in 88.9 s (7288.9 games per hour) at 50000 nodes, 2 random moves, on 32 cores

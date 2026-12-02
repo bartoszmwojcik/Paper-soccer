@@ -1,0 +1,11 @@
+CPU(s):                                  256
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+CPU(s) scaling MHz:                      64%
+CPU max MHz:                             3530.4929
+CPU min MHz:                             1500.0000
+L2 cache:                                64 MiB (128 instances)
+L3 cache:                                512 MiB (16 instances)
+cpu.max: none
+cores used: 32
+876eb377265df97b56deb67930d2ff0ceeb2b3b09ecee08f7e30359c1045f58f  bot-tune

@@ -93,10 +93,94 @@ The spec aims at one iteration per night on prodesk1, or per hour on the pod. pr
 
 - Self-play budget: N = 10 000 nodes.
 - Games per iteration: 5 000.
-- Block plan: the spec's R6 plan stays as the working plan until block R0 measures the pod. E30-S02 (#136) then recomputes it.
+- Block plan: recomputed from block R0, [below](#the-block-plan-recomputed-r6).
 
 This is a starting setting. If the control matches stall, N can be raised towards option B.
 
-## Pod block R0 (E30-S02, #136)
+## Pod block R0 (E30-S02, #136, 2026-12-02)
 
-Not run. It waits for the ledger guard and the dead-man switch of `learn/pod-block.sh` (E31-S02, #138), and it needs the RunPod API key on prodesk1 (R5).
+**Result:** use the CPU-only pod `cpu3c-16-32` (16 vCPU, 32 GB, $0.48/h). It is as fast as the RTX 3090 pod, cheaper, and was in stock at once. That is the rule of Q5.
+
+**Setup**
+
+- `learn/pod-block.sh` ran `learn/job-r0.sh` on each pod. The same job ran on prodesk1 with 3 cores.
+- Every machine used the same statically linked `bot-tune` (`learn/build-static.sh`, R2) and the same seeds, from 900001. The checksums of all seven single-process series agree on all five runs, so every machine played the same games. Raw output: [`r0/`](r0/).
+- The pods got the binary, one script and a public SSH key. There was no checkout, no build and no GitHub credential on them (R2).
+
+**Two changes since the E30-S01 tables above**
+
+- `-A64m`, a larger GHC allocation area, gives prodesk1 more games per hour than the default: 18% more at 10 000 nodes with zero weights (the first table below). The tables below use it unless they say otherwise.
+- "Split" means one single-threaded process per core, with the seeds divided between them. GHC's garbage collector makes all threads wait for each other, which costs little on 3 cores and a lot on 16.
+
+### The layout, at 10 000 nodes, zero weights (games per hour)
+
+| machine | $/h | one process, default | one process, `-A64m` | split, `-A64m` | split, against prodesk1 |
+|---|---|---|---|---|---|
+| prodesk1, 3 cores (i5-6500T) | — | 5 859 | 6 904 | 7 060 | 1× |
+| `cpu3c-16-32`, first run (EPYC 9655) | 0.48 | 33 144 | 46 706 | **63 080** | 8.9× |
+| `cpu3c-16-32`, second run (EPYC 9655P) | 0.48 | 33 019 | 45 190 | **58 420** | 8.3× |
+| `cpu5c-16-32` (Threadripper 7960X) | 0.56 | 30 416 | 45 305 | 59 970 | 8.5× |
+| RTX 3090 pod, 32 vCPU (EPYC 7763) | 0.50 | 23 615 | 23 548 | 61 026 | 8.6× |
+
+- **The loop should use the split layout on a pod.** It is 1.3× the single process on the CPU pods and 2.6× on the 3090 pod.
+- The split rate is the sum of the processes' own rates, over 448–450 games. With so few games per process it is a little optimistic.
+
+### M1, one process with `-A64m` (games per hour)
+
+| machine | zero 2 000 | zero 10 000 | zero 50 000 | e08 2 000 | e08 10 000 | e08 50 000 |
+|---|---|---|---|---|---|---|
+| prodesk1, 3 cores | 20 095 | 6 904 | 1 586 | 15 442 | 5 983 | 1 604 |
+| `cpu3c-16-32`, first run | 130 945 | 46 706 | 11 823 | 82 648 | 40 175 | 12 277 |
+| `cpu3c-16-32`, second run | 124 880 | 45 190 | 11 830 | 79 284 | 39 301 | 12 253 |
+| `cpu5c-16-32` | 124 111 | 45 305 | 11 752 | 75 417 | 38 777 | 11 780 |
+| RTX 3090 pod, 32 vCPU | 76 237 | 23 548 | 6 637 | 47 397 | 25 578 | 7 289 |
+
+The series have 900, 450 and 180 games. The split layout was measured only at 10 000 nodes with zero weights.
+
+### The pod type (Q5)
+
+- **Speed:** `cpu3c` and the 3090 pod are equal in the split layout, 58 000–63 000 against 61 000.
+- **Price:** $0.48 against $0.50 per hour. `cpu5c` costs $0.56 and is no faster.
+- **Availability:** the CPU pods started at the first try, with SSH after 30–53 s. The 3090 was out of stock twice, and its SSH took about 2 minutes.
+- **Host luck:** RunPod picks the host. All 16-vCPU pods here got fast ones, but a 2-vCPU `cpu3c` pod landed on an older EPYC 7713, so a later block may be slower. `machine.txt` records the host of every block.
+- All measured pods ran in EU regions (R1).
+
+### What stopping a pod taught us
+
+- **RunPod accepts `terminateAfter` but did not enforce it.** A test pod was still running more than 5 minutes past its limit.
+- The dead-man switch therefore runs on the pod, from its start command (R3). It was proved on the final script: with the script and its watchdog killed by SIGKILL, the pod removed itself within 17 s of its limit.
+- The first 3090 job failed after 20 s: GHC started a thread for each of the host's 256 CPUs and ran out of open files. The job now sets the thread count itself.
+- The logs of every block that got a pod, and of these tests, are in [`r0/logs/`](r0/logs/). The two tries that found no 3090 in stock are only in the ledger, with 0 hours.
+
+### Hours used (R4)
+
+The ledger is [`learn/runpod-hours.csv`](../../../../learn/runpod-hours.csv).
+
+| what | hours |
+|---|---|
+| three tests of the dead-man switch and one short run of the final script | 0.281 |
+| `cpu3c` (two runs) | 0.226 |
+| `cpu5c` | 0.111 |
+| 3090 (one failed try, one full run) | 0.229 |
+| **R0 in total** | **0.847** of 1 planned, about $0.30 |
+
+That leaves 29.15 h of the 30 h. A block reserves its 15 minutes of grace too, so the last quarter of an hour cannot be planned.
+
+### The block plan, recomputed (R6)
+
+At the G2 setting (10 000 nodes, 5 000 games) one iteration's self-play takes about 5–6 minutes on the pod, against about 45–50 minutes on prodesk1. With training, the gate and copying, I assume 10 minutes per iteration, so 6 per hour. That assumption is checked in R2.
+
+The pod is faster than the spec's plan assumed, so the limit is no longer the hours. The seed ranges allow 40 iterations (S3), and the first plan's 20 h would have run about 120.
+
+| block | hours, spec | hours, now | purpose |
+|---|---|---|---|
+| R0 | 1 | 0.85 (done) | this measurement |
+| R1 | 1 | 0.5 | data for the sanity check G3: 15 000 games take about 20 min |
+| R2 | 5 | 2 | linear loop, about 12 iterations, then a control match |
+| R3 | 5 | 2 | about 12 more, if the control curve still rises |
+| R4 | 5 | 5 | if it flattens: a larger N (50 000 nodes, about 25 min of self-play per iteration), about 10 iterations |
+| R5 | 5 | 0 | not needed; its hours go to the reserve |
+| R6 | 4 | 4 | MLP stage, only after G4; needs the GPU only if training asks for it |
+| reserve | 4 | 15.6 | reruns, the final tournament, more data per iteration |
+
+Together that is 30 h. The last iterations of R4 stay within the 40 that the seeds allow.

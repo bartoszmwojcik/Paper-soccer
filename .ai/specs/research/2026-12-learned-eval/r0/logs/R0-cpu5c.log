@@ -1,0 +1,5 @@
+07:39:44Z pod hq17gy6dfv3koq: cpu5c-16-32, 16 vCPU, 32 GB, $0.56/h, EU-RO-1; ends by 2026-12-02T07:55:19Z, the pod's own switch 2026-12-02T08:10:19Z
+07:40:13Z SSH after 30 s
+07:40:21Z job job-r0.sh started
+07:46:15Z job finished
+07:46:22Z pod terminated after 399 s; no pod of this block is left

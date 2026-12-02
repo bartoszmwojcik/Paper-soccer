@@ -1,0 +1,11 @@
+CPU(s):                                  192
+Model name:                              AMD EPYC 9655P 96-Core Processor
+Thread(s) per core:                      2
+CPU(s) scaling MHz:                      51%
+CPU max MHz:                             4509.3750
+CPU min MHz:                             1500.0000
+L2 cache:                                96 MiB (96 instances)
+L3 cache:                                384 MiB (12 instances)
+cpu.max: max 100000
+cores used: 16
+876eb377265df97b56deb67930d2ff0ceeb2b3b09ecee08f7e30359c1045f58f  bot-tune

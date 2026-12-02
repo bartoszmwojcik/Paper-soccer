@@ -7,3 +7,5 @@ node_modules/
 .ai/cezar/
 dist-newstyle/
 .stack-work/
+dist-static/
+learn/*.lock
