@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# Run one job on a RunPod pod, within the 30 h budget (spec
+# .ai/specs/2026-12-01-learned-eval-bot.md, R1-R5; #138).
+#
+#   learn/pod-block.sh HOURS --block NAME --type TYPE --job SCRIPT --out DIR [--file FILE ...]
+#
+#   HOURS   the most time the pod may run; the job is cut off then
+#   TYPE    gpu-3090 (RTX 3090, at least 16 vCPU, D4) or a CPU-only
+#           instance id such as cpu3c-16-32 (flavour-vCPU-RAM, Q5)
+#   SCRIPT  runs on the pod as `bash SCRIPT VCPUS` in /root/work, next to the
+#           --file files; whatever it writes to /root/work/out is pulled to
+#           DIR every POLL seconds and once more at the end
+#
+# Runs on prodesk1 as claude-admin, the only holder of the RunPod API key
+# (R5, Q4). The key is read from a mode-600 file and reaches curl through a
+# pipe: never an argument, a log line or the pod. The pod gets the binary,
+# the scripts and a public SSH key, nothing else (R2).
+#
+# The hours: the ledger is checked before anything is created, and the block
+# is reserved in it in full, so a crash counts too much and never too little.
+# The pod ends by whichever comes first: this script's cleanup (also on
+# errors and signals); a detached watchdog on this host; RunPod itself at
+# HOURS + 15 min (terminateAfter), which needs no contact with this host.
+# Pods are terminated, not stopped: a stopped pod keeps billing its disk.
+set -euo pipefail
+umask 077
+
+here=$(cd "$(dirname "$0")" && pwd)
+KEY_FILE=${RUNPOD_KEY_FILE:-$HOME/.config/runpod/api_key}
+SSH_KEY=${RUNPOD_SSH_KEY:-$HOME/.ssh/id_ed25519_runpod}
+LEDGER=${RUNPOD_LEDGER:-$here/runpod-hours.csv}
+URL=https://api.runpod.io/graphql
+IMAGE=${RUNPOD_IMAGE:-runpod/base:2.1.1-ubuntu2404}
+BUDGET_H=30
+MAX_USD_H=${MAX_USD_H:-0.60}   # a dearer pod is terminated at once
+GRACE_MIN=15
+POLL=${POLL:-30}
+SSH_WAIT=${SSH_WAIT:-420}
+PREFIX=ps-learn-
+# EU first (R1), then anywhere
+DATACENTERS=${DATACENTERS-"EU-RO-1 EU-CZ-1 EU-NL-1 EU-SE-1 EU-FR-1 EUR-IS-1 EUR-IS-2 EUR-IS-3 EUR-NO-1"}
+
+say() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
+die() { say "ERROR: $*" >&2; exit 1; }
+calc() { python3 -I -c 'import sys; print(eval(sys.argv[1], {"__builtins__": {}}, {"round": round, "max": max}))' "$1"; }
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# A GraphQL call: query and variables as arguments, the answer's data on
+# stdout. Fails on a transport error or a GraphQL error.
+gql() {
+  local answer
+  answer=$(jq -nc --arg q "$1" --argjson v "${2:-{\}}" '{query: $q, variables: $v}' |
+    curl -sS --max-time 45 -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '\r\n ' <"$KEY_FILE")") \
+      -H 'Content-Type: application/json' --data-binary @- "$URL") || return 1
+  if ! jq -e '.data != null and (.errors | not)' <<<"$answer" >/dev/null 2>&1; then
+    jq -r '"RunPod: " + ([.errors[]?.message] | join("; "))' <<<"$answer" >&2 2>/dev/null || echo "RunPod: unreadable answer" >&2
+    return 1
+  fi
+  jq -c .data <<<"$answer"
+}
+
+# The ids of the live pods with this name (a name is unique to one block).
+pods_named() {
+  local d
+  d=$(gql '{ myself { pods { id name } } }') || return 1
+  jq -r --arg n "$1" '.myself.pods[] | select(.name == $n) | .id' <<<"$d"
+}
+
+# Terminates every pod with this name until the list shows none. By name, not
+# by id: a create call that timed out may still have made a pod.
+end_pods() {
+  local name=$1 tries=${2:-20} ids id i
+  for ((i = 0; i < tries; i++)); do
+    if ids=$(pods_named "$name"); then
+      [[ -z $ids ]] && return 0
+      for id in $ids; do
+        gql 'mutation($i: PodTerminateInput!) { podTerminate(input: $i) }' "$(jq -nc --arg p "$id" '{i: {podId: $p}}')" >/dev/null || true
+      done
+    fi
+    sleep "${RETRY:-5}"
+  done
+  return 1
+}
+
+if [[ ${1:-} == --watchdog ]]; then
+  # --watchdog NAME EPOCH: ends the block's pod at EPOCH, whatever became of
+  # the script that started it
+  while (($(date +%s) < $3)); do sleep 10; done
+  until end_pods "$2" 60; do sleep 30; done
+  exit 0
+fi
+
+hours=${1:-}
+[[ $hours =~ ^[0-9]*\.?[0-9]+$ ]] || die "usage: pod-block.sh HOURS --block NAME --type TYPE --job SCRIPT --out DIR [--file FILE ...]"
+shift
+block='' type='' job='' out='' files=()
+while (($#)); do
+  [[ $# -ge 2 ]] || die "incomplete option $1"
+  case $1 in
+    --block) block=$2 ;;
+    --type) type=$2 ;;
+    --job) job=$2 ;;
+    --out) out=$2 ;;
+    --file) files+=("$2") ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift 2
+done
+[[ $block =~ ^[A-Za-z0-9-]+$ ]] || die "--block needs a name of letters, digits and dashes"
+[[ $type == gpu-3090 || $type =~ ^cpu[0-9][a-z]-[0-9]+-[0-9]+$ ]] || die "--type must be gpu-3090 or a CPU instance id such as cpu3c-16-32"
+[[ -n $out ]] || die "--out is missing"
+for f in "$job" ${files[@]+"${files[@]}"}; do [[ -f $f ]] || die "no such file: $f"; done
+
+# One block at a time, so two blocks cannot both pass the budget check.
+exec 9>>"$LEDGER.lock"
+flock -n 9 || die "another block is running (lock $LEDGER.lock)"
+
+# The budget (R4), before any contact with RunPod.
+[[ $(head -1 "$LEDGER") == block,start,end,pod_type,usd_per_h,hours ]] || die "$LEDGER is not the hours ledger"
+used=$(python3 -I - "$LEDGER" <<'PY'
+import csv, sys
+print(round(sum(float(r["hours"]) for r in csv.DictReader(open(sys.argv[1]))), 3))
+PY
+) || die "$LEDGER cannot be read"
+if [[ $(calc "$hours <= 0 or $used + $hours > $BUDGET_H") == True ]]; then
+  say "REFUSED: $used h used and $hours h asked, over the $BUDGET_H h budget (or not positive)" >&2
+  exit 3
+fi
+[[ $(stat -c %a "$KEY_FILE") == 600 ]] || die "$KEY_FILE must have mode 600"
+[[ -f $SSH_KEY && -f $SSH_KEY.pub ]] || die "no SSH key $SSH_KEY (ssh-keygen -t ed25519 -N '' -f $SSH_KEY)"
+
+me=$(gql '{ myself { clientBalance pods { id name } } }') || die "RunPod does not answer"
+other=$(jq -r --arg p "$PREFIX" '.myself.pods[] | select(.name | startswith($p)) | .name' <<<"$me")
+[[ -z $other ]] || die "a pod of an earlier block is still there: $other"
+balance=$(jq -r .myself.clientBalance <<<"$me")
+[[ $(calc "$balance >= ($hours + $GRACE_MIN / 60) * $MAX_USD_H") == True ]] || die "the balance, \$$balance, does not cover the block"
+
+mkdir -p "$out"
+known=$(mktemp)
+start=$(date +%s)
+name="$PREFIX$block-$start"
+secs=$(calc "round($hours * 3600)")
+deadline=$((start + secs))
+kill_at=$((deadline + GRACE_MIN * 60))
+row_start=$(iso "$start")
+usd=$MAX_USD_H
+tried=0 billed=0 ssh_at='' watchdog=''
+
+# Writes this block's ledger row: a new one, or the one reserved at the start.
+ledger_row() { # end hours
+  python3 -I - "$LEDGER" "$block" "$row_start" "$1" "$type" "$usd" "$2" <<'PY'
+import csv, os, sys
+path, *row = sys.argv[1:]
+rows = list(csv.reader(open(path)))
+rows = [r for r in rows if not (r[0] == row[0] and r[1] == row[1])] + [row]
+with open(path + ".tmp", "w", newline="") as f:
+    csv.writer(f, lineterminator="\n").writerows(rows)
+os.replace(path + ".tmp", path)
+PY
+}
+
+remote() { ssh -i "$SSH_KEY" -p "${ssh_at#*:}" "${ssh_opts[@]}" "root@${ssh_at%:*}" "$@"; }
+ssh_opts=(-o IdentitiesOnly=yes -o BatchMode=yes -o ForwardAgent=no -o ConnectTimeout=10 -o ServerAliveInterval=10
+  -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$known" -o LogLevel=ERROR)
+sync_files() { timeout 300 rsync -a -e "ssh -i $SSH_KEY -p ${ssh_at#*:} ${ssh_opts[*]}" "$@"; }
+pull() { sync_files "root@${ssh_at%:*}:/root/work/out/" "$out/"; }
+
+finish() {
+  local code=$? end
+  trap - EXIT
+  trap '' INT TERM HUP
+  set +e
+  if ((tried)); then
+    [[ -n $ssh_at ]] && { pull || say "the last pull failed"; }
+    if end_pods "$name"; then
+      end=$(date +%s)
+      if ((billed)); then
+        ledger_row "$(iso "$end")" "$(calc "round(($end - $start) / 3600 + 0.0005, 3)")"
+        say "pod terminated after $((end - start)) s; no pod of this block is left"
+      else
+        ledger_row "$(iso "$end")" 0
+        say "no pod was created"
+      fi
+      [[ -n $watchdog ]] && kill "$watchdog" 2>/dev/null
+    else
+      say "ERROR: could not confirm that $name is gone. The watchdog (pid $watchdog) and RunPod's own limit at $(iso $kill_at) remain; the ledger keeps the full $hours h. CHECK THE ACCOUNT." >&2
+      code=1
+    fi
+  else
+    ledger_row "$(iso "$(date +%s)")" 0
+    [[ -n $watchdog ]] && kill "$watchdog" 2>/dev/null
+  fi
+  rm -f "$known"
+  exit "$code"
+}
+
+ledger_row '' "$hours"
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
+setsid "$here/$(basename "$0")" --watchdog "$name" "$deadline" </dev/null >/dev/null 2>&1 9>&- &
+watchdog=$!
+
+# Create the pod. terminateAfter is RunPod's own dead-man switch (R3).
+common=$(jq -nc --arg n "$name" --arg img "$IMAGE" --arg pk "$(cat "$SSH_KEY.pub")" --arg end "$(iso $kill_at)" \
+  '{name: $n, imageName: $img, containerDiskInGb: 10, ports: "22/tcp", startSsh: true, supportPublicIp: true,
+    cloudType: "SECURE", terminateAfter: $end, env: [{key: "PUBLIC_KEY", value: $pk}]}')
+fields='{ id costPerHr vcpuCount memoryInGb machine { dataCenterId } }'
+if [[ $type == gpu-3090 ]]; then
+  create="mutation(\$i: PodFindAndDeployOnDemandInput!) { pod: podFindAndDeployOnDemand(input: \$i) $fields }"
+  common=$(jq -c '. + {gpuTypeId: "NVIDIA GeForce RTX 3090", gpuCount: 1, minVcpuCount: 16, minMemoryInGb: 32, volumeInGb: 0}' <<<"$common")
+else
+  create="mutation(\$i: deployCpuPodInput!) { pod: deployCpuPod(input: \$i) $fields }"
+  common=$(jq -c --arg t "$type" '. + {instanceId: $t}' <<<"$common")
+fi
+pod=''
+for dc in $DATACENTERS any; do
+  input=$common
+  [[ $dc == any ]] || input=$(jq -c --arg d "$dc" '. + {dataCenterId: $d}' <<<"$common")
+  tried=1
+  if answer=$(gql "$create" "$(jq -nc --argjson i "$input" '{i: $i}')") && [[ $(jq -r '.pod.id // empty' <<<"$answer") ]]; then
+    pod=$(jq -c .pod <<<"$answer")
+    billed=1
+    break
+  fi
+  say "no pod in $dc"
+  # a call that failed on our side may still have created one
+  left=$(pods_named "$name") || { billed=1; die "RunPod does not answer after a failed create"; }
+  [[ -z $left ]] || { billed=1; die "a create call failed but left a pod"; }
+done
+[[ -n $pod ]] || die "no $type available"
+id=$(jq -r .id <<<"$pod")
+usd=$(jq -r .costPerHr <<<"$pod")
+vcpus=$(jq -r '.vcpuCount | floor' <<<"$pod")
+say "pod $id: $type, $vcpus vCPU, $(jq -r .memoryInGb <<<"$pod") GB, \$$usd/h, $(jq -r '.machine.dataCenterId // "?"' <<<"$pod"); ends by $(iso $deadline), RunPod's own limit $(iso $kill_at)"
+ledger_row '' "$hours"
+[[ $(calc "$usd <= $MAX_USD_H") == True ]] || die "the pod costs \$$usd/h, over \$$MAX_USD_H"
+printf '%s\n' "$pod" >"$out/pod.json"
+
+# Wait for SSH.
+until [[ -n $ssh_at ]] && remote true 2>/dev/null; do
+  (($(date +%s) < start + SSH_WAIT && $(date +%s) < deadline)) || { ssh_at=''; die "no SSH after $(($(date +%s) - start)) s"; }
+  sleep "${RETRY:-5}"
+  ssh_at=$(gql 'query($i: PodFilter!) { pod(input: $i) { runtime { ports { ip isIpPublic privatePort publicPort } } } }' "$(jq -nc --arg p "$id" '{i: {podId: $p}}')" |
+    jq -r 'first(.pod.runtime.ports[]? | select(.privatePort == 22 and .isIpPublic)) | "\(.ip):\(.publicPort)"') || ssh_at=''
+done
+say "SSH after $(($(date +%s) - start)) s"
+
+# Copy, run detached, pull while it works.
+remote 'mkdir -p /root/work/out'
+sync_files "$job" ${files[@]+"${files[@]}"} "root@${ssh_at%:*}:/root/work/"
+remote "cd /root/work && rm -f done && (setsid nohup sh -c 'bash ./$(basename "$job") $vcpus > out/job.log 2>&1; echo \$? > done' </dev/null >/dev/null 2>&1 &)"
+say "job $(basename "$job") started"
+status=''
+while (($(date +%s) < deadline - 30)); do
+  sleep "$POLL"
+  pull || say "a pull failed, trying again"
+  status=$(remote 'cat /root/work/done 2>/dev/null || true') || status=''
+  [[ -z $status ]] || break
+done
+if [[ -z $status ]]; then die "the job did not finish within $hours h; its results so far are in $out"; fi
+[[ $status == 0 ]] || die "the job failed with status $status, see $out/job.log"
+say "job finished"
