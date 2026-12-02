@@ -33,6 +33,7 @@ wheels=${WHEELS:-$HOME/.cache/ps-learn}
 if readelf -d "$bin" | grep -q NEEDED; then echo "$bin is not static, build it with learn/build-static.sh" >&2; exit 2; fi
 run=$(cd "$run" && pwd)
 out=$here/runs/.pod-$block
+[[ ! -d $out ]] || rmdir "$out" 2>/dev/null || true   # empty: a try that got no pod
 [[ ! -e $out ]] || { echo "$out exists: give the block another name, or merge it into the run and remove it" >&2; exit 2; }
 
 (($#)) || set -- run
