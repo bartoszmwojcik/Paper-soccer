@@ -42,7 +42,7 @@ Machines (L5, D5): a JSON list, learn/machines.json or --machines FILE:
 Self-play is cut into chunks of `chunk` seeds, one single-threaded process
 each, and every core of every machine takes the next chunk. The chunks do not
 depend on the machines, so neither does the data. A remote machine needs ssh
-without a password, rsync and flock, and gets the binary and the model by
+without a password, rsync and flock ("dir" is relative to the home there), and gets the binary and the model by
 rsync; use a static binary (learn/build-static.sh) when its libraries differ.
 Training and matches run here, on the cores of the "local" entry.
 
@@ -186,6 +186,8 @@ def mend(path: Path) -> None:
 def points_of(path: Path, ident: str, opponent: str | None = None) -> tuple[float, int]:
     """(points, games) of a level in a tournament file; a game cut off is half."""
     points, games = 0.0, 0
+    if not path.exists():
+        return points, games
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
             if ident in (r["a"], r["b"]) and opponent in (None, r["a"], r["b"]):
@@ -225,6 +227,10 @@ class Processes:
                 self.live.add(p)
             try:
                 text = p.communicate()[0]
+            except BaseException:  # a signal: the child must not outlive the loop
+                p.terminate()
+                p.wait()
+                raise
             finally:
                 with self.lock:
                     self.live.discard(p)
@@ -241,6 +247,7 @@ class Processes:
 
 
 ENV = dict(os.environ, LC_ALL="C.UTF-8")  # the Elo report is UTF-8, a pod may have no locale
+LEFTOVER_S = 3600  # how long a match waits for a bot-tune left over from a killed loop
 LOCKED = 75  # flock's status when another process holds the chunk
 
 
@@ -250,7 +257,7 @@ class Machine:
         self.cores = int(entry["cores"])
         self.dir = entry.get("dir", "ps-learn")
         self.local = self.host == "local"
-        if self.cores < 1 or not re.fullmatch(r"[A-Za-z0-9_./~-]+", self.dir) or self.host.startswith("-"):
+        if self.cores < 1 or not re.fullmatch(r"[A-Za-z0-9_./-]+", self.dir) or self.host.startswith("-"):
             raise LoopError(f"bad machine {entry}")
 
 
@@ -448,10 +455,28 @@ class Loop:
 
     def tournament(self, out: str, first: int, seeds: int, levels: list[str]) -> None:
         """levels[0] against each of the others, both colours, resumable."""
+        stem = Path(out).parent.name + "-" + Path(out).stem
+        # bot-tune inherits the lock, so one left over from a killed loop keeps it
+        # until it ends, and two never write the same file
+        with open(self.work / (stem + ".lock"), "w") as lock:
+            self.wait_for(lock, out)
+            self.play_match(out, stem, first, seeds, levels, lock.fileno())
+
+    def wait_for(self, lock, out: str) -> None:
+        for k in range(LEFTOVER_S):
+            try:
+                return fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                if k == 0:
+                    self.say(f"{out}: waiting for a bot-tune that is still playing it")
+                time.sleep(1)
+        raise LoopError(f"{out}: another bot-tune is still playing it after {LEFTOVER_S} s")
+
+    def play_match(self, out: str, stem: str, first: int, seeds: int, levels: list[str], lock: int) -> None:
         mend(self.run / out)
         cmd = [self.bot_tune, "tournament", out, "--first", str(first), "--seeds", str(seeds), "--with", levels[0], *levels]
-        log = self.work / (Path(out).parent.name + "-" + Path(out).stem + ".log")
-        status, _ = self.procs.run([*cmd, "+RTS", f"-N{self.cores}", "-A64m"], log=log, cwd=self.run, env=ENV)
+        log = self.work / (stem + ".log")
+        status, _ = self.procs.run([*cmd, "+RTS", f"-N{self.cores}", "-A64m"], log=log, cwd=self.run, env=ENV, pass_fds=(lock,))
         if status:
             raise LoopError(f"{out}: bot-tune tournament failed, see {log}")
 
@@ -472,9 +497,8 @@ class Loop:
     # L3
     def control(self, name: str) -> dict:
         i = iteration_of(name)
+        self.check_control(name)
         controls = self.controls()
-        if any(c["model"] == name for c in controls):
-            raise LoopError(f"{name} already has its control match")
         c = self.conf
         me = self.level(name, c["control_nodes"])
         out = f"control/{name}.csv"
@@ -506,9 +530,8 @@ class Loop:
     # L1-L4
     def loop(self, iterations: int, hours: float, control_minutes: float) -> str:
         """Runs until something stops it, and says what."""
-        start = json.loads(self.model("start").read_text())["sets"].values()
-        if any(s["bias"] or any(s["weights"]) for s in start):
-            raise LoopError("the loop starts from zero weights only (D2)")
+        self.check_run()
+        self.repair()
         t0 = time.monotonic()
         longest, control_s, played = 0.0, control_minutes * 60, 0
         while True:
@@ -538,6 +561,55 @@ class Loop:
             self.control(name)
         self.say(f"stopped: {why}")
         return why
+
+    # what a command may do, checked before it starts (and before a pod is paid for)
+    def from_zero(self) -> bool:
+        sets = json.loads(self.model("start").read_text())["sets"].values()
+        return not any(s["bias"] or any(s["weights"]) for s in sets)
+
+    def check_run(self) -> None:
+        if not self.from_zero():
+            raise LoopError("the loop starts from zero weights only (D2)")
+
+    def check_ahead(self, i: int) -> None:
+        """Data is the champion's of its iteration, which is known only after
+        the gates before it. A run without gates (G3) has one champion."""
+        training_seeds(i, self.conf["games"])
+        if self.from_zero() and i > len(self.gates()):
+            raise LoopError(f"iteration {i} comes after a gate that was not played yet, so its champion is not known")
+
+    def check_control(self, name: str) -> None:
+        i, controls = iteration_of(name), self.controls()
+        if not self.model(name).exists():
+            raise LoopError(f"there is no model {name}")
+        if controls and i <= int(controls[-1]["iteration"]):
+            raise LoopError(f"{name} is not newer than {controls[-1]['model']}, the last control match")
+        if any(int(g["iteration"]) == i and g["promoted"] == "0" for g in self.gates()):
+            raise LoopError(f"{name} did not become the champion")
+
+    def repair(self) -> None:
+        """The tables may name a model or a match that a cut-off copy from a pod
+        did not bring. Both can be made again, and must come out the same."""
+        for g in self.gates():
+            i = int(g["iteration"])
+            if not self.model(g["candidate"]).exists():
+                self.say(f"{g['candidate']}: the model is missing, training it again")
+                self.train(i)
+            a, b = (self.level(g[k], self.conf["nodes"]) for k in ("candidate", "champion"))
+            first = gate_seeds(i, self.conf["gate_seeds"])[0]
+            self.repair_match(f"gates/{name_of(i)}.csv", first, self.conf["gate_seeds"], [a, b], g)
+        for c in self.controls():
+            me = self.level(c["model"], self.conf["control_nodes"])
+            self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
+
+    def repair_match(self, out: str, first: int, seeds: int, levels: list[str], row: dict) -> None:
+        mend(self.run / out)
+        if points_of(self.run / out, levels[0])[1] != int(row["games"]):
+            self.say(f"{out}: games are missing, playing them again")
+            self.tournament(out, first, seeds, levels)
+        points, games = points_of(self.run / out, levels[0])
+        if (f"{points:g}", str(games)) != (row["points"], row["games"]):
+            raise LoopError(f"{out}: {points:g}/{games}, but its table says {row['points']}/{row['games']}")
 
     def status(self) -> None:
         gates, controls = self.gates(), self.controls()
@@ -595,6 +667,7 @@ def main(argv: list[str]) -> int:
     common.add_argument("--bot-tune")
     common.add_argument("--machines", type=Path, default=HERE / "machines.json")
     common.add_argument("--work", type=Path, help="unfinished self-play chunks and match logs (default RUN/work; same file system as RUN)")
+    common.add_argument("--check", action="store_true", help="only say whether the command can start")
     p = sub.add_parser("init", parents=[common])
     p.add_argument("--start", choices=["zero", "e08"], default="zero", help="e08 only for the sanity check G3")
     for k in ("nodes", "games", "random", "window", "chunk", "gate_seeds", "control_nodes"):
@@ -618,6 +691,7 @@ def main(argv: list[str]) -> int:
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
     try:
         if o.cmd == "init":
             init(o.run, o.start, {k: getattr(o, k) for k in DEFAULTS if hasattr(o, k)}, o.bot_tune)
@@ -628,6 +702,21 @@ def main(argv: list[str]) -> int:
         if o.cmd == "status":
             loop.status()
             return 0
+        if o.cmd == "selfplay":
+            m = re.fullmatch(r"(\d+)(?:-(\d+))?", o.iterations)
+            if not m or int(m[2] or m[1]) < int(m[1]):
+                raise LoopError("selfplay needs I or FIRST-LAST")
+            iterations = range(int(m[1]), int(m[2] or m[1]) + 1)
+        if o.check:
+            if o.cmd == "run":
+                loop.check_run()
+                if stalled(loop.controls()) or len(loop.gates()) >= ITERATIONS:
+                    raise LoopError("the run is over, see loop.sh status")
+            elif o.cmd == "selfplay":
+                loop.check_ahead(iterations[-1])
+            elif o.cmd == "control":
+                loop.check_control(o.model)
+            return 0
         lock = open(loop.run / ".lock", "w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -636,19 +725,18 @@ def main(argv: list[str]) -> int:
         if o.cmd == "run":
             loop.loop(o.iterations, o.hours, o.control_minutes)
         elif o.cmd == "selfplay":
-            m = re.fullmatch(r"(\d+)(?:-(\d+))?", o.iterations)
-            if not m:
-                raise LoopError("selfplay needs I or FIRST-LAST")
-            for i in range(int(m[1]), int(m[2] or m[1]) + 1):
+            loop.check_ahead(iterations[-1])
+            for i in iterations:
                 loop.selfplay(i)
         elif o.cmd == "train":
-            training_seeds(o.iteration, 1)
+            loop.check_ahead(o.iteration)
             loop.train(o.iteration)
         elif o.cmd == "control":
+            loop.repair()
             loop.control(o.model)
         return 0
     except LoopError as e:
-        if loop and o.cmd != "status":
+        if loop and o.cmd != "status" and not o.check:
             loop.say(f"ERROR: {e}")
         print(f"loop.sh: {e}", file=sys.stderr)
         return 1

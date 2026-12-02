@@ -6,7 +6,7 @@
 #   learn/pod-loop.sh HOURS BLOCK RUN [run | selfplay FIRST-LAST | control MODEL]
 #
 #   HOURS, BLOCK  as for learn/pod-block.sh, which does the pod's whole life and
-#                 the budget; `run` (the default) gets HOURS minus 6 minutes, for
+#                 the budget; `run` (the default) gets HOURS minus 9 minutes, for
 #                 the start of the pod and the last pull, as its own budget
 #   RUN           the run directory (learn/loop.sh init); what the pod has done is
 #                 pulled into learn/runs/.pod-BLOCK while it works and copied into
@@ -38,10 +38,13 @@ out=$here/runs/.pod-$block
 
 (($#)) || set -- run
 if [[ $1 == run ]]; then
-  left=$(python3 -I -c 'import sys; print(round(float(sys.argv[1]) - 0.1, 3))' "$hours")
+  left=$(python3 -I -c 'import sys; print(round(float(sys.argv[1]) - 0.15, 3))' "$hours")
   [[ $left != -* && $left != 0.0 ]] || { echo "$hours h is too short for a run" >&2; exit 2; }
   set -- "$@" --hours "$left" --control-minutes 15
 fi
+
+# a command that cannot start must not cost a pod
+"$here/loop.sh" "$1" "$run" "${@:2}" --check --bot-tune "$bin"
 
 # one loop at a time on a run, here or on a pod
 exec 8>"$run/.lock"
@@ -68,15 +71,26 @@ python3 -I - "$run/config.json" <<'PY' >"$tmp/reference"
 import json, sys
 print("\n".join(json.load(open(sys.argv[1]))["reference"]))
 PY
+window=$(jq .window "$run/config.json")
 (cd "$root" && cp --parents $(<"$tmp/reference") "$b/")
 # the run without its scratch, and of the data only what the next window needs
 rsync -a --exclude data --exclude work --exclude .lock --exclude '*.tmp' "$run/" "$b/run/"
 mkdir -p "$b/run/data"
-[[ ! -d $run/data ]] || (cd "$run/data" && find . -mindepth 1 -maxdepth 1 -type d | sort | tail -3 | xargs -r cp -r -t "$b/run/data")
+[[ ! -d $run/data ]] || (cd "$run/data" && find . -mindepth 1 -maxdepth 1 -type d | sort | tail -n "$window" | xargs -r cp -r -t "$b/run/data")
 tar czf "$tmp/loop.tgz" -C "$tmp" bundle
 
-status=0
-"$here/pod-block.sh" "$hours" --block "$block" --type "${TYPE:-cpu3c-16-32}" --job "$here/job-loop.sh" --file "$tmp/loop.tgz" --out "$out" 8>&- || status=$?
+# In the background, so that a signal to this script ends the block in order
+# (the pod is terminated, the last results pulled) and the merge still happens.
+pid=''
+trap '[[ -z $pid ]] || kill -TERM "$pid" 2>/dev/null || true' INT TERM HUP
+"$here/pod-block.sh" "$hours" --block "$block" --type "${TYPE:-cpu3c-16-32}" --job "$here/job-loop.sh" --file "$tmp/loop.tgz" --out "$out" 8>&- &
+pid=$!
+while :; do
+  status=0
+  wait "$pid" || status=$?   # also returns on a signal, with the block still ending
+  kill -0 "$pid" 2>/dev/null || break
+done
+trap '' INT TERM HUP
 if [[ -d $out/run ]]; then
   rsync -a --exclude '*.tmp' --exclude .lock "$out/run/" "$run/"
   echo "the results are in $run"

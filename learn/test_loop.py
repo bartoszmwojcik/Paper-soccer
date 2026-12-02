@@ -68,6 +68,7 @@ elif a[0] == "selfplay":
                 f.write(",".join(map(str, [sd, ply, 1, seal, *x, int(r.random() < p)])) + "\n")
     Path(a[1] + ".index.csv").write_text("index")
 elif a[0] == "tournament":
+    if (fake / "slowmatch").exists(): time.sleep(60)
     first, n, me, others = int(opt("--first")), int(opt("--seeds")), opt("--with"), a[a.index("--with") + 3:]
     i = int(re.search(r"it(\d\d)\.json", me)[1])
     out = Path(a[1])
@@ -241,6 +242,25 @@ class Signs(Tmp):
             self.assertIn("G3 FAILS", out)
 
 
+    def test_the_open_goal_is_scored_as_it_is_in_the_data(self):
+        """Own goal sealed wins 73%, all of it through k_attacked (1-3 there)."""
+        rng = np.random.default_rng(4)
+        rows = []
+        for sd in range(100000, 100600):
+            for ply in range(20):
+                s = int(rng.integers(1, 3))
+                x = [5] * 15
+                for goal, name in ((1, "own"), (2, "attacked")):
+                    x[NAMES.index("k_" + name)] = 0 if goal == s else int(rng.integers(1, 4))
+                z = 0.8 * x[NAMES.index("k_attacked")] - 0.6 if s == 1 else 0.6 - 0.8 * x[NAMES.index("k_own")]
+                rows.append([sd, ply, 1, s, *x, int(rng.random() < 1 / (1 + np.exp(-z)))])
+        rows_file(self.d / "a.csv.gz", rows)
+        model, _ = train.train([str(self.d / "a.csv.gz")], 0, 10, None)
+        (self.d / "m.json").write_text(json.dumps(model))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(signs.main([str(self.d / "m.json"), str(self.d / "a.csv.gz")]), 0, out.getvalue())
+
+
 class Rules(unittest.TestCase):
     def test_the_gate_passes_at_55_and_not_at_54(self):
         self.assertTrue(loop.promoted(55, 100, 55))
@@ -335,7 +355,7 @@ class LoopRun(WithLoop):
         self.assertEqual(gate[3:7], ["504000", "--seeds", "50", "--with"])
         control = self.calls("tournament control/it04.csv")[0]
         self.assertEqual(control[2:], "--first 3001 --seeds 30 --with search-learned:200000@models/it04.json search-learned:200000@models/it04.json search-access:200000 search:200000 ab-guard:4".split())
-        self.assertEqual(sorted(p.name for p in (self.run_dir / "work").iterdir() if p.suffix != ".log" and not p.name.startswith("elo")), [])
+        self.assertEqual(sorted(p.name for p in (self.run_dir / "work").iterdir() if p.suffix not in (".log", ".lock") and not p.name.startswith("elo")), [])
 
     def test_the_same_run_again_is_the_same(self):
         self.sh("run", self.run_dir, "--iterations", 2)
@@ -406,6 +426,61 @@ class LoopRun(WithLoop):
         status, out = self.sh("run", self.run_dir, "--iterations", 1)
         self.assertEqual(status, 0, out)
 
+    def test_killed_in_a_match(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGKILL):
+            with self.subTest(sig):
+                (self.d / "slowmatch").write_text("")
+                (self.d / "calls").write_text("")
+                p = subprocess.Popen(["python3", str(HERE / "loop.py"), "run", str(self.run_dir), "--iterations", "1"], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                while not self.calls("tournament"):
+                    time.sleep(0.05)
+                p.send_signal(sig)
+                p.wait(20)
+                (self.d / "slowmatch").unlink()
+                left = subprocess.run(["pgrep", "-f", str(self.d / "bot-tune")], capture_output=True, text=True).stdout.split()
+                if sig != signal.SIGKILL:
+                    self.assertEqual(left, [])
+                    continue
+                # nobody could end the match: the next loop waits for it
+                self.assertEqual(len(left), 1)
+                q = subprocess.Popen([str(HERE / "loop.sh"), "run", str(self.run_dir), "--iterations", "1"], env=self.env, stdout=subprocess.PIPE, text=True)
+                time.sleep(2)
+                self.assertEqual(len(self.calls("tournament")), 1)
+                os.kill(int(left[0]), signal.SIGTERM)
+                out, _ = q.communicate(timeout=30)
+                self.assertEqual(q.returncode, 0, out)
+                self.assertIn("still playing it", out)
+
+    def test_what_a_cut_off_copy_did_not_bring_is_made_again(self):
+        self.sh("run", self.run_dir, "--iterations", 2)
+        files = [self.run_dir / f for f in ("models/it01.json", "gates/it00.csv", "control/it01.csv")]
+        before = [sorted(f.read_text().splitlines()) for f in files]
+        files[0].unlink()
+        files[1].unlink()
+        files[2].write_text(files[2].read_text()[:999])
+        status, out = self.sh("run", self.run_dir, "--iterations", 0)
+        self.assertEqual(status, 0, out)
+        self.assertEqual([sorted(f.read_text().splitlines()) for f in files], before)
+        # a match that does not give its recorded result is an error
+        files[1].write_text(files[1].read_text().replace(",40,", ",41,").replace("models/start.json,40", "x"))
+        g = self.run_dir / "gates.csv"
+        g.write_text(g.read_text().replace(",60,100,1", ",61,100,1", 1))
+        status, out = self.sh("run", self.run_dir, "--iterations", 0)
+        self.assertEqual((status, "its table says 61/100" in out), (1, True), out)
+
+    def test_data_ahead_of_the_gates_is_refused(self):
+        status, out = self.sh("selfplay", self.run_dir, "0-1")
+        self.assertEqual((status, "champion is not known" in out), (1, True))
+        self.assertEqual(self.sh("train", self.run_dir, 1)[0], 1)
+        self.assertEqual(self.sh("selfplay", self.run_dir, "0")[0], 0)
+
+    def test_control_matches_go_forward_and_only_for_champions(self):
+        self.script([60, 60, 50, 50], [0] * 9)
+        self.sh("run", self.run_dir, "--iterations", 3)
+        for name, why in (("it00", "not newer"), ("it01", "not newer"), ("it02", "did not become"), ("it07", "no model")):
+            status, out = self.sh("control", self.run_dir, name)
+            self.assertEqual((status, why in out), (1, True), out)
+
     def test_a_match_cut_in_the_middle_of_a_line(self):
         self.sh("run", self.run_dir, "--iterations", 1)
         gate = self.run_dir / "gates/it00.csv"
@@ -448,7 +523,8 @@ class LoopRun(WithLoop):
         self.assertEqual([p.name for p in (self.d / "far/w").iterdir() if p.name.startswith("run-")], [])
         # the other machine away: this one plays everything
         (self.d / "down").write_text("")
-        status, out = self.sh("selfplay", self.run_dir, "1", "--machines", self.d / "machines")
+        shutil.rmtree(self.run_dir / "data")
+        status, out = self.sh("selfplay", self.run_dir, "0", "--machines", self.d / "machines")
         self.assertEqual(status, 0, out)
         self.assertIn("far: ssh failed", out)
 
@@ -498,7 +574,7 @@ class Pod(WithLoop):
         self.assertEqual(status, 0, out + log)
         self.assertEqual(len(self.table("gates.csv")), 3)
         self.assertIn("numpy 2.1.3", log)
-        self.assertIn("--hours 0.4", (self.d / "pod/bundle/args").read_text().replace("\n", " "))
+        self.assertIn("--hours 0.35", (self.d / "pod/bundle/args").read_text().replace("\n", " "))
         self.assertTrue((self.d / "pod-args").read_text().startswith("0.5 --block R9 --type cpu3c-16-32 --job "))
         self.assertFalse((self.d / "pod/bundle/learn/runpod-hours.csv").exists())
         # a second block needs another name
@@ -506,13 +582,31 @@ class Pod(WithLoop):
 
     def test_what_a_failed_block_did_is_kept(self):
         (self.d / "fail").write_text("1000")
-        self.sh("init", self.d / "other", "--games", "20", "--chunk", "10")
+        self.sh("init", self.d / "other", "--start", "e08", "--games", "20", "--chunk", "10")
         status, _ = self.pod("0.5", "R9", self.d / "other", "selfplay", "0-2")
         self.assertEqual(status, 1)
         self.assertIn("chunks were not played", (self.d / "other/loop.log").read_text())
 
+    def test_a_signal_still_ends_the_block_and_merges(self):
+        (self.d / "slow").write_text("")
+        pod = self.root / "learn/pod-block.sh"
+        # as the real one: on TERM it stops the job and brings what there is
+        pod.write_text(POD.replace("status=0\n", "status=0\ntrap 'pkill -TERM -f \"$pod/bundle\"' TERM\n").replace(">job.log 2>&1) || status=$?", ">job.log 2>&1) & while ! wait; do :; done; status=143"))
+        p = subprocess.Popen([str(self.root / "learn/pod-loop.sh"), "0.5", "R9", str(self.run_dir)], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        while not (self.d / "calls").exists() or not self.calls("selfplay"):
+            time.sleep(0.05)
+        p.send_signal(signal.SIGTERM)
+        out, _ = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 143, out)
+        self.assertIn("the results are in", out)
+        self.assertIn("self-play of start", (self.run_dir / "loop.log").read_text())
+
     def test_bad_use(self):
-        self.assertEqual(self.pod("0.05", "R9", self.run_dir)[0], 2)
+        for d, args in ((self.d / "e08", ["run"]), (self.run_dir, ["control", "it07"]), (self.run_dir, ["selfplay", "0-2"])):
+            if not d.exists():
+                self.sh("init", d, "--start", "e08")
+            self.assertEqual(self.pod("0.5", "R9", d, *args)[0], 1, args)
+        self.assertEqual(self.pod("0.1", "R9", self.run_dir)[0], 2)
         self.assertEqual(self.pod("1", "R9", self.d)[0], 2)
         self.assertFalse((self.d / "pod-args").exists())
 

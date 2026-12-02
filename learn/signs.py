@@ -9,8 +9,9 @@ The seal state picks the weight set, so the knowledge is in how the sets
 compare. Two things are checked, in chances to win of the side to move:
 
 1. The same position, scored by each set: the average position of all rows
-   with a sealed goal, its goal-access features at 0 as they are behind a
-   seal, must be above one half for "own" and below one half for "attacked".
+   with one sealed goal must be above one half for "own" and below one half for
+   "attacked". Only its goal access differs: 0 for the sealed goal, as it is
+   behind a seal, and the average of that state's rows for the open one.
 2. The held-out positions themselves (never fitted on): the average chance and
    the actual result must lie on the same side, above one half for "own" and
    below for "attacked".
@@ -52,9 +53,13 @@ def check(model: dict, names: list[str], seeds, seal, x, y) -> tuple[bool, list[
     sealed = (seal == 1) | (seal == 2)
     if not sealed.any():
         raise ValueError("no position with one sealed goal")
-    mean = x[sealed].mean(axis=0)
-    mean[[names.index(n) for n in ("k_own", "k_attacked", "d_own", "d_attacked")]] = 0
-    same = {s: float(sigmoid(logit(s, mean))) for s in ("own", "attacked")}
+    access = [names.index(n) for n in ("k_own", "k_attacked", "d_own", "d_attacked")]
+    same = {}
+    for s, state in ((1, "own"), (2, "attacked")):
+        mean = x[sealed].mean(axis=0)
+        # the sealed goal's are 0 in every row of the state
+        mean[access] = x[seal == s][:, access].mean(axis=0) if (seal == s).any() else 0
+        same[state] = float(sigmoid(logit(state, mean)))
     for state, good in (("own", same["own"] > 0.5), ("attacked", same["attacked"] < 0.5)):
         verdict(f"the average sealed position, scored as {state} goal sealed: {same[state]:.3f}", good)
     for s, state in ((1, "own"), (2, "attacked")):
