@@ -89,7 +89,13 @@ The spec aims at one iteration per night on prodesk1, or per hour on the pod. pr
 - **Pod speed is an estimate until R0.** At 16 vCPU against 3 cores, and if the speed per core holds, the pod would play about 5× prodesk1's games per hour. An A iteration would then take about 12 min there.
 - **The block plan (R6) waits for R0.** If the pod is only about 5× faster, prodesk1 alone can run a night of 8 A-iterations without spending pod hours. The pod hours then buy more data per iteration (a larger N), not more iterations.
 
-**Owner's G2 decision:** pending. Record N, the games per iteration and the block plan here.
+**Owner's G2 decision (2026-12-02): option A.**
+
+- Self-play budget: N = 10 000 nodes.
+- Games per iteration: 5 000.
+- Block plan: the spec's R6 plan stays as the working plan until block R0 measures the pod. E30-S02 (#136) then recomputes it.
+
+This is a starting setting. If the control matches stall, N can be raised towards option B.
 
 ## Pod block R0 (E30-S02, #136)
 
