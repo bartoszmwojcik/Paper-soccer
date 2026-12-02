@@ -13,6 +13,9 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Search` | the budget-bounded search behind `strong` (E07): full move generator, negamax PVS, iterative deepening, transposition table |
 | `PaperSoccer.Eval` | the trap-aware evaluation of the search levels and its weights (E08) |
 | `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11); the offline retreat experiment (E10, E11); the bot catalogue (E13) |
+| `PaperSoccer.Features` | the feature vector of the learned evaluation, one per position for the side to move, and its seal state (E29) |
+| `PaperSoccer.Learned` | the learned model: four linear weight sets by seal state, the leaf score, the JSON model file (E29) |
+| `PaperSoccer.SelfPlay` | self-play games of a model, the training rows, the seed ranges and the resumable gzip CSV writer of `bot-tune selfplay` (E29) |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
 
@@ -459,3 +462,33 @@ cabal run bot-tune -- tournament round2.csv --first 1001 --seeds 50 --with searc
 ```
 
 The bots are deterministic at a fixed budget, so a replay gives the same games; only the times depend on the machine.
+
+## The learned evaluation (E29–E34)
+
+> Spec: `.ai/specs/2026-12-01-learned-eval-bot.md` (it calls the study E28; the backlog tree is E29–E34). The record: `.ai/specs/research/2026-12-learned-eval/`.
+
+Path A: the search of `strong` and `search-access` stays as it is, and only its leaf evaluation is learned. The model learns from self-play, starting from zero weights. These are the tools of E29. Training, the loop and the catalogue entry follow in E31–E33.
+
+- **Features** (`PaperSoccer.Features`, F1). The vector has 15 features for the side to move, in a fixed order:
+  - the nine E08 features of `Eval.features` (tempo becomes each set's bias);
+  - goal access, from one `goalAccess 3` per goal: k and d for the own goal and for the goal attacked (d capped at 20, 0 when sealed);
+  - `space`: the undrawn segments the ball can still reach (`Bitboard.freeSpace`, capped at 255);
+  - `space_parity`: space mod 2.
+
+  On 10×8 a fresh board has more than 255 reachable segments, so `space` stays at the cap through the opening. It only says something once the board fills up, which is where it is meant to work: when both goals are sealed.
+- **Model** (`PaperSoccer.Learned`, M1–M3). The seal state (neither, own, attacked, both) picks one of four linear weight sets. The leaf score is `round (1000 · (b_s + w_s · x))`, clamped to ±100 000, so the search's win score (10⁶) keeps its meaning. The model file is JSON: `format` 1, `features`, `sets` and `training`. A file whose feature list differs from this build's is refused with the first difference. So is a file with MLP `layers`, which this build cannot read.
+- **Level** (`Bot.LearnedEval`, I1, I2). `search-learned:N@FILE` is the search at N nodes with the model in FILE at its leaves, with move order by the old score as for every search level. Only `bot-tune` accepts it; the server's `parseLevel` does not. The compiled release model behind a bare `search-learned:N` comes with E31.
+- **Self-play** (`bot-tune selfplay`, S1–S4). A game has three parts:
+  1. the seeded opening of `playGameRecord`;
+  2. R random complete moves (default 2), chosen by seed;
+  3. the search at N nodes.
+
+  Each position after the random moves gives one row with its seed, ply, side, seal state, the features and the result for the side to move (1, 0, or 0.5 when the game is cut off at 300 moves). A game decided in its first move is dropped. The rows go to a gzip CSV, one gzip member per game, written in seed order. An index next to it (`OUT.index.csv`) names the configuration (node budget, R, board, model hash) and lists every finished game with the file size after it. A resume with another configuration is refused. An interrupted run is cut back to the last indexed game and resumes, so it duplicates no row and gives the same bytes as an uninterrupted one. Seeds: training `100000 + 10000·i + j`, gates `500000 + 1000·i + j`. The control seeds 3001–3030 are never used for training, and `selfplay` refuses them.
+- **Model files for measuring.** `bot-tune model OUT --weights zero|e08` writes zero weights or the fitted E08 weights mapped to the model: each weight divided by 1000 in every set, tempo as the bias, so it scores like `Eval.score`. `bot-tune leafcost` times the leaf evaluations (M2). `learn/load.py` loads self-play files with numpy (M3).
+
+```
+cabal run bot-tune -- model zero.json
+cabal run bot-tune -- selfplay it0.csv.gz --model zero.json --nodes 2000 --first 100000 --seeds 500 +RTS -N3
+cabal run bot-tune -- match search-learned:200000@model.json search:200000 --first 3001 --seeds 30
+python3 learn/load.py it0.csv.gz
+```

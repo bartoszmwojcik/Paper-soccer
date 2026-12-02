@@ -1,0 +1,3 @@
+3 files, 393435 bytes, 732 games, 30068 rows (41.1 per game), 15 features
+rows per seal state (neither, own, attacked, both): [27789, 1051, 1077, 151]
+loaded in 0.08 s (0.11 s per 1000 games, 0.54 MB per 1000 games)

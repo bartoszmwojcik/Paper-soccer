@@ -381,6 +381,9 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
+  -- not reachable from the server yet: a learned model exists only in
+  -- bot-tune (@search-learned:N@FILE@, E29, I2)
+  LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.
 configJson :: Value

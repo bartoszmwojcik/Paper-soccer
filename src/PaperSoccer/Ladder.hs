@@ -26,6 +26,7 @@ module PaperSoccer.Ladder
   , parsePasses
   , renderPasses
   , mineGame
+  , moveStarts
     -- * Games and the round robin
   , GameRecord (..)
   , playGame

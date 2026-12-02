@@ -1,0 +1,350 @@
+{-# LANGUAGE BangPatterns #-}
+
+-- | Self-play data for the learned evaluation (E29-S02, spec
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, S1-S4, I2): the games of a
+-- model against itself, the training rows they give, the seed ranges, and
+-- the resumable gzip CSV writer behind @bot-tune selfplay@.
+--
+-- A game: the seeded opening of 'PaperSoccer.Ladder.playGameRecord' (four
+-- passes), then R complete moves chosen uniformly by seed from
+-- 'completeMoves', then the search. One row per position at the start of a
+-- complete move after the last random one: seed, ply (the complete move's
+-- number, from 0), side to move (1 first, 2 second), seal state
+-- ('sealIndex'), the feature vector ('featureVector') and the game's result
+-- for the side to move (1, 0, or 0.5 when cut off at 'moveCap' moves). A
+-- game decided in its first move (a degenerate opening) gives no rows (S1).
+module PaperSoccer.SelfPlay
+  ( -- * Seeds (S3)
+    trainingSeed
+  , gateSeed
+  , controlSeeds
+  , isControlSeed
+    -- * Levels (I2)
+  , learnedLevel
+  , resolveLevel
+    -- * Games and rows (S1)
+  , Row (..)
+  , Status (..)
+  , SelfPlayGame (..)
+  , moveCap
+  , selfPlayGame
+  , csvHeader
+  , renderRow
+  , parseRow
+    -- * The writer (S1, S2)
+  , indexPath
+  , selfPlayConfig
+  , runSelfPlay
+  , readRows
+  ) where
+
+import Codec.Compression.GZip qualified as GZ
+import Control.Concurrent (forkIO, getNumCapabilities)
+import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar)
+import Control.Exception qualified as X
+import Control.Monad (forM_, unless, when)
+import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Bits (xor)
+import Data.List (intercalate, isPrefixOf)
+import Data.Word (Word64)
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import PaperSoccer.Bitboard qualified as B
+import PaperSoccer.Board
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), chooseMove, completeMoves)
+import PaperSoccer.Features
+import PaperSoccer.Ladder (parseLevel)
+import PaperSoccer.Learned
+import System.Directory (doesFileExist, getFileSize, renameFile)
+import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
+import System.Random.SplitMix (mkSMGen, nextInt)
+import Text.Read (readMaybe)
+
+-- Seeds ----------------------------------------------------------------------------------
+
+-- | The @j@-th training seed of iteration @i@: @100000 + 10000 i + j@, for
+-- @0 <= j < 10000@ and @0 <= i < 40@ (S3): iteration 40 would reach the
+-- gate seeds, so it is an error.
+trainingSeed :: Int -> Int -> Int
+trainingSeed i j
+  | i < 0 || i >= 40 || j < 0 || j >= 10000 = error ("trainingSeed " <> show i <> " " <> show j <> ": iteration 0..39, game 0..9999 (beyond, it reaches the gate seeds)")
+  | otherwise = 100000 + 10000 * i + j
+
+-- | The @j@-th gate seed of iteration @i@: @500000 + 1000 i + j@, for
+-- @0 <= j < 1000@ (S3).
+gateSeed :: Int -> Int -> Int
+gateSeed i j
+  | i < 0 || j < 0 || j >= 1000 = error ("gateSeed " <> show i <> " " <> show j <> ": game 0..999")
+  | otherwise = 500000 + 1000 * i + j
+
+-- | The control-match seeds, never used for training (S3, L3).
+controlSeeds :: [Int]
+controlSeeds = [3001 .. 3030]
+
+isControlSeed :: Int -> Bool
+isControlSeed s = s >= 3001 && s <= 3030
+
+-- Levels ---------------------------------------------------------------------------------
+
+-- | The search at @n@ nodes with a model at its leaves, under the given id.
+-- The time limit and the solver are those of @search:N@.
+learnedLevel :: String -> Int -> Model -> Level
+learnedLevel i n m = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m})
+
+-- | A level id for @bot-tune@: @search-learned:N@FILE@ reads the model file
+-- (refused with the loader's reason); any other id is 'parseLevel'.
+resolveLevel :: String -> IO (Either String Level)
+resolveLevel i = case parseLearnedId i of
+  Just (n, file) -> fmap (learnedLevel i n) <$> readModel file
+  Nothing
+    | take (length prefix) i == prefix -> pure (Left ("expected " <> prefix <> "N@FILE, got " <> i))
+    | otherwise -> pure (maybe (Left ("unknown level " <> i)) Right (parseLevel i))
+  where
+    prefix = "search-learned:"
+
+-- Games and rows -------------------------------------------------------------------------
+
+-- | A game is cut off after this many complete moves; each side's rows then
+-- get 0.5.
+moveCap :: Int
+moveCap = 300
+
+data Row = Row
+  { rowSeed :: !Int
+  , rowPly :: !Int
+  , rowSide :: !Int
+  -- ^ 1 the first player, 2 the second
+  , rowSeal :: !Int
+  , rowFeatures :: ![Int]
+  , rowResult :: !Double
+  }
+  deriving (Eq, Show)
+
+-- | What became of a game.
+data Status
+  = -- | rows written
+    Kept
+  | -- | decided in its first move: dropped (S1)
+    Degenerate
+  | -- | over before the search moved (during the random moves): no rows
+    NoRows
+  deriving (Eq, Show, Read)
+
+data SelfPlayGame = SelfPlayGame
+  { spSeed :: !Int
+  , spMoves :: !Int
+  -- ^ complete moves played, random ones included
+  , spWinner :: !(Maybe Player)
+  -- ^ 'Nothing' when cut off
+  , spStatus :: !Status
+  , spRows :: ![Row]
+  -- ^ empty unless 'Kept'
+  }
+  deriving (Eq, Show)
+
+-- | One self-play game of a level against itself (S1), with @r@ random
+-- complete moves after the opening. Pure and seeded: the same arguments
+-- give the same game.
+selfPlayGame :: Level -> Int -> Size -> Int -> SelfPlayGame
+selfPlayGame lvl r s seed =
+  let (final, n, starts) = play (mkSMGen (fromIntegral seed)) (opening seed (4 :: Int) (B.newGame s)) 0 []
+      win = winner <$> B.ending final
+      result side = case win of
+        Nothing -> 0.5
+        Just w -> if w == side then 1 else 0
+      rows =
+        [ Row seed k (sideNo side) (sealIndex st) xs (result side)
+        | (k, side, (st, xs)) <- reverse starts
+        ]
+      status
+        | n <= 1 && isJust win = Degenerate
+        | null rows = NoRows
+        | otherwise = Kept
+   in SelfPlayGame seed n win status (if status == Kept then rows else [])
+  where
+    sideNo First = 1
+    sideNo Second = 2
+    play g p !n acc
+      | isJust (B.ending p) || n >= moveCap = (p, n, acc)
+      | n < r = case completeMoves p of
+          [] -> (p, n, acc)
+          ms ->
+            let (i, g') = nextInt g
+             in play g' (snd (ms !! (i `mod` length ms))) (n + 1) acc
+      | otherwise = case chooseMove lvl (seed * 1000 + n) p of
+          Nothing -> (p, n, acc)
+          Just m -> play g (foldl (flip B.passUnchecked) p m) (n + 1) ((n, B.toMove p, featureVector p) : acc)
+    -- the opening of 'playGameRecord'
+    opening _ 0 p = p
+    opening sd k p = case B.legalPasses p of
+      [] -> p
+      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
+
+-- | The CSV header: the fixed columns and the feature names (S2).
+csvHeader :: String
+csvHeader = intercalate "," (["seed", "ply", "side", "seal"] <> featureNames <> ["result"])
+
+renderRow :: Row -> String
+renderRow (Row sd k side st xs res) = intercalate "," (map show [sd, k, side, st] <> map show xs <> [showResult res])
+  where
+    showResult x
+      | x == 1 = "1"
+      | x == 0 = "0"
+      | otherwise = "0.5"
+
+parseRow :: String -> Maybe Row
+parseRow l = case splitOn ',' l of
+  (a : b : c : d : rest)
+    | length rest == featureCount + 1
+    , Just [sd, k, side, st] <- mapM readMaybe [a, b, c, d]
+    , Just xs <- mapM readMaybe (take featureCount rest)
+    , Just res <- readMaybe (last rest) ->
+        Just (Row sd k side st xs res)
+  _ -> Nothing
+
+splitOn :: Char -> String -> [String]
+splitOn c str = case break (== c) str of
+  (h, []) -> [h]
+  (h, _ : t) -> h : splitOn c t
+
+-- The writer -----------------------------------------------------------------------------
+
+-- | The index kept next to the data: one line per finished game, with the
+-- data file's size after it. It makes the run resumable.
+indexPath :: FilePath -> FilePath
+indexPath out = out <> ".index.csv"
+
+indexHeader :: String
+indexHeader = "seed,moves,rows,winner,status,end"
+
+-- | A gzip member: the data file is a sequence of them (the header first,
+-- then one per game), which @gzip -d@ and Python's @gzip@ read as one CSV.
+member :: String -> BL.ByteString
+member txt = GZ.compress (BLC.pack txt)
+
+-- | The configuration a self-play file is written with, for its index: the
+-- node budget, the random moves, the board and a hash of the model (not its
+-- path), so a resume with another model, budget or R is refused instead of
+-- mixing rows.
+selfPlayConfig :: Int -> Model -> Int -> Size -> String
+selfPlayConfig nodes m r s =
+  "selfplay nodes=" <> show nodes <> " random=" <> show r <> " size=" <> sizeName s <> " model-fnv=" <> show (fnv (encodeModel m))
+  where
+    fnv = BL.foldl' (\h w -> (h `xor` fromIntegral w) * 1099511628211) (14695981039346656037 :: Word64)
+
+-- | Plays the games of @seeds@ that are not yet in the index, on every core,
+-- and appends each game's rows to @out@ (gzip CSV) in seed order, with one
+-- index line per game, under a first line naming @config@
+-- ('selfPlayConfig'). An interrupted run resumes: the data file is cut
+-- back to the last game in the index, so no row is duplicated, and the
+-- games done are skipped. The same arguments give the same bytes. The data
+-- file without its index, or an index that does not match the data file,
+-- is refused rather than extended, and so is an index of another
+-- configuration. Returns (games played now, rows written
+-- now).
+runSelfPlay :: String -> (Int -> SelfPlayGame) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
+runSelfPlay config game out seeds say = do
+  let idx = indexPath out
+      base = BL.length (member (csvHeader <> "\n"))
+  outExists <- doesFileExist out
+  idxExists <- doesFileExist idx
+  when (outExists && not idxExists) $ X.throwIO (userError (out <> ": exists without its index " <> idx <> "; remove it or restore the index"))
+  txt <- if idxExists then readFile idx >>= \t -> length t `seq` pure t else pure ""
+  size <- if outExists then getFileSize out else pure 0
+  -- nothing was played yet: no index, or one cut inside its header lines
+  -- with no data behind it
+  let fresh = size == 0 && txt /= headerLines && txt `isPrefixOf` headerLines
+  done <-
+    if not fresh
+      then do
+        case lines txt of
+          c : h : _
+            | h /= indexHeader -> X.throwIO (userError (idx <> ": not a self-play index (unexpected header)"))
+            | c /= configLine -> X.throwIO (userError (idx <> ": written by another configuration (" <> drop 2 c <> "), not " <> config <> "; use another OUT"))
+            | otherwise -> pure ()
+          _ -> X.throwIO (userError (idx <> ": not a self-play index (no header)"))
+        -- a last line cut short is not a finished game
+        let cut = not (null txt) && last txt /= '\n'
+            complete = if cut then init (lines txt) else lines txt
+        entries <- mapM (\l -> maybe (X.throwIO (userError (idx <> ": malformed line: " <> l))) pure (parseIndex l)) (drop 2 complete)
+        when cut $ replaceFile idx (headerLines <> unlines (drop 2 complete))
+        let end = if null entries then fromIntegral base else maximum (map snd entries)
+        -- no game yet: the data header may be missing or cut short
+        if null entries && size < fromIntegral base
+          then BL.writeFile out (member (csvHeader <> "\n"))
+          else do
+            when (size < end) $ X.throwIO (userError (out <> ": shorter than its index says (" <> show size <> " < " <> show end <> " bytes)"))
+            withFile out ReadWriteMode (\h -> hSetFileSize h end)
+            -- read strictly: a lazy read would keep the file open (and
+            -- locked) while the games are appended
+            hdr <- takeWhile (/= '\n') . BLC.unpack . BL.take 4096 . GZ.decompress . BL.fromStrict <$> BS.readFile out
+            unless (hdr == csvHeader) $ X.throwIO (userError (out <> ": the header differs from this build's features"))
+        pure (Set.fromList (map fst entries))
+      else do
+        replaceFile idx headerLines
+        BL.writeFile out (member (csvHeader <> "\n"))
+        pure Set.empty
+  let todo = filter (`Set.notMember` done) seeds
+  say (show (length seeds) <> " games in plan, " <> show (length seeds - length todo) <> " already done, " <> show (length todo) <> " to play")
+  counts <- newMVar (0 :: Int, 0 :: Int)
+  orderedPar todo (force . game) $ \g -> do
+    let bytes = if null (spRows g) then BL.empty else member (concatMap ((<> "\n") . renderRow) (spRows g))
+    BL.appendFile out bytes
+    end <- getFileSize out
+    appendFile idx (renderIndex g end <> "\n")
+    (k, nr) <- modifyMVar counts (\(a, b) -> let c = (a + 1, b + length (spRows g)) in pure (c, c))
+    say ("seed " <> show (spSeed g) <> ": " <> show (spMoves g) <> " moves, " <> winnerName (spWinner g) <> ", " <> show (length (spRows g)) <> " rows" <> statusNote (spStatus g) <> " [" <> show k <> "/" <> show (length todo) <> ", " <> show nr <> " rows]")
+  modifyMVar counts (\c -> pure (c, c))
+  where
+    configLine = "# " <> config
+    headerLines = unlines [configLine, indexHeader]
+    -- through a temporary file and a rename, so a kill or a full disk never
+    -- leaves a good index damaged
+    replaceFile f t = writeFile (f <> ".tmp") t >> renameFile (f <> ".tmp") f
+    force g = sum (map (sum . rowFeatures) (spRows g)) `seq` g
+    statusNote Kept = ""
+    statusNote Degenerate = " (degenerate opening, dropped)"
+    statusNote NoRows = " (over during the random moves)"
+
+winnerName :: Maybe Player -> String
+winnerName (Just First) = "first"
+winnerName (Just Second) = "second"
+winnerName Nothing = "none"
+
+renderIndex :: SelfPlayGame -> Integer -> String
+renderIndex g end = intercalate "," [show (spSeed g), show (spMoves g), show (length (spRows g)), winnerName (spWinner g), show (spStatus g), show end]
+
+parseIndex :: String -> Maybe (Int, Integer)
+parseIndex l = case splitOn ',' l of
+  [sd, _, _, _, _, end] -> (,) <$> readMaybe sd <*> readMaybe end
+  _ -> Nothing
+
+-- | Runs @f@ on every item on a pool of threads, one per capability, and
+-- hands the results to @sink@ in the items' order, each as soon as it and
+-- every earlier one are ready. An exception in @f@ is rethrown.
+orderedPar :: [a] -> (a -> b) -> (b -> IO ()) -> IO ()
+orderedPar xs f sink = do
+  n <- getNumCapabilities
+  vars <- mapM (const newEmptyMVar) xs
+  queue <- newMVar (zip xs vars)
+  let worker = do
+        next <- modifyMVar queue (\q -> pure (drop 1 q, take 1 q))
+        case next of
+          [] -> pure ()
+          (x, v) : _ -> do
+            X.try (X.evaluate (f x)) >>= putMVar v
+            worker
+  mapM_ (const (forkIO worker)) [1 .. max 1 n]
+  forM_ vars $ \v -> takeMVar v >>= either (\e -> X.throwIO (e :: X.SomeException)) sink
+
+-- | Every row of a self-play file (the gzip members read as one CSV).
+readRows :: FilePath -> IO (Either String [Row])
+readRows f = do
+  ls <- lines . BLC.unpack . GZ.decompress <$> BL.readFile f
+  pure $ case ls of
+    h : rest
+      | h == csvHeader -> maybe (Left (f <> ": malformed row")) Right (mapM parseRow rest)
+      | otherwise -> Left (f <> ": unexpected header")
+    [] -> Left (f <> ": empty")

@@ -4,7 +4,7 @@
 -- readable engine's segment set (P5); E21-S01 (issue #86) the level
 -- @ab-access:D@. No strength assertions: strength is measured offline with
 -- @bot-tune@ and recorded in @docs/engine.md@.
-module AccessSpec (tests) where
+module AccessSpec (tests, refGraph, randomPositionGen, botPositions, both) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)

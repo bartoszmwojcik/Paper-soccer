@@ -1,0 +1,4 @@
+150 games, 5526 rows in 94.0 s (5743.7 games per hour) at 10000 nodes, 2 random moves, on 3 cores
+1 files, 73885 bytes, 144 games, 5526 rows (38.4 per game), 15 features
+rows per seal state (neither, own, attacked, both): [5199, 148, 147, 32]
+loaded in 0.01 s (0.09 s per 1000 games, 0.51 MB per 1000 games)
