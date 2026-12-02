@@ -35,6 +35,7 @@ open(root + "/calls.log", "a").write(json.dumps({"argv": sys.argv[1:], "body": b
 q, v = body["query"], body["variables"]
 def out(x): json.dump(st, open(root + "/state.json", "w")); print(json.dumps(x)); sys.exit(0)
 if "podTerminate" in q:
+    if mode == "lag": out({"errors": [{"message": "pod not found"}]})
     if mode != "immortal": st["pods"] = [p for p in st["pods"] if p["id"] != v["i"]["podId"]]
     out({"data": {"podTerminate": None}})
 if "podFindAndDeployOnDemand" in q or "deployCpuPod" in q:
@@ -51,6 +52,7 @@ if "podFindAndDeployOnDemand" in q or "deployCpuPod" in q:
 if "runtime" in q:
     out({"data": {"pod": {"runtime": {"ports": [{"ip": "10.0.0.1", "isIpPublic": True, "privatePort": 22, "publicPort": 2222}]}}}})
 if "myself" in q:
+    if mode == "lag" and st["pods"]: out({"data": {"myself": {"clientBalance": 15, "pods": []}}})
     if st.get("late") and time.time() > st["late"][0]: st["pods"].append(st.pop("late")[1])
     # right after a create the list may still be empty
     if mode == "stale" and st["pods"] and st.setdefault("stale", 1): st["stale"] = 0; live = st["pods"]; st["pods"] = []; print(json.dumps({"data": {"myself": {"clientBalance": 15, "pods": []}}})); st["pods"] = live; json.dump(st, open(root + "/state.json", "w")); sys.exit(0)
@@ -231,6 +233,19 @@ class PodBlock(unittest.TestCase):
     def test_a_stale_empty_list_does_not_hide_the_pod(self):
         code, _ = self.run_block(mode="stale", status="7")
         self.assertEqual((code, self.pods()), (1, []))
+
+    def test_empty_lists_do_not_prove_the_end_of_a_pod_never_seen(self):
+        # the create answers, then the list lags and the termination is refused
+        p = self.start(mode="lag")
+        end = time.time() + 20
+        while time.time() < end and not self.creates():
+            time.sleep(0.02)
+        p.send_signal(signal.SIGTERM)
+        text, _ = p.communicate(timeout=40)
+        self.assertEqual(p.returncode, 1, text)
+        self.assertIn("CHECK THE ACCOUNT", text)
+        self.assertEqual(self.ledger()[0]["hours"], "0.75")
+        self.assertEqual(len(self.watchdogs()), 1)
 
     def test_the_last_pull_is_retried(self):
         self.put("pullfails", "4")

@@ -18,9 +18,11 @@
 #
 # The hours: the ledger is checked before anything is created, and HOURS plus
 # the grace below are reserved in it, so a crash counts too much and never too
-# little. The real hours replace that once the pod is known to be gone. The
-# budget is per ledger file: run blocks from one place, and bring the rows
-# into the repo before running them from another.
+# little. The real hours replace that once the pod is known to be gone. When
+# that cannot be confirmed the block says CHECK THE ACCOUNT and keeps its
+# reservation: once the account shows no ps-learn- pod, write the row's end and
+# real hours by hand. The budget is per ledger file: run blocks from one place,
+# and bring the rows into the repo before running them from another.
 # The pod ends by whichever comes first: this script's cleanup (also on
 # errors and signals); a detached watchdog on this host at HOURS; a dead-man
 # switch on the pod at HOURS + 15 min, which needs no contact with this host.
@@ -83,21 +85,23 @@ pods_named() {
 # Terminates every pod with this name, and the pod with this id if given,
 # until the list shows none twice in a row (one empty list right after a
 # create proves nothing). By name too: a create call that timed out may still
-# have made a pod. Sets found=1 when it saw one.
-found=0
-terminate() { gql 'mutation($i: PodTerminateInput!) { podTerminate(input: $i) }' "$(jq -nc --arg p "$1" '{i: {podId: $p}}')" >/dev/null 2>&1 || true; }
+# have made a pod. Sets found=1 when it saw one. With an id, empty lists count
+# only once the pod is known to have been visible (found, or it answered SSH)
+# or RunPod has accepted its termination: the list may lag behind a create.
+found=0 visible=0
+terminate() { gql 'mutation($i: PodTerminateInput!) { podTerminate(input: $i) }' "$(jq -nc --arg p "$1" '{i: {podId: $p}}')" >/dev/null 2>&1; }
 end_pods() { # name id tries
   local ids id i empty=0
   for ((i = 0; i < $3; i++)); do
-    [[ -n $2 ]] && ((empty == 0)) && terminate "$2"
+    if [[ -n $2 ]] && ((empty == 0)) && terminate "$2"; then visible=1; fi
     if ids=$(pods_named "$1"); then
       if [[ -z $ids ]]; then
-        empty=$((empty + 1))
+        if [[ -z $2 ]] || ((visible || found)); then empty=$((empty + 1)); fi
         ((empty >= 2)) && return 0
       else
         empty=0
         found=1
-        for id in $ids; do terminate "$id"; done
+        for id in $ids; do terminate "$id" || true; done
       fi
     fi
     sleep "${RETRY:-5}"
@@ -283,6 +287,7 @@ until [[ -n $ssh_at ]] && remote true 2>/dev/null; do
   ssh_at=$(gql 'query($i: PodFilter!) { pod(input: $i) { runtime { ports { ip isIpPublic privatePort publicPort } } } }' "$(jq -nc --arg p "$id" '{i: {podId: $p}}')" |
     jq -r 'first(.pod.runtime.ports[]? | select(.privatePort == 22 and .isIpPublic)) | "\(.ip):\(.publicPort)"') || ssh_at=''
 done
+visible=1
 say "SSH after $(($(date +%s) - start)) s"
 
 # Copy, run detached, pull while it works.

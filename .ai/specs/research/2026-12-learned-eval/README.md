@@ -150,7 +150,7 @@ The series have 900, 450 and 180 games. The split layout was measured only at 10
 - **RunPod accepts `terminateAfter` but did not enforce it.** A test pod was still running more than 5 minutes past its limit.
 - The dead-man switch therefore runs on the pod, from its start command (R3). It was proved on the final script: with the script and its watchdog killed by SIGKILL, the pod removed itself within 17 s of its limit.
 - The first 3090 job failed after 20 s: GHC started a thread for each of the host's 256 CPUs and ran out of open files. The job now sets the thread count itself.
-- The logs of every block and of these tests are in [`r0/logs/`](r0/logs/).
+- The logs of every block that got a pod, and of these tests, are in [`r0/logs/`](r0/logs/). The two tries that found no 3090 in stock are only in the ledger, with 0 hours.
 
 ### Hours used (R4)
 
