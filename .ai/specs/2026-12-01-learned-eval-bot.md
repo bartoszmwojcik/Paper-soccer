@@ -132,7 +132,7 @@ The project gets a bot that **learns its evaluation by playing itself** and then
   | R6 | 4 | MLP or more linear | only after G4 |
   | reserve | 4 | any | reruns, failures, the final tournament if prodesk1 is too slow |
 
-  After R0 the plan is recomputed from the measured speed.
+  After R0 the plan is recomputed from the measured speed. Done on 2026-12-02: the pod is the CPU-only `cpu3c-16-32`, and the current plan is in `.ai/specs/research/2026-12-learned-eval/README.md` ("The block plan, recomputed").
 
 ### Measurement (stage 1)
 

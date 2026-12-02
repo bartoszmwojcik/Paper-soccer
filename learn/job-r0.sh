@@ -11,6 +11,10 @@ set -euo pipefail
 c=${1:?usage: job-r0.sh CORES}
 mkdir -p out
 chmod +x bot-tune
+# bot-tune's default is one thread per CPU it sees, all the host's in a
+# container. 256 of them need more than the 1024 open files a pod allows, and
+# it fails (the first 3090 try). An explicit +RTS -N still wins over this.
+export GHCRTS=-N$c
 { lscpu | grep -E "Model name|^CPU\(s\)|Thread|MHz|L2|L3"; echo "cpu.max: $(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo none)"; echo "cores used: $c"; sha256sum bot-tune; } >out/machine.txt
 ./bot-tune model zero.json
 ./bot-tune model e08.json --weights e08

@@ -1,0 +1,11 @@
+CPU(s):                                  48
+Model name:                              AMD Ryzen Threadripper 7960X 24-Cores
+Thread(s) per core:                      2
+CPU(s) scaling MHz:                      85%
+CPU max MHz:                             5362.0000
+CPU min MHz:                             545.0000
+L2 cache:                                24 MiB (24 instances)
+L3 cache:                                128 MiB (4 instances)
+cpu.max: none
+cores used: 16
+876eb377265df97b56deb67930d2ff0ceeb2b3b09ecee08f7e30359c1045f58f  bot-tune
