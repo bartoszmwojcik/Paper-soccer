@@ -9,3 +9,9 @@ dist-newstyle/
 .stack-work/
 dist-static/
 learn/*.lock
+# the learning loop's raw data and scratch (T3); models and logs are committed
+learn/runs/*/data/
+learn/runs/*/work/
+learn/runs/*/.lock
+learn/runs/.pod-*/
+__pycache__/
