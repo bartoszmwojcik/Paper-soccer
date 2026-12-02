@@ -531,8 +531,8 @@ class Loop:
     def loop(self, iterations: int, hours: float, control_minutes: float) -> str:
         """Runs until something stops it, and says what."""
         self.check_run()
-        self.repair()
         t0 = time.monotonic()
+        self.repair()
         longest, control_s, played = 0.0, control_minutes * 60, 0
         while True:
             if control_due(self.gates(), self.controls()):
@@ -584,7 +584,7 @@ class Loop:
             raise LoopError(f"there is no model {name}")
         if controls and i <= int(controls[-1]["iteration"]):
             raise LoopError(f"{name} is not newer than {controls[-1]['model']}, the last control match")
-        if any(int(g["iteration"]) == i and g["promoted"] == "0" for g in self.gates()):
+        if self.from_zero() and not any(int(g["iteration"]) == i and g["promoted"] == "1" for g in self.gates()):
             raise LoopError(f"{name} did not become the champion")
 
     def repair(self) -> None:
@@ -691,7 +691,8 @@ def main(argv: list[str]) -> int:
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGHUP, stop)
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # ignored under nohup
+        signal.signal(signal.SIGHUP, stop)
     try:
         if o.cmd == "init":
             init(o.run, o.start, {k: getattr(o, k) for k in DEFAULTS if hasattr(o, k)}, o.bot_tune)

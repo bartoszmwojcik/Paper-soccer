@@ -197,12 +197,12 @@ The run is [`learn/runs/g3-sanity/`](../../../../learn/runs/g3-sanity/): setting
 |---|---|
 | games | 15 000 of the E08 model against itself at 10 000 nodes, seeds of iterations 0–2 |
 | pod | RTX 3090, 32 vCPU (EPYC 7763), EU-CZ-1, $0.50/h |
-| time | 0.442 h, $0.19 off the balance; 24 min of it self-play |
+| time | 0.442 h, about $0.20; 24 min of it self-play |
 | speed | 32 000, 39 000 and 42 000 games per hour by iteration |
 | ledger after it | 1.289 h of 30 h |
 
 - **The CPU pod of R0 was out of stock** for more than three hours (16:50–20:16 UTC, 15 tries), so the owner chose the 3090. The tries that got no pod are in the ledger with 0 hours.
-- **The speed is below R0's 61 000.** R0 measured that with zero weights, and `e08` is slower. The chunks of 100 games were also too coarse: 50 of them on 32 cores leave cores idle at the end of each iteration. The default is now 25.
+- **The speed is below R0's 61 000.** One reason is the chunks of 100 games: 50 of them on 32 cores leave cores idle at the end of each iteration, so at most 78% of the pod works. The default is now 25. The rest is not explained: R0 measured zero weights and only 14 games per process, which it calls optimistic.
 - The games are the same everywhere: the first 100 of iteration 2, replayed on prodesk1, match the pod's rows exactly.
 
 ### The fit

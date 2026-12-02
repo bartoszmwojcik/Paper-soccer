@@ -39,7 +39,8 @@ out=$here/runs/.pod-$block
 (($#)) || set -- run
 if [[ $1 == run ]]; then
   left=$(python3 -I -c 'import sys; print(round(float(sys.argv[1]) - 0.15, 3))' "$hours")
-  [[ $left != -* && $left != 0.0 ]] || { echo "$hours h is too short for a run" >&2; exit 2; }
+  # 9 minutes here and 15 for the control match leave nothing to play in less
+  [[ $(python3 -I -c 'import sys; print(float(sys.argv[1]) >= 0.5)' "$hours") == True ]] || { echo "$hours h is too short for a run, the least is 0.5" >&2; exit 2; }
   set -- "$@" --hours "$left" --control-minutes 15
 fi
 

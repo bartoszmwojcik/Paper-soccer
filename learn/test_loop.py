@@ -451,6 +451,23 @@ class LoopRun(WithLoop):
                 self.assertEqual(q.returncode, 0, out)
                 self.assertIn("still playing it", out)
 
+    def test_nohup_is_respected(self):
+        (self.d / "slow").write_text("")
+        p = subprocess.Popen(["nohup", str(HERE / "loop.sh"), "run", str(self.run_dir), "--iterations", "1"], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while not (self.d / "calls").exists() or not self.calls("selfplay"):
+            time.sleep(0.05)
+        p.send_signal(signal.SIGHUP)
+        time.sleep(1)
+        self.assertIsNone(p.poll())
+        p.terminate()
+        p.wait(20)
+
+    def test_no_control_before_the_gate(self):
+        self.sh("selfplay", self.run_dir, "0")
+        self.sh("train", self.run_dir, 0)
+        status, out = self.sh("control", self.run_dir, "it00")
+        self.assertEqual((status, "did not become" in out), (1, True), out)
+
     def test_what_a_cut_off_copy_did_not_bring_is_made_again(self):
         self.sh("run", self.run_dir, "--iterations", 2)
         files = [self.run_dir / f for f in ("models/it01.json", "gates/it00.csv", "control/it01.csv")]
@@ -606,7 +623,7 @@ class Pod(WithLoop):
             if not d.exists():
                 self.sh("init", d, "--start", "e08")
             self.assertEqual(self.pod("0.5", "R9", d, *args)[0], 1, args)
-        self.assertEqual(self.pod("0.1", "R9", self.run_dir)[0], 2)
+        self.assertEqual(self.pod("0.4", "R9", self.run_dir)[0], 2)
         self.assertEqual(self.pod("1", "R9", self.d)[0], 2)
         self.assertFalse((self.d / "pod-args").exists())
 
