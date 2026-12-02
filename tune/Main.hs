@@ -298,7 +298,7 @@ run "selfplay" o = case (oRest o, oModel o) of
     unless (null (filter isControlSeed seeds)) $
       die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
     t0 <- getMonotonicTime
-    (games, rows) <- runSelfPlay (selfPlayConfig (levelId lvl) m (oRandom o) (oSize o)) (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
+    (games, rows) <- runSelfPlay (selfPlayConfig nodes m (oRandom o) (oSize o)) (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
     t1 <- getMonotonicTime
     printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (oRandom o) =<< getNumCapabilities
   ([_], Nothing) -> die' ("selfplay needs --model FILE\n" <> usage)

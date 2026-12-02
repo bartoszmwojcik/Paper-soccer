@@ -283,7 +283,7 @@ zeroLevel = learnedLevel "z" 200 zeroLevelModel
 
 -- | The configuration the self-play tests write with.
 cfg :: String
-cfg = selfPlayConfig "z" zeroLevelModel 2 Size10x8
+cfg = selfPlayConfig 200 zeroLevelModel 2 Size10x8
 
 selfPlayTests :: TestTree
 selfPlayTests =
@@ -354,13 +354,52 @@ selfPlayTests =
           r <- tryIO (runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ())))
           either (const (pure ())) (const (assertFailure "extended")) r
           BL.readFile f >>= (@?= "not ours")
+    , testCase "a run killed while writing its headers starts over, whatever was left" $
+        withTemp "headers" $ \dir -> do
+          let run o = runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) o [100000, 100001] (const (pure ()))
+              a = dir </> "a.csv.gz"
+              f = dir </> "f.csv.gz"
+          _ <- run a
+          want <- BL.readFile a
+          _ <- X.evaluate (BL.length want)
+          wantIdx <- readFile (indexPath a)
+          _ <- X.evaluate (length wantIdx)
+          let headers = unlines (take 2 (lines wantIdx))
+              check = do
+                (n, _) <- run f
+                n @?= 2
+                BL.readFile f >>= (@?= want)
+                readFile (indexPath f) >>= (@?= wantIdx)
+              clean = removePathForcibly f >> removePathForcibly (indexPath f)
+          -- the index cut inside its header lines, the data missing or empty
+          forM_ [0, 10, length headers - 1, length headers] $ \k -> do
+            clean >> writeFile (indexPath f) (take k headers) >> check
+            clean >> writeFile (indexPath f) (take k headers) >> writeFile f "" >> check
+          -- both index headers written, the data header cut short
+          clean >> writeFile (indexPath f) headers >> BL.writeFile f (BL.take 5 want) >> check
+    , testCase "an index that lost its games, or data that went missing, is refused (negative)" $
+        withTemp "lost" $ \dir -> do
+          let f = dir </> "x.csv.gz"
+              run = tryIO (runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ())))
+              refused what = run >>= either (\e -> assertBool (show e) (what `isInfixOf` show e)) (const (assertFailure "extended"))
+          _ <- run
+          before <- BL.readFile f
+          _ <- X.evaluate (BL.length before)
+          index <- readFile (indexPath f)
+          _ <- X.evaluate (length index)
+          writeFile (indexPath f) ""
+          refused "no header"
+          BL.readFile f >>= (@?= before)
+          writeFile (indexPath f) index
+          removePathForcibly f
+          refused "shorter than its index"
     , testCase "a resume with another model, budget or R is refused, not mixed in (negative)" $
         withTemp "config" $ \dir -> do
           let f = dir </> "x.csv.gz"
               otherLevel = learnedLevel "z" 300 zeroLevelModel
           _ <- runSelfPlay cfg (selfPlayGame zeroLevel 2 Size10x8) f [100000] (const (pure ()))
           before <- BL.readFile f
-          forM_ [selfPlayConfig "z" zeroLevelModel 3 Size10x8, selfPlayConfig "other" zeroLevelModel 2 Size10x8, selfPlayConfig "z" sample 2 Size10x8] $ \c -> do
+          forM_ [selfPlayConfig 200 zeroLevelModel 3 Size10x8, selfPlayConfig 300 zeroLevelModel 2 Size10x8, selfPlayConfig 200 sample 2 Size10x8] $ \c -> do
             r <- tryIO (runSelfPlay c (selfPlayGame otherLevel 2 Size10x8) f [100000, 100001] (const (pure ())))
             either (\e -> assertBool (show e) ("another configuration" `isInfixOf` show e)) (const (assertFailure "mixed in")) r
           BL.readFile f >>= (@?= before)

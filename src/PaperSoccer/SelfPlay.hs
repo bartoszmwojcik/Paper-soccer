@@ -47,7 +47,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Bits (xor)
-import Data.List (intercalate)
+import Data.List (intercalate, isPrefixOf)
 import Data.Word (Word64)
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
@@ -57,7 +57,7 @@ import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEva
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
-import System.Directory (doesFileExist, getFileSize)
+import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
 import System.Random.SplitMix (mkSMGen, nextInt)
 import Text.Read (readMaybe)
@@ -225,11 +225,12 @@ member :: String -> BL.ByteString
 member txt = GZ.compress (BLC.pack txt)
 
 -- | The configuration a self-play file is written with, for its index: the
--- level id, the random moves, the board and a hash of the model, so a
--- resume with another model, budget or R is refused instead of mixing rows.
-selfPlayConfig :: String -> Model -> Int -> Size -> String
-selfPlayConfig lvlId m r s =
-  "selfplay level=" <> lvlId <> " random=" <> show r <> " size=" <> sizeName s <> " model-fnv=" <> show (fnv (encodeModel m))
+-- node budget, the random moves, the board and a hash of the model (not its
+-- path), so a resume with another model, budget or R is refused instead of
+-- mixing rows.
+selfPlayConfig :: Int -> Model -> Int -> Size -> String
+selfPlayConfig nodes m r s =
+  "selfplay nodes=" <> show nodes <> " random=" <> show r <> " size=" <> sizeName s <> " model-fnv=" <> show (fnv (encodeModel m))
   where
     fnv = BL.foldl' (\h w -> (h `xor` fromIntegral w) * 1099511628211) (14695981039346656037 :: Word64)
 
@@ -250,11 +251,14 @@ runSelfPlay config game out seeds say = do
   outExists <- doesFileExist out
   idxExists <- doesFileExist idx
   when (outExists && not idxExists) $ X.throwIO (userError (out <> ": exists without its index " <> idx <> "; remove it or restore the index"))
+  txt <- if idxExists then readFile idx >>= \t -> length t `seq` pure t else pure ""
+  size <- if outExists then getFileSize out else pure 0
+  -- nothing was played yet: no index, or one cut inside its header lines
+  -- with no data behind it
+  let fresh = size == 0 && txt /= headerLines && txt `isPrefixOf` headerLines
   done <-
-    if idxExists
+    if not fresh
       then do
-        txt <- readFile idx
-        length txt `seq` pure ()
         case lines txt of
           c : h : _
             | h /= indexHeader -> X.throwIO (userError (idx <> ": not a self-play index (unexpected header)"))
@@ -262,12 +266,13 @@ runSelfPlay config game out seeds say = do
             | otherwise -> pure ()
           _ -> X.throwIO (userError (idx <> ": not a self-play index (no header)"))
         -- a last line cut short is not a finished game
-        let complete = if not (null txt) && last txt /= '\n' then init (lines txt) else lines txt
+        let cut = not (null txt) && last txt /= '\n'
+            complete = if cut then init (lines txt) else lines txt
         entries <- mapM (\l -> maybe (X.throwIO (userError (idx <> ": malformed line: " <> l))) pure (parseIndex l)) (drop 2 complete)
-        writeFile idx (unlines (configLine : indexHeader : drop 2 complete))
+        when cut $ replaceFile idx (headerLines <> unlines (drop 2 complete))
         let end = if null entries then fromIntegral base else maximum (map snd entries)
-        size <- if outExists then getFileSize out else pure 0
-        if size == 0 && null entries
+        -- no game yet: the data header may be missing or cut short
+        if null entries && size < fromIntegral base
           then BL.writeFile out (member (csvHeader <> "\n"))
           else do
             when (size < end) $ X.throwIO (userError (out <> ": shorter than its index says (" <> show size <> " < " <> show end <> " bytes)"))
@@ -278,7 +283,7 @@ runSelfPlay config game out seeds say = do
             unless (hdr == csvHeader) $ X.throwIO (userError (out <> ": the header differs from this build's features"))
         pure (Set.fromList (map fst entries))
       else do
-        writeFile idx (unlines [configLine, indexHeader])
+        replaceFile idx headerLines
         BL.writeFile out (member (csvHeader <> "\n"))
         pure Set.empty
   let todo = filter (`Set.notMember` done) seeds
@@ -294,6 +299,10 @@ runSelfPlay config game out seeds say = do
   modifyMVar counts (\c -> pure (c, c))
   where
     configLine = "# " <> config
+    headerLines = unlines [configLine, indexHeader]
+    -- through a temporary file and a rename, so a kill or a full disk never
+    -- leaves a good index damaged
+    replaceFile f t = writeFile (f <> ".tmp") t >> renameFile (f <> ".tmp") f
     force g = sum (map (sum . rowFeatures) (spRows g)) `seq` g
     statusNote Kept = ""
     statusNote Degenerate = " (degenerate opening, dropped)"
