@@ -8,10 +8,11 @@ learn/loop.sh.
     loop.sh selfplay RUN FIRST-LAST     only the data of these iterations
     loop.sh train RUN I                 only the fit on the window ending at I
     loop.sh control RUN MODEL           only the control match, MODEL as it03
+    loop.sh set RUN [--nodes N] [--games G] [--random R]   from the next iteration on
     loop.sh status RUN
 
 RUN is a directory, learn/runs/<name>. In git (T3): config.json (settings,
-fixed at init), models/ (start.json, it00.json, ...), log.csv (train.py),
+fixed at init, and the changes made with `set`), models/ (start.json, it00.json, ...), log.csv (train.py),
 gates.csv and gates/, control.csv and control/ (games and the Elo reports),
 loop.log. Not in git: data/ (the self-play rows) and work/. Missing data is
 played again from the models and the seeds, which gives the same rows.
@@ -19,7 +20,10 @@ played again from the models and the seeds, which gives the same rows.
 One iteration i (L1, L2): the champion plays `games` self-play games, train.py
 fits the last `window` iterations, and the candidate plays the champion on 50
 fresh seeds, both colours, at the self-play budget. With 55% of the points or
-more it becomes the champion. After every second new champion, and at the end
+more it becomes the champion. Once a control match has put a champion below an
+older one, the gates from then on also play the predecessor of the champion,
+and the candidate must not lose that match: beating B, which beats A, says
+nothing when A beats the candidate (the spec's self-play cycles). After every second new champion, and at the end
 of `run` when the champion has no control match yet, the champion meets the
 panel at 200 000 nodes on the control seeds 3001-3030 (L3), and `bot-tune elo`
 puts it on the reference scale.
@@ -96,7 +100,8 @@ DEFAULTS = {
     # the same bot under its name in the tournament files, so its games there count
     "same_as": {"search:200000": "strong"},
 }
-GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "promoted"]
+CHANGES = ["nodes", "games", "random"]  # what `set` may change between iterations
+GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "older", "older_points", "promoted"]
 CONTROL_HEADER = ["iteration", "model", "points", "games", "elo", "elo_low", "elo_high", "gain"]
 
 
@@ -146,6 +151,13 @@ def control_due(gates: list[dict], controls: list[dict]) -> bool:
     """L3: CONTROL_EVERY new champions since the last control match."""
     since = int(controls[-1]["iteration"]) if controls else -1
     return sum(g["promoted"] == "1" and int(g["iteration"]) > since for g in gates) >= CONTROL_EVERY
+
+
+def cycle_seen(controls: list[dict], before: int) -> bool:
+    """Whether a control match of an iteration before this one put a champion
+    below an older one."""
+    elos = [float(c["elo"]) for c in controls if int(c["iteration"]) < before]
+    return any(b < max(elos[:k]) for k, b in enumerate(elos) if k)
 
 
 # Files --------------------------------------------------------------------------------
@@ -307,6 +319,14 @@ class Loop:
             raise LoopError("gates.csv does not hold the iterations 0, 1, 2, ...")
         return rows
 
+    def at(self, i: int) -> dict:
+        """The settings of an iteration: those of init, with the changes since."""
+        conf = dict(self.conf)
+        for c in self.conf.get("changes", []):
+            if c["from"] <= i:
+                conf.update({k: v for k, v in c.items() if k != "from"})
+        return conf
+
     def controls(self) -> list[dict]:
         return read_csv(self.run / "control.csv", CONTROL_HEADER)
 
@@ -314,6 +334,11 @@ class Loop:
         """The champion before an iteration's gate (default: now)."""
         won = [g["candidate"] for g in self.gates()[:before] if g["promoted"] == "1"]
         return won[-1] if won else "start"
+
+    def older_champion(self, i: int) -> str | None:
+        """The champion before the current one of iteration i's gate."""
+        won = ["start"] + [g["candidate"] for g in self.gates()[:i] if g["promoted"] == "1"]
+        return won[-2] if len(won) > 1 else None
 
     def model(self, name: str) -> Path:
         return self.run / "models" / f"{name}.json"
@@ -325,7 +350,7 @@ class Loop:
 
     # L1: self-play
     def selfplay(self, i: int) -> list[Path]:
-        seeds = training_seeds(i, self.conf["games"])
+        seeds = training_seeds(i, self.at(i)["games"])
         out = self.run / "data" / name_of(i)
         out.mkdir(exist_ok=True)
         size = self.conf["chunk"]
@@ -411,7 +436,7 @@ class Loop:
         name = f"{name_of(i)}-{final.name}"
         here = self.work / name
         base = str(here) if m.local else f"{m.dir}/{self.run.name}-{name}"
-        c = self.conf
+        c = self.at(i)
         # flock: a process left over from an earlier loop may still be on this chunk
         cmd = ["flock", "-F", "-w", "900", "-E", str(LOCKED), base + ".lock", tools[0], "selfplay", base, "--model", tools[1]]
         cmd += ["--nodes", str(c["nodes"]), "--random", str(c["random"]), "--first", str(first), "--seeds", str(games), "+RTS", "-N1", "-A64m"]
@@ -484,15 +509,18 @@ class Loop:
     def gate(self, i: int, candidate: str) -> None:
         champion = self.champion()
         seeds = gate_seeds(i, self.conf["gate_seeds"])
-        a, b = (self.level(n, self.conf["nodes"]) for n in (candidate, champion))
+        older = self.older_champion(i) if cycle_seen(self.controls(), i) else None
+        a, b, *c = (self.level(n, self.at(i)["nodes"]) for n in (candidate, champion, older) if n)
         out = f"gates/{name_of(i)}.csv"
-        self.tournament(out, seeds[0], len(seeds), [a, b])
+        self.tournament(out, seeds[0], len(seeds), [a, b, *c])
         points, games = points_of(self.run / out, a, b)
-        if games != 2 * len(seeds):
-            raise LoopError(f"{out}: {games} games instead of {2 * len(seeds)}")
-        won = promoted(points, games, self.conf["gate_percent"])
-        add_row(self.run / "gates.csv", GATES_HEADER, [i, candidate, champion, f"{points:g}", games, int(won)])
-        self.say(f"{name_of(i)}: gate {points:g}/{games} against {champion}: {'the new champion' if won else champion + ' stays'}")
+        back, back_games = points_of(self.run / out, a, c[0]) if c else (0.0, games)
+        if not games == back_games == 2 * len(seeds):
+            raise LoopError(f"{out}: {games} and {back_games} games instead of {2 * len(seeds)}")
+        won = promoted(points, games, self.conf["gate_percent"]) and (not c or 2 * back >= games)
+        add_row(self.run / "gates.csv", GATES_HEADER, [i, candidate, champion, f"{points:g}", games, older or "", f"{back:g}" if c else "", int(won)])
+        also = f" and {back:g}/{games} against the older {older}" if c else ""
+        self.say(f"{name_of(i)}: gate {points:g}/{games} against {champion}{also}: {'the new champion' if won else champion + ' stays'}")
 
     # L3
     def control(self, name: str) -> dict:
@@ -574,7 +602,7 @@ class Loop:
     def check_ahead(self, i: int) -> None:
         """Data is the champion's of its iteration, which is known only after
         the gates before it. A run without gates (G3) has one champion."""
-        training_seeds(i, self.conf["games"])
+        training_seeds(i, self.at(i)["games"])
         if self.from_zero() and i > len(self.gates()):
             raise LoopError(f"iteration {i} comes after a gate that was not played yet, so its champion is not known")
 
@@ -595,9 +623,11 @@ class Loop:
             if not self.model(g["candidate"]).exists():
                 self.say(f"{g['candidate']}: the model is missing, training it again")
                 self.train(i)
-            a, b = (self.level(g[k], self.conf["nodes"]) for k in ("candidate", "champion"))
+            levels = [self.level(g[k], self.at(i)["nodes"]) for k in ("candidate", "champion", "older") if g[k]]
             first = gate_seeds(i, self.conf["gate_seeds"])[0]
-            self.repair_match(f"gates/{name_of(i)}.csv", first, self.conf["gate_seeds"], [a, b], g)
+            total = float(g["points"]) + float(g["older_points"] or 0)
+            row = {"points": f"{total:g}", "games": str(int(g["games"]) * (len(levels) - 1))}
+            self.repair_match(f"gates/{name_of(i)}.csv", first, self.conf["gate_seeds"], levels, row)
         for c in self.controls():
             me = self.level(c["model"], self.conf["control_nodes"])
             self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
@@ -610,6 +640,27 @@ class Loop:
         points, games = points_of(self.run / out, levels[0])
         if (f"{points:g}", str(games)) != (row["points"], row["games"]):
             raise LoopError(f"{out}: {points:g}/{games}, but its table says {row['points']}/{row['games']}")
+
+    def change(self, changes: dict) -> None:
+        """New settings from the next iteration on. The rows of an iteration
+        all come from one setting, so one that has begun keeps its own."""
+        i = len(self.gates())
+        new = {k: v for k, v in changes.items() if v is not None and v != self.at(i)[k]}
+        if not new:
+            raise LoopError("nothing to change")
+        if any(v < (0 if k == "random" else 1) for k, v in new.items()):
+            raise LoopError("every setting must be positive")
+        training_seeds(i, new.get("games", 1))
+        name = name_of(i)
+        if self.model(name).exists() or any((self.run / "data" / name).glob("*")) or any(self.work.glob(name + "-*")):
+            raise LoopError(f"{name} has begun: finish it with run --iterations 1, or remove its data, work and model first")
+        made = self.conf.setdefault("changes", [])
+        if made and made[-1]["from"] == i:
+            made[-1].update(new)
+        else:
+            made.append({"from": i, **new})
+        write_atomic(self.run / "config.json", json.dumps(self.conf, indent=2) + "\n")
+        self.say(f"{name}: from here on {', '.join(f'{k} {v}' for k, v in new.items())}")
 
     def status(self) -> None:
         gates, controls = self.gates(), self.controls()
@@ -683,6 +734,9 @@ def main(argv: list[str]) -> int:
     p.add_argument("iteration", type=int)
     p = sub.add_parser("control", parents=[common])
     p.add_argument("model")
+    p = sub.add_parser("set", parents=[common])
+    for k in CHANGES:
+        p.add_argument("--" + k, type=int)
     sub.add_parser("status", parents=[common])
     o = ap.parse_args(argv)
     loop = None
@@ -735,6 +789,8 @@ def main(argv: list[str]) -> int:
         elif o.cmd == "control":
             loop.repair()
             loop.control(o.model)
+        elif o.cmd == "set":
+            loop.change({k: getattr(o, k) for k in CHANGES})
         return 0
     except LoopError as e:
         if loop and o.cmd != "status" and not o.check:
