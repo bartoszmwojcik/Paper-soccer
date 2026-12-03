@@ -57,6 +57,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), Level (..), Move, PhaseConfig (..), SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, defaultAccess, defaultPhase, defaultSafeRows, evaluate, levelById, masterLevel, mctsLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
+import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Learned.Release (releaseModel)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
@@ -384,6 +385,8 @@ renderMatrix names m =
 -- I2): @search-learned:N@ (N >= 1) is the search at N nodes with the compiled
 -- 'releaseModel'. The form with a model file, @search-learned:N@FILE@, is
 -- @bot-tune@'s alone (@SelfPlay.resolveLevel@) and is refused here.
+-- @search-learned-g3:N@ is the same with the model of the sanity check G3
+-- (#139), kept as an experiment by the owner's decision of 2026-12-03.
 parseLevel :: String -> Maybe Level
 parseLevel str = case break (== ':') str of
   ("ab", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (AlphaBeta n))
@@ -410,6 +413,7 @@ parseLevel str = case break (== ':') str of
   ("search-phase", ':' : d) | Just n <- readMaybe d -> Just (search n (PhaseEval defaultPhase))
   ("search-access", ':' : d) | Just n <- readMaybe d -> Just (search n (AccessEval defaultAccess))
   ("search-learned", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval releaseModel))
+  ("search-learned-g3", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval G3.releaseModel))
   ("master", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = n, scSolver = True, scEval = TrapAware fittedWeights})))
   _ -> levelById str
   where

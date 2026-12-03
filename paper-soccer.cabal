@@ -30,6 +30,7 @@ library
     PaperSoccer.Features
     PaperSoccer.Learned
     PaperSoccer.Learned.Release
+    PaperSoccer.Learned.G3
     PaperSoccer.SelfPlay
     PaperSoccer.Search
     PaperSoccer.Bot

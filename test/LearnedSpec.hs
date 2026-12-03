@@ -22,6 +22,7 @@ import PaperSoccer.Eval qualified as E
 import PaperSoccer.Features
 import PaperSoccer.Ladder (catalogueLevel, parseLevel)
 import PaperSoccer.Learned
+import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Learned.Release (releaseFeatures, releaseModel)
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Search qualified as S
@@ -271,6 +272,16 @@ levelTests =
           Right compiled <- resolveLevel "search-learned:3000"
           levelAlgorithm compiled @?= levelAlgorithm fromFile
           forM_ randomSamples $ \(s, ds) -> chooseMove compiled 1 (bb s ds) @?= chooseMove fromFile 1 (bb s ds)
+    , testCase "search-learned-g3:N plays the committed model of the sanity check G3, from the catalogue too" $ do
+        G3.releaseFeatures @?= featureNames
+        readModel "learn/runs/g3-sanity/models/it02.json" >>= (@?= Right G3.releaseModel)
+        fmap levelAlgorithm (catalogueLevel "search-learned-g3:200000")
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval G3.releaseModel})
+        forM_ ["", "0", "x", "2000@model.json"] $ \n -> parseLevel ("search-learned-g3:" <> n) @?= Nothing
+        case parseLevel "search-learned-g3:3000" of
+          Nothing -> assertFailure "no level"
+          Just l -> forM_ randomSamples $ \(s, ds) ->
+            let p = bb s ds in assertBool "not a complete move" (maybe False (`elem` map fst (completeMoves p)) (chooseMove l 1 p))
     , testCase "the catalogue does not list search-learned:N yet (E33, negative)" $
         forM_ ["search-learned:3000", "search-learned:200000", "search-learned:200000@model.json"] $ \i -> catalogueLevel i @?= Nothing
     , testCase "parseLevel refuses the @FILE form, N = 0 and junk (negative)" $ do

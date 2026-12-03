@@ -6,7 +6,9 @@ spec .ai/specs/2026-12-01-learned-eval-bot.md, I2).
 
 MODEL.json is a model file in the format of `PaperSoccer.Learned` (M3). OUT
 defaults to src/PaperSoccer/Learned/Release.hs of this repository: the release
-model, which `search-learned:N` plays. Only a linear model of format 1 with 15
+model, which `search-learned:N` plays. Another file next to it keeps a model as
+a bot of its own: the file's name is the module's, as in Learned/G3.hs, and
+`PaperSoccer.Ladder.parseLevel` gives it an id. Only a linear model of format 1 with 15
 features and four finite weight sets is accepted; anything else stops with a
 reason and leaves OUT as it was. The same model always gives the same bytes.
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
 
 FORMAT = 1
@@ -164,6 +167,17 @@ def hs_list(items: list[str], indent: int, per_line: int) -> str:
     return "[ " + (pad + ", ").join(rows) + pad + "]"
 
 
+RELEASE = """\
+-- | The release model: the learned model compiled into the app, which
+-- @search-learned:N@ plays (spec
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, I2).
+"""
+
+KEPT = """\
+-- | A learned model kept as a bot of its own, next to the release model
+-- ("PaperSoccer.Learned.Release"); @PaperSoccer.Ladder.parseLevel@ names it.
+"""
+
 PLACEHOLDER = """\
 --
 -- A placeholder: every weight is zero, so every position scores 0. It stands
@@ -171,7 +185,14 @@ PLACEHOLDER = """\
 """
 
 
-def render(model: dict) -> str:
+def module_name(path: str) -> str:
+    stem, ext = os.path.splitext(os.path.basename(path))
+    if ext != ".hs" or not re.fullmatch(r"[A-Z][A-Za-z0-9]*", stem):
+        raise BadModel(f"{path} is not a Haskell module file such as G3.hs")
+    return stem
+
+
+def render(model: dict, module: str = "Release") -> str:
     """The module's text for a validated model."""
     zero = all(x == 0 for bias, weights in model["sets"].values() for x in [bias, *weights])
     loss = model["log_loss"]
@@ -189,16 +210,15 @@ def render(model: dict) -> str:
         ]
     )
     body = "\n    , ".join([*fields, training])
+    release = module == "Release"
     return f"""\
--- | The release model: the learned model compiled into the app, which
--- @search-learned:N@ plays (spec
--- @.ai/specs/2026-12-01-learned-eval-bot.md@, I2).
+{RELEASE if release else KEPT}\
 --
 -- GENERATED, do not edit. Written from a model file by
 --
--- > python3 learn/export.py MODEL.json
-{PLACEHOLDER if zero else ""}\
-module PaperSoccer.Learned.Release
+-- > python3 learn/export.py MODEL.json{"" if release else f" src/PaperSoccer/Learned/{module}.hs"}
+{PLACEHOLDER if zero and release else ""}\
+module PaperSoccer.Learned.{module}
   ( releaseModel
   , releaseFeatures
   ) where
@@ -241,7 +261,7 @@ def main(argv: list[str]) -> int:
         return 2
     out = argv[1] if len(argv) == 2 else DEFAULT_OUT
     try:
-        write_atomic(out, render(read_model(argv[0])))
+        write_atomic(out, render(read_model(argv[0]), module_name(out)))
     except BadModel as e:
         print(f"{argv[0]}: {e}", file=sys.stderr)
         return 1

@@ -125,6 +125,15 @@ class Module(unittest.TestCase):
         self.assertIn("GENERATED", render(trained()))
         self.assertIn("python3 learn/export.py MODEL.json", render(trained()))
 
+    def test_a_kept_model_has_its_own_module(self):
+        text = export.render(export.validate(trained()), "G3")
+        self.assertIn("module PaperSoccer.Learned.G3\n", text)
+        self.assertIn("MODEL.json src/PaperSoccer/Learned/G3.hs\n", text)
+        self.assertEqual(export.module_name("a/b/G3.hs"), "G3")
+        for bad in ("g3.hs", "G3.txt", "G 3.hs", "G3"):
+            with self.assertRaises(export.BadModel):
+                export.module_name(bad)
+
 
 class BadModels(unittest.TestCase):
     def refused(self, reason, m):
@@ -201,7 +210,7 @@ class CommandLine(unittest.TestCase):
         shuffled["sets"] = {k: m["sets"][k] for k in reversed(list(m["sets"]))}
         self.run_export(json.dumps(shuffled, indent=2), "other.json")
         self.assertEqual(self.read_out(), first)
-        self.assertEqual(first.decode("ascii"), render(m))
+        self.assertEqual(first.decode("ascii"), export.render(export.validate(m), "Out"))
         self.assertEqual(sorted(os.listdir(self.dir)), ["Out.hs", "m.json", "other.json"])
 
     def test_a_bad_model_leaves_the_module_alone(self):

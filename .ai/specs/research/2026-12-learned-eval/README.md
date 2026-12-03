@@ -237,6 +237,7 @@ At 200 000 nodes, seeds 3001–3030, both colours:
 
 This is not the answer to Q1: that needs a bot trained from zero weights. It does show that a linear model on these features can reach the level of the reference bots.
 
-### The owner's G3 decision
+### The owner's G3 decision (2026-12-03)
 
-Pending: start the loop from zero weights (E32).
+- **The loop starts from zero weights, in E32** (D2 stays).
+- **The G3 model is kept as an experiment bot.** One fit already gave a better control result than `search-access`, the best bot so far. It is `search-learned-g3:200000` in the catalogue (creator mode), with its weights compiled in. It is a bot to play and compare with, not a start for the loop and not the release model of `search-learned:N`.
