@@ -8,7 +8,7 @@ module LearnedSpec (tests) where
 
 import AccessSpec (both, botPositions, randomPositionGen, refGraph)
 import BotSpec (bb, checkComplete, pinnedGame, randomSamples)
-import Control.Monad (forM_)
+import Control.Monad (forM, forM_)
 import Control.Exception qualified as X
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
@@ -306,6 +306,17 @@ levelTests =
         forM_ randomSamples $ \(s, ds) -> do
           let p = bb s ds
           chooseMove (learnedLevel "t" 3000 sample) 1 p @?= fmap S.itMove (S.bestAtBudget ((S.defaultOptions (learnedEval sample) 3000) {S.soOrder = evaluate}) p)
+    , testCase "past soFirst the first iteration checks no leaf for threats, and still gives a legal move (E32)" $ do
+        spent <- forM randomSamples $ \(s, ds) -> do
+          let p = bb s ds
+              o = (S.defaultOptions (learnedEval sample) 3000) {S.soOrder = evaluate}
+              first x = take 1 (S.iterations x p)
+              nodes x = sum (map S.itNodes (first x))
+          forM_ (first o {S.soFirst = 0}) $ \i -> either assertFailure (const (pure ())) (checkComplete s ds (S.itMove i))
+          assertBool "never more nodes" (nodes o {S.soFirst = 0} <= nodes o)
+          length (first o {S.soFirst = 0}) @?= length (first o)
+          pure (nodes o {S.soFirst = 0}, nodes o)
+        assertBool "fewer in total" (sum (map fst spent) < sum (map snd spent))
     ]
 
 -- Self-play (S1-S4) -------------------------------------------------------------------

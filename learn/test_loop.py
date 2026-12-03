@@ -296,6 +296,14 @@ class Rules(unittest.TestCase):
         self.assertFalse(loop.stalled(self.controls([0, 20, 41, 60, 82])))
         self.assertFalse(loop.stalled([]))
 
+    def test_a_cycle_is_a_champion_below_an_older_one(self):
+        seen = lambda elos, before=99: loop.cycle_seen(self.controls(elos), before)
+        self.assertFalse(seen([]) or seen([50]) or seen([0, 10, 20]))
+        self.assertTrue(seen([0, 30, 20]))
+        self.assertTrue(seen([0, 30, 20, 90]))  # it stays on
+        self.assertFalse(seen([0, 30, 20], 2))  # known only after that control
+        self.assertTrue(seen([0, 30, 20], 3))
+
     def test_control_after_every_second_champion(self):
         gates = lambda s: [{"iteration": str(i), "promoted": c} for i, c in enumerate(s)]
         self.assertFalse(loop.control_due(gates("1000"), []))
@@ -375,6 +383,50 @@ class LoopRun(WithLoop):
         self.assertEqual(len(self.table("gates.csv")), 8)
         self.assertIn("without a gain (L4)", self.sh("run", self.run_dir)[1])
         self.assertEqual(len(self.table("gates.csv")), 8)
+
+    def test_the_gate_after_a_cycle_also_plays_the_older_champion(self):
+        # points: the first 100 games are against the champion, the next 100
+        # against the one before it
+        self.script([60, 60, 60, 60, 100, 160, 149], [0, 100, 0, 90, 0, 0, 0])
+        self.assertEqual(self.sh("run", self.run_dir, "--iterations", 7)[0], 0)
+        g = self.table("gates.csv")
+        self.assertEqual([(r["champion"], r["points"], r["older"], r["older_points"], r["promoted"]) for r in g[3:]],
+                         [("it02", "60", "", "", "1"), ("it03", "100", "it02", "0", "0"), ("it03", "100", "it02", "60", "1"), ("it05", "100", "it03", "49", "0")])
+        (self.run_dir / "gates/it05.csv").unlink()
+        status, out = self.sh("run", self.run_dir, "--iterations", 0)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(len((self.run_dir / "gates/it05.csv").read_text().splitlines()), 201)
+
+    def test_settings_change_from_the_next_iteration_on(self):
+        self.sh("run", self.run_dir, "--iterations", 1)
+        status, out = self.sh("set", self.run_dir, "--nodes", 50000)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.sh("set", self.run_dir, "--random", 4, "--games", 20)[0], 0)
+        self.assertEqual(json.loads((self.run_dir / "config.json").read_text())["changes"], [{"from": 1, "nodes": 50000, "games": 20, "random": 4}])
+        (self.run_dir / "gates/it00.csv").unlink()  # made again with its own settings
+        shutil.rmtree(self.run_dir / "data")
+        status, out = self.sh("run", self.run_dir, "--iterations", 1)
+        self.assertEqual(status, 0, out)
+        used = {(c[c.index("--first") + 1][:2], c[c.index("--nodes") + 1], c[c.index("--random") + 1]) for c in self.calls("selfplay")}
+        self.assertEqual(used, {("10", "10000", "2"), ("11", "50000", "4")})
+        self.assertIn("search-learned:10000@", self.calls("tournament gates/it00.csv")[-1][-1])
+        self.assertIn("search-learned:50000@", self.calls("tournament gates/it01.csv")[-1][-1])
+        self.assertEqual(self.table("log.csv")[1]["seeds"], "100000-100049 110000-110019")
+
+    def test_settings_that_cannot_change(self):
+        self.sh("selfplay", self.run_dir, "0")
+        for args, why in ((["--nodes", 5], "has begun"), (["--nodes", 10000], "nothing to change"), ([], "nothing"), (["--games", 10001], "S3"), (["--nodes", 0], "positive")):
+            status, out = self.sh("set", self.run_dir, *args)
+            self.assertEqual((status, why in out), (1, True), out)
+            self.assertEqual(self.sh("set", self.run_dir, *args, "--check")[0], 1)
+        # games of a candidate that is gone must not decide the next one's gate
+        shutil.rmtree(self.run_dir / "data/it00")
+        (self.run_dir / "gates/it00.csv").write_text("left over")
+        status, out = self.sh("set", self.run_dir, "--random", 4)
+        self.assertEqual((status, "gates/it00.csv" in out), (1, True), out)
+        (self.run_dir / "gates/it00.csv").unlink()
+        self.assertEqual(self.sh("set", self.run_dir, "--random", 4, "--check")[0], 0)
+        self.assertNotIn("changes", json.loads((self.run_dir / "config.json").read_text()))
 
     def test_the_hours_stop_the_loop(self):
         status, out = self.sh("run", self.run_dir, "--hours", "0.1", "--control-minutes", "60")
@@ -481,7 +533,7 @@ class LoopRun(WithLoop):
         # a match that does not give its recorded result is an error
         files[1].write_text(files[1].read_text().replace(",40,", ",41,").replace("models/start.json,40", "x"))
         g = self.run_dir / "gates.csv"
-        g.write_text(g.read_text().replace(",60,100,1", ",61,100,1", 1))
+        g.write_text(g.read_text().replace(",60,100,,,1", ",61,100,,,1", 1))
         status, out = self.sh("run", self.run_dir, "--iterations", 0)
         self.assertEqual((status, "its table says 61/100" in out), (1, True), out)
 

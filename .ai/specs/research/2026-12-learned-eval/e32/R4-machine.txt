@@ -1,0 +1,5 @@
+CPU(s):                                  192
+Model name:                              AMD EPYC 9654 96-Core Processor
+CPU(s) scaling MHz:                      20%
+cores used: 16
+0ca474a03a23f4cbce8d563e459e45068582142322f80897729a55aa6f6f184b  bundle/bot-tune

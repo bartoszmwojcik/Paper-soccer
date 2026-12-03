@@ -132,6 +132,11 @@ data SearchOptions = SearchOptions
   { soNodes :: !Int
   -- ^ node budget, counted from the root over all iterations; the first
   -- iteration always completes, even past it
+  , soFirst :: !Int
+  -- ^ nodes after which the leaves of the first iteration get their static
+  -- score without the threat check, so that it ends soon. Late in a game a
+  -- position can have thousands of moves, and checking every one costs
+  -- millions of nodes whatever the budget. No limit by default.
   , soMaxDepth :: !Int
   , soReductions :: !Bool
   -- ^ late-move reductions
@@ -144,7 +149,7 @@ data SearchOptions = SearchOptions
   }
 
 defaultOptions :: Evaluator -> Int -> SearchOptions
-defaultOptions ev n = SearchOptions {soNodes = n, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev, soOrder = ev}
+defaultOptions ev n = SearchOptions {soNodes = n, soFirst = maxBound, soMaxDepth = 64, soReductions = True, soTable = True, soEval = ev, soOrder = ev}
 
 -- | One finished iteration of the deepening.
 data Iteration = Iteration
@@ -246,6 +251,10 @@ leafValue o pl ply p
   -- cheap first: no reachable goal and a quiet pass means no threat either way
   | not (B.goalMaybeReachable p) && B.hasQuietPass p = pure (soEval o pl p)
   | otherwise = do
+      spent <- getsS stNodes
+      if spent > soFirst o then pure (soEval o pl p) else checked
+  where
+    checked = do
       g <- genS p
       pure $
         if genWins g
