@@ -686,10 +686,21 @@ chooseMove lvl seed p
   where
     g = mkSMGen (fromIntegral seed)
 
+-- | How many node budgets the first iteration of a learned bot may spend
+-- before it stops checking leaves for threats ('S.soFirst').
+firstIterationFactor :: Int
+firstIterationFactor = 20
+
 -- | The search options a level uses at a node budget.
 searchOptions :: SearchConfig -> Int -> S.SearchOptions
-searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate}
+searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate, S.soFirst = first}
   where
+    -- The learned bots play many games at small budgets, where one such move
+    -- can take minutes. The other levels keep the search they were measured
+    -- with (E32).
+    first = case scEval c of
+      LearnedEval _ -> firstIterationFactor * n
+      _ -> maxBound
     -- moves are ordered by the cheap old score; the leaves get the chosen one
     atLeaves = case scEval c of
       OldEval -> evaluate
