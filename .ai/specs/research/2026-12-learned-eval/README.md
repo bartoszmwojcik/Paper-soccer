@@ -241,3 +241,71 @@ This is not the answer to Q1: that needs a bot trained from zero weights. It doe
 
 - **The loop starts from zero weights, in E32** (D2 stays).
 - **The G3 model is kept as an experiment bot.** One fit already gave a better control result than `search-access`, the best bot so far. It is `search-learned-g3:200000` in the catalogue (creator mode), with its weights compiled in. It is a bot to play and compare with, not a start for the loop and not the release model of `search-learned:N`.
+
+## The linear loop from zero weights (E32-S01, #140, 2026-12-03)
+
+**Result: the loop learned from nothing to about the level of `search-access` within six iterations, and then stayed there.** Its best control match is +282 Elo, against +241 for `search-access` and +127 for `strong` on the same scale. Neither 13 more iterations nor five times the nodes made it measurably stronger. Most self-play games of a training window turned out to be copies of each other ([below](#the-self-play-games-repeat)).
+
+The run is [`learn/runs/linear/`](../../../../learn/runs/linear/). Its first champion is `models/start.json`, with every weight 0, and it trained only on its own games (D2, S4). The logs of the blocks are in [`e32/`](e32/).
+
+### The control Elo curve
+
+At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
+
+| champion | self-play nodes | `search-access:200000` | `search:200000` (`strong`) | `ab-guard:4` | Elo when measured | 95% interval | gain (L4) |
+|---|---|---|---|---|---|---|---|
+| `it05` | 10 000 | 33 | 41 | 51 | +282 | +226 to +354 | yes (the first) |
+| `it11` | 10 000 | 36 | 33 | 52 | +266 | +214 to +325 | no |
+| `it12` | 50 000 | 32 | 37 | 46 | +236 | +178 to +298 | no |
+| for comparison: the G3 model | 10 000, from E08 games | 35 | 44 | 52 | +314 | +250 to +384 | — |
+
+- The three intervals overlap widely, so the curve is flat. The falling numbers are within the noise.
+- All three beat `strong` in the direct games, and are level with `search-access` within the noise.
+- The G3 model, trained once on games of the E08 weights, is not measurably better or worse than the loop's champions.
+
+### Every iteration
+
+5 000 games each, and a gate of 100 games at the self-play budget. The candidate needs 55.
+
+| iterations | nodes | gate points | new champions |
+|---|---|---|---|
+| 0–11 | 10 000 | 56, 53, 51, 54, 46, 56, 51, 54, 49, 44, 51, 57 | `it00`, `it05`, `it11` |
+| 12–18 | 50 000 | 56, 52, 45, 54, 51, 49, 49 | `it12` |
+
+- **After iteration 0 the gates look like coin tosses.** A candidate that is only equal to the champion passes a 55% gate 18% of the time. In 18 gates that makes about 3 lucky champions, and there were 3.
+- **The gate against an older champion.** `it11` came out below `it05` in the control matches. So from iteration 12 on, every candidate also played the champion before the current one, as the spec's risk about cycles asks, and had to score at least 50 there. `it12` scored 53 against `it05`. The rule turned nobody away.
+- The held-out log-loss stayed between 0.62 and 0.65. It depends on the games of the window, so it says nothing about strength.
+
+### The self-play games repeat
+
+| games of | played | different |
+|---|---|---|
+| one iteration (0, 1, 6, 12, 18) | 4 863–4 879 | 3 119–3 211 (about 65%) |
+| a window of three, `it09`–`it11` | 14 645 | 5 783 (39%) |
+| a window of three, `it16`–`it18` | 14 630 | 5 846 (40%) |
+
+- **Why.** The search is deterministic and the seeded openings give only about 60 different starts (60 over the 40 gates' seeds, with the first player). So the variety comes from the two random moves alone. While the champion stays the same, the next iteration plays many of the same games again.
+- **What it costs.** A window holds well under half of the data it seems to hold. The held-out games are chosen by seed, so some of them are copies of training games, and the held-out log-loss is a little optimistic.
+- **Q6** says to raise the exploration from 2 random moves to 4 "if gate games repeat". The gate games do not: the 50 openings of every gate are different. The self-play games do, and 4 random moves would be the remedy. The run did not change it, because the question was about the gates: it is part of the G4 decision. `learn/loop.sh set learn/runs/linear --random 4` is enough.
+
+### The blocks
+
+| block | hours | what happened |
+|---|---|---|
+| R2 | 1.78 | The first attempt, ended early: single moves took minutes and stalled it (below). Its champion `it01` had +198 (+135 to +264). Kept in [`e32/r2-attempt/`](e32/r2-attempt/), not used further. |
+| R3 | 1.83 | The run from the start again: iterations 0–11 at 10 000 nodes, 8 to 10 minutes each |
+| R4 | 4.60 | Iterations 12–18 at 50 000 nodes, about 38 minutes each |
+
+- All on `cpu3c-16-32` at $0.48/h, about $3.95 together. The ledger stands at **9.49 h of 30 h**, and no pod is left on the account.
+- The owner approved R2–R4 as planned at G2, at most 9 h plus the grace. R5 has no hours in that plan.
+- The plan's 10 minutes per iteration at 10 000 nodes was right, once the search had its limit.
+
+**The search needed a limit.** The first iteration of the deepening ignores the node budget, so that a move always comes back. Late in a game a position can have thousands of moves, and checking the threats after each one cost up to 2 million nodes: in the first gates a single move took up to 137 s, at a budget of 10 000 nodes. One game could hold up a whole pod.
+
+- Since this run the learned bots stop that check once the first iteration has spent 20 budgets (`Search.soFirst`). The other bots are unchanged.
+- The price: in about 3% of self-play games at 10 000 nodes a bot then missed that a move loses at once. That is some noise in the training results.
+- At 200 000 nodes the limit is 4 million nodes. 60 games of the G3 model against `ab-guard:4` were replayed and came out the same, so its control result stands.
+
+### How the loop ended
+
+The approved blocks of the linear stage are used up. The stop rule L4 was one control match short: it wants three in a row without a gain, and there were two.

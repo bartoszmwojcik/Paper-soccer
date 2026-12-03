@@ -52,3 +52,34 @@
 2026-12-03T10:55:38Z it11: control 36/60 against search-access:200000, 33/60 against search:200000, 52/60 against ab-guard:4; Elo +266 (+214 to +325), no gain; 202 s
 2026-12-03T10:55:38Z stopped: another iteration and a control match do not fit in 1.85 h
 2026-12-03T10:56:22Z it12: from here on nodes 50000
+2026-12-03T10:57:19Z it12: self-play of it11, 200 of 200 chunks to play, seeds 220000-224999
+2026-12-03T11:31:35Z it12: self-play done in 2056 s
+2026-12-03T11:31:38Z it12: trained: iteration 12, games 14641, rows 635935, rows_neither 587078, rows_own 22865, rows_attacked 23898, rows_both 2094, train_log_loss 0.64170, held_log_loss 0.64318, norm_neither 0.75796, norm_own 0.97722, norm_attacked 0.91863, norm_both 1.91564, l2 10, seeds 200000-204999 210000-214999 220000-224999
+2026-12-03T11:33:46Z it12: gate 56/100 against it11 and 53/100 against the older it05: the new champion
+2026-12-03T11:33:46Z it13: self-play of it12, 200 of 200 chunks to play, seeds 230000-234999
+2026-12-03T12:13:36Z it13: self-play done in 2390 s
+2026-12-03T12:13:39Z it13: trained: iteration 13, games 14637, rows 640820, rows_neither 594060, rows_own 21796, rows_attacked 22852, rows_both 2112, train_log_loss 0.64229, held_log_loss 0.64127, norm_neither 0.74380, norm_own 0.89775, norm_attacked 1.05481, norm_both 1.83561, l2 10, seeds 210000-214999 220000-224999 230000-234999
+2026-12-03T12:15:30Z it13: gate 52/100 against it12 and 47/100 against the older it11: it12 stays
+2026-12-03T12:15:30Z it14: self-play of it12, 200 of 200 chunks to play, seeds 240000-244999
+2026-12-03T12:53:56Z it14: self-play done in 2307 s
+2026-12-03T12:53:59Z it14: trained: iteration 14, games 14615, rows 645705, rows_neither 600918, rows_own 20765, rows_attacked 21862, rows_both 2160, train_log_loss 0.64304, held_log_loss 0.64459, norm_neither 0.74129, norm_own 0.79116, norm_attacked 1.05079, norm_both 1.98199, l2 10, seeds 220000-224999 230000-234999 240000-244999
+2026-12-03T12:55:57Z it14: gate 45/100 against it12 and 56/100 against the older it11: it12 stays
+2026-12-03T12:55:57Z it15: self-play of it12, 200 of 200 chunks to play, seeds 250000-254999
+2026-12-03T13:32:39Z it15: self-play done in 2202 s
+2026-12-03T13:32:42Z it15: trained: iteration 15, games 14627, rows 646332, rows_neither 602636, rows_own 20293, rows_attacked 21311, rows_both 2092, train_log_loss 0.64143, held_log_loss 0.64491, norm_neither 0.76884, norm_own 0.94615, norm_attacked 1.21510, norm_both 2.16562, l2 10, seeds 230000-234999 240000-244999 250000-254999
+2026-12-03T13:34:29Z it15: gate 54/100 against it12 and 56/100 against the older it11: it12 stays
+2026-12-03T13:34:29Z it16: self-play of it12, 200 of 200 chunks to play, seeds 260000-264999
+2026-12-03T14:09:50Z it16: self-play done in 2122 s
+2026-12-03T14:09:53Z it16: trained: iteration 16, games 14626, rows 644828, rows_neither 601848, rows_own 19953, rows_attacked 20966, rows_both 2061, train_log_loss 0.64204, held_log_loss 0.64522, norm_neither 0.73363, norm_own 1.14412, norm_attacked 1.25712, norm_both 2.26908, l2 10, seeds 240000-244999 250000-254999 260000-264998
+2026-12-03T14:11:44Z it16: gate 51/100 against it12 and 47/100 against the older it11: it12 stays
+2026-12-03T14:11:44Z it17: self-play of it12, 200 of 200 chunks to play, seeds 270000-274999
+2026-12-03T14:48:27Z it17: self-play done in 2202 s
+2026-12-03T14:48:30Z it17: trained: iteration 17, games 14651, rows 645684, rows_neither 602592, rows_own 20030, rows_attacked 21041, rows_both 2021, train_log_loss 0.64263, held_log_loss 0.64479, norm_neither 0.73251, norm_own 1.12807, norm_attacked 1.12850, norm_both 2.21755, l2 10, seeds 250000-254999 260000-264998 270000-274999
+2026-12-03T14:50:02Z it17: gate 49/100 against it12 and 51/100 against the older it11: it12 stays
+2026-12-03T14:50:02Z it18: self-play of it12, 200 of 200 chunks to play, seeds 280000-284999
+2026-12-03T15:25:47Z it18: self-play done in 2145 s
+2026-12-03T15:25:50Z it18: trained: iteration 18, games 14630, rows 646370, rows_neither 602658, rows_own 20296, rows_attacked 21340, rows_both 2076, train_log_loss 0.64332, held_log_loss 0.64071, norm_neither 0.66881, norm_own 0.96790, norm_attacked 1.06153, norm_both 2.23314, l2 10, seeds 260000-264998 270000-274999 280000-284999
+2026-12-03T15:27:37Z it18: gate 49/100 against it12 and 48/100 against the older it11: it12 stays
+2026-12-03T15:27:37Z it12: control match against search-access:200000, search:200000, ab-guard:4
+2026-12-03T15:31:48Z it12: control 32/60 against search-access:200000, 37/60 against search:200000, 46/60 against ab-guard:4; Elo +236 (+178 to +298), no gain; 251 s
+2026-12-03T15:31:48Z stopped: another iteration and a control match do not fit in 4.85 h

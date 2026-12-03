@@ -1,0 +1,5 @@
+07:14:34Z pod ya6sap02wkk8ki: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-03T09:14:33Z, the pod's own switch 2026-12-03T09:29:33Z
+07:14:52Z SSH after 19 s
+07:14:56Z job job-loop.sh started
+09:01:09Z pod terminated after 6396 s; no pod of this block is left
+the results are in /home/claude-admin/learn-e32/learn/runs/linear
