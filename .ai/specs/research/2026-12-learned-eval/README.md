@@ -2,7 +2,7 @@
 
 Spec: `.ai/specs/2026-12-01-learned-eval-bot.md` (it calls the study E28; the backlog tree is E29–E34, epics #127–#132). Tools: `docs/engine.md`, "The learned evaluation (E29–E34)".
 
-This record grows with the study: the measurement (E30), every iteration of the loop and the control Elo curve (E32), the final tournament and the answer to Q1 (E33). So far it holds the measurement on prodesk1 (E30-S01, #135), pod block R0 (E30-S02, #136) and the sanity check G3 (E31-S03, #139).
+This record grows with the study: the measurement (E30), every iteration of the loop and the control Elo curve (E32), the final tournament and the answer to Q1 (E33). So far it holds the measurement on prodesk1 (E30-S01, #135), pod block R0 (E30-S02, #136), the sanity check G3 (E31-S03, #139) and the linear loop (E32-S01, #140).
 
 ## Measurement on prodesk1 (E30-S01, 2026-12-01)
 
