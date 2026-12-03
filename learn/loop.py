@@ -627,7 +627,11 @@ class Loop:
             first = gate_seeds(i, self.conf["gate_seeds"])[0]
             total = float(g["points"]) + float(g["older_points"] or 0)
             row = {"points": f"{total:g}", "games": str(int(g["games"]) * (len(levels) - 1))}
-            self.repair_match(f"gates/{name_of(i)}.csv", first, self.conf["gate_seeds"], levels, row)
+            out = f"gates/{name_of(i)}.csv"
+            self.repair_match(out, first, self.conf["gate_seeds"], levels, row)
+            points = points_of(self.run / out, levels[0], levels[1])[0]
+            if f"{points:g}" != g["points"]:
+                raise LoopError(f"{out}: {points:g} points against {g['champion']}, but its table says {g['points']}")
         for c in self.controls():
             me = self.level(c["model"], self.conf["control_nodes"])
             self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
@@ -641,7 +645,7 @@ class Loop:
         if (f"{points:g}", str(games)) != (row["points"], row["games"]):
             raise LoopError(f"{out}: {points:g}/{games}, but its table says {row['points']}/{row['games']}")
 
-    def change(self, changes: dict) -> None:
+    def change(self, changes: dict, check: bool = False) -> None:
         """New settings from the next iteration on. The rows of an iteration
         all come from one setting, so one that has begun keeps its own."""
         i = len(self.gates())
@@ -652,8 +656,11 @@ class Loop:
             raise LoopError("every setting must be positive")
         training_seeds(i, new.get("games", 1))
         name = name_of(i)
-        if self.model(name).exists() or any((self.run / "data" / name).glob("*")) or any(self.work.glob(name + "-*")):
-            raise LoopError(f"{name} has begun: finish it with run --iterations 1, or remove its data, work and model first")
+        begun = [self.model(name), self.run / f"gates/{name}.csv", *(self.run / "data" / name).glob("*"), *self.work.glob(name + "-*")]
+        if any(f.exists() for f in begun):
+            raise LoopError(f"{name} has begun: finish it with run --iterations 1, or remove its model, gates/{name}.csv, data/{name} and work/{name}-* first")
+        if check:
+            return
         made = self.conf.setdefault("changes", [])
         if made and made[-1]["from"] == i:
             made[-1].update(new)
@@ -771,6 +778,8 @@ def main(argv: list[str]) -> int:
                 loop.check_ahead(iterations[-1])
             elif o.cmd == "control":
                 loop.check_control(o.model)
+            elif o.cmd == "set":
+                loop.change({k: getattr(o, k) for k in CHANGES}, check=True)
             return 0
         lock = open(loop.run / ".lock", "w")
         try:

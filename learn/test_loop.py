@@ -418,6 +418,15 @@ class LoopRun(WithLoop):
         for args, why in ((["--nodes", 5], "has begun"), (["--nodes", 10000], "nothing to change"), ([], "nothing"), (["--games", 10001], "S3"), (["--nodes", 0], "positive")):
             status, out = self.sh("set", self.run_dir, *args)
             self.assertEqual((status, why in out), (1, True), out)
+            self.assertEqual(self.sh("set", self.run_dir, *args, "--check")[0], 1)
+        # games of a candidate that is gone must not decide the next one's gate
+        shutil.rmtree(self.run_dir / "data/it00")
+        (self.run_dir / "gates/it00.csv").write_text("left over")
+        status, out = self.sh("set", self.run_dir, "--random", 4)
+        self.assertEqual((status, "gates/it00.csv" in out), (1, True), out)
+        (self.run_dir / "gates/it00.csv").unlink()
+        self.assertEqual(self.sh("set", self.run_dir, "--random", 4, "--check")[0], 0)
+        self.assertNotIn("changes", json.loads((self.run_dir / "config.json").read_text()))
 
     def test_the_hours_stop_the_loop(self):
         status, out = self.sh("run", self.run_dir, "--hours", "0.1", "--control-minutes", "60")
