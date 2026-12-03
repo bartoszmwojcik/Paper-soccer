@@ -373,7 +373,8 @@ levelJson l = object (["id" .= levelId l, "rank" .= levelRank l] <> algo (levelA
 
 -- | The leaf evaluation of a search level on the wire (spec
 -- @.ai/specs/2026-11-30-tournament-and-search-access.md@, P2, Q3; additive):
--- @goal-access@ for @search-access@, @phase@ for @search-phase:N@. The
+-- @goal-access@ for @search-access@, @phase@ for @search-phase:N@, @learned@
+-- for a learned model. The
 -- trap-aware and the old evaluation carry no field, so @strong@ is unchanged.
 searchEval :: SearchEval -> [Pair]
 searchEval e = case e of
@@ -381,8 +382,8 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
-  -- not reachable from the server yet: a learned model exists only in
-  -- bot-tune (@search-learned:N@FILE@, E29, I2)
+  -- creator mode only: @search-learned-g3:N@. @search-learned:N@ is not in the
+  -- catalogue yet (E33), so 'PaperSoccer.Ladder.catalogueLevel' refuses it
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.

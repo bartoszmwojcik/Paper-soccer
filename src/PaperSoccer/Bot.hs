@@ -59,7 +59,7 @@ module PaperSoccer.Bot
   , defaultAccess
   , accessEval
   , accessMoves
-    -- * The learned evaluation (E29, @search-learned:N@FILE@)
+    -- * The learned evaluation (E29, @search-learned:N@)
   , learnedEval
   ) where
 
@@ -144,8 +144,9 @@ data SearchEval
     -- leaves of the search (@search-access:N@, B1)
     AccessEval AccessConfig
   | -- | a learned model ('learnedEval', E29, spec
-    -- @.ai/specs/2026-12-01-learned-eval-bot.md@, I1): @search-learned:N@FILE@
-    -- in @bot-tune@
+    -- @.ai/specs/2026-12-01-learned-eval-bot.md@, I1): @search-learned:N@ with
+    -- the release model, @search-learned-g3:N@ with the one of the sanity check
+    -- G3, @search-learned:N@FILE@ in @bot-tune@
     LearnedEval L.Model
   deriving (Eq, Show)
 
@@ -244,6 +245,7 @@ catalogue =
   , CatalogueEntry "ab-progress:4" GroupClassic "Alpha-beta, depth 4, the progress evaluation (ab4 by counts): not in the tournament."
   , CatalogueEntry "ab-retreat:4" GroupClassic "Alpha-beta, depth 4, the retreat evaluation and the guard (ab-retreat4 by counts): not in the tournament."
   , CatalogueEntry "search-phase:200000" GroupExperiment "The search with the phase-aware evaluation at 200 000 nodes: even with strong, below its twin ab-phase:4."
+  , CatalogueEntry "search-learned-g3:200000" GroupExperiment "The search with a learned evaluation at 200 000 nodes, trained once on self-play of the hand-made weights: control Elo +314, it won 35 of 60 against search-access:200000."
   , CatalogueEntry "master" GroupRejected "The search with the endgame solver, 1 000 000 nodes: superseded by search-access as level 5, about 4.4 s per move."
   , CatalogueEntry "master:200000" GroupRejected "The search with the endgame solver at 200 000 nodes: superseded by search-access."
   , CatalogueEntry "mcts" GroupRejected "Monte Carlo tree search, 3000 iterations: the former public level 3, superseded by ab-retreat4 and strong."

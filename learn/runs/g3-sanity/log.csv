@@ -1,0 +1,2 @@
+iteration,games,rows,rows_neither,rows_own,rows_attacked,rows_both,train_log_loss,held_log_loss,norm_neither,norm_own,norm_attacked,norm_both,l2,seeds
+2,14616,642008,597721,20868,21641,1778,0.64125,0.63910,0.65085,1.23807,0.94703,1.97505,10,100000-104999 110000-114999 120000-124998

@@ -261,6 +261,7 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab-progress:4` | classic | alpha-beta, depth 4 | progress | no | counts, 60 s wall | `ab4` by counts (E25, B4); not in the tournament |
 | `ab-retreat:4` | classic | alpha-beta, depth 4 | retreat | yes | counts, 60 s wall | `ab-retreat4` without its 2 s bound; not in the tournament |
 | `search-phase:200000` | experiment | the search, 200 000 nodes | phase-aware (T = 120, escape terms) | root trap filter | counts, 60 s wall | control run: 18 of 36 against `strong`, 12 of 36 against `ab-phase:4` (E25) |
+| `search-learned-g3:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, trained once on 15 000 self-play games of the E08 weights | root trap filter | counts, 60 s wall | control match: +314 Elo (+250 to +384); 35 of 60 against `search-access:200000`, 44 of 60 against `strong`, 52 of 60 against `ab-guard:4` (E31, G3) |
 | `master` | rejected | the search and the endgame solver, 1 000 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | the former public level 5 (until E26): superseded by `search-access`, about 4.4 s per move |
 | `master:200000` | rejected | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | superseded by `search-access`; slow late in a game |
 | `mcts` | rejected | MCTS, 3000 iterations | progress | no | counts, 60 s wall | the former public level 3: superseded by `ab-retreat4` and `strong` |
@@ -467,7 +468,7 @@ The bots are deterministic at a fixed budget, so a replay gives the same games; 
 
 > Spec: `.ai/specs/2026-12-01-learned-eval-bot.md` (it calls the study E28; the backlog tree is E29–E34). The record: `.ai/specs/research/2026-12-learned-eval/`.
 
-Path A: the search of `strong` and `search-access` stays as it is, and only its leaf evaluation is learned. The model learns from self-play, starting from zero weights. These are the tools of E29. Training, the loop and the catalogue entry follow in E31–E33.
+Path A: the search of `strong` and `search-access` stays as it is, and only its leaf evaluation is learned. The model learns from self-play, starting from zero weights. The features, the level and self-play came with E29, training and the loop with E31. The run from zero weights (E32) and the catalogue entry (E33) follow.
 
 - **Features** (`PaperSoccer.Features`, F1). The vector has 15 features for the side to move, in a fixed order:
   - the nine E08 features of `Eval.features` (tempo becomes each set's bias);
@@ -477,7 +478,7 @@ Path A: the search of `strong` and `search-access` stays as it is, and only its 
 
   On 10×8 a fresh board has more than 255 reachable segments, so `space` stays at the cap through the opening. It only says something once the board fills up, which is where it is meant to work: when both goals are sealed.
 - **Model** (`PaperSoccer.Learned`, M1–M3). The seal state (neither, own, attacked, both) picks one of four linear weight sets. The leaf score is `round (1000 · (b_s + w_s · x))`, clamped to ±100 000, so the search's win score (10⁶) keeps its meaning. The model file is JSON: `format` 1, `features`, `sets` and `training`. A file whose feature list differs from this build's is refused with the first difference. So is a file with MLP `layers`, which this build cannot read.
-- **Level** (`Bot.LearnedEval`, I1, I2). `search-learned:N@FILE` is the search at N nodes with the model in FILE at its leaves, with move order by the old score as for every search level. Only `bot-tune` accepts it; the server's `parseLevel` does not. The compiled release model behind a bare `search-learned:N` comes with E31.
+- **Level** (`Bot.LearnedEval`, I1, I2). `search-learned:N` is the search at N nodes with the release model at its leaves, with move order by the old score as for every search level. The release model is compiled in (`PaperSoccer.Learned.Release`), so no file is needed. `python3 learn/export.py MODEL.json` writes that module. Until the loop has a champion (E32) it holds zero weights. `search-learned:N@FILE` takes the model from a file; only `bot-tune` accepts it, the server's `parseLevel` does not. Neither form is in the catalogue yet (E33). `search-learned-g3:N` plays the model of the sanity check G3 (`PaperSoccer.Learned.G3`, exported from `learn/runs/g3-sanity/models/it02.json`). Its `:200000` is in the catalogue as an experiment, by the owner's decision of 2026-12-03.
 - **Self-play** (`bot-tune selfplay`, S1–S4). A game has three parts:
   1. the seeded opening of `playGameRecord`;
   2. R random complete moves (default 2), chosen by seed;
@@ -486,11 +487,23 @@ Path A: the search of `strong` and `search-access` stays as it is, and only its 
   Each position after the random moves gives one row with its seed, ply, side, seal state, the features and the result for the side to move (1, 0, or 0.5 when the game is cut off at 300 moves). A game decided in its first move is dropped. The rows go to a gzip CSV, one gzip member per game, written in seed order. An index next to it (`OUT.index.csv`) names the configuration (node budget, R, board, model hash) and lists every finished game with the file size after it. A resume with another configuration is refused. An interrupted run is cut back to the last indexed game and resumes, so it duplicates no row and gives the same bytes as an uninterrupted one. Seeds: training `100000 + 10000·i + j`, gates `500000 + 1000·i + j`. The control seeds 3001–3030 are never used for training, and `selfplay` refuses them.
 - **Model files for measuring.** `bot-tune model OUT --weights zero|e08` writes zero weights or the fitted E08 weights mapped to the model: each weight divided by 1000 in every set, tempo as the bias, so it scores like `Eval.score`. `bot-tune leafcost` times the leaf evaluations (M2). `learn/load.py` loads self-play files with numpy (M3).
 
-- **Pods** (R1–R5). `learn/pod-block.sh HOURS --block NAME --type cpu3c-16-32 --job SCRIPT --out DIR` runs one job on a RunPod pod and always ends the pod. It runs on prodesk1 as `claude-admin`, the only holder of the API key. `learn/runpod-hours.csv` is the ledger: a block that would pass 30 h is refused before anything starts. `learn/build-static.sh` builds the binary for the pods, and `python3 learn/test_pod_block.py` tests the script against a fake RunPod. On a pod, run one `+RTS -N1 -A64m` process per vCPU with the seeds split between them (measured in block R0).
+- **Training** (`learn/train.py`, T1, T2). One logistic regression per seal state on the rows of the last three iterations, with L2 on the standardised weights, in numpy. A tenth of the games, chosen by a hash of the seed, is held out for the log-loss. The same data gives the same model file. Rows with seeds outside 100000–499999 are refused, so control games cannot be trained on. Each fit adds a line to the run's `log.csv`.
+- **The loop** (`learn/loop.sh`, L1–L5). `init learn/runs/NAME` makes a run, and `run learn/runs/NAME` works on it until it has to stop:
+  1. the champion plays 5 000 self-play games at 10 000 nodes (G2);
+  2. `train.py` fits a candidate;
+  3. the gate: 50 fresh seeds, both colours, and 55% of the points makes the candidate the champion;
+  4. after every second new champion, and at the end of `run`, a control match at 200 000 nodes on seeds 3001–3030 puts the champion on the Elo scale of the tournament. `search:200000` is `strong` by another name, so its games count as `strong`'s there.
+
+  It stops after three control matches in a row without a gain, after iteration 39, or when `--hours` is used up. A gain is an Elo above the 95% interval of the last champion that gained. The same command resumes an interrupted run. Models, settings, logs and match files go into git; the raw rows do not, and are played again when missing.
+- **Machines** (L5, D5). `learn/machines.json` lists hosts and cores. Self-play is cut into chunks of 25 seeds that any core of any machine takes, so the data does not depend on the list. Another prodesk is one more line there.
+- **Pods** (R1–R5). `learn/pod-block.sh HOURS --block NAME --type cpu3c-16-32 --job SCRIPT --out DIR` runs one job on a RunPod pod and always ends the pod. It runs on prodesk1 as `claude-admin`, the only holder of the API key. `learn/runpod-hours.csv` is the ledger: a block that would pass 30 h is refused before anything starts. `learn/build-static.sh` builds the binary for the pods, and `python3 learn/test_pod_block.py` tests the script against a fake RunPod. On a pod, run one `+RTS -N1 -A64m` process per vCPU with the seeds split between them (measured in block R0). `learn/pod-loop.sh HOURS BLOCK RUN` runs the whole loop in such a block and brings the run back.
+- **Tests of the Python and shell side**, not in CI (Q3): `python3 learn/test_loop.py`, `learn/test_export.py` and `learn/test_pod_block.py`.
 
 ```
 cabal run bot-tune -- model zero.json
 cabal run bot-tune -- selfplay it0.csv.gz --model zero.json --nodes 2000 --first 100000 --seeds 500 +RTS -N3
 cabal run bot-tune -- match search-learned:200000@model.json search:200000 --first 3001 --seeds 30
 python3 learn/load.py it0.csv.gz
+learn/loop.sh init learn/runs/linear && learn/loop.sh run learn/runs/linear --iterations 1
+learn/build-static.sh /tmp/bot-tune && BOT_TUNE=/tmp/bot-tune learn/pod-loop.sh 2 R2 learn/runs/linear   # as claude-admin, costs money
 ```

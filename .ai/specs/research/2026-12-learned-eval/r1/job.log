@@ -1,0 +1,12 @@
+python 3.12.3 numpy 2.1.3
+CPU(s):                                  256
+Model name:                              AMD EPYC 7763 64-Core Processor
+CPU(s) scaling MHz:                      67%
+cores used: 32
+9d86fe92ae9c4efee3a88dbc1f1cdef31f6b109be09fce9c99a0b5d71566d3a4  bundle/bot-tune
+2026-12-02T20:38:43Z it00: self-play of start, 50 of 50 chunks to play, seeds 100000-104999
+2026-12-02T20:48:04Z it00: self-play done in 561 s
+2026-12-02T20:48:04Z it01: self-play of start, 50 of 50 chunks to play, seeds 110000-114999
+2026-12-02T20:55:49Z it01: self-play done in 465 s
+2026-12-02T20:55:49Z it02: self-play of start, 50 of 50 chunks to play, seeds 120000-124999
+2026-12-02T21:02:55Z it02: self-play done in 425 s
