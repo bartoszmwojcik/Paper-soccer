@@ -255,6 +255,8 @@ levelTests =
         releaseFeatures @?= featureNames
         -- and passes the loader's checks (weight counts, finite numbers)
         decodeModel (encodeModel releaseModel) @?= Right releaseModel
+    , testCase "the release model is the champion of the loop from zero weights, it24 (E33)" $
+        readModel "learn/runs/linear/models/it24.json" >>= (@?= Right releaseModel)
     , testCase "search-learned:N is search:N with the release model at its leaves, in parseLevel and bot-tune" $ do
         let i = "search-learned:3000"
             withEval e l = case levelAlgorithm l of

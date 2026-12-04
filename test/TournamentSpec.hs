@@ -10,11 +10,12 @@ import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (nub, sort)
 import GHC.Clock (getMonotonicTimeNSec)
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..))
 import PaperSoccer.Ladder (GameRecord (..), parseLevel, playGameRecord)
 import PaperSoccer.Tournament
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 import Test.Tasty
 import Test.Tasty.HUnit
 
@@ -70,6 +71,16 @@ gameTests =
               (tgWinner g, tgMoves g) @?= (grWinner r, grMoves r)
           )
           [(x, y, s) | s <- [1 .. 4], (x, y) <- [(a, b), (b, a)]]
+    , testCase "on the clock (--timed): count levels play the same game, a search level stops at its time limit" $ do
+        a <- level "ab:1"
+        b <- level "ab:2"
+        onClock <- playClocked a b Size10x8 3
+        byCounts <- playTimed a b Size10x8 3
+        (tgWinner onClock, tgMoves onClock) @?= (tgWinner byCounts, tgMoves byCounts)
+        -- a node budget nobody waits for: only the time limit ends its moves
+        let endless = Level "endless" 0 (Search SearchConfig {scTimeMs = 5, scNodes = maxBound `div` 100, scSolver = False, scEval = OldEval})
+        g <- timeout 60000000 (playClocked endless a Size10x8 3)
+        assertBool "the search level did not stop at its time limit" (maybe False ((> 0) . tgMoves) g)
     , testCase "one time per move, the two sides alternate" $ do
         a <- level "ab:1"
         b <- level "ab:2"
