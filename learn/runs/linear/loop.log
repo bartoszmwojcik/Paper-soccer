@@ -83,3 +83,31 @@
 2026-12-03T15:27:37Z it12: control match against search-access:200000, search:200000, ab-guard:4
 2026-12-03T15:31:48Z it12: control 32/60 against search-access:200000, 37/60 against search:200000, 46/60 against ab-guard:4; Elo +236 (+178 to +298), no gain; 251 s
 2026-12-03T15:31:48Z stopped: another iteration and a control match do not fit in 4.85 h
+2026-12-03T23:14:45Z it19: from here on nodes 10000, random 4
+2026-12-03T23:15:27Z it19: self-play of it12, 200 of 200 chunks to play, seeds 290000-294999
+2026-12-03T23:27:01Z it19: self-play done in 694 s
+2026-12-03T23:27:04Z it19: trained: iteration 19, games 14365, rows 616685, rows_neither 568748, rows_own 22464, rows_attacked 23435, rows_both 2038, train_log_loss 0.63848, held_log_loss 0.63388, norm_neither 0.65998, norm_own 0.89129, norm_attacked 1.07920, norm_both 2.15221, l2 10, seeds 270000-274999 280000-284999 290000-294999
+2026-12-03T23:27:51Z it19: gate 39/100 against it12 and 48/100 against the older it11: it12 stays
+2026-12-03T23:27:51Z it20: self-play of it12, 200 of 200 chunks to play, seeds 300000-304999
+2026-12-03T23:39:02Z it20: self-play done in 671 s
+2026-12-03T23:39:05Z it20: trained: iteration 20, games 14066, rows 584214, rows_neither 534256, rows_own 23510, rows_attacked 24413, rows_both 2035, train_log_loss 0.63421, held_log_loss 0.63177, norm_neither 0.65433, norm_own 0.87567, norm_attacked 1.21382, norm_both 1.92908, l2 10, seeds 280000-284999 290000-294999 300000-304999
+2026-12-03T23:39:43Z it20: gate 59/100 against it12 and 55/100 against the older it11: the new champion
+2026-12-03T23:39:43Z it21: self-play of it20, 200 of 200 chunks to play, seeds 310000-314999
+2026-12-03T23:49:15Z it21: self-play done in 572 s
+2026-12-03T23:49:18Z it21: trained: iteration 21, games 13810, rows 555998, rows_neither 502322, rows_own 25471, rows_attacked 26301, rows_both 1904, train_log_loss 0.62837, held_log_loss 0.63270, norm_neither 0.71050, norm_own 1.11251, norm_attacked 1.14129, norm_both 1.73195, l2 10, seeds 290000-294999 300000-304999 310000-314999
+2026-12-03T23:49:57Z it21: gate 58/100 against it20 and 45/100 against the older it12: it20 stays
+2026-12-03T23:49:57Z it22: self-play of it20, 200 of 200 chunks to play, seeds 320000-324999
+2026-12-03T23:59:16Z it22: self-play done in 559 s
+2026-12-03T23:59:19Z it22: trained: iteration 22, games 13812, rows 557927, rows_neither 504276, rows_own 25396, rows_attacked 26258, rows_both 1997, train_log_loss 0.62894, held_log_loss 0.63565, norm_neither 0.74845, norm_own 1.14339, norm_attacked 1.10037, norm_both 1.85328, l2 10, seeds 300000-304999 310000-314999 320000-324999
+2026-12-03T23:59:55Z it22: gate 51/100 against it20 and 53/100 against the older it12: it20 stays
+2026-12-03T23:59:55Z it23: self-play of it20, 200 of 200 chunks to play, seeds 330000-334999
+2026-12-04T00:09:04Z it23: self-play done in 549 s
+2026-12-04T00:09:07Z it23: trained: iteration 23, games 13859, rows 561152, rows_neither 505958, rows_own 26126, rows_attacked 27029, rows_both 2039, train_log_loss 0.62986, held_log_loss 0.62960, norm_neither 0.74223, norm_own 1.10966, norm_attacked 1.01959, norm_both 1.90685, l2 10, seeds 310000-314999 320000-324999 330000-334999
+2026-12-04T00:09:52Z it23: gate 50/100 against it20 and 45/100 against the older it12: it20 stays
+2026-12-04T00:09:52Z it24: self-play of it20, 200 of 200 chunks to play, seeds 340000-344999
+2026-12-04T00:19:05Z it24: self-play done in 553 s
+2026-12-04T00:19:08Z it24: trained: iteration 24, games 13856, rows 559398, rows_neither 504564, rows_own 25933, rows_attacked 26847, rows_both 2054, train_log_loss 0.62987, held_log_loss 0.62337, norm_neither 0.76906, norm_own 1.12408, norm_attacked 0.96778, norm_both 2.05558, l2 10, seeds 320000-324999 330000-334999 340000-344999
+2026-12-04T00:19:56Z it24: gate 55/100 against it20 and 51/100 against the older it12: the new champion
+2026-12-04T00:19:56Z it24: control match against search-access:200000, search:200000, ab-guard:4
+2026-12-04T00:23:49Z it24: control 40/60 against search-access:200000, 31/60 against search:200000, 51/60 against ab-guard:4; Elo +272 (+217 to +334), no gain; 234 s
+2026-12-04T00:23:49Z stopped: 3 control matches in a row without a gain (L4)

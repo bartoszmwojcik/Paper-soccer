@@ -244,7 +244,7 @@ This is not the answer to Q1: that needs a bot trained from zero weights. It doe
 
 ## The linear loop from zero weights (E32-S01, #140, 2026-12-03)
 
-**Result: the loop learned from nothing to about the level of `search-access` within six iterations, and then stayed there.** Its best control match is +282 Elo, against +241 for `search-access` and +127 for `strong` on the same scale. Neither 13 more iterations nor five times the nodes made it measurably stronger. Most self-play games of a training window turned out to be copies of each other ([below](#the-self-play-games-repeat)).
+**Result: the loop learned from nothing to about the level of `search-access` within six iterations, and then stayed there.** Its control matches lie between +236 and +282 Elo, against +237 for `search-access` and +139 for `strong` on the same scale. Neither more iterations, nor five times the nodes, nor more varied games made it measurably stronger. The stop rule L4 ended it after iteration 24.
 
 The run is [`learn/runs/linear/`](../../../../learn/runs/linear/). Its first champion is `models/start.json`, with every weight 0, and it trained only on its own games (D2, S4). The logs of the blocks are in [`e32/`](e32/).
 
@@ -257,10 +257,12 @@ At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
 | `it05` | 10 000 | 33 | 41 | 51 | +282 | +226 to +354 | yes (the first) |
 | `it11` | 10 000 | 36 | 33 | 52 | +266 | +214 to +325 | no |
 | `it12` | 50 000 | 32 | 37 | 46 | +236 | +178 to +298 | no |
+| `it24` | 10 000, 4 random moves | 40 | 31 | 51 | +272 | +217 to +334 | no |
 | for comparison: the G3 model | 10 000, from E08 games | 35 | 44 | 52 | +314 | +250 to +384 | — |
 
-- The three intervals overlap widely, so the curve is flat. The falling numbers are within the noise.
-- All three beat `strong` in the direct games, and are level with `search-access` within the noise.
+- The four intervals overlap widely, so the curve is flat. The ups and downs are within the noise.
+- Over the four matches the champions won 141 of 240 games against `search-access`, 142 of 240 against `strong` and 200 of 240 against `ab-guard:4`. They all played the same 30 seeds, so this is less evidence than 240 separate games.
+- The Elo is that of the report written at the time. Later reports refit all games and move it by a few points (`it05` is at +288 in the last one).
 - The G3 model, trained once on games of the E08 weights, is not measurably better or worse than the loop's champions.
 
 ### Every iteration
@@ -271,9 +273,10 @@ At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
 |---|---|---|---|
 | 0–11 | 10 000 | 56, 53, 51, 54, 46, 56, 51, 54, 49, 44, 51, 57 | `it00`, `it05`, `it11` |
 | 12–18 | 50 000 | 56, 52, 45, 54, 51, 49, 49 | `it12` |
+| 19–24 | 10 000, 4 random moves | 39, 59, 58, 51, 50, 55 | `it20`, `it24` |
 
-- **After iteration 0 the gates look like coin tosses.** A candidate that is only equal to the champion passes a 55% gate 18% of the time. In 18 gates that makes about 3 lucky champions, and there were 3.
-- **The gate against an older champion.** `it11` came out below `it05` in the control matches. So from iteration 12 on, every candidate also played the champion before the current one, as the spec's risk about cycles asks, and had to score at least 50 there. `it12` scored 53 against `it05`. The rule turned nobody away.
+- **After iteration 0 the gates look like coin tosses.** A candidate that is only equal to the champion passes a 55% gate 18% of the time. In 24 gates that makes about 4 lucky champions, and there were 5.
+- **The gate against an older champion.** `it11` came out below `it05` in the control matches. So from iteration 12 on, every candidate also played the champion before the current one, as the spec's risk about cycles asks, and had to score at least 50 there. It turned one candidate away: `it21` scored 58 against `it20`, but 45 against `it12`.
 - The held-out log-loss stayed between 0.62 and 0.65. It depends on the games of the window, so it says nothing about strength.
 
 ### The self-play games repeat
@@ -283,10 +286,13 @@ At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
 | one iteration (0, 1, 6, 12, 18) | 4 863–4 879 | 3 119–3 211 (about 65%) |
 | a window of three, `it09`–`it11` | 14 645 | 5 783 (39%) |
 | a window of three, `it16`–`it18` | 14 630 | 5 846 (40%) |
+| **with 4 random moves:** one iteration (19, 23) | 4 621, 4 629 | 4 457, 4 458 (96%) |
+| a window of three, `it22`–`it24` | 13 856 | 12 970 (94%) |
 
-- **Why.** The search is deterministic and the seeded openings give only about 60 different starts (60 over the 40 gates' seeds, with the first player). So the variety comes from the two random moves alone. While the champion stays the same, the next iteration plays many of the same games again.
-- **What it costs.** A window holds well under half of the data it seems to hold. The held-out games are chosen by seed, so some of them are copies of training games, and the held-out log-loss is a little optimistic.
-- **Q6** says to raise the exploration from 2 random moves to 4 "if gate games repeat". The gate games do not: the 50 openings of every gate are different. The self-play games do, and 4 random moves would be the remedy. The run did not change it, because the question was about the gates: it is part of the G4 decision. `learn/loop.sh set learn/runs/linear --random 4` is enough.
+- **Why.** The search is deterministic and the seeded openings give only about 60 different starts (60 over the 40 gates' seeds, with the first player). With 2 random moves the variety comes from those alone. While the champion stays the same, the next iteration plays many of the same games again.
+- **What it costs.** With 2 random moves a window holds well under half of the data it seems to hold. The held-out games are chosen by seed, so some of them are copies of training games, and the held-out log-loss is a little optimistic.
+- **Q6** says to raise the exploration from 2 random moves to 4 "if gate games repeat". The gate games do not: the 50 openings of every gate are different. The self-play games did. The owner therefore decided on 2026-12-04 to go on with 4 random moves, for one more block (R5).
+- **With 4 random moves** a window holds more than twice as many different games, and its champion `it24` is as strong as the earlier ones. So the missing variety was a fault of the data, but not what held the model back.
 
 ### The blocks
 
@@ -295,9 +301,10 @@ At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
 | R2 | 1.78 | The first attempt, ended early: single moves took minutes and stalled it (below). Its champion `it01` had +198 (+135 to +264). Kept in [`e32/r2-attempt/`](e32/r2-attempt/), not used further. |
 | R3 | 1.83 | The run from the start again: iterations 0–11 at 10 000 nodes, 8 to 10 minutes each |
 | R4 | 4.60 | Iterations 12–18 at 50 000 nodes, about 38 minutes each |
+| R5 | 1.16 | Iterations 19–24 at 10 000 nodes with 4 random moves, about 10 minutes each. Ended by L4, 3 h were approved. |
 
-- All on `cpu3c-16-32` at $0.48/h, about $3.95 together. The ledger stands at **9.49 h of 30 h**, and no pod is left on the account.
-- The owner approved R2–R4 as planned at G2, at most 9 h plus the grace. R5 has no hours in that plan.
+- All on `cpu3c-16-32` at $0.48/h, about $4.50 together. The ledger stands at **10.65 h of 30 h**, and no pod is left on the account.
+- The owner approved R2–R4 as planned at G2, at most 9 h plus the grace, and R5 separately on 2026-12-04.
 - The plan's 10 minutes per iteration at 10 000 nodes was right, once the search had its limit.
 
 **The search needed a limit.** The first iteration of the deepening ignores the node budget, so that a move always comes back. Late in a game a position can have thousands of moves, and checking the threats after each one cost up to 2 million nodes: in the first gates a single move took up to 137 s, at a budget of 10 000 nodes. One game could hold up a whole pod.
@@ -308,4 +315,12 @@ At 200 000 nodes, seeds 3001–3030, both colours, 60 games per opponent:
 
 ### How the loop ended
 
-The approved blocks of the linear stage are used up. The stop rule L4 was one control match short: it wants three in a row without a gain, and there were two.
+By the stop rule L4: three control matches in a row without a gain (`it11`, `it12`, `it24`), where a gain is an Elo above the upper end of `it05`'s interval, +354.
+
+- **A linear model on these 15 features seems to end here.** The loop, whatever its setting, and the single fit of G3 all come out at the level of `search-access` or a little above.
+- **The loop's champion is `it24`.** `it05` has the highest control Elo, but the two cannot be told apart from 180 games each.
+
+### The owner's G4 decision (2026-12-04)
+
+- **The linear loop stops here, and the final tournament (E33) comes next.** The MLP stage stays parked (E34).
+- **Two learned bots play in the final tournament:** the champion of the loop from zero weights, `it24`, and the G3 model, `search-learned-g3:200000`, which is already in the catalogue as an experiment.
