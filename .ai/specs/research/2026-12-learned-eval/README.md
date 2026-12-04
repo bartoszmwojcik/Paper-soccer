@@ -319,3 +319,8 @@ By the stop rule L4: three control matches in a row without a gain (`it11`, `it1
 
 - **A linear model on these 15 features seems to end here.** The loop, whatever its setting, and the single fit of G3 all come out at the level of `search-access` or a little above.
 - **The loop's champion is `it24`.** `it05` has the highest control Elo, but the two cannot be told apart from 180 games each.
+
+### The owner's G4 decision (2026-12-04)
+
+- **The linear loop stops here, and the final tournament (E33) comes next.** The MLP stage stays parked (E34).
+- **Two learned bots play in the final tournament:** the champion of the loop from zero weights, `it24`, and the G3 model, `search-learned-g3:200000`, which is already in the catalogue as an experiment.
