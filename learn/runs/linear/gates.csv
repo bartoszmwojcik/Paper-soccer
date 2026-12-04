@@ -18,3 +18,9 @@ iteration,candidate,champion,points,games,older,older_points,promoted
 16,it16,it12,51,100,it11,47,0
 17,it17,it12,49,100,it11,51,0
 18,it18,it12,49,100,it11,48,0
+19,it19,it12,39,100,it11,48,0
+20,it20,it12,59,100,it11,55,1
+21,it21,it20,58,100,it12,45,0
+22,it22,it20,51,100,it12,53,0
+23,it23,it20,50,100,it12,45,0
+24,it24,it20,55,100,it12,51,1
