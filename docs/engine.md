@@ -261,8 +261,8 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab-progress:4` | classic | alpha-beta, depth 4 | progress | no | counts, 60 s wall | `ab4` by counts (E25, B4); not in the tournament |
 | `ab-retreat:4` | classic | alpha-beta, depth 4 | retreat | yes | counts, 60 s wall | `ab-retreat4` without its 2 s bound; not in the tournament |
 | `search-phase:200000` | experiment | the search, 200 000 nodes | phase-aware (T = 120, escape terms) | root trap filter | counts, 60 s wall | control run: 18 of 36 against `strong`, 12 of 36 against `ab-phase:4` (E25) |
-| `search-learned:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, from zero weights by its own games (the loop's champion `it24`) | root trap filter | counts, 60 s wall | final tournament: +242 Elo (+206 to +279); 54 of 94 against `search-access:200000`, 61 of 94 against `strong` (E33). Control match: +272 (E32) |
-| `search-learned-g3:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, trained once on 15 000 self-play games of the E08 weights | root trap filter | counts, 60 s wall | final tournament: +285 Elo (+245 to +331), the strongest bot measured so far; 59 of 94 against `search-access:200000`, 71 of 94 against `strong` (E33). Control match: +314 (E31, G3) |
+| `search-learned:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, from zero weights by its own games (the loop's champion `it24`) | root trap filter | counts, 60 s wall | final tournament: +242 Elo (+206 to +279), with `search-access:200000` at +229 in the same fit; 54 of 94 against `search-access:200000`, 61 of 94 against `strong` (E33). Control match: +272 (E32) |
+| `search-learned-g3:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, trained once on 15 000 self-play games of the E08 weights | root trap filter | counts, 60 s wall | final tournament: +285 Elo (+245 to +331), with `search-access:200000` at +229 in the same fit, the strongest bot measured so far; 59 of 94 against `search-access:200000`, 71 of 94 against `strong` (E33). Control match: +314 (E31, G3) |
 | `master` | rejected | the search and the endgame solver, 1 000 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | the former public level 5 (until E26): superseded by `search-access`, about 4.4 s per move |
 | `master:200000` | rejected | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | superseded by `search-access`; slow late in a game |
 | `mcts` | rejected | MCTS, 3000 iterations | progress | no | counts, 60 s wall | the former public level 3: superseded by `ab-retreat4` and `strong` |
@@ -480,7 +480,7 @@ Path A: the search of `strong` and `search-access` stays as it is, and only its 
 
 - **The goal of the study is met (Q1):** the bot from zero is clearly above `strong`. It is about level with `search-access`; a lead over it is not shown.
 - **Their weak spots:** `ab-trap:4` wins more games against both than its rating predicts (42 and 45 of 94), and `search-access` is still far better in games of 45 moves and more.
-- **On the clock** a late move can take much longer than 1 s (up to 77 s was seen), because `Search.soFirst` below does not limit it there. A public learned level would need that first.
+- **On the clock** a late move can take much longer than 1 s (up to 77 s was seen; `search-access` had one of 38 s), because `Search.soFirst` below does not limit it there. A public learned level would need that first.
 
 - **Features** (`PaperSoccer.Features`, F1). The vector has 15 features for the side to move, in a fixed order:
   - the nine E08 features of `Eval.features` (tempo becomes each set's bias);

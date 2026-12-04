@@ -340,12 +340,13 @@ By the stop rule L4: three control matches in a row without a gain (`it11`, `it1
 
 ## The final tournament (E33-S01, #141, 2026-12-04)
 
-**Result: the bot from zero is clearly above `strong` and about level with `search-access`.** The G3 model is the strongest bot by node count. On the server's 1 s clock the two learned bots are equal.
+**Result: the bot from zero is clearly above `strong` and about level with `search-access`.** The G3 model is the strongest bot by node count. On the server's 1 s clock the two learned bots cannot be told apart.
 
 ### Setup
 
 - **The bots.** `it24` is now the release model, so it plays as `search-learned:200000`. The G3 model plays as `search-learned-g3:200000`. The other six are the bots of the [tournament of 2026-11-30](../2026-11-30-bot-tournament/README.md).
-- **The openings.** Seeds 1001–1050 of that tournament, both colours. No learned model was trained, gated or chosen on them. Seeds 1001, 1008 and 1015 are degenerate and left out, as there.
+- **The openings.** Seeds 1001–1050 of that tournament, both colours. No learned model was trained, gated or chosen on these seeds. Seeds 1001, 1008 and 1015 are degenerate and left out, as there.
+- **The openings are not new to the learned bots.** Four seeded passes give only about 60 different openings. All 47 counted ones also occur among the self-play starts (where random moves follow) and the gates, and 21 of them in the control matches. They are all different from each other, so the intervals are fair for these openings, but this is not a test on unseen ones.
 - **By node count:** the 1300 games with at least one learned bot. The games between the other six are in `round1.csv` and `round2.csv` of that tournament: the bots are deterministic, so they need not be played again.
 - **The replay check.** 90 of those older games (seeds 1002–1004) were played again with this build. All 90 have the same winner and the same length.
 - **On the clock:** 600 games of the four search bots with 1 s per move, as the server plays its public levels (`bot-tune tournament --timed`). These games depend on the machine and cannot be replayed exactly.
@@ -376,6 +377,7 @@ Wins of the learned bots, of 94 games each:
 | `it24` | 44 | — | 54 | 57 | 49 | 70 | 61 | 75 |
 
 - **The blind spot is `ab-trap:4`.** It won 42 of 94 against G3, where its rating predicts 28, and 45 of 94 against `it24`, where it predicts 33. Nothing in the loop would have found that: the control panel has no `ab-trap`.
+- **One number per bot hides such styles.** The fit is poor: χ² = 51.7, where about 21 ± 6 is expected if strength were transitive. The order of close bots therefore depends on who else plays.
 - The control matches of E31 and E32 (seeds 3001–3030) had given G3 +314 and `it24` +272. The final numbers are lower, but inside those intervals.
 
 ### On the 1 s clock
@@ -389,8 +391,8 @@ Wins of the learned bots, of 94 games each:
 | 3 | `search-access` | +121 | +69 to +177 | 147/282 (52%) | 41 / 39 / — / 67 |
 | 4 | `strong` | 0 | — | 85/282 (30%) | 29 / 29 / 27 / — |
 
-- **The risk "counts versus clock" did not come true.** The learned bots lose nothing on the clock.
-- **Late moves.** The first iteration of the search always runs to its end, so a move can take longer than 1 s late in a game. That happened over 2 s in 15 of 6 880 moves of `it24` and 14 of 6 969 of G3, against 8 of 6 648 of `search-access` and 2 of 7 236 of `strong`. The longest took 25 s and 77 s for the learned bots ([list](final/clock-late-moves.txt)). The limit that E32 gave them (`Search.soFirst`) is tied to the node budget, which on the clock is practically infinite. A public level would need a limit of its own first.
+- **The risk "counts versus clock" did not come true for `it24`:** its leads over `strong` and `search-access` are no smaller on the clock. G3's lead over `search-access` went from 57 to 34, with an interval that now includes zero, so a small loss there cannot be ruled out.
+- **Late moves.** The first iteration of the search always runs to its end, so a move can take longer than 1 s late in a game. That happened over 2 s in 15 of 6 880 moves of `it24` and 14 of 6 969 of G3, against 8 of 6 648 of `search-access` and 2 of 7 236 of `strong`. The longest took 25 s (`it24`), 77 s (G3), 38 s (`search-access`) and 5 s (`strong`) ([list](final/clock-late-moves.txt)). The limit that E32 gave them (`Search.soFirst`) is tied to the node budget, which on the clock is practically infinite. A public level would need a limit of its own first.
 
 ### The differences, with their intervals
 
@@ -415,7 +417,7 @@ Score by the number of complete moves, by node count:
 | `search-access:200000` | 20/95 (21%) | 43/121 (36%) | 334/442 (76%) |
 | `strong` | 113/116 (97%) | 52/63 (83%) | 109/479 (23%) |
 
-The learned bots win the short games like `strong`, and hold about half of the long ones, where `strong` collapses. `search-access` is still the best in long games by far.
+The learned bots win the short games like `strong`, and hold about half of the long ones, where `strong` collapses. `search-access` is still far better in long games (and `ab-access:4` as good as it, 277/363).
 
 ### What the model learned
 
@@ -430,7 +432,7 @@ The weights of `it24`, next to those of G3, which was trained on other games:
 - **Primary, "at least equal to `search:200000` (`strong`)": yes.** `it24` is above it by node count and on the clock, and both intervals are far from zero.
 - **Stretch, "above `search-access:200000`": not shown.** `it24` is at least about its equal. The lead is inside the noise of 47 openings, both ways.
 - **What it took.** Fifteen hand-made features, 64 linear weights and six iterations of about 5 000 games. The other 19 iterations added nothing measurable.
-- **Where the limit seems to be.** Three different settings of the loop and the separate G3 fit all end in the same region, so more of the same data is unlikely to help. The features and the linear form are the likelier limits. An MLP on the same features is the parked next step (E34, #132).
+- **Where the limit seems to be.** Three different settings of the loop end in the same region, so more iterations of this loop are unlikely to help. But G3 has the same features and the same linear form, and by node count it is 44 Elo above `it24` (+3 to +89; on the clock the two are even). So other training games may still give a linear model something. An MLP on the same features is the parked next step (E34, #132).
 
 ## Reproducing the final tournament
 
@@ -439,6 +441,12 @@ F=.ai/specs/research/2026-12-learned-eval/final
 T=.ai/specs/research/2026-11-30-bot-tournament
 cabal run bot-tune -- elo $T/round1.csv $T/round2.csv $F/counts-learned.csv $F/counts-g3.csv
 cabal run bot-tune -- elo --anchor strong $F/clock.csv
-python3 $F/diff.py search-learned:200000 search-access:200000 strong -- $T/round1.csv $T/round2.csv $F/counts-learned.csv $F/counts-g3.csv
+# differences.txt
+python3 $F/diff.py search-learned:200000 search-learned-g3:200000 search-access:200000 strong -- $T/round1.csv $T/round2.csv $F/counts-*.csv
+python3 $F/diff.py search-learned-g3:200000 search-access:200000 strong -- $T/round1.csv $T/round2.csv $F/counts-*.csv
+python3 $F/diff.py search-learned:200000 search-learned-g3:200000 search-access strong -- $F/clock.csv
+python3 $F/diff.py search-learned-g3:200000 search-access strong -- $F/clock.csv
 $F/run.sh "$(cabal list-bin bot-tune)" OUTDIR    # plays every game again, about 6 h on prodesk1
 ```
+
+`clock-late-moves.txt` holds the lines that the search itself logs for a move over 2 s or a capped move generation (`grep 'ms, depth' OUTDIR/clock.part*.log`).
