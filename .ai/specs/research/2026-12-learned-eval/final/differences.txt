@@ -1,0 +1,17 @@
+## By node count
+47 seeds, 1000 resamples
+search-learned:200000 - search-learned-g3:200000: -44 (95% -89 to -3), above in 1.8% of the resamples
+search-learned:200000 - search-access:200000: +13 (95% -24 to +54), above in 74.5% of the resamples
+search-learned:200000 - strong: +133 (95% +99 to +169), above in 100.0% of the resamples
+47 seeds, 1000 resamples
+search-learned-g3:200000 - search-access:200000: +57 (95% +15 to +99), above in 99.4% of the resamples
+search-learned-g3:200000 - strong: +177 (95% +134 to +225), above in 100.0% of the resamples
+
+## On the 1 s clock
+47 seeds, 1000 resamples
+search-learned:200000 - search-learned-g3:200000: +4 (95% -52 to +61), above in 52.8% of the resamples
+search-learned:200000 - search-access: +38 (95% -13 to +88), above in 92.9% of the resamples
+search-learned:200000 - strong: +159 (95% +106 to +212), above in 100.0% of the resamples
+47 seeds, 1000 resamples
+search-learned-g3:200000 - search-access: +34 (95% -11 to +81), above in 93.2% of the resamples
+search-learned-g3:200000 - strong: +155 (95% +112 to +203), above in 100.0% of the resamples
