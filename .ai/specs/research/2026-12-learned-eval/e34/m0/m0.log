@@ -1,0 +1,33 @@
+Sat Dec  5 20:36:53 UTC 2026
+2026-12-05T20:36:53Z it00: self-play of start, 20 of 20 chunks to play, seeds 1000000-1000499
+2026-12-05T20:40:56Z it00: self-play done in 242 s
+2026-12-05T20:41:00Z it00: trained: iteration 0, games 460, rows 17299, rows_neither 15728, rows_own 744, rows_attacked 741, rows_both 86, train_log_loss 0.64158, held_log_loss 0.66297, norm_neither 0.16493, norm_own 0.32902, norm_attacked 0.14371, norm_both 0.31355, l2 10, seeds 1000000-1000499, epoch 25, norm_hidden 4.44824
+2026-12-05T20:42:01Z it00: gate 57/100 against start: the new champion
+2026-12-05T20:42:01Z it01: self-play of it00, 20 of 20 chunks to play, seeds 1010000-1010499
+2026-12-05T20:47:03Z it01: self-play done in 302 s
+2026-12-05T20:47:08Z it01: trained: iteration 1, games 925, rows 35568, rows_neither 32380, rows_own 1502, rows_attacked 1528, rows_both 158, train_log_loss 0.63203, held_log_loss 0.64810, norm_neither 0.15438, norm_own 0.39630, norm_attacked 0.27933, norm_both 0.42111, l2 10, seeds 1000000-1000499 1010000-1010499, epoch 29, norm_hidden 4.54845
+2026-12-05T20:48:56Z it01: gate 55/100 against it00: the new champion
+2026-12-05T20:48:56Z it01: control match against search-access:200000, search:200000, ab-guard:4, search-learned-g3:200000, ab-trap:4
+2026-12-05T21:37:07Z it01: control 24/60 against search-access:200000, 33/60 against search:200000, 48/60 against ab-guard:4, 28/60 against search-learned-g3:200000, 33/60 against ab-trap:4; Elo +178 (+127 to +232), a gain; 2891 s
+2026-12-05T21:37:07Z stopped: 2 iterations were asked for
+
+real	60m13.364s
+user	176m22.698s
+sys	0m16.673s
+A EXIT 0
+Sat Dec  5 21:37:07 UTC 2026
+2026-12-05T21:37:07Z it00: self-play of start, 20 of 20 chunks to play, seeds 2000000-2000499
+2026-12-05T21:45:01Z it00: self-play done in 475 s
+
+real	7m54.709s
+user	22m20.969s
+sys	0m9.068s
+BS EXIT 0
+Sat Dec  5 21:45:01 UTC 2026
+2026-12-05T21:45:06Z it00: trained: iteration 0, games 460, rows 18502, rows_neither 16809, rows_own 792, rows_attacked 826, rows_both 75, train_log_loss 0.63049, held_log_loss 0.67983, norm_neither 0.65749, norm_own 1.17979, norm_attacked 1.02973, norm_both 1.92496, l2 10, seeds 2000000-2000498, epoch 0, norm_hidden 4.60832
+
+real	0m4.278s
+user	0m3.930s
+sys	0m0.347s
+BT EXIT 0
+Sat Dec  5 21:45:06 UTC 2026

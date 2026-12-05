@@ -476,3 +476,20 @@ The two MLP files are start models of variant (b) (`learn/mlp.py start g3 --seed
 - **On the 1 s clock** an MLP bot would search about 75 000 nodes per second on one core of prodesk1, against 85 000 for G3 and 63 000 for `search-access`. A lead by node count would shrink a little on the clock, by less than G3's lead shrank against `search-access` in E33.
 - **The first version was too slow.** A forward pass over boxed lists cost 23 µs per call (1.74× G3 per 200 000 nodes). Strict loops over unboxed vectors and `-O2` for the module brought it to 4 µs.
 - The node counts per search differ from M2's table because these are other positions (64, not 29).
+
+## E34: block M0 on prodesk1 (E34-S02, #163, 2026-12-05)
+
+A test of the MLP tooling before any pod block, as the addendum's pod plan asks: prodesk1, 3 cores, 500 games per iteration instead of 5 000, torch 2.15 CPU in a venv. Logs: [`e34/m0/`](e34/m0/).
+
+| step | variant (a), from zero | variant (b), from G3 |
+|---|---|---|
+| start model | leaf 0 everywhere (V1, checked by `loop.py`) | G3's four sets exactly, network output 0 (V2) |
+| self-play, 500 games | 4–5 min per iteration | 8 min |
+| the fit (`train_mlp.py`) | 4 s; epochs 25 and 29 chosen; held-out log-loss 0.663, then 0.648 | 4 s; epoch 0 chosen (G3 itself): 460 games of G3 are too few to improve on G3 |
+| gate | 57/100, then 55/100: both new champions | not played |
+| control match, 300 games (V5 panel) | 48 min; Elo **+178** (+127 to +232) | not played |
+
+- **Everything works end to end:** self-play with an MLP champion, the fit, the gate, the control match against the five-bot panel, and the Elo report.
+- After only about 900 games of its own, `it01` of variant (a) won 33/60 against `strong`, 33/60 against `ab-trap:4`, 28/60 against G3 and 24/60 against `search-access`. That is a smoke test, not a result: M0's data is not reused.
+- The pod gets the same tooling: `pod-loop.sh` bundles `mlp.py`, `train_mlp.py` and torch's CPU wheels, pinned in `learn/torch-wheels.sha256`. Unzipped onto `PYTHONPATH` with the pod's Python 3.12 and numpy 2.1.3, they pass `learn/test_train_mlp.py`.
+- Block A1 (variant (a), 2.5 h) was approved by the owner on 2026-12-05 and started at 21:46 UTC on `cpu3c-16-32`.
