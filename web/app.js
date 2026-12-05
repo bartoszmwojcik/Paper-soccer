@@ -12,6 +12,13 @@
  * it by whole moves or single passes: the board shows a prefix of `passes`,
  * with no server request (replay.js).
  *
+ * A series (E05, docs/api.md "Series"): best of 3 or 5 against one bot. The
+ * server owns the series (who starts, the score, when it is decided); its games
+ * are ordinary Games on the usual routes, each naming its series, and the app
+ * fetches the Series to show the series bar and the score on the result card.
+ * In creator mode a MatchSeries does the same for two bots; its matches open
+ * with random passes (`opening`), drawn dashed and listed as "losowe otwarcie".
+ *
  * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>.
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
  * Theme, language and the dots setting are remembered in localStorage.
@@ -39,7 +46,8 @@ const ui = {
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { size: null, level: null, first: null, mFirst: null, mSecond: null, mSize: null };
+const setup = { size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
+const BEST_OF = [1, 3, 5];
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
 /* How long a pass request may take before the bot-thinking indicator shows. */
@@ -48,6 +56,9 @@ let busy = false;                  // a request is out or the bot's passes are b
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
 let match = null;                  // the last Match the server sent (creator mode)
+let series = null;                 // the last Series the server sent, while a game of it shows
+let mseries = null;                // the last MatchSeries the server sent, while a match of it shows
+let resultWarn = null;
 let matchWarn = null;
 let playing = false, thinking = false;
 /* The pause between moves while a match plays, by speed. */
@@ -81,6 +92,10 @@ function dir(flip, from, to) {
   const k = flip ? -1 : 1;
   return (k * (to.x - from.x)) + "," + (k * (to.y - from.y));
 }
+/* The Series of the game on screen, or null (a single game, or not loaded). */
+const seriesOf = (g) => (g && g.series && series && series.id === g.series.id ? series : null);
+const mseriesOf = (m) => (m && m.series && mseries && mseries.id === m.series.id ? mseries : null);
+const target = (bestOf) => (bestOf + 1) / 2;
 function viewPasses(g, passes) {
   return passes.map((p) => ({ from: p.from, to: p.to, seat: seatOf(g, p.by), move: p.move, bounce: p.bounce }));
 }
@@ -95,7 +110,7 @@ function shownBall() {
  * or stuck mark and the result card (D16). */
 const atFinal = () => !rp || Replay.atEnd(rp);
 const matchSeat = (by) => (by === "first" ? 0 : 1);
-const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce }));
+const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce, opening: !!p.opening }));
 const matchIdOf = (m, seat) => (seat === 0 ? m.first : m.second);
 function movesOf(passes) {
   const out = [];
@@ -119,6 +134,22 @@ function renderTexts() {
   document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
   $("subtitle").textContent = screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
     : screen === "start" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
+  renderSeriesBar();
+}
+
+/* The series bar (C2, C4): "Seria do 2 wygranych · gra 2 · Ty 1 : 0 bot". */
+function renderSeriesBar() {
+  const s = t(), bar = $("series-bar");
+  let txt = null;
+  if (screen === "match" && match) {
+    const ms = mseriesOf(match);
+    if (ms) txt = s.seriesBar(target(ms.bestOf), match.series.index + 1, ms.bots[0], ms.score[0], ms.score[1], ms.bots[1]);
+  } else if ((screen === "game" || screen === "result") && game) {
+    const se = seriesOf(game);
+    if (se) txt = s.seriesBar(target(se.bestOf), game.series.index + 1, s.seriesYou, se.score.human, se.score.bot, s.seriesBot);
+  }
+  bar.hidden = txt === null;
+  bar.textContent = txt || "";
 }
 
 function renderStart() {
@@ -140,6 +171,11 @@ function renderStart() {
     "<span class=\"face\"><span class=\"name\">" + esc(s.levelName(l.rank)) + "</span><span class=\"hint\">" + esc(s.levelHint(l)) + "</span></span></label>").join("");
   const first = document.querySelector("input[name=first][value=\"" + setup.first + "\"]");
   if (first) first.checked = true;
+  const bo = document.querySelector("input[name=bestof][value=\"" + setup.bestOf + "\"]");
+  if (bo) bo.checked = true;
+  // A series draws who starts (SR3), so the choice hides (C1).
+  $("first-choice").hidden = setup.bestOf > 1;
+  $("series-note").hidden = setup.bestOf === 1;
   renderCreator();
 }
 
@@ -161,6 +197,10 @@ function renderCreator() {
   $("match-first").innerHTML = options(setup.mFirst);
   $("match-second").innerHTML = options(setup.mSecond);
   $("match-size").innerHTML = config.sizes.map((z) => "<option value=\"" + esc(z.id) + "\"" + (setup.mSize === z.id ? " selected" : "") + ">" + esc(sizeLabel(z)) + "</option>").join("");
+  $("match-bestof").innerHTML = BEST_OF.map((n) => "<option value=\"" + n + "\"" + (setup.mBestOf === n ? " selected" : "") + ">" + esc(s.bestOf(n)) + "</option>").join("");
+  const seed = $("match-seed");
+  if (seed.value !== setup.mSeed) seed.value = setup.mSeed;
+  seed.placeholder = s.seedHint;
   $("btn-match").disabled = busy;
 }
 
@@ -171,7 +211,7 @@ function legendHtml(g) {
     return "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span>" + who + " — " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>";
   }).join("");
 }
-function drawSamples(root) { root.querySelectorAll("svg[data-pen]").forEach((svg) => Board.penSample(svg, Number(svg.dataset.pen))); }
+function drawSamples(root) { root.querySelectorAll("svg[data-pen]").forEach((svg) => Board.penSample(svg, Number(svg.dataset.pen), 0, svg.dataset.dashed === "1")); }
 
 /* The move list. In replay every entry is a button that jumps to the position
  * after that move; the current entry is marked and later ones are faded (D16). */
@@ -185,12 +225,16 @@ function renderMoves() {
   const flip = screen !== "match" && game.human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
-    const ds = ps.map((p) => dir(flip, p.from, p.to)), said = ds.map((d) => s.dirs[d]).join(", ");
-    const cls = "p" + ps[0].seat + (m === cur ? " mark-last" : "") + (rp && m > cur ? " is-later" : "");
-    const n = "<span class=\"n\">" + (m + 1) + ".</span>", arrows = ds.map((d) => ARROWS[d]).join("");
-    if (!rp) return "<li class=\"" + cls + "\">" + n + "<span class=\"arrows\" aria-label=\"" + esc(said) + "\">" + arrows + "</span></li>";
+    // A random opening pass (a bot series, E05) is underlined dashed and the move is labelled.
+    const op = ps.some((p) => p.opening);
+    const ds = ps.map((p) => dir(flip, p.from, p.to)), said = ds.map((d) => s.dirs[d]).join(", ") + (op ? " (" + s.opening + ")" : "");
+    const cls = "p" + ps[0].seat + (op ? " is-opening" : "") + (m === cur ? " mark-last" : "") + (rp && m > cur ? " is-later" : "");
+    const n = "<span class=\"n\">" + (m + 1) + ".</span>";
+    const arrows = ds.map((d, i) => (ps[i].opening ? "<span class=\"op\">" + ARROWS[d] + "</span>" : ARROWS[d])).join("");
+    const tag = op ? "<span class=\"tag\" aria-hidden=\"true\">" + esc(s.opening) + "</span>" : "";
+    if (!rp) return "<li class=\"" + cls + "\">" + n + "<span class=\"arrows\" aria-label=\"" + esc(said) + "\">" + arrows + "</span>" + tag + "</li>";
     return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
-      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span></button></li>";
+      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span>" + tag + "</button></li>";
   }).join("");
   if (rp && refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus(); }
   if (rp && rpScroll) {
@@ -282,6 +326,24 @@ function renderResult() {
     "<dt>" + esc(s.facts.pen) + "</dt><dd>" + penWord(humanSeat(g)) + "</dd>";
   $("legend-r").innerHTML = legendHtml(g);
   drawSamples($("legend-r"));
+  // A game of a series (C3): the series score, then the next game or the series winner.
+  const se = seriesOf(g), inSeries = !!g.series, line = $("result-series");
+  line.hidden = !se;
+  if (se) {
+    const sc = se.score, w = se.winner;
+    line.innerHTML = "<strong>" + esc(w === "human" ? s.seriesWonYou(sc.human, sc.bot) : w === "bot" ? s.seriesWonBot(sc.bot, sc.human)
+      : s.seriesScore(s.seriesYou, sc.human, sc.bot, s.seriesBot)) + "</strong>";
+    line.dataset.decided = String(!!w);
+  }
+  const goesOn = !!se && !se.winner;
+  $("btn-again").hidden = inSeries;
+  $("btn-change").hidden = inSeries;
+  $("btn-next-game").hidden = !goesOn;
+  $("btn-next-game").disabled = busy;
+  $("btn-new-game").hidden = !inSeries;
+  $("btn-new-game").className = goesOn ? "btn-doodle" : "btn-sticky";
+  const rw = $("result-warn");
+  if (resultWarn) { $("result-warn-msg").textContent = s.warn[resultWarn] || s.warn.server; rw.hidden = false; } else rw.hidden = true;
 }
 
 function show(name) {
@@ -341,7 +403,8 @@ function renderMatch() {
   const over = !!m.result && (!!rp || matchDrawn());
   $("match-legend").innerHTML = [0, 1].map((seat) =>
     "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span><strong class=\"bot-id\">" + esc(matchIdOf(m, seat)) + "</strong> — " +
-    esc(s.seatName[seat]) + ", " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>").join("");
+    esc(s.seatName[seat]) + ", " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>").join("") +
+    (m.opening ? "<li><svg class=\"pen-sample\" data-pen=\"0\" data-dashed=\"1\" aria-hidden=\"true\"></svg><span>" + esc(s.openingLegend) + "</span></li>" : "");
   drawSamples($("match-legend"));
   if (over) {
     $("match-turn").hidden = true; $("match-explain").hidden = true;
@@ -352,6 +415,7 @@ function renderMatch() {
       (thinking ? "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>" : "");
     if (thinking) $("match-explain").innerHTML = esc(s.matchThinking(id));
     else if (!last) $("match-explain").innerHTML = esc(s.matchStart) + badge("R01");
+    else if (last.opening) $("match-explain").innerHTML = esc(s.openingDone(passes.filter((p) => p.opening).length)) + badge("R16");
     else {
       const ps = movesOf(passes)[last.move] || [], bounces = ps.filter((p) => p.bounce).length;
       $("match-explain").innerHTML = esc(s.lastMove(matchIdOf(m, last.seat), ps.length, bounces)) + (bounces ? badge("R03") : "");
@@ -370,9 +434,26 @@ function renderMatch() {
     $("match-result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind !== "stuck" ? badge("R06") : "");
     const moves = m.passes.length ? m.passes[m.passes.length - 1].move + 1 : 0;
     const facts = [[s.facts.first, m.first], [s.facts.second, m.second], [s.facts.board, sizeLabel(m.size)], [s.facts.moves, moves], [s.facts.passes, m.passes.length], [s.facts.seed, m.seed]];
+    if (m.opening) facts.push([s.facts.opening, s.openingFact(m.opening)]);
+    const msx = mseriesOf(m);
+    if (msx) facts.push([s.facts.seriesSeed, msx.seed]);
     $("match-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
     replayNote("match-result");
   }
+  // A match of a bot series (C4): the series score, then "Następny mecz" or the series winner.
+  const ms = mseriesOf(m), line = $("match-result-series");
+  line.hidden = !over || !ms;
+  if (over && ms) {
+    const w = ms.winner, sc = ms.score;
+    line.innerHTML = "<strong>" + esc(w === 0 || w === 1 ? s.seriesWonBy(ms.bots[w], sc[w], sc[1 - w]) : s.seriesScore(ms.bots[0], sc[0], sc[1], ms.bots[1])) + "</strong>";
+    line.dataset.decided = String(w === 0 || w === 1);
+  }
+  const inSeries = !!m.series, decided = !!ms && (ms.winner === 0 || ms.winner === 1);
+  $("btn-new-match").hidden = inSeries;
+  $("btn-next-match").hidden = !(over && ms && !decided);
+  $("btn-next-match").disabled = busy;
+  $("btn-new-series").hidden = !(inSeries && (decided || (over && !ms)));
+  $("btn-new-series").disabled = busy;
   // In replay the live controls (step, play/pause, speed) give way to the replay bar.
   $("match").querySelector(".match-controls").hidden = !!rp;
   $("match").querySelector(".speeds").hidden = !!rp;
@@ -402,6 +483,14 @@ async function matchStep() {
       animateFrom = i;
       renderAll();
       await sleep(motion("motion-pen-stagger") + 60);
+      if (my !== epoch) return false;
+    }
+    // The match is over: fetch its series for the score (C4). A forgotten series → start (C5).
+    if (m.result && m.series) {
+      try { await loadMatchSeries(m); } catch (e) {
+        if (my !== epoch) return false;
+        if (e instanceof api.ApiError && e.status === 404) { busy = false; lostSeries(); return false; }
+      }
       if (my !== epoch) return false;
     }
     shown = { passes: all, turn: m.turn };
@@ -440,13 +529,22 @@ function enterMatch(m) {
   show("match");
 }
 
-/* A new match. From the match screen: the same bots and pitch, another seed. */
-async function startMatch(first, second, size) {
+/* A new match, or with `bestOf` 3 or 5 a new bot series (C4: NewMatchSeries,
+ * whose `seed` is the series seed). From the match screen: the same bots and
+ * pitch, another seed. */
+async function startMatch(first, second, size, bestOf, seed) {
   if (!config || busy) return;
   closeReplay();
   busy = true; startWarn = null; matchWarn = null; playing = false; renderAll();
   try {
-    const m = await api.newMatch({ first, second, size });
+    let m;
+    if (bestOf > 1) {
+      const ms = await api.newMatchSeries({ bestOf, size, bots: [first, second], seed });
+      mseries = ms; m = ms.match;
+    } else {
+      m = await api.newMatch({ first, second, size, seed });
+      mseries = null;
+    }
     busy = false; ++epoch;
     history.pushState(null, "", "#match/" + m.id);
     enterMatch(m);
@@ -454,6 +552,44 @@ async function startMatch(first, second, size) {
     busy = false;
     if (screen === "match") { matchWarn = failure(e); renderAll(); } else { startWarn = failure(e); renderAll(); }
   }
+}
+
+/* The seed field of the match form: empty → none (the server picks one). */
+function formSeed() {
+  const v = setup.mSeed.trim();
+  if (!v) return { ok: true, seed: undefined };
+  const n = Number(v);
+  return /^\d+$/.test(v) && Number.isSafeInteger(n) ? { ok: true, seed: n } : { ok: false };
+}
+
+/* "Następny mecz": the next match of the bot series. Play/pause never gets
+ * here by itself: it stops at the end of each game (A6). */
+async function nextMatch() {
+  const ms = mseriesOf(match);
+  if (!ms || busy) return;
+  closeReplay();
+  busy = true; matchWarn = null; playing = false; renderAll();
+  try {
+    const n = await api.nextMatchSeries(ms.id);
+    mseries = n; busy = false; ++epoch;
+    history.pushState(null, "", "#match/" + n.match.id);
+    enterMatch(n.match);
+  } catch (e) {
+    busy = false;
+    if (e instanceof api.ApiError && e.status === 404) return lostSeries();
+    matchWarn = failure(e);
+    try { mseries = await api.getMatchSeries(ms.id); } catch { /* keep the warning */ }
+    renderAll();
+  }
+}
+
+/* The MatchSeries of match `m`, fetched unless the one held already knows how
+ * this match ended. Throws the ApiError of a failed request. */
+async function loadMatchSeries(m) {
+  if (!m.series) { mseries = null; return; }
+  const held = mseriesOf(m), entry = held && held.games.find((e) => e.id === m.id);
+  if (entry && (!m.result || entry.winner !== null)) return;
+  mseries = await api.getMatchSeries(m.series.id);
 }
 
 async function reloadMatch() {
@@ -613,13 +749,22 @@ async function present(g, from, drawn, started) {
   focusFirstTarget();
 }
 
-async function startGame() {
+/* A new game, or with "Rozgrywka" set to a series its first game (C1:
+ * NewSeries, without `first`: the series draws who starts). */
+async function startGame(single = false) {
   if (!config || busy) return;
   closeReplay();
-  busy = true; startWarn = null; renderAll();
+  busy = true; startWarn = null; resultWarn = null; renderAll();
   const started = performance.now();
   try {
-    const g = await api.newGame({ size: setup.size, level: setup.level, first: setup.first });
+    let g;
+    if (setup.bestOf > 1 && !single) {
+      const se = await api.newSeries({ bestOf: setup.bestOf, size: setup.size, level: setup.level });
+      series = se; g = se.game;
+    } else {
+      g = await api.newGame({ size: setup.size, level: setup.level, first: setup.first });
+      series = null;
+    }
     busy = false;
     warnKey = null;
     history.pushState(null, "", "#game/" + g.id);
@@ -628,6 +773,47 @@ async function startGame() {
     busy = false; startWarn = failure(e);
     if (screen !== "start") show("start"); else renderAll();
   }
+}
+
+/* "Następna gra" (C3): the next game of the series, the other side starting. */
+async function nextGame() {
+  const se = seriesOf(game);
+  if (!se || busy) return;
+  closeReplay();
+  busy = true; resultWarn = null; renderAll();
+  const started = performance.now();
+  try {
+    const n = await api.nextSeries(se.id);
+    series = n; busy = false; warnKey = null;
+    history.pushState(null, "", "#game/" + n.game.id);
+    await present(n.game, 0, false, started);
+  } catch (e) {
+    busy = false;
+    if (e instanceof api.ApiError && e.status === 404) return lostSeries();
+    resultWarn = failure(e);
+    try { series = await api.getSeries(se.id); } catch { /* keep the warning */ }
+    renderAll();
+  }
+}
+
+/* The Series of game `g`, fetched unless the one held already knows how this
+ * game ended. Throws the ApiError of a failed request. */
+async function loadSeries(g) {
+  if (!g.series) { series = null; return; }
+  const held = seriesOf(g), entry = held && held.games.find((e) => e.id === g.id);
+  if (entry && (!g.result || entry.winner !== null)) return;
+  series = await api.getSeries(g.series.id);
+}
+
+/* C5: the server forgot the series (a restart, or the store limit): back to the
+ * start screen with the "lost" note, as for a lost game. */
+function lostSeries() {
+  ++epoch;
+  startWarn = "lost"; series = null; mseries = null; game = null; match = null;
+  busy = false; playing = false; thinking = false;
+  stopReplay(); rp = null;
+  history.replaceState(null, "", "#start");
+  show("start");
 }
 
 async function humanPass(p) {
@@ -728,9 +914,13 @@ async function route() {
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
   if (want === "match") {
-    if (match && match.id === id) { enterMatch(match); return; }
-    try { enterMatch(await api.getMatch(id)); } catch (e) {
-      startWarn = failure(e); match = null; busy = false;
+    if (match && match.id === id && !match.series) { enterMatch(match); return; }
+    try {
+      const mm = match && match.id === id ? match : await api.getMatch(id);
+      await loadMatchSeries(mm);
+      enterMatch(mm);
+    } catch (e) {
+      startWarn = failure(e); match = null; mseries = null; busy = false;
       history.replaceState(null, "", "#start");
       show("start");
     }
@@ -747,8 +937,15 @@ async function route() {
       return;
     }
   }
+  // A game of a series: its Series for the bar and the result card (C2, C3).
+  // A forgotten series → the start screen (C5); another failure leaves the bar out.
+  try { await loadSeries(game); } catch (e) {
+    if (e instanceof api.ApiError && e.status === 404) return lostSeries();
+    if (!seriesOf(game)) series = null;
+  }
   busy = false;
   shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };
+  resultWarn = null;
   if (game.result && want === "game") { history.replaceState(null, "", "#result/" + id); show("result"); return; }
   if (!game.result && want === "result") { history.replaceState(null, "", "#game/" + id); show("game"); return; }
   warnKey = null;
@@ -783,6 +980,9 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-first") setup.mFirst = n.value;
   else if (n.id === "match-second") setup.mSecond = n.value;
   else if (n.id === "match-size") setup.mSize = n.value;
+  else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; $("first-choice").hidden = setup.bestOf > 1; $("series-note").hidden = setup.bestOf === 1; }
+  else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
+  else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); if (screen === "match") renderMatchBoard(); else if (screen !== "start") renderBoard(); }
 });
 document.addEventListener("click", (e) => {
@@ -793,10 +993,21 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-start") startGame();
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
-  else if (b.id === "btn-again") startGame();
+  else if (b.id === "btn-again") startGame(true); // shown for a single game only: play another single game
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("start"); }
-  else if (b.id === "btn-match") startMatch(setup.mFirst, setup.mSecond, setup.mSize);
-  else if (b.id === "btn-new-match" && match) startMatch(match.first, match.second, match.size.id);
+  else if (b.id === "btn-match") {
+    const sd = formSeed();
+    if (!sd.ok) { startWarn = "seed"; renderAll(); $("match-seed").focus(); }
+    else startMatch(setup.mFirst, setup.mSecond, setup.mSize, setup.mBestOf, sd.seed);
+  }
+  else if (b.id === "btn-new-match" && match) startMatch(match.first, match.second, match.size.id, 1);
+  else if (b.id === "btn-next-match") nextMatch();
+  else if (b.id === "btn-new-series" && match) {
+    const ms = mseriesOf(match);
+    startMatch(ms ? ms.bots[0] : match.first, ms ? ms.bots[1] : match.second, match.size.id, ms ? ms.bestOf : Math.max(3, setup.mBestOf));
+  }
+  else if (b.id === "btn-next-game") nextGame();
+  else if (b.id === "btn-new-game") { startWarn = null; go("start"); }
   else if (b.id === "btn-step") matchStep();
   else if (b.id === "btn-play") togglePlay();
   else if (b.dataset.rp) replayAction(b.dataset.rp, e.shiftKey);

@@ -33,9 +33,11 @@ import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
 import PaperSoccer.Api
-import PaperSoccer.Bot (chooseMoveTimed, levelById)
+import PaperSoccer.Bot (Level, chooseMoveTimed, levelById)
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.Ladder (catalogueLevel)
+import PaperSoccer.Series (firstBotOf, seriesOpening, seriesWinner, startsGame)
+import Data.Maybe (isJust, isNothing)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, (</>))
 import System.Random.SplitMix (SMGen, initSMGen, nextInt, nextWord64)
@@ -50,6 +52,11 @@ data Games = Games
   , matches :: Map Text (MVar MatchRecord)
   , matchOrder :: Seq Text
   -- ^ oldest first, dropped on the same rule ('maxGames')
+  , series :: Map Text (MVar SeriesRecord)
+  , seriesOrder :: Seq Text
+  , matchSeries :: Map Text (MVar MatchSeriesRecord)
+  , matchSeriesOrder :: Seq Text
+  -- ^ series of both kinds, dropped on the same rule (spec SR4)
   , gen :: SMGen
   }
 
@@ -80,7 +87,7 @@ newCreatorStoreWith = newStoreMode True
 newStoreMode :: Bool -> Thinker -> IO Store
 newStoreMode creator think = do
   g <- initSMGen
-  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty g)
+  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty g)
   pure (Store var think creator)
 
 isCreator :: Store -> Bool
@@ -113,10 +120,10 @@ api store m path req = case path of
   ["config"] | m == methodGet -> pure (200, configJsonWith (isCreator store))
   ["games"] | m == methodPost -> do
     body <- readJson req
-    case body >>= parseNewGameWith (if isCreator store then catalogueLevel else levelById) of
+    case body >>= parseNewGameWith (levelResolver store) of
       Left e -> pure (fromError e)
       Right ng -> do
-        (g, botMove) <- create store ng
+        (g, botMove) <- create store Nothing ng
         pure (201, gameJson g botMove)
   ["games", gid] | m == methodGet -> do
     found <- withGame store gid (\g -> pure (Right (g, (g, []))))
@@ -137,7 +144,9 @@ api store m path req = case path of
   ["games", gid, "resign"] | m == methodPost -> do
     r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
     pure (either fromError (\g -> (200, gameJson g [])) r)
+  "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
+  "match-series" : _ | isCreator store -> matchSeriesApi store m path req
   _ -> pure (notFound "unknown API path")
 
 -- | The Match resource (spec M1-M4), creator mode only.
@@ -156,16 +165,165 @@ matchApi store m path req = case path of
     pure (either fromError (\mr -> (200, matchJson mr)) r)
   _ -> pure (notFound "unknown API path")
 
+-- | The Series resource (spec H1-H3): a series of a player against a bot.
+seriesApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
+seriesApi store m path req = case path of
+  ["series"] | m == methodPost -> do
+    body <- readJson req
+    case body >>= parseNewSeries (levelResolver store) of
+      Left e -> pure (fromError e)
+      Right ns -> do
+        r <- createSeries store ns
+        pure (either fromError (\v -> (201, v)) r)
+  ["series", sid] | m == methodGet -> do
+    r <- withSeries store sid $ \sr -> fmap (\gs -> (sr, seriesJson sr gs [])) <$> seriesGames store sr
+    pure (either fromError (\v -> (200, v)) r)
+  ["series", sid, "next"] | m == methodPost -> do
+    r <- withSeries store sid $ \sr -> do
+      found <- seriesGames store sr
+      case found of
+        Left e -> pure (Left e)
+        Right gs
+          | isJust (seriesWinner (srBestOf sr) (seriesWinners gs)) -> pure (Left SeriesOver)
+          | any (isNothing . gameWinner) gs -> pure (Left GameNotOver)
+          | otherwise -> do
+              let i = length gs
+              (g, b) <- create store (Just (srId sr, i)) (seriesGame sr i)
+              let sr' = sr {srGames = srGames sr <> [grId g]}
+              pure (Right (sr', seriesJson sr' (gs <> [g]) b))
+    pure (either fromError (\v -> (200, v)) r)
+  _ -> pure (notFound "unknown API path")
+
+-- | The NewGame of game @i@ of a series: the start alternates (R15).
+seriesGame :: SeriesRecord -> Int -> NewGame
+seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot)
+
+-- | Adds a series and starts its first game, the starting side drawn at
+-- random (R15).
+createSeries :: Store -> NewSeries -> IO (Either ApiError Value)
+createSeries store@(Store var _ _) ns = do
+  (sid, humanFirst) <- modifyMVar var $ \st -> do
+    let (w, g1) = nextWord64 (gen st)
+        (coin, g2) = nextWord64 g1
+    pure (st {gen = g2}, (T.pack (pad16 (showHex w "")), coin .&. 1 == 0))
+  let sr0 = SeriesRecord sid (nsBestOf ns) (nsSize ns) (nsLevel ns) humanFirst []
+  (g, b) <- create store (Just (sid, 0)) (seriesGame sr0 0)
+  let sr = sr0 {srGames = [grId g]}
+  cell <- newMVar sr
+  modifyMVar_ var $ \st ->
+    let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (seriesOrder st) + 1 - maxGames)) (seriesOrder st)
+     in pure st {series = Map.insert sid cell (foldr Map.delete (series st) dropped), seriesOrder = kept |> sid}
+  pure (Right (seriesJson sr [g] b))
+
+-- | The games of a series, read from the game store; a dropped game makes
+-- the whole series gone (spec SR4).
+seriesGames :: Store -> SeriesRecord -> IO (Either ApiError [GameRecord])
+seriesGames (Store var _ _) sr = do
+  st <- readMVar var
+  case traverse (`Map.lookup` games st) (srGames sr) of
+    Nothing -> pure (Left (NotFound "the series is gone (a game of it was dropped)"))
+    Just cells -> Right <$> mapM readMVar cells
+
+withSeries :: Store -> Text -> (SeriesRecord -> IO (Either ApiError (SeriesRecord, a))) -> IO (Either ApiError a)
+withSeries (Store var _ _) sid f = do
+  found <- Map.lookup sid . series <$> readMVar var
+  case found of
+    Nothing -> pure (Left (NotFound "no such series"))
+    Just cell -> modifyMVar cell $ \sr -> do
+      r <- f sr
+      pure $ case r of
+        Left e -> (sr, Left e)
+        Right (sr', a) -> (sr', Right a)
+
+-- | The MatchSeries resource (spec B1-B2), creator mode only.
+matchSeriesApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
+matchSeriesApi store m path req = case path of
+  ["match-series"] | m == methodPost -> do
+    body <- readJson req
+    case body >>= parseNewMatchSeries catalogueLevel of
+      Left e -> pure (fromError e)
+      Right nms -> (\v -> (201, v)) <$> createMatchSeries store nms
+  ["match-series", sid] | m == methodGet -> do
+    r <- withMatchSeries store sid $ \ms -> fmap (\mrs -> (ms, matchSeriesJson ms mrs)) <$> seriesMatches store ms
+    pure (either fromError (\v -> (200, v)) r)
+  ["match-series", sid, "next"] | m == methodPost -> do
+    r <- withMatchSeries store sid $ \ms -> do
+      found <- seriesMatches store ms
+      case found of
+        Left e -> pure (Left e)
+        Right mrs
+          | isJust (seriesWinner (msBestOf ms) (matchSeriesWinners ms mrs)) -> pure (Left SeriesOver)
+          | any (not . matchOver) mrs -> pure (Left GameNotOver)
+          | otherwise -> do
+              (ms', mr) <- addSeriesMatch store ms
+              pure (Right (ms', matchSeriesJson ms' (mrs <> [mr])))
+    pure (either fromError (\v -> (200, v)) r)
+  _ -> pure (notFound "unknown API path")
+
+-- | Adds a bot series and its first match. Unless the body names a seed,
+-- the seed is the series id read as hex (below 2^53), as for a match (B1).
+createMatchSeries :: Store -> NewMatchSeries -> IO Value
+createMatchSeries store@(Store var _ _) nms = do
+  w <- modifyMVar var $ \st -> let (w0, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w0 .&. matchIdMask)
+  let sid = T.pack (pad16 (showHex w ""))
+      seed = maybe (fromIntegral w) id (nmsSeed nms)
+      ms0 = MatchSeriesRecord sid (nmsBestOf nms) (nmsSize nms) (nmsBots nms) seed (firstBotOf seed) [] []
+  (ms, mr) <- addSeriesMatch store ms0
+  cell <- newMVar ms
+  modifyMVar_ var $ \st ->
+    let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchSeriesOrder st) + 1 - maxGames)) (matchSeriesOrder st)
+     in pure st {matchSeries = Map.insert sid cell (foldr Map.delete (matchSeries st) dropped), matchSeriesOrder = kept |> sid}
+  pure (matchSeriesJson ms [mr])
+
+-- | Starts the next match of a bot series: the seats alternate (R15), its
+-- seed is @(seed + i) mod 2^53@ (B3), and it opens with the series' random
+-- opening for game @i@ (R16, O1-O3).
+addSeriesMatch :: Store -> MatchSeriesRecord -> IO (MatchSeriesRecord, MatchRecord)
+addSeriesMatch store ms = do
+  let i = length (msGames ms)
+      (a, b) = msBots ms
+      aFirst = startsGame (msFirstBot ms == 0) i
+      nm = NewMatch (msSize ms) (if aFirst then a else b) (if aFirst then b else a) (Just ((msSeed ms + i) `mod` (fromIntegral matchIdMask + 1)))
+      opening = seriesOpening (msSeed ms) i (msSize ms) (msOpenings ms)
+  mr <- createMatchWith store nm (openMatch opening . (\m -> m {mrSeries = Just (msId ms, i)}))
+  pure (ms {msGames = msGames ms <> [mrId mr], msOpenings = msOpenings ms <> [opening]}, mr)
+
+seriesMatches :: Store -> MatchSeriesRecord -> IO (Either ApiError [MatchRecord])
+seriesMatches (Store var _ _) ms = do
+  st <- readMVar var
+  case traverse (`Map.lookup` matches st) (msGames ms) of
+    Nothing -> pure (Left (NotFound "the series is gone (a match of it was dropped)"))
+    Just cells -> Right <$> mapM readMVar cells
+
+withMatchSeries :: Store -> Text -> (MatchSeriesRecord -> IO (Either ApiError (MatchSeriesRecord, a))) -> IO (Either ApiError a)
+withMatchSeries (Store var _ _) sid f = do
+  found <- Map.lookup sid . matchSeries <$> readMVar var
+  case found of
+    Nothing -> pure (Left (NotFound "no such series"))
+    Just cell -> modifyMVar cell $ \ms -> do
+      r <- f ms
+      pure $ case r of
+        Left e -> (ms, Left e)
+        Right (ms', a) -> (ms', Right a)
+
+levelResolver :: Store -> String -> Maybe Level
+levelResolver store = if isCreator store then catalogueLevel else levelById
+
 -- | Adds a match. Its id is a random 53-bit number in hex ('matchIdMask');
 -- unless the body names a seed, the seed is that number, so the id alone
 -- replays the match (M3). The oldest matches are dropped beyond 'maxGames'
 -- (M4).
 createMatch :: Store -> NewMatch -> IO MatchRecord
-createMatch (Store var _ _) nm = modifyMVar var $ \st -> do
+createMatch store nm = createMatchWith store nm id
+
+-- | 'createMatch', the new record passed through a function first (a
+-- series match plays its random opening there).
+createMatchWith :: Store -> NewMatch -> (MatchRecord -> MatchRecord) -> IO MatchRecord
+createMatchWith (Store var _ _) nm f = modifyMVar var $ \st -> do
   let (w0, g1) = nextWord64 (gen st)
       w = w0 .&. matchIdMask
       mid = T.pack (pad16 (showHex w ""))
-      record = newMatch mid (maybe (fromIntegral w) id (nmSeed nm)) nm
+      record = f (newMatch mid (maybe (fromIntegral w) id (nmSeed nm)) nm)
       (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchOrder st) + 1 - maxGames)) (matchOrder st)
   cell <- newMVar record
   let matches' = Map.insert mid cell (foldr Map.delete (matches st) dropped)
@@ -210,13 +368,13 @@ thinker (Store _ t _) = t
 -- own lock, after the store's lock is released. If its thinking fails, the
 -- game is dropped again, so no game is left waiting for a bot that never
 -- moves.
-create :: Store -> NewGame -> IO (GameRecord, [PassRecord])
-create store@(Store var _ _) ng = do
+create :: Store -> Maybe (Text, Int) -> NewGame -> IO (GameRecord, [PassRecord])
+create store@(Store var _ _) tag ng = do
   (gid, cell) <- modifyMVar var $ \st -> do
     let (w, g1) = nextWord64 (gen st)
         (seed, g2) = nextInt g1
         gid = T.pack (pad16 (showHex w ""))
-        record = newRecord gid seed ng
+        record = (newRecord gid seed ng) {grSeries = tag}
         (dropped, kept) = Seq.splitAt (max 0 (Seq.length (order st) + 1 - maxGames)) (order st)
     cell <- newMVar record
     let games' = Map.insert gid cell (foldr Map.delete (games st) dropped)

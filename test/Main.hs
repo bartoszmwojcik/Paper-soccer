@@ -2,6 +2,7 @@ module Main (main) where
 
 import AgreementSpec qualified
 import ApiSpec qualified
+import SeriesSpec qualified
 import BotSpec qualified
 import RulesSpec qualified
 import EvalSpec qualified
@@ -37,5 +38,6 @@ main =
       , LearnedSpec.tests
       , TournamentSpec.tests
       , TournamentEloSpec.tests
+      , SeriesSpec.tests
       , ApiSpec.tests
       ]

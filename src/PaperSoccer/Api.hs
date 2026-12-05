@@ -35,6 +35,20 @@ module PaperSoccer.Api
   , applyMatchMove
   , matchNextWith
   , matchOver
+  , openMatch
+  , gameWinner
+  , matchWinner
+    -- * Series (E05)
+  , SeriesRecord (..)
+  , NewSeries (..)
+  , MatchSeriesRecord (..)
+  , NewMatchSeries (..)
+  , seriesWinners
+  , matchSeriesWinners
+  , seriesJson
+  , matchSeriesJson
+  , parseNewSeries
+  , parseNewMatchSeries
     -- * Errors
   , ApiError (..)
   , errorStatus
@@ -62,6 +76,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), SearchEval (..), catalogue, chooseMove, defaultLevel, groupName, levelById, levels)
 import PaperSoccer.Readable qualified as R
+import PaperSoccer.Series (seriesWinner, tally)
 
 -- | Who plays a seat in this app: the person or the bot.
 data Side = Human | Bot
@@ -93,6 +108,8 @@ data GameRecord = GameRecord
   , grMove :: Int
   -- ^ index of the move in progress
   , grResigned :: Bool
+  , grSeries :: Maybe (Text, Int)
+  -- ^ the series this game belongs to and its index there (E05)
   }
   deriving (Show)
 
@@ -113,6 +130,10 @@ data ApiError
   | NotANeighbour
   | BotNoMove
   -- ^ the bot played no pass on a live match position (#89)
+  | GameNotOver
+  -- ^ @next@ on a series whose current game is still on (E05)
+  | SeriesOver
+  -- ^ @next@ on a decided series (R14)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -122,6 +143,8 @@ errorStatus e = case e of
   Rejected _ -> 409
   NotANeighbour -> 409
   BotNoMove -> 500
+  GameNotOver -> 409
+  SeriesOver -> 409
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -158,6 +181,7 @@ newRecord gid seed ng = record
         , grDirections = []
         , grMove = 0
         , grResigned = False
+        , grSeries = Nothing
         }
 
 -- | Records one pass already accepted by the readable engine.
@@ -240,6 +264,8 @@ data SeatPass = SeatPass
   , spBy :: Player
   , spMove :: Int
   , spBounce :: Bool
+  , spOpening :: Bool
+  -- ^ a random opening pass of a bot series (R16), not the bot's
   }
   deriving (Eq, Show)
 
@@ -261,6 +287,10 @@ data MatchRecord = MatchRecord
   -- ^ index of the next move
   , mrLastMove :: [SeatPass]
   -- ^ the passes of the move played last, in order
+  , mrSeries :: Maybe (Text, Int)
+  -- ^ the bot series this match belongs to and its index there (E05)
+  , mrOpening :: Int
+  -- ^ the random opening passes it started with (R16); 0 outside a series
   }
   deriving (Show)
 
@@ -286,7 +316,34 @@ newMatch mid seed nm =
     , mrDirections = []
     , mrMove = 0
     , mrLastMove = []
+    , mrSeries = Nothing
+    , mrOpening = 0
     }
+
+-- | Plays the random opening of a bot series (R16, spec O1) on a new match:
+-- each pass by the side to move, by the rules, marked as an opening pass and
+-- numbered in the move it belongs to. It stops at a rejected pass or when
+-- the game ends; the opening becomes 'mrLastMove'.
+openMatch :: [Direction] -> MatchRecord -> MatchRecord
+openMatch ds m0 = m' {mrLastMove = reverse (take n (mrPasses m')), mrOpening = n}
+  where
+    m' = go m0 ds
+    n = length (mrPasses m') - length (mrPasses m0)
+    go acc [] = acc
+    go acc (d : rest) = case R.pass d (mrPosition acc) of
+      Left _ -> acc
+      Right p' ->
+        let pos = mrPosition acc
+            over = isJust (R.ending p')
+            bounce = not over && R.toMove p' == R.toMove pos
+            acc' =
+              acc
+                { mrPosition = p'
+                , mrPasses = SeatPass (R.ball pos) (R.ball p') (R.toMove pos) (mrMove acc) bounce True : mrPasses acc
+                , mrDirections = d : mrDirections acc
+                , mrMove = if over || bounce then mrMove acc else mrMove acc + 1
+                }
+         in if over then acc' else go acc' rest
 
 matchOver :: MatchRecord -> Bool
 matchOver m = isJust (R.ending (mrPosition m))
@@ -329,7 +386,7 @@ applyMatchMove m0 mm = case mm of
           bounce = not over && R.toMove p' == R.toMove pos
        in acc
             { mrPosition = p'
-            , mrPasses = SeatPass (R.ball pos) (R.ball p') (R.toMove pos) (mrMove m0) bounce : mrPasses acc
+            , mrPasses = SeatPass (R.ball pos) (R.ball p') (R.toMove pos) (mrMove m0) bounce False : mrPasses acc
             , mrDirections = d : mrDirections acc
             }
 
@@ -432,7 +489,7 @@ resultJson g
 -- | The Game object; the passes are this request's bot reply.
 gameJson :: GameRecord -> [PassRecord] -> Value
 gameJson g botMove =
-  object
+  object $
     [ "id" .= grId g
     , "size" .= sizeJson (R.size pos)
     , "level" .= levelId (grLevel g)
@@ -445,6 +502,7 @@ gameJson g botMove =
     , "botMove" .= map passJson botMove
     , "result" .= resultJson g
     ]
+      <> seriesTag (grSeries g)
   where
     pos = grPosition g
     humansTurn = not (isOver g) && R.toMove pos == grHuman g
@@ -458,18 +516,19 @@ seatText Second = "second"
 
 seatPassJson :: SeatPass -> Value
 seatPassJson p =
-  object
+  object $
     [ "from" .= pointJson (spFrom p)
     , "to" .= pointJson (spTo p)
     , "by" .= seatText (spBy p)
     , "move" .= spMove p
     , "bounce" .= spBounce p
     ]
+      <> ["opening" .= True | spOpening p]
 
 -- | The Match object (spec M1).
 matchJson :: MatchRecord -> Value
 matchJson m =
-  object
+  object $
     [ "id" .= mrId m
     , "size" .= sizeJson (R.size pos)
     , "first" .= levelId (mrFirst m)
@@ -481,6 +540,8 @@ matchJson m =
     , "turn" .= (if matchOver m then Null else String (seatText (R.toMove pos)))
     , "result" .= result
     ]
+      <> seriesTag (mrSeries m)
+      <> ["opening" .= mrOpening m | isJust (mrSeries m)]
   where
     pos = mrPosition m
     result = case R.ending pos of
@@ -499,6 +560,8 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotFound m -> ("not-found", [], m)
       NotANeighbour -> ("illegal-pass", ["reason" .= ("not-neighbour" :: Text)], "the ball can only pass to a neighbouring point (R02)")
       BotNoMove -> ("bot-no-move", [], "the bot found no move in a match that is not over")
+      GameNotOver -> ("game-not-over", [], "the current game of the series is still on")
+      SeriesOver -> ("series-over", [], "the series is decided (R14)")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
@@ -576,3 +639,174 @@ parsePoint body = maybe (Left (BadRequest "expected {\"to\": {\"x\": int, \"y\":
   where
     int (Number n) = toBoundedInteger n
     int _ = Nothing
+
+-- Series (E05) -----------------------------------------------------------------------
+
+-- | The winner of a finished game (R13): a goal the scorer, an own goal or
+-- being stuck the other side, a resignation the bot (D20).
+gameWinner :: GameRecord -> Maybe Side
+gameWinner g
+  | grResigned g = Just Bot
+  | otherwise = sideOf g . winner <$> R.ending (grPosition g)
+
+-- | The seat that won a finished match.
+matchWinner :: MatchRecord -> Maybe Player
+matchWinner m = winner <$> R.ending (mrPosition m)
+
+-- | A series of a player against one bot (spec H1-H4). Its games are
+-- ordinary games in the game store.
+data SeriesRecord = SeriesRecord
+  { srId :: Text
+  , srBestOf :: Int
+  , srSize :: Size
+  , srLevel :: Level
+  , srHumanFirst :: Bool
+  -- ^ whether the human started game 0 (R15)
+  , srGames :: [Text]
+  -- ^ the games' ids, oldest first
+  }
+  deriving (Show)
+
+data NewSeries = NewSeries
+  { nsBestOf :: Int
+  , nsSize :: Size
+  , nsLevel :: Level
+  }
+  deriving (Show)
+
+-- | A series between two catalogue bots, creator mode only (spec B1-B5).
+-- Its games are ordinary matches in the match store.
+data MatchSeriesRecord = MatchSeriesRecord
+  { msId :: Text
+  , msBestOf :: Int
+  , msSize :: Size
+  , msBots :: (Level, Level)
+  , msSeed :: Int
+  , msFirstBot :: Int
+  -- ^ the bot (0 or 1) in the first seat of game 0
+  , msGames :: [Text]
+  -- ^ the matches' ids, oldest first
+  , msOpenings :: [[Direction]]
+  -- ^ the random openings drawn so far, oldest first (O3)
+  }
+  deriving (Show)
+
+data NewMatchSeries = NewMatchSeries
+  { nmsBestOf :: Int
+  , nmsSize :: Size
+  , nmsBots :: (Level, Level)
+  , nmsSeed :: Maybe Int
+  }
+  deriving (Show)
+
+-- | Each game's winner as a series side: 0 the human, 1 the bot.
+seriesWinners :: [GameRecord] -> [Maybe Int]
+seriesWinners = map (fmap (\s -> if s == Human then 0 else 1) . gameWinner)
+
+-- | Each match's winner as an index into the series' bots.
+matchSeriesWinners :: MatchSeriesRecord -> [MatchRecord] -> [Maybe Int]
+matchSeriesWinners ms ms' = zipWith win [0 ..] ms'
+  where
+    win i m = (\p -> if p == First then firstBot i else 1 - firstBot i) <$> matchWinner m
+    firstBot :: Int -> Int
+    firstBot i = if even i then msFirstBot ms else 1 - msFirstBot ms
+
+seriesTag :: Maybe (Text, Int) -> [Pair]
+seriesTag t = case t of
+  Nothing -> []
+  Just (sid, i) -> ["series" .= object ["id" .= sid, "index" .= i]]
+
+sideOrNull :: Maybe Side -> Value
+sideOrNull = maybe Null (String . sideText)
+
+-- | The Series object: its games (oldest first, the current last) and the
+-- current game in full, with this request's bot reply.
+seriesJson :: SeriesRecord -> [GameRecord] -> [PassRecord] -> Value
+seriesJson sr gs botMove =
+  object
+    [ "id" .= srId sr
+    , "bestOf" .= srBestOf sr
+    , "size" .= sizeJson (srSize sr)
+    , "level" .= levelId (srLevel sr)
+    , "score" .= object ["human" .= h, "bot" .= b]
+    , "games" .= map gameEntry gs
+    , "winner" .= sideOrNull (fmap (\i -> if i == 0 then Human else Bot) (seriesWinner (srBestOf sr) ws))
+    , "game" .= maybe Null (`gameJson` botMove) (lastMaybe gs)
+    ]
+  where
+    ws = seriesWinners gs
+    (h, b) = tally ws
+    gameEntry g =
+      object
+        [ "id" .= grId g
+        , "human" .= (if grHuman g == First then "first" else "second" :: Text)
+        , "winner" .= sideOrNull (gameWinner g)
+        ]
+
+-- | The MatchSeries object: scores and winners as indexes into @bots@.
+matchSeriesJson :: MatchSeriesRecord -> [MatchRecord] -> Value
+matchSeriesJson ms matches =
+  object
+    [ "id" .= msId ms
+    , "bestOf" .= msBestOf ms
+    , "size" .= sizeJson (msSize ms)
+    , "bots" .= [levelId (fst (msBots ms)), levelId (snd (msBots ms))]
+    , "seed" .= msSeed ms
+    , "score" .= [a, b]
+    , "games" .= zipWith entry [0 :: Int ..] (zip matches ws)
+    , "winner" .= seriesWinner (msBestOf ms) ws
+    , "match" .= maybe Null matchJson (lastMaybe matches)
+    ]
+  where
+    ws = matchSeriesWinners ms matches
+    (a, b) = tally ws
+    entry i (m, w) =
+      object
+        [ "id" .= mrId m
+        , "first" .= (if even i then msFirstBot ms else 1 - msFirstBot ms)
+        , "winner" .= w
+        ]
+
+lastMaybe :: [a] -> Maybe a
+lastMaybe [] = Nothing
+lastMaybe xs = Just (last xs)
+
+parseBestOf :: Value -> Either ApiError Int
+parseBestOf v = case field "bestOf" v of
+  Just (Number n) | Just i <- toBoundedInteger n, i == 3 || i == 5 -> Right i
+  Nothing -> Left (BadRequest "bestOf is required: 3 or 5 (R14)")
+  Just _ -> Left (BadRequest "bestOf must be 3 or 5 (R14)")
+
+-- | The NewSeries body (spec H1): @bestOf@ is required, @size@ and @level@
+-- follow NewGame's rules.
+parseNewSeries :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewSeries
+parseNewSeries resolve (Just v@(Object _)) = do
+  bo <- parseBestOf v
+  case field "first" v of
+    Nothing -> Right ()
+    Just _ -> Left (BadRequest "a series draws who starts; NewSeries has no first (R15)")
+  ng <- parseNewGameWith resolve (Just v)
+  pure (NewSeries bo (ngSize ng) (ngLevel ng))
+parseNewSeries _ Nothing = Left (BadRequest "expected {\"bestOf\": 3 or 5}")
+parseNewSeries _ (Just _) = Left (BadRequest "the body must be a JSON object")
+
+-- | The NewMatchSeries body (spec B1): @bestOf@ and @bots@ (two catalogue
+-- ids) are required, @size@ and @seed@ as in NewMatch.
+parseNewMatchSeries :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewMatchSeries
+parseNewMatchSeries resolve (Just v@(Object _)) = do
+  bo <- parseBestOf v
+  s <- parseSizeField v
+  bots <- case field "bots" v of
+    Just (Array a) | [x, y] <- foldr (:) [] a -> (,) <$> bot x <*> bot y
+    _ -> Left (BadRequest "bots must be two catalogue ids")
+  seed <- case field "seed" v of
+    Nothing -> Right Nothing
+    Just Null -> Right Nothing
+    Just (Number n) | Just i <- toBoundedInteger n -> Right (Just i)
+    Just _ -> Left (BadRequest "seed must be an integer")
+  pure (NewMatchSeries bo s bots seed)
+  where
+    bot (String t) | Just l <- resolve (T.unpack t) = Right l
+    bot other' = Left (BadRequest ("unknown bot " <> render other'))
+parseNewMatchSeries _ Nothing = Left (BadRequest "expected {\"bestOf\": 3 or 5, \"bots\": [id, id]}")
+parseNewMatchSeries _ (Just _) = Left (BadRequest "the body must be a JSON object")

@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -443,6 +443,194 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
           Just mv -> assertBool "a legal complete move" (either (const False) (const True) (B.replay Size10x8 mv))
     ]
 
+-- | A series against a bot (E05-S01, spec H1-H4, SR1-SR4), creator mode off.
+seriesTests :: TestTree
+seriesTests = withResource setupOff (const (pure ())) $ \getApp ->
+  testGroup
+    "series against a bot (E05-S01)"
+    [ testCase "a best-of-3 series starts its first game; next before it ends is 409 game-not-over" $ do
+        a <- getApp
+        (code, sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text)]))
+        code @?= 201
+        num "bestOf" sr @?= 3
+        str "level" sr @?= "ab2"
+        str "id" (obj "size" sr) @?= "8x8"
+        field "winner" sr @?= Null
+        (num "human" (obj "score" sr), num "bot" (obj "score" sr)) @?= (0, 0)
+        length (arr "games" sr) @?= 1
+        let g = obj "game" sr
+        assertBool "the human sits first or second" (str "human" g `elem` ["first", "second"])
+        str "id" (obj "series" g) @?= str "id" sr
+        num "index" (obj "series" g) @?= 0
+        assertBool "the bot moved first when it starts" (str "human" g == "first" || not (null (arr "botMove" g)))
+        (c2, e) <- call a methodPost (seriesUrl sr <> "/next") Nothing
+        c2 @?= 409
+        str "code" (obj "error" e) @?= "game-not-over"
+    , testCase "resignations count as lost games; the start alternates; the series ends at 2 wins and refuses another game (R13-R15, D20)" $ do
+        a <- getApp
+        (_, sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int)]))
+        let g0 = obj "game" sr
+        (rc, _) <- call a methodPost (gameUrl g0 <> "/resign") Nothing
+        rc @?= 200
+        (_, sr1) <- call a methodGet (seriesUrl sr) Nothing
+        (num "human" (obj "score" sr1), num "bot" (obj "score" sr1)) @?= (0, 1)
+        str "winner" (firstOf (arr "games" sr1)) @?= "bot"
+        field "winner" sr1 @?= Null
+        (c2, sr2) <- call a methodPost (seriesUrl sr <> "/next") Nothing
+        c2 @?= 200
+        length (arr "games" sr2) @?= 2
+        let g1 = obj "game" sr2
+        assertBool "the other side starts game 2" (str "human" g1 /= str "human" g0)
+        num "index" (obj "series" g1) @?= 1
+        _ <- call a methodPost (gameUrl g1 <> "/resign") Nothing
+        (_, sr3) <- call a methodGet (seriesUrl sr) Nothing
+        str "winner" sr3 @?= "bot"
+        (num "human" (obj "score" sr3), num "bot" (obj "score" sr3)) @?= (0, 2)
+        (c4, e) <- call a methodPost (seriesUrl sr <> "/next") Nothing
+        c4 @?= 409
+        str "code" (obj "error" e) @?= "series-over"
+    , testCase "a best-of-5 series is not over at 2 wins" $ do
+        a <- getApp
+        (_, sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (5 :: Int)]))
+        _ <- call a methodPost (gameUrl (obj "game" sr) <> "/resign") Nothing
+        (_, sr2) <- call a methodPost (seriesUrl sr <> "/next") Nothing
+        _ <- call a methodPost (gameUrl (obj "game" sr2) <> "/resign") Nothing
+        (_, sr3) <- call a methodGet (seriesUrl sr) Nothing
+        field "winner" sr3 @?= Null
+        (c, _) <- call a methodPost (seriesUrl sr <> "/next") Nothing
+        c @?= 200
+    , testCase "a game played to its end counts for its winner" $ do
+        a <- getApp
+        (_, sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text)]))
+        end <- playUntilOver a (obj "game" sr)
+        assertBool "the game ended" (field "result" end /= Null)
+        (_, sr1) <- call a methodGet (seriesUrl sr) Nothing
+        let w = str "winner" (obj "result" end)
+        str "winner" (firstOf (arr "games" sr1)) @?= w
+        num w (obj "score" sr1) @?= 1
+    , testCase "a bad bestOf, size or level is 400; an unknown series is 404 (negative)" $ do
+        a <- getApp
+        mapM_
+          ( \b -> do
+              (c, e) <- call a methodPost "/api/v1/series" b
+              c @?= 400
+              str "code" (obj "error" e) @?= "bad-request"
+          )
+          [ Just (object ["bestOf" .= (4 :: Int)])
+          , Just (object [])
+          , Nothing
+          , Just (object ["bestOf" .= (3 :: Int), "size" .= ("9x9" :: Text)])
+          , Just (object ["bestOf" .= (3 :: Int), "level" .= ("ab-trap:4" :: Text)])
+          , Just (object ["bestOf" .= (3 :: Int), "first" .= ("human" :: Text)])
+          ]
+        (c1, _) <- call a methodGet "/api/v1/series/0000000000000001" Nothing
+        c1 @?= 404
+        (c2, _) <- call a methodPost "/api/v1/series/0000000000000001/next" Nothing
+        c2 @?= 404
+    , testCase "a single game carries no series field (negative)" $ do
+        a <- getApp
+        g <- newGame a "10x8" "human"
+        assertBool "no series" (not (KeyMap.member "series" (asObject g)))
+    , testCase "the bot-series paths answer 404 with creator mode off (E05-S02, negative)" $ do
+        a <- getApp
+        (c1, _) <- call a methodPost "/api/v1/match-series" (Just (object ["bestOf" .= (3 :: Int), "bots" .= ["ab2" :: Text, "ab4"]]))
+        c1 @?= 404
+        (c2, _) <- call a methodGet "/api/v1/match-series/0000000000000001" Nothing
+        c2 @?= 404
+    ]
+
+-- | A series between two bots (E05-S02, E05-S03, spec B1-B5, O1-O3),
+-- creator mode on.
+matchSeriesTests :: TestTree
+matchSeriesTests = withResource setupCreator (const (pure ())) $ \getApp ->
+  testGroup
+    "series between two bots (E05-S02, E05-S03)"
+    [ testCase "a best-of-3 bot series plays to its winner: seats alternate, each match opens with 4 marked random passes, openings differ, next after the end is 409" $ do
+        a <- getApp
+        ms <- runSeries a (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "bots" .= ["ab2" :: Text, "ab:3"], "seed" .= (11 :: Int)])
+        let gs = arr "games" ms
+        assertBool "two or three games" (length gs `elem` [2, 3])
+        assertBool "a winner" (field "winner" ms /= Null)
+        let firsts = map (num "first") gs
+        and (zipWith (/=) firsts (drop 1 firsts)) @?= True
+        matches <- mapM (\g -> snd <$> call a methodGet ("/api/v1/matches/" <> str "id" g) Nothing) gs
+        mapM_
+          ( \(i, m) -> do
+              num "opening" m @?= 4
+              num "index" (obj "series" m) @?= i
+              let ps = arr "passes" m
+              map (\p -> field "opening" p == Bool True) ps @?= replicate 4 True <> replicate (length ps - 4) False
+              str "first" m @?= (if num "first" (gs !! i) == 0 then "ab2" else "ab:3")
+          )
+          (zip [0 ..] matches)
+        let openings = map (map (\p -> (point (obj "from" p), point (obj "to" p))) . take 4 . arr "passes") matches
+        length (nub openings) @?= length openings
+        (c, e) <- call a methodPost ("/api/v1/match-series/" <> str "id" ms <> "/next") Nothing
+        c @?= 409
+        str "code" (obj "error" e) @?= "series-over"
+    , testCase "the same seed replays every game and the series result (B3, R16)" $ do
+        a <- getApp
+        let body = object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "bots" .= ["ab2" :: Text, "ab:3"], "seed" .= (23 :: Int)]
+        m1 <- runSeries a body
+        m2 <- runSeries a body
+        field "score" m1 @?= field "score" m2
+        field "winner" m1 @?= field "winner" m2
+        p1 <- mapM (\g -> arr "passes" . snd <$> call a methodGet ("/api/v1/matches/" <> str "id" g) Nothing) (arr "games" m1)
+        p2 <- mapM (\g -> arr "passes" . snd <$> call a methodGet ("/api/v1/matches/" <> str "id" g) Nothing) (arr "games" m2)
+        p1 @?= p2
+    , testCase "next while the match is on is 409 game-not-over; bad bodies are 400" $ do
+        a <- getApp
+        (code, ms) <- call a methodPost "/api/v1/match-series" (Just (object ["bestOf" .= (5 :: Int), "bots" .= ["ab2" :: Text, "ab2"]]))
+        code @?= 201
+        num "bestOf" ms @?= 5
+        map (\v -> case v of String t -> t; _ -> "") (arr "bots" ms) @?= ["ab2", "ab2"]
+        (c, e) <- call a methodPost ("/api/v1/match-series/" <> str "id" ms <> "/next") Nothing
+        c @?= 409
+        str "code" (obj "error" e) @?= "game-not-over"
+        mapM_
+          ( \b -> do
+              (c4, _) <- call a methodPost "/api/v1/match-series" (Just b)
+              c4 @?= 400
+          )
+          [ object ["bestOf" .= (3 :: Int), "bots" .= ["ab2" :: Text]]
+          , object ["bestOf" .= (3 :: Int), "bots" .= ["ab2" :: Text, "nope"]]
+          , object ["bots" .= ["ab2" :: Text, "ab2"]]
+          , object ["bestOf" .= (3 :: Int), "bots" .= ["ab2" :: Text, "ab2"], "seed" .= ("x" :: Text)]
+          ]
+    , testCase "a single match plays no opening and has no series fields (negative)" $ do
+        a <- getApp
+        (_, m) <- call a methodPost "/api/v1/matches" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= (5 :: Int)]))
+        arr "passes" m @?= []
+        assertBool "no opening, no series" (not (KeyMap.member "opening" (asObject m)) && not (KeyMap.member "series" (asObject m)))
+        m' <- nexts a m 3
+        assertBool "no opening pass" (all (not . KeyMap.member "opening" . asObject) (arr "passes" m'))
+    , testCase "a human series against a catalogue bot starts in creator mode (D17)" $ do
+        a <- getApp
+        (code, sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int), "level" .= ("ab:3" :: Text), "size" .= ("8x8" :: Text)]))
+        code @?= 201
+        str "level" sr @?= "ab:3"
+    ]
+
+-- | Starts a bot series and plays it to its end, match after match.
+runSeries :: Application -> Value -> IO Value
+runSeries a body = do
+  (code, ms0) <- call a methodPost "/api/v1/match-series" (Just body)
+  code @?= 201
+  let go 0 ms = pure ms
+      go n ms = do
+        _ <- runMatch a (obj "match" ms)
+        (_, cur) <- call a methodGet ("/api/v1/match-series/" <> str "id" ms) Nothing
+        if field "winner" cur /= Null
+          then pure cur
+          else do
+            (c, ms') <- call a methodPost ("/api/v1/match-series/" <> str "id" ms <> "/next") Nothing
+            c @?= 200
+            go (n - 1 :: Int) ms'
+  go 5 ms0
+
+seriesUrl :: Value -> Text
+seriesUrl sr = "/api/v1/series/" <> str "id" sr
+
 -- | Calls next until the match is over (at most 300 moves); each answer
 -- adds exactly its lastMove to the passes.
 runMatch :: Application -> Value -> IO Value
@@ -587,3 +775,7 @@ neighbour (a, b) (c, d) = abs (a - c) <= 1 && abs (b - d) <= 1 && (a, b) /= (c, 
 
 touched :: Value -> [(Int, Int)]
 touched g = concat [[point (obj "from" p), point (obj "to" p)] | p <- arr "passes" g]
+
+firstOf :: [Value] -> Value
+firstOf (x : _) = x
+firstOf [] = Null
