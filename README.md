@@ -2,6 +2,8 @@
 
 **The classic pencil-and-paper game you once played in the back of a school notebook — now in your browser, against a bot that really fights back.** ✏️📓
 
+🌐 **Play online now: [papersoccer.byst.re](https://papersoccer.byst.re)** — nothing to install.
+
 <p align="center">
   <img src="docs/screenshots/game.png" alt="A game in progress: blue and red lines criss-cross the squared-paper pitch, rings show where the ball can go next" width="720">
 </p>
@@ -44,6 +46,8 @@ The game's creator gets a little extra: a **creator mode** with the full catalog
 The top level didn't stop at hand-written rules. **It was trained further**: it played thousands of games against itself and learned from them what a good position looks like. It beat every other bot in the final tournament. Think you can outsmart it? 😏
 
 ## 🚀 Play it yourself
+
+The quickest way is the online version at **[papersoccer.byst.re](https://papersoccer.byst.re)**. To run your own copy:
 
 ### Download a release (Linux)
 
