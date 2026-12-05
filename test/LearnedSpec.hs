@@ -329,7 +329,7 @@ mlpTests =
           chooseMove l 2 p @?= mv
           case mv of
             Nothing -> assertBool "only when the game is over" (B.ending p /= Nothing)
-            Just m -> assertBool "not a complete move" (m `elem` map fst (completeMoves p))
+            Just m -> either assertFailure (const (pure ())) (checkComplete s ds m)
     ]
   where
     assertFailure' e = assertFailure e >> error "unreachable"
