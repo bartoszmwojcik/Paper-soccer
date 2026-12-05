@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, series of games, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -25,6 +25,8 @@
       <div>
         <h1 class="t-display" data-i18n="title">Piłkarzyki na kartce</h1>
         <p class="subtitle" id="subtitle"></p>
+        <!-- A series (E05): the score so far, on the game, result and match screens. -->
+        <p class="series-bar" id="series-bar" aria-live="polite" hidden></p>
       </div>
       <details class="settings" id="settings">
         <summary data-i18n="settings">Ustawienia</summary>
@@ -67,7 +69,18 @@
         <div id="catalogue"></div>
       </fieldset>
 
-      <fieldset class="choices">
+      <!-- A single game or a series (E05); a series draws who starts, so "Kto zaczyna" hides. -->
+      <fieldset class="choices" id="series-choice">
+        <legend data-i18n="seriesH">Rozgrywka</legend>
+        <div class="opts">
+          <label class="choice wide"><input type="radio" name="bestof" value="1"><span class="face"><span class="name" data-i18n="seriesOne">jedna gra</span><span class="hint" data-i18n="seriesOneHint">wybierasz, kto zaczyna</span></span></label>
+          <label class="choice wide"><input type="radio" name="bestof" value="3"><span class="face"><span class="name" data-i18n="seriesBo3">do 2 wygranych (z 3)</span><span class="hint" data-i18n="seriesHint">zaczynacie na zmianę</span></span></label>
+          <label class="choice wide"><input type="radio" name="bestof" value="5"><span class="face"><span class="name" data-i18n="seriesBo5">do 3 wygranych (z 5)</span><span class="hint" data-i18n="seriesHint">zaczynacie na zmianę</span></span></label>
+        </div>
+        <p class="note" id="series-note" data-i18n="seriesNote" hidden></p>
+      </fieldset>
+
+      <fieldset class="choices" id="first-choice">
         <legend data-i18n="whoFirst">Kto zaczyna</legend>
         <div class="opts">
           <label class="choice wide"><input type="radio" name="first" value="human"><span class="face"><span class="name" data-i18n="firstYou">Ty</span><span class="hint" data-i18n="firstYouHint">rysujesz niebieskim, grubą kreską</span></span></label>
@@ -89,6 +102,8 @@
           <label class="picker"><span class="lbl" data-i18n="matchFirst"></span><select id="match-first"></select></label>
           <label class="picker"><span class="lbl" data-i18n="matchSecond"></span><select id="match-second"></select></label>
           <label class="picker"><span class="lbl" data-i18n="boardSize"></span><select id="match-size"></select></label>
+          <label class="picker"><span class="lbl" data-i18n="seriesH"></span><select id="match-bestof"></select></label>
+          <label class="picker"><span class="lbl" data-i18n="matchSeed"></span><input type="text" id="match-seed" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
         </div>
         <div class="actions">
           <button type="button" class="btn-doodle" id="btn-match" data-i18n="startMatch">Zacznij mecz</button>
@@ -157,6 +172,7 @@
         <p class="verdict" id="match-result-verdict"></p>
         <p id="match-result-why"></p>
         <p class="replay-note" id="match-result-replay" hidden></p>
+        <p class="series-line" id="match-result-series" hidden></p>
         <dl id="match-result-facts"></dl>
       </div>
       <div class="actions match-controls">
@@ -174,6 +190,8 @@
       <ul class="legend" id="match-legend"></ul>
       <div class="actions">
         <button type="button" class="btn-sticky" id="btn-new-match" data-i18n="newMatch">Nowy mecz</button>
+        <button type="button" class="btn-sticky" id="btn-next-match" data-i18n="nextMatch" hidden>Następny mecz</button>
+        <button type="button" class="btn-sticky" id="btn-new-series" data-i18n="newSeries" hidden>Nowa seria</button>
         <button type="button" class="btn-doodle" id="btn-match-change" data-i18n="change">Zmień ustawienia</button>
       </div>
     </section>
@@ -185,12 +203,17 @@
         <p class="verdict" id="result-verdict"></p>
         <p id="result-why"></p>
         <p class="replay-note" id="result-replay" hidden></p>
+        <p class="series-line" id="result-series" hidden></p>
         <dl id="result-facts"></dl>
       </div>
+      <div class="warn" id="result-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="result-warn-msg"></span></div>
       <ul class="legend" id="legend-r"></ul>
       <div class="actions">
         <button type="button" class="btn-sticky" id="btn-again" data-i18n="again">Zagraj jeszcze raz</button>
         <button type="button" class="btn-doodle" id="btn-change" data-i18n="change">Zmień ustawienia</button>
+        <!-- In a series: the next game while it goes on, and a new game (back to the start screen). -->
+        <button type="button" class="btn-sticky" id="btn-next-game" data-i18n="nextGame" hidden>Następna gra</button>
+        <button type="button" class="btn-doodle" id="btn-new-game" data-i18n="newGame" hidden>Nowa gra</button>
       </div>
     </section>
   </div>

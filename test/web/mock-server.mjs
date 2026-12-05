@@ -11,6 +11,13 @@
 // (POST /api/v1/matches, GET /api/v1/matches/{id}, POST …/{id}/next). Every
 // catalogue bot is the same trivial bot here.
 //
+// Series (E05, docs/api.md "Series"): POST /api/v1/series, GET …/{id},
+// POST …/{id}/next — best of 3 or 5 against one bot; the first game's starting
+// side is drawn, then it alternates; `409 game-not-over` / `409 series-over`.
+// With --creator also the MatchSeries (POST /api/v1/match-series, GET …/{id},
+// POST …/{id}/next): two catalogue bots, seats from the seed and alternating,
+// and every match opens with 4 seeded random passes marked `"opening": true`.
+//
 // DEV / TEST TOOL ONLY. Its small rules model (R01–R07, R12) exists so the mock
 // can answer like the server; it is NOT the engine and the browser never sees
 // it. The bot is trivial: it scores when it can, avoids its own goal when it
@@ -21,6 +28,8 @@
 //     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
 //       Play the `hint` points (in order) to reach it; the bot then follows a script.
 //   GET  /__mock/log → the last 200 API requests (method, path, status).
+//   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
+//     match series), as the server does after a restart, so it answers 404.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -139,12 +148,12 @@ function botMove(g) {
 
 function view(g, bot) {
   const on = !g.result;
-  return {
+  return Object.assign({
     id: g.id, size: g.size, level: g.level, human: g.human === 0 ? "first" : "second",
     turn: on ? sideName(g, g.toMove) : null, inMove: on && g.inMove, ball: g.st.ball,
     legal: on && g.toMove === g.human ? g.M.legal(g.st) : [],
     passes: g.passes, botMove: bot || [], result: g.result
-  };
+  }, g.seriesRef ? { series: g.seriesRef } : {});
 }
 
 /* ---------- Scenarios (mock only): random playouts until the wanted end ---------- */
@@ -212,18 +221,23 @@ function remember(g) {
 /* A match (creator mode): a game with no human seat, by "first" / "second". */
 const matches = new Map();
 function matchView(g) {
-  return { id: g.id, size: g.size, first: g.first, second: g.second, seed: g.seed, ball: g.st.ball, passes: g.passes,
-    lastMove: g.lastMove, turn: g.result ? null : sideName(g, g.toMove), result: g.result };
+  return Object.assign({ id: g.id, size: g.size, first: g.first, second: g.second, seed: g.seed, ball: g.st.ball, passes: g.passes,
+    lastMove: g.lastMove, turn: g.result ? null : sideName(g, g.toMove), result: g.result },
+  g.seriesRef ? { series: g.seriesRef, opening: g.opening } : {});
+}
+function newMatch(size, first, second, seed) {
+  const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1, first, second, lastMove: [] });
+  g.seed = Number.isInteger(seed) ? seed : parseInt(g.id.slice(0, 8), 16);
+  matches.set(g.id, g);
+  if (matches.size > 1000) matches.delete(matches.keys().next().value);
+  return g;
 }
 async function matchApi(req, res, path) {
   if (req.method === "POST" && path === "/api/v1/matches") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const size = CONFIG.sizes.find((z) => z.id === (b.size ?? CONFIG.defaults.size));
     if (!size || !botById(b.first) || !botById(b.second)) return fail(res, 400, "bad-request", "unknown size, first or second");
-    const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1, first: b.first, second: b.second, lastMove: [] });
-    g.seed = Number.isInteger(b.seed) ? b.seed : parseInt(g.id.slice(0, 8), 16);
-    matches.set(g.id, g);
-    if (matches.size > 1000) matches.delete(matches.keys().next().value);
+    const g = newMatch(size, b.first, b.second, b.seed);
     return send(res, 201, matchView(g));
   }
   const m = path.match(/^\/api\/v1\/matches\/([^/]+)(\/next)?$/);
@@ -240,8 +254,137 @@ async function matchApi(req, res, path) {
   return fail(res, 404, "not-found", "unknown API path");
 }
 
+/* ---------- Series (E05) ---------- */
+const series = new Map(), mseries = new Map();
+const keep = (store, x) => { store.set(x.id, x); if (store.size > 1000) store.delete(store.keys().next().value); };
+const target = (bestOf) => (bestOf + 1) / 2;
+const decided = (score, bestOf) => score.findIndex((n) => n >= target(bestOf));
+
+/* A series against a bot: score {human, bot}; the winner of a game is its result's winner. */
+function seriesView(se, bot) {
+  const gs = se.games.map((id) => games.get(id));
+  const score = { human: 0, bot: 0 };
+  gs.forEach((g) => { if (g.result) score[g.result.winner]++; });
+  const w = decided([score.human, score.bot], se.bestOf);
+  return { id: se.id, bestOf: se.bestOf, size: se.size, level: se.level, score,
+    games: gs.map((g) => ({ id: g.id, human: g.human === 0 ? "first" : "second", winner: g.result ? g.result.winner : null })),
+    winner: w < 0 ? null : w === 0 ? "human" : "bot", game: view(gs[gs.length - 1], bot) };
+}
+function seriesGame(se) {
+  const i = se.games.length, human = i % 2 === 0 ? se.first0 : (se.first0 === "human" ? "bot" : "human");
+  const g = newGame(se.size, se.level, human);
+  g.seriesRef = { id: se.id, index: i };
+  remember(g);
+  se.games.push(g.id);
+  return botMove(g);
+}
+
+/* A bot series: score, `first` and `winner` are indexes into `bots`. */
+function mseriesView(ms) {
+  const gs = ms.games.map((id) => matches.get(id));
+  const winIdx = (g, i) => (g.result ? (g.result.winner === "first" ? ms.firsts[i] : 1 - ms.firsts[i]) : null);
+  const score = [0, 0];
+  gs.forEach((g, i) => { const w = winIdx(g, i); if (w !== null) score[w]++; });
+  const w = decided(score, ms.bestOf);
+  return { id: ms.id, bestOf: ms.bestOf, size: ms.size, bots: ms.bots, seed: ms.seed, score,
+    games: gs.map((g, i) => ({ id: g.id, first: ms.firsts[i], winner: winIdx(g, i) })),
+    winner: w < 0 ? null : w, match: matchView(gs[gs.length - 1]) };
+}
+/* Seeded (mock-only) generator for the opening: mulberry32. */
+function seeded(n) { let a = n >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+/* The random opening (mock of O1–O3): 4 passes for the side to move; score when
+ * possible, else not into the own goal nor nearer the own goal line than
+ * length/2 − 1 rows; redrawn when equal to an earlier game's opening. */
+function openMatch(ms, g, index) {
+  const L = g.size.length, earlier = new Set(ms.openings);
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const probe = newGame(g.size, null, "bot"), r = seeded(ms.seed * 977 + index * 131 + attempt * 7 + 1), dirs = [];
+    Object.assign(probe, { match: true, human: -1 });
+    for (let k = 0; k < 4 && !probe.result; k++) {
+      const seat = probe.toMove, opts = probe.M.legal(probe.st), attacks = seat === 0 ? "top" : "bottom";
+      const score = opts.find((p) => probe.M.goalOf(p) === attacks);
+      const okRow = (p) => (seat === 0 ? p.y <= L / 2 + 1 : p.y >= L / 2 - 1);
+      const fine = opts.filter((p) => !probe.M.goalOf(p) && okRow(p)), notOwn = opts.filter((p) => !probe.M.goalOf(p));
+      const pool = fine.length ? fine : notOwn.length ? notOwn : opts;
+      const to = score || pool[Math.floor(r() * pool.length)];
+      applyPass(probe, to);
+      dirs.push(key(to));
+    }
+    const sig = dirs.join(";");
+    if (!earlier.has(sig) || attempt === 15) {
+      ms.openings.push(sig);
+      for (const p of probe.passes) { applyPass(g, p.to); g.passes[g.passes.length - 1].opening = true; }
+      g.opening = probe.passes.length;
+      g.lastMove = g.passes.slice();
+      return;
+    }
+  }
+}
+function mseriesMatch(ms) {
+  const i = ms.games.length, f = i % 2 === 0 ? ms.first0 : 1 - ms.first0;
+  const g = newMatch(ms.size, ms.bots[f], ms.bots[1 - f], (ms.seed + i) % 2 ** 53);
+  g.seriesRef = { id: ms.id, index: i };
+  ms.firsts.push(f);
+  ms.games.push(g.id);
+  openMatch(ms, g, i);
+}
+
+async function seriesApi(req, res, path) {
+  if (req.method === "POST" && path === "/api/v1/series") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const s = b && typeof b === "object" ? setupFrom(Object.assign({}, b, { first: "human" })) : null;
+    if (!s || (b.bestOf !== 3 && b.bestOf !== 5)) return fail(res, 400, "bad-request", "bestOf must be 3 or 5; unknown size or level");
+    const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [] };
+    keep(series, se);
+    const bm = seriesGame(se);
+    return send(res, 201, seriesView(se, bm));
+  }
+  const m = path.match(/^\/api\/v1\/series\/([^/]+)(\/next)?$/);
+  const se = m && series.get(m[1]);
+  if (!m || !se || !se.games.every((id) => games.has(id))) return fail(res, 404, "not-found", m ? "no such series" : "unknown API path");
+  if (!m[2] && req.method === "GET") return send(res, 200, seriesView(se));
+  if (m[2] && req.method === "POST") {
+    const cur = seriesView(se);
+    if (cur.winner) return fail(res, 409, "series-over", "the series is decided (R14)");
+    if (!cur.game.result) return fail(res, 409, "game-not-over", "the current game is still on");
+    const bm = seriesGame(se);
+    return send(res, 200, seriesView(se, bm));
+  }
+  return fail(res, 404, "not-found", "unknown API path");
+}
+
+async function mseriesApi(req, res, path) {
+  if (req.method === "POST" && path === "/api/v1/match-series") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const size = CONFIG.sizes.find((z) => z.id === (b.size ?? CONFIG.defaults.size));
+    const bots = Array.isArray(b.bots) && b.bots.length === 2 && b.bots.every(botById) ? b.bots : null;
+    const seedOk = b.seed === undefined || (Number.isSafeInteger(b.seed) && b.seed >= 0);
+    if (!size || !bots || !seedOk || (b.bestOf !== 3 && b.bestOf !== 5)) return fail(res, 400, "bad-request", "bad bestOf, size, bots or seed");
+    const id = randomBytes(8).toString("hex");
+    const seed = b.seed ?? parseInt(id.slice(0, 12), 16);
+    const ms = { id, bestOf: b.bestOf, size, bots, seed, first0: seeded(seed)() < 0.5 ? 0 : 1, firsts: [], games: [], openings: [] };
+    keep(mseries, ms);
+    mseriesMatch(ms);
+    return send(res, 201, mseriesView(ms));
+  }
+  const m = path.match(/^\/api\/v1\/match-series\/([^/]+)(\/next)?$/);
+  const ms = m && mseries.get(m[1]);
+  if (!m || !ms || !ms.games.every((id) => matches.has(id))) return fail(res, 404, "not-found", m ? "no such match series" : "unknown API path");
+  if (!m[2] && req.method === "GET") return send(res, 200, mseriesView(ms));
+  if (m[2] && req.method === "POST") {
+    const cur = mseriesView(ms);
+    if (cur.winner !== null) return fail(res, 409, "series-over", "the series is decided (R14)");
+    if (!cur.match.result) return fail(res, 409, "game-not-over", "the current match is still on");
+    mseriesMatch(ms);
+    return send(res, 200, mseriesView(ms));
+  }
+  return fail(res, 404, "not-found", "unknown API path");
+}
+
 async function api(req, res, path) {
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
+  if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
+  if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
   const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign)?$/);
   if (req.method === "GET" && path === "/api/v1/config") return send(res, 200, CONFIG);
   if (req.method === "POST" && path === "/api/v1/games") {
@@ -279,6 +422,11 @@ async function api(req, res, path) {
 
 async function mock(req, res, path) {
   if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
+  if (req.method === "POST" && path === "/__mock/forget") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const gone = series.delete(b && b.series) || mseries.delete(b && b.series);
+    return gone ? send(res, 200, { forgotten: b.series }) : fail(res, 404, "not-found", "no such series");
+  }
   if (req.method === "POST" && path === "/__mock/scenario") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const s = setupFrom(b || {});

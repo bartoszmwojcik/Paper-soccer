@@ -46,3 +46,18 @@ export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + 
 export const newMatch = (opts) => call("POST", "/matches", opts);
 export const getMatch = (id) => call("GET", "/matches/" + encodeURIComponent(id));
 export const nextMove = (id) => call("POST", "/matches/" + encodeURIComponent(id) + "/next");
+
+/* A series (docs/api.md, "Series", E05): best of 3 or 5 against one bot. Its
+ * games are ordinary Games, played through the game endpoints above. `next`
+ * answers 409 `game-not-over` or `series-over`; a forgotten series 404. */
+/** newSeries({bestOf, size, level}) — `bestOf` is 3 or 5; the server draws who starts. */
+export const newSeries = (opts) => call("POST", "/series", opts);
+export const getSeries = (id) => call("GET", "/series/" + encodeURIComponent(id));
+export const nextSeries = (id) => call("POST", "/series/" + encodeURIComponent(id) + "/next");
+
+/* Creator mode: a series between two catalogue bots ("MatchSeries"). Its
+ * matches are ordinary Matches, played with `nextMove`. */
+/** newMatchSeries({bestOf, size, bots: [a, b], seed}) */
+export const newMatchSeries = (opts) => call("POST", "/match-series", opts);
+export const getMatchSeries = (id) => call("GET", "/match-series/" + encodeURIComponent(id));
+export const nextMatchSeries = (id) => call("POST", "/match-series/" + encodeURIComponent(id) + "/next");

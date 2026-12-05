@@ -55,6 +55,7 @@ export const STR = {
       botTurn: "Teraz rysuje bot — poczekaj na swój ruch.",
       network: "Nie udało się połączyć z serwerem. Sprawdź połączenie i spróbuj jeszcze raz.",
       lost: "Serwer nie pamięta już tej partii (np. po restarcie). Zacznij nową grę.",
+      seed: "Ziarno to liczba całkowita od 0 wzwyż (albo puste pole).",
       server: "Serwer odrzucił żądanie."
     },
     dirs: { "0,-1": "w górę", "1,-1": "w górę w prawo", "1,0": "w prawo", "1,1": "w dół w prawo", "0,1": "w dół", "-1,1": "w dół w lewo", "-1,0": "w lewo", "-1,-1": "w górę w lewo" },
@@ -70,7 +71,7 @@ export const STR = {
       resign: ["Partia poddana", "Przegrywasz.", "Poddanie partii kończy grę od razu."]
     },
     stuckWho: { human: "ty", bot: "bot" },
-    facts: { board: "Boisko", level: "Bot", moves: "Ruchy", passes: "Podania", pen: "Twój długopis", stuck: "Bez ruchu", first: "Pierwszy", second: "Drugi", seed: "Ziarno" },
+    facts: { board: "Boisko", level: "Bot", moves: "Ruchy", passes: "Podania", pen: "Twój długopis", stuck: "Bez ruchu", first: "Pierwszy", second: "Drugi", seed: "Ziarno", opening: "Otwarcie", seriesSeed: "Ziarno serii" },
     creatorGameH: "Gra z botem twórcy",
     creatorGameIntro: "Tryb twórcy: każdy bot z katalogu, pod swoim identyfikatorem. Wybierz go tutaj i zacznij grę przyciskiem niżej. Bot spoza listy publicznej może myśleć do minuty na ruch.",
     groupName: { public: "publiczne poziomy", classic: "klasyczne", experiment: "eksperymentalne", rejected: "odrzucone" },
@@ -97,6 +98,26 @@ export const STR = {
       : kind === "own-goal"
         ? ["Gol samobójczy", win + " wygrywa.", "Bot " + by + " podał piłkę do własnej bramki."]
         : ["Bez ruchu", win + " wygrywa.", "Bot " + by + " nie ma już ruchu: z tego punktu nie prowadzi żadne wolne podanie."]
+,
+    /* Series (E05): best of 3 or 5. */
+    seriesH: "Rozgrywka",
+    seriesOne: "jedna gra", seriesOneHint: "wybierasz, kto zaczyna",
+    seriesBo3: "do 2 wygranych (z 3)", seriesBo5: "do 3 wygranych (z 5)",
+    seriesHint: "zaczynacie na zmianę, pierwszą grę losuje serwer",
+    seriesNote: "Każda gra serii liczy się jako wygrana dla zwycięzcy, także poddana.",
+    bestOf: (n) => (n === 3 ? "do 2 wygranych (z 3)" : n === 5 ? "do 3 wygranych (z 5)" : "jeden mecz"),
+    seriesYou: "Ty", seriesBot: "bot",
+    seriesBar: (target, game, a, sa, sb, b) => "Seria do " + target + " wygranych · gra " + game + " · " + a + " " + sa + " : " + sb + " " + b,
+    seriesScore: (a, sa, sb, b) => "Wynik serii: " + a + " " + sa + " : " + sb + " " + b,
+    seriesWonYou: (w, l) => "Serię wygrywasz " + w + " : " + l,
+    seriesWonBot: (w, l) => "Serię wygrywa bot " + w + " : " + l,
+    seriesWonBy: (id, w, l) => "Serię wygrywa " + id + " " + w + " : " + l,
+    nextGame: "Następna gra", newGame: "Nowa gra", nextMatch: "Następny mecz", newSeries: "Nowa seria",
+    matchSeed: "Ziarno (opcjonalnie)", seedHint: "puste — losowe",
+    opening: "losowe otwarcie",
+    openingDone: (n) => "Losowe otwarcie: " + n + " " + plural(n, "podanie wylosowane", "podania wylosowane", "podań wylosowanych") + " według zasad, nie przez boty.",
+    openingLegend: "przerywana kreska — losowe otwarcie",
+    openingFact: (n) => n + " " + plural(n, "losowe podanie", "losowe podania", "losowych podań")
   },
   en: {
     title: "Paper Soccer", settings: "Settings", theme: "Theme", light: "light", night: "night",
@@ -144,6 +165,7 @@ export const STR = {
       botTurn: "The bot is drawing — wait for your move.",
       network: "Could not reach the server. Check the connection and try again.",
       lost: "The server no longer knows this game (for example after a restart). Start a new game.",
+      seed: "The seed is a whole number from 0 up (or leave it empty).",
       server: "The server refused the request."
     },
     dirs: { "0,-1": "up", "1,-1": "up and right", "1,0": "right", "1,1": "down and right", "0,1": "down", "-1,1": "down and left", "-1,0": "left", "-1,-1": "up and left" },
@@ -159,7 +181,7 @@ export const STR = {
       resign: ["You resigned", "You lose.", "Resigning ends the game at once."]
     },
     stuckWho: { human: "you", bot: "the bot" },
-    facts: { board: "Pitch", level: "Bot", moves: "Moves", passes: "Passes", pen: "Your pen", stuck: "Stuck", first: "First", second: "Second", seed: "Seed" },
+    facts: { board: "Pitch", level: "Bot", moves: "Moves", passes: "Passes", pen: "Your pen", stuck: "Stuck", first: "First", second: "Second", seed: "Seed", opening: "Opening", seriesSeed: "Series seed" },
     creatorGameH: "Play a creator bot",
     creatorGameIntro: "Creator mode: every bot in the catalogue, under its id. Pick one here and start with the button below. A bot outside the public list may think up to a minute per move.",
     groupName: { public: "public levels", classic: "classic", experiment: "experiments", rejected: "rejected" },
@@ -185,6 +207,24 @@ export const STR = {
       ? ["Goal!", win + " wins.", "The bot " + by + " put the ball into the other goal."]
       : kind === "own-goal"
         ? ["Own goal", win + " wins.", "The bot " + by + " passed into its own goal."]
-        : ["No move left", win + " wins.", "The bot " + by + " is stuck: no free pass leads out of this point."]
+        : ["No move left", win + " wins.", "The bot " + by + " is stuck: no free pass leads out of this point."],
+    seriesH: "Play",
+    seriesOne: "a single game", seriesOneHint: "you choose who starts",
+    seriesBo3: "first to 2 wins (best of 3)", seriesBo5: "first to 3 wins (best of 5)",
+    seriesHint: "you take turns to start; the server draws who starts game 1",
+    seriesNote: "Every game of a series counts as a win for its winner, a resigned one too.",
+    bestOf: (n) => (n === 3 ? "first to 2 wins (best of 3)" : n === 5 ? "first to 3 wins (best of 5)" : "a single match"),
+    seriesYou: "You", seriesBot: "bot",
+    seriesBar: (target, game, a, sa, sb, b) => "Series to " + target + " wins · game " + game + " · " + a + " " + sa + " : " + sb + " " + b,
+    seriesScore: (a, sa, sb, b) => "Series score: " + a + " " + sa + " : " + sb + " " + b,
+    seriesWonYou: (w, l) => "You win the series " + w + " : " + l,
+    seriesWonBot: (w, l) => "The bot wins the series " + w + " : " + l,
+    seriesWonBy: (id, w, l) => id + " wins the series " + w + " : " + l,
+    nextGame: "Next game", newGame: "New game", nextMatch: "Next match", newSeries: "New series",
+    matchSeed: "Seed (optional)", seedHint: "empty — random",
+    opening: "random opening",
+    openingDone: (n) => "Random opening: " + n + (n === 1 ? " pass" : " passes") + " drawn by the rules, not by the bots.",
+    openingLegend: "dashed line — random opening",
+    openingFact: (n) => n + (n === 1 ? " random pass" : " random passes")
   }
 };

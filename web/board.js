@@ -12,6 +12,9 @@
  * Every visual measure comes from tokens.css (read at draw time), so a theme
  * switch only needs a redraw. The non-colour cue between pens is the stroke
  * WIDTH: blue (first player) thick, red (second player) thin.
+ *
+ * A pass of a bot series' random opening (`opening`, E05 / D22) is drawn in
+ * its seat's pen but dashed, so it never reads as a move the bot chose.
  */
 import * as W from "./wobble.js";
 
@@ -41,7 +44,7 @@ function path(d, attrs, parent) { return el("path", Object.assign({ d, fill: "no
 
 /* opts: {
  *   size: {width, length}, flip: bool, compact: bool, wobble?: number, padX?: number,
- *   passes: [{from, to, seat, move}], ball: {x,y} | null, lastMove: number | -1,
+ *   passes: [{from, to, seat, move, opening?}], ball: {x,y} | null, lastMove: number | -1,
  *   animateFrom: index of the first pass drawn with the pen animation | -1,
  *   dots: bool, targets: [{x,y}], targetSeat: 0|1, onTarget(p), onMiss(p),
  *   labels: {top, bottom}, ariaLabel, dirName(dx, dy, goal) -> string (screen directions),
@@ -109,8 +112,11 @@ function drawIn(svg, opts) {
   let k = 0;
   passes.forEach((p, i) => {
     const A = px(p.from), B = px(p.to), pn = pen(p.seat);
-    const e = path(W.line(A[0], A[1], B[0], B[1], { wobble, seed: 101 + i * 13 }), { stroke: pn.color, "stroke-width": pn.width, "data-seat": p.seat }, lines);
-    if (animate && i >= opts.animateFrom) {
+    const attrs = { stroke: pn.color, "stroke-width": pn.width, "data-seat": p.seat };
+    if (p.opening) Object.assign(attrs, { class: "opening", "stroke-dasharray": dashes(pn.width) });
+    const e = path(W.line(A[0], A[1], B[0], B[1], { wobble, seed: 101 + i * 13 }), attrs, lines);
+    // The pen animation runs on stroke-dasharray, so a dashed pass appears at once.
+    if (animate && i >= opts.animateFrom && !p.opening) {
       e.classList.add("draw-in");
       e.setAttribute("pathLength", "1");
       e.style.animationDelay = (60 + k++ * stagger) + "ms";
@@ -185,13 +191,17 @@ function text(svg, s, x, y, color) {
   e.textContent = s;
 }
 
-/** A short pen line used in legends. */
-export function penSample(svg, seat, seed) {
+/* The dash pattern of an opening pass: dashes a few pen widths long. */
+function dashes(width) { const d = Math.max(6, width * 2.6); return d + " " + d * 0.8; }
+
+/** A short pen line used in legends; `dashed` draws it as an opening pass. */
+export function penSample(svg, seat, seed, dashed) {
   scope = svg;
   try {
     clear(svg);
     svg.setAttribute("viewBox", "0 0 60 14");
-    const p = pen(seat);
-    path(W.line(4, 7, 56, 7, { wobble: num("wobble"), seed: seed || 50 + seat }), { stroke: p.color, "stroke-width": p.width }, svg);
+    const p = pen(seat), attrs = { stroke: p.color, "stroke-width": p.width };
+    if (dashed) attrs["stroke-dasharray"] = dashes(p.width);
+    path(W.line(4, 7, 56, 7, { wobble: num("wobble"), seed: seed || 50 + seat }), attrs, svg);
   } finally { scope = null; }
 }
