@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to Paper Soccer are recorded here. Versions follow the
+package version in `paper-soccer.cabal` (PVP: `0.1.0.0` is released as tag
+`v0.1.0`). The release workflow (`.github/workflows/release.yml`) publishes the
+section of the tagged version as the GitHub Release notes.
+
+## [0.1.0] - 2026-12-05
+
+The first release: paper soccer in the browser against a bot, with a small
+Haskell server and a plain-JS frontend.
+
+### ⚽ The game
+
+- Full rules of paper soccer on a 10×8 or 8×8 board: bounces off drawn lines
+  and the edges, goal lines, a win by reaching the opponent's goal and the
+  house rule for a player who gets stuck (R01–R07, R12) (#25).
+- Two rules engines — a readable reference engine and a fast bitboard engine —
+  kept in agreement by a property-based suite (#25).
+- The server is the only source of rules: it returns the legal next points,
+  the browser draws them (#25).
+
+### 🤖 Bots
+
+- Five public levels, weakest first: `ab2`, `ab4`, `ab-retreat4`,
+  `search-access` and the top level `search-learned-g3`, a search bot with an
+  evaluation learned from self-play
+  (#25, #49, #115, #153, #171).
+- A hard cap of 10 s per timed move of the search levels (#168).
+- Bot strength is measured by a tactical suite, a seeded ladder and a
+  round-robin tournament (`bot-tune`) whose Elo table is reproducible from the
+  committed CSVs (#45, #112, #114).
+
+### 🎮 Playing
+
+- Series of games: best of 3 or best of 5 against a bot, with a seeded random
+  opening (E05, #169).
+- Move replay after the end of a game or match (#125).
+- Creator mode (`--creator`): the full bot catalogue grouped into public,
+  classic, experiment and rejected, and bot-versus-bot matches (#88, #116, #117).
+- A squared-notebook look: SVG board, vendored fonts, no build step and no
+  runtime CDN (#21, #25).
+
+### 📦 Distribution
+
+- `paper-soccer-server --version` prints the version.
+- A Linux x86_64 archive with the server binary and the `web/` frontend is
+  attached to each GitHub Release.
+- MIT licence (#171).
+
+[0.1.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.1.0

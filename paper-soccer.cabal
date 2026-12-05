@@ -13,6 +13,7 @@ author:             bartoszmwojcik
 build-type:         Simple
 tested-with:        GHC == 9.10.1
 extra-doc-files:    README.md
+                    CHANGELOG.md
 
 common shared
   default-language: GHC2021
@@ -61,6 +62,8 @@ executable paper-soccer-server
   import:           shared
   hs-source-dirs:   app
   main-is:          Main.hs
+  other-modules:    Paths_paper_soccer
+  autogen-modules:  Paths_paper_soccer
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       paper-soccer

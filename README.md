@@ -45,6 +45,21 @@ The top level didn't stop at hand-written rules. **It was trained further**: it 
 
 ## 🚀 Play it yourself
 
+### Download a release (Linux)
+
+Grab `paper-soccer-<version>-linux-x86_64.tar.gz` from the [Releases page](https://github.com/bartoszmwojcik/Paper-soccer/releases), then:
+
+```bash
+tar xzf paper-soccer-0.1.0-linux-x86_64.tar.gz
+cd paper-soccer-0.1.0-linux-x86_64
+./paper-soccer-server --port 8080
+# then open http://127.0.0.1:8080/
+```
+
+The binary runs on x86_64 Linux with glibc 2.35 or newer and needs `libgmp` (package `libgmp10` on Debian/Ubuntu). Run it from the unpacked folder, or point it at the frontend with `--web DIR`. What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
+
+### Build from source
+
 You need GHC 9.10 and `cabal` (for example via [ghcup](https://www.haskell.org/ghcup/)).
 
 ```bash
