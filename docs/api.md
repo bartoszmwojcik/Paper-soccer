@@ -25,8 +25,14 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `POST /api/v1/matches` | [NewMatch](#newmatch) | `201` [Match](#match) | `400`; `404` with creator mode off |
 | `GET /api/v1/matches/{id}` | — | `200` [Match](#match) | `404` |
 | `POST /api/v1/matches/{id}/next` | — | `200` [Match](#match), after the side to move played one complete move | `404`, `409` (match over), `500` (`bot-no-move`) |
+| `POST /api/v1/series` | [NewSeries](#newseries) | `201` [Series](#series), its first game started | `400` |
+| `GET /api/v1/series/{id}` | — | `200` [Series](#series) | `404` |
+| `POST /api/v1/series/{id}/next` | — | `200` [Series](#series), the next game started | `404`, `409` (`game-not-over`, `series-over`) |
+| `POST /api/v1/match-series` | [NewMatchSeries](#newmatchseries) | `201` [MatchSeries](#matchseries), its first match started and opened | `400`; `404` with creator mode off |
+| `GET /api/v1/match-series/{id}` | — | `200` [MatchSeries](#matchseries) | `404` |
+| `POST /api/v1/match-series/{id}/next` | — | `200` [MatchSeries](#matchseries), the next match started and opened | `404`, `409` (`game-not-over`, `series-over`) |
 
-The three match endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path.
+The three match endpoints and the three match-series endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path. The series endpoints (E05, spec `.ai/specs/2026-12-05-series-of-games.md`, added before the first release, additive) are described under [Series](#series).
 
 Every other `GET` path serves a file from `web/`, and `/` serves `web/index.html`. An unknown `/api/` path answers `404` with an [Error](#error).
 
@@ -110,6 +116,7 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 | `passes` | every pass so far, oldest first. `move` numbers the moves from 0. `bounce` is `true` when the pass landed on an occupied point and the same side continues |
 | `botMove` | the bot's passes played in answer to this request (see [Bot replies](#bot-replies)); they are also the last entries of `passes` |
 | `result` | `null` while the game is on, otherwise a [Result](#result) |
+| `series` | only on a game of a [Series](#series): `{"id": "…", "index": 1}`, the series and the game's index there (from 0). A single game has no such field |
 
 ### Result
 
@@ -124,7 +131,7 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 | `stuck` | who had no legal pass (R07) | the other side | `R07` |
 | `resign` | who resigned (always `human`) | `bot` | `null` |
 
-No score is reported. Tournament scoring (R08) is out of scope (N01).
+A single game reports no score. In a [series](#series) every game counts one win for its `winner`, however it ended, a resignation included (R13, D20), and the series reports the score.
 
 ### Error
 
@@ -139,6 +146,8 @@ No score is reported. Tournament scoring (R08) is out of scope (N01).
 | `409` | `game-over` | a pass or resignation after the game ended (R06) |
 | `409` | `not-your-turn` | a pass while the bot is to move |
 | `409` | `illegal-pass` | the pass breaks R02. `reason` is `not-neighbour`, `off-board`, `along-side` or `segment-used` |
+| `409` | `game-not-over` | `next` on a series whose current game or match is still on |
+| `409` | `series-over` | `next` on a decided series (R14) |
 | `500` | `bot-no-move` | `next` on a match that is not over, when the bot plays no pass. It cannot happen while the engines agree (a legal pass always exists until the game ends); the match is left unchanged, so a client playing move after move stops |
 
 A rejected pass changes nothing (R02, negative).
@@ -187,14 +196,85 @@ Two catalogue bots playing each other, one complete move per `next` request. A s
 
 `next` on a match that is over answers `409`, code `game-over`.
 
+A match of a [bot series](#matchseries) also carries `"series": {"id": "…", "index": 0}` and `"opening": K`, the number of random opening passes it started with, and each of those passes carries `"opening": true` (they are also the first `lastMove`). A single match has none of these fields and plays no opening.
+
+### Series
+
+A best-of-3 (first to 2 wins) or best-of-5 (first to 3) series of a player against one bot (R13–R15, D17–D21). Its games are ordinary [Games](#game): they are played, resigned and fetched through the game endpoints, and each carries `series`. The server draws the side that starts the first game at random; then the start alternates. The board size and the bot stay the same. A series lives in server memory only, with the same limits as games (D21); if it or one of its games is gone, it answers `404`.
+
+#### NewSeries
+
+```json
+{"bestOf": 3, "size": "10x8", "level": "ab2"}
+```
+
+- `bestOf` is required, `3` or `5`. `size` and `level` follow [NewGame](#newgame) (in creator mode `level` may be any catalogue id). There is no `first`: the series draws it.
+- A missing or other `bestOf`, an unknown size or level is rejected with `400`, code `bad-request`.
+
+```json
+{
+  "id": "5c0e1a7e5b2d4c62",
+  "bestOf": 3,
+  "size": {"id": "10x8", "length": 10, "width": 8},
+  "level": "ab2",
+  "score": {"human": 1, "bot": 0},
+  "games": [
+    {"id": "3f9c1a7e5b2d4c60", "human": "first", "winner": "human"},
+    {"id": "8a1c1a7e5b2d4c61", "human": "second", "winner": null}
+  ],
+  "winner": null,
+  "game": {"id": "8a1c1a7e5b2d4c61", "…": "the current Game"}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `score` | games won by each side (R13) |
+| `games` | every game so far, oldest first: its id, the human's seat and its `winner` (`"human"`, `"bot"` or `null` while it is on) |
+| `winner` | `"human"` or `"bot"` once a side has 2 (best of 3) or 3 (best of 5) wins, otherwise `null` (R14) |
+| `game` | the current game (the last of `games`) as a full [Game](#game); its `botMove` is filled when the bot opened it in this request |
+
+`POST /api/v1/series/{id}/next` starts the next game once the current one is over: `409 game-not-over` while it is on, `409 series-over` once the series is decided.
+
+### MatchSeries
+
+Creator mode only. A best-of-3 or best-of-5 series between two catalogue bots (D17). Its games are ordinary [Matches](#match), played one move per `POST /matches/{id}/next`.
+
+#### NewMatchSeries
+
+```json
+{"bestOf": 5, "size": "8x8", "bots": ["strong", "search-access"], "seed": 42}
+```
+
+- `bestOf` (`3` or `5`) and `bots` (two catalogue ids; the same id twice is allowed) are required; `size` (default `10x8`) and `seed` work as in [NewMatch](#newmatch): without a seed, the series id read as hexadecimal is the seed.
+- The bot in the first seat of game 0 is drawn from the seed; then the seats alternate (R15). Game `i`'s match seed is `(seed + i) mod 2^53`.
+- **Random opening (R16).** Each match opens with 4 random passes, played by the rules for the side to move, drawn from the series seed and the game index. When the mover can pass into the opponent's goal, the pass scores. Otherwise it never ends in the mover's own goal, nor nearer the mover's own goal line than `length/2 − 1` rows (one row behind the centre), unless no other pass exists. An opening equal to an earlier game's opening in the same series is redrawn. The same seed replays every opening, every game and the series result (`docs/engine.md`).
+- An unknown id, a bad `bestOf`, `bots` or `seed` is rejected with `400`, code `bad-request`.
+
+```json
+{
+  "id": "1f0c9a7e5b2d4c63",
+  "bestOf": 5,
+  "size": {"id": "8x8", "length": 8, "width": 8},
+  "bots": ["strong", "search-access"],
+  "seed": 42,
+  "score": [1, 1],
+  "games": [{"id": "…", "first": 1, "winner": 1}, {"id": "…", "first": 0, "winner": 0}, {"id": "…", "first": 1, "winner": null}],
+  "winner": null,
+  "match": {"id": "…", "…": "the current Match"}
+}
+```
+
+`score`, `games[].first` (the bot in the first seat), `games[].winner` and `winner` are indexes into `bots`, 0 or 1. `match` is the current match in full. `next` follows the rules of the Series `next`.
+
 ## Creator mode
 
-The server flag `--creator` (off by default, `README.md`) turns on creator mode: the `catalogue` field of [Config](#config), catalogue ids in [NewGame](#newgame), and the [Match](#match) endpoints. With it off the API is the one above without those three, exactly as before.
+The server flag `--creator` (off by default, `README.md`) turns on creator mode: the `catalogue` field of [Config](#config), catalogue ids in [NewGame](#newgame) and [NewSeries](#newseries), and the [Match](#match) and [MatchSeries](#matchseries) endpoints. With it off the API is the one above without those, exactly as before.
 
 Think time in creator mode: a catalogue id that is a public level keeps its bound (see [Limits](#limits)). Every other id plays by its counts (node budgets, depth, iterations), as in `bot-tune`, under a hard wall of **60 s per move**. Past the wall the server plays the move of a shallower search and logs it: depth 2 for an alpha-beta bot (same evaluation and guard), the first iteration for a search bot, 500 iterations for an MCTS bot. In creator mode the server also lets a request run up to 90 s before it drops the connection.
 
 ## Limits
 
-- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000.
+- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21).
 - `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
 - While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first.
