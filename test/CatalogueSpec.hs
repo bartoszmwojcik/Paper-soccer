@@ -103,8 +103,8 @@ catalogueTests =
         -- the groups come one after another, in that order
         map ceGroup catalogue @?= concatMap (\g -> replicate (length (inGroup g)) g) [minBound .. maxBound]
         inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
-        inGroup GroupClassic @?= ["search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
-        inGroup GroupExperiment @?= ["search-phase:200000", "search-learned:200000", "search-learned-g3:200000"]
+        inGroup GroupClassic @?= ["search-learned-g3:200000", "search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
+        inGroup GroupExperiment @?= ["search-phase:200000", "search-learned:200000"]
         inGroup GroupRejected
           @?= ["master", "master:200000", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000"]
         fmap levelAlgorithm (catalogueLevel "mcts") @?= Just (Mcts 3000)

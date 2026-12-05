@@ -427,6 +427,12 @@ The weights of `it24`, next to those of G3, which was trained on other games:
 - **One goal sealed:** the own goal sealed has a high bias (+5.7), the attacked goal sealed a low one (−4.5).
 - **Both goals sealed:** the two models disagree. The parity of the free space has −0.68 in `it24` and +0.67 in G3. Only about 0.4% of the training rows are such positions (2 054 in `it24`'s window), so the endgame that the new features were meant for is what the models learned least reliably. The long games above fit that.
 
+### The owner's G5 decision (2026-12-05)
+
+- **G3, `search-learned-g3:200000`, moves to the classic group,** the measured reference set: it is the strongest bot by node count.
+- **`it24`, `search-learned:200000`, stays an experiment.** Neither is a public level.
+- **Before any learned public level,** a move on the clock gets a hard limit, up to 10 s rather than a strict 1 s (#154).
+
 ## The answer to Q1
 
 - **Primary, "at least equal to `search:200000` (`strong`)": yes.** `it24` is above it by node count and on the clock, and both intervals are far from zero.
