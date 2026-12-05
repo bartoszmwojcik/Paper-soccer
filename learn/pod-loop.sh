@@ -17,7 +17,9 @@
 # (cpu3c-16-32, measured in R0). The pod gets that binary, the loop's scripts,
 # the reference games, numpy and the run with its last data window: no checkout,
 # no build, no credential. numpy comes as its wheel from PyPI, fetched here once
-# into $WHEELS (~/.cache/ps-learn).
+# into $WHEELS (~/.cache/ps-learn). An MLP run (config "model": "mlp", E34) also
+# gets mlp.py, train_mlp.py and torch for the CPU with its dependencies, as the
+# wheels listed with their checksums in learn/torch-wheels.sha256.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -58,6 +60,17 @@ if [[ -z $whl ]]; then
   whl=$(find "$wheels" -name "numpy-$numpy-cp${python/./}-*x86_64.whl" | head -1)
 fi
 echo "$numpy_sha  $whl" | sha256sum -c --quiet
+mlp=$([[ $(jq -r '.model // "linear"' "$run/config.json") == mlp ]] && echo 1 || true)
+if [[ -n $mlp ]]; then
+  tw=$wheels/torch
+  mkdir -p "$tw"
+  if ! (cd "$tw" && sha256sum -c --quiet "$here/torch-wheels.sha256" 2>/dev/null); then
+    python3 -m pip download -q --only-binary :all: --python-version $python --platform manylinux_2_28_x86_64 \
+      --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 -d "$tw" "torch==2.15.0" \
+      --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+    (cd "$tw" && sha256sum -c --quiet "$here/torch-wheels.sha256")
+  fi
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -67,6 +80,10 @@ cp "$bin" "$b/bot-tune"
 chmod +x "$b/bot-tune"
 cp "$here"/{loop.sh,loop.py,train.py,load.py} "$b/learn/"
 python3 -m zipfile -e "$whl" "$b/pylib"
+if [[ -n $mlp ]]; then
+  cp "$here"/{mlp.py,train_mlp.py} "$b/learn/"
+  awk '{print $2}' "$here/torch-wheels.sha256" | while read -r w; do python3 -m zipfile -e "$tw/$w" "$b/pylib"; done
+fi
 printf '%s\n' "$@" >"$b/args"
 python3 -I - "$run/config.json" <<'PY' >"$tmp/reference"
 import json, sys
