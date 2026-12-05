@@ -23,7 +23,7 @@ for the open questions.
 | Tests | `test/` (one cabal `test-suite`), `test/web/mock-server.mjs` | Every rule change carries a regression test in `RulesSpec` that runs against both engines; prefer property tests for move legality. |
 | Specs and design | `.ai/specs/`, `SDLC.md` | Specs are named `{YYYY-MM-DD}-{kebab-case-title}.md`. |
 | Pipeline / process | `SDLC.md`, `.ai/agentic.config.json`, `.ai/trackers/github.md`, `.ai/browsers/agent-browser.md` | Change the config and `SDLC.md` together; re-run `om-setup-agent-pipeline` when the toolchain changes. |
-| CI | `.github/workflows/ci.yml`, `.github/scripts/` | Two routes: a docs-only change (Markdown, `docs/`, `.ai/specs/`, screenshots) runs only the light `docs` job; any other change also runs the full gate (`haskell`: the validation commands below; `web`: frontend checks). Branch protection requires `ci-ok`. Change the docs path list in `classify-changes.sh` and `SDLC.md` together. |
+| CI | `.github/workflows/ci.yml`, `.github/scripts/` | Two routes: a docs-only change (Markdown, `docs/`, `.ai/specs/`, screenshots) runs only the light `docs` job; any other change also runs the full gate (`haskell`: the validation commands below; `web`: frontend checks). Branch protection requires `ci-ok`. Releases: pushing a tag `vX.Y.Z` (matching the cabal version, with a `## [X.Y.Z]` section in `CHANGELOG.md`) runs `.github/workflows/release.yml`, which builds, tests and attaches a Linux x86_64 archive to the GitHub Release. Change the docs path list in `classify-changes.sh` and `SDLC.md` together. |
 
 ## Validation commands
 

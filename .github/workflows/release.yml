@@ -1,0 +1,147 @@
+# Release for Paper-soccer. Pushing a tag vX.Y.Z (from a commit on main that
+# passed CI) builds and tests the package, packs the server with the frontend
+# into a Linux x86_64 archive and publishes a GitHub Release whose notes are
+# the "## [X.Y.Z]" section of CHANGELOG.md.
+#
+# The tag must match the package version in paper-soccer.cabal: tag v0.1.0
+# for version 0.1.0 or 0.1.0.0 (PVP's fourth component may be a trailing 0).
+#
+# The archive is built on Ubuntu 22.04 so the binary runs on glibc 2.35 and
+# newer; it also needs libgmp (libgmp10), present on most distributions.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GHC_VERSION: "9.10.1"
+  CABAL_VERSION: "3.12.1.0"
+
+jobs:
+  build:
+    name: build linux-x86_64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: tag matches the cabal version and has a changelog entry
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cabal_version="$(sed -n 's/^version:[[:space:]]*//p' paper-soccer.cabal)"
+          if [ "$cabal_version" != "$tag" ] && [ "$cabal_version" != "$tag.0" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match paper-soccer.cabal version $cabal_version"
+            exit 1
+          fi
+          grep -q "^## \[$tag\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## [$tag]' section"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+      - id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: ${{ env.GHC_VERSION }}
+          cabal-version: ${{ env.CABAL_VERSION }}
+      - name: resolve the build plan
+        run: |
+          cabal update
+          cabal build all --enable-tests --dry-run
+      - name: cache the cabal store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: release-cabal-${{ runner.os }}-22.04-ghc-${{ env.GHC_VERSION }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: release-cabal-${{ runner.os }}-22.04-ghc-${{ env.GHC_VERSION }}-
+      - name: dependencies
+        run: cabal build all --enable-tests --only-dependencies
+      - name: cabal build all
+        run: cabal build all --enable-tests
+      - name: cabal test all
+        run: cabal test all --test-show-details=direct
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: frontend checks
+        run: node web/check.mjs
+      - name: pack the archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="paper-soccer-$VERSION-linux-x86_64"
+          mkdir -p "dist/$name"
+          bin="$(cabal list-bin paper-soccer-server)"
+          cp "$bin" "dist/$name/paper-soccer-server"
+          strip "dist/$name/paper-soccer-server"
+          "dist/$name/paper-soccer-server" --version
+          # the frontend as served: no build tools or test helpers
+          mkdir "dist/$name/web"
+          (cd web && tar cf - --exclude=check.mjs --exclude=build-tokens.mjs --exclude=README.md .) | (cd "dist/$name/web" && tar xf -)
+          cp README.md LICENSE CHANGELOG.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          ls -l dist
+      - name: smoke test the archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="paper-soccer-$VERSION-linux-x86_64"
+          mkdir smoke && tar -C smoke -xzf "dist/$name.tar.gz"
+          cd "smoke/$name"
+          ./paper-soccer-server --port 8099 &
+          pid=$!
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8099/ -o /dev/null && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8099/ | grep -qi "<html"
+          kill "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-archive
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: publish the GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-archive
+          path: dist
+      - name: release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md
+          cat notes.md
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Paper Soccer $VERSION" \
+            --notes-file notes.md \
+            --verify-tag
