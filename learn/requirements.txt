@@ -1,3 +1,7 @@
 # The training side of the learned evaluation (spec .ai/specs/2026-12-01-learned-eval-bot.md, T1, Q3).
-# numpy only for the linear model; torch joins only at the MLP stage (M4).
+# numpy only for the linear model (train.py, loop.py).
 numpy>=1.26
+# torch only for the MLP stage (E34, T4: train_mlp.py, test_train_mlp.py); CPU build:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Never needed to build, test or run the app.
+torch>=2.2
