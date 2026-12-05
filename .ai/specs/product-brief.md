@@ -1,18 +1,19 @@
 # Paper Soccer vs Bot — product brief
 
-- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05)
+- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot)
 - Mode: own (2026-11-27); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; Owner: product owner (session user); Pass: full
 - Evidence basis:
   - There is no user research, usage data or benchmark from anyone other than the owner.
-  - Every claim is either the owner's decision (records D01–D22) or an untested belief.
+  - Every claim is either the owner's decision (records D01–D29), a measurement of bots against bots (E34 only), or an untested belief.
   - Two direct accounts, both from the owner and covering the owner's own wishes:
     - 2026-12-01: as the bots' creator, the owner misses move replay whenever they analyse bot matches.
     - 2026-12-05: the owner wants to play a few games in a row, and reports that one person, not named, asked them for this. That request is second-hand and has no detail.
   - The owner believes paper soccer is fairly popular in Poland and that people would welcome a way to play it (A04). This is a belief about other people, not an observation.
   - The rules are the owner's own house rules, stated directly. The Wikipedia page the owner referenced could not be read in this session, so nothing here is checked against it.
   - The most consequential untested belief is that people other than the owner want to play paper soccer against a bot on the web (A01).
-  - The 2026-12-01 refresh covered move replay only; the 2026-12-05 refresh covers series of games only. Creator mode, the bot catalogue and the bot-strength work (E13–E33) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
-- Coverage: 78 claims — 68 sourced (interview 5, data 0, document 59, product 4, benchmark 0), 0 synthetic, 10 assumed; 1 entry on the collection plan. The 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
+  - The 2026-12-01 refresh covered move replay only; the first 2026-12-05 refresh covers series of games only. Creator mode, the bot catalogue and the bot-strength work (E13–E33) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
+  - The second 2026-12-05 refresh covers E34 only: the owner's decisions D23–D29 about an MLP bot, and the measured results of the learned-evaluation study (E29–E33) they rest on. Those results are measurements of bots against bots, not of players. Whether players want a stronger level 6 is untested (A08).
+- Coverage: 100 claims — 85 sourced (interview 5, data 4, document 72, product 4, benchmark 0), 0 synthetic, 15 assumed; 1 entry on the collection plan. Before the E34 refresh it was 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
@@ -20,11 +21,40 @@
   - Not ready for: public-launch work (A01).
   - Move replay (D14–D16): ready for a feature spec. Signed by the owner (session user), 2026-12-01. See the Definition of Ready addendum (existing).
   - Series of games (D17–D22): ready for a feature spec. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — series of games.
-- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D22-bot-series-random-opening.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05.
+  - E34, the MLP bot (D23–D29): ready for a spec addendum to `.ai/specs/2026-12-01-learned-eval-bot.md` and the backlog of E34. Promotion to level 6 waits for #154 and a passing result. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — E34.
+- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D29-failing-variant-experiment-group.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
 
 ## Decision summary
 
-**Current decision (2026-12-05): series of games move from Later into scope (epic E05).**
+**Current decision (2026-12-05): E34 — train an MLP evaluation for the bot, and what result makes it a public level.**
+
+The learned-evaluation study (E29–E33) ended with the self-play loop's champion `it24` level with `search-access`; three settings of the loop stopped in the same region. The G3 model, trained once on games of the E08 weights, is 57 Elo above `search-access` by node count (+15 to +99) and +34 (−11 to +81) on the clock, and 44 above `it24` by node count; on the clock G3 and `it24` were even. An MLP on the same features was parked as E34 (#132). The owner decided on 2026-12-05:
+- **Train two MLP variants and compare them (D25).** One learns from zero by self-play, as the study's spec decision D2 requires. The other starts from G3/E08 games or weights, then continues by self-play.
+- **Success bar (D23, R17).** A variant passes only if it meets both conditions, by node count and on the 1 s clock:
+  - it has the best Elo of all bots, with no bot significantly above it;
+  - it beats G3, with the 95% interval of the difference excluding zero.
+- **Placement (D24).** A passing MLP becomes public level 6, above `search-access`. The five existing levels stay as they are. A failing one does not go public.
+- **Budget (D26).** E34 may use all 19.35 remaining December pod-hours. Each pod block is still approved before it starts.
+
+The scope is in Scope › Now. Path B (policy/value networks with MCTS) stays out (N08).
+
+**Cost and risk:**
+- Two variants roughly double the self-play of the planned single MLP block (4 h, spec R6).
+- Level 6 adds a public level: an additive change to Config and the level list (`docs/api.md`), and a new ordering pair in `test/BotSpec.hs`.
+- It also needs the hard limit per move on the clock (#154) first, as the owner's G5 decision of 2026-12-05 requires.
+- The CI ordering gate asks a search level to win 70% (14 of 20) against the level below at 20 000 nodes (`test/BotSpec.hs`). R17 does not imply that: in E33, G3 won 53 of 94 against `search-access` on the clock. The owner kept the 70% bar (D27), so a variant can pass R17 and still not ship.
+- Money: the RunPod balance was $9.98 on 2026-12-05. 19.35 h at $0.48/h is about $9.30, so the balance, not the hours, is the tighter limit.
+
+**What could change this:**
+- The MLP may not beat the linear models at all (A05).
+- Its slower leaf may cost its lead on the clock (A06).
+- The bar may need more games than E33's 47 openings to show a lead over G3, and the seeded openings give only about 60 different starts (A07).
+
+If both pass, the one with the higher Elo on the clock becomes level 6 and the other joins the classic group (D28). A failing variant joins the experiment group (D29). Level 6 must also win 70% against `search-access` in the CI ordering gate (D27).
+
+**Next action:** an E34 addendum to the learned-eval spec (`om-spec-writing`), then its backlog.
+
+**Also decided on 2026-12-05 (first refresh): series of games move from Later into scope (epic E05).**
 
 The owner wants to play a few games in a row, and reports that one person asked them for "tournaments" (interview note 2026-12-05). The owner clarified that a tournament means a series of games between the same two opponents. They decided:
 - **Two kinds of series (D17):**
@@ -95,6 +125,9 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - The owner wants to play a few games in a row themselves. `[INTERVIEW]` owner, 2026-12-05 (`research/interviews/2026-12-05-owner-tournament-request.md`)
 - One person, not named, asked the owner for tournaments. Reported by the owner; who they are and what exactly they asked for is unknown. `[INTERVIEW]` owner, 2026-12-05 (second-hand)
 - Paper soccer is fairly popular in Poland, and people would welcome a way to play it. `[ASSUMPTION]` owner's belief, no material (A04)
+- The owner studies and tunes the bots; E34 is the owner's study of a learned MLP evaluation. `[DOCUMENT]` #132, D25
+- If the MLP passes, its users are players of the public levels, who would get a sixth, strongest level. `[DOCUMENT]` D24
+- Players want a level stronger than `search-access`. `[ASSUMPTION]` owner's belief, no material (A08)
 - Decider for scope decisions: the product owner (session user)
 
 ## Problems, with evidence
@@ -107,6 +140,11 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - The owner wants to play a few games in a row ("play myself few games in raw"); that the opponent is a bot follows from their choice of a series against a bot (D17). How they do it today, and what is missing, was not described. `[INTERVIEW]` owner, 2026-12-05
 - Today every game stands alone: a result screen offers a new game, and nothing keeps a running score across games. `[PRODUCT]` `docs/api.md` (NewGame, Game), read 2026-12-05
 - In creator mode, two bots meet only in a single match. A match plays no random opening, and the search bots (`strong`, `search-access`, the learned bots) ignore the seed, so two of them play the same game whenever the same side starts. Alpha-beta bots already break exact ties by seed, and MCTS uses it for its playouts. `[PRODUCT]` `docs/api.md` (NewMatch), `src/PaperSoccer/Bot.hs` `chooseMove`, read 2026-12-05
+- E34 starts from a research question rather than a player's problem: how far a learned evaluation can go beyond the linear models. The observations below are bot-against-bot measurements from the study (`.ai/specs/research/2026-12-learned-eval/README.md`).
+- The linear self-play loop reached the level of `search-access` within six iterations and then stayed there. More iterations, five times the nodes and more varied games added nothing measurable (control matches +236 to +282 Elo against `search-access` at +237, seeds 3001–3030, 2026-12-03). `[DATA]` research README, "The control Elo curve"
+- G3, the same features and linear form trained once on games of the E08 weights, is 57 Elo above `search-access` by node count (+15 to +99) and +34 on the clock (−11 to +81). It is 44 Elo above the loop's champion `it24` by node count (+3 to +89); on the 1 s clock the difference is +4 for `it24` (−52 to +61). `[DATA]` research README, "The differences, with their intervals" (47 seeds, 2026-12-04)
+- Both learned bots lose long games much more often than `search-access`: in games of 45 complete moves or more, G3 scored 52% and `it24` 48%, against 76% for `search-access`. In the endgame with both goals sealed the two models disagree on the parity weight, and such positions are about 0.4% of the training rows. `[DATA]` research README, "Games by length", "What the model learned"
+- On the 1 s clock a search move can take far longer than 1 s late in a game (up to 77 s for G3, 38 s for the public `search-access`). `[DATA]` research README, "On the 1 s clock"; #154
 
 ## Product and how it stands out
 
@@ -125,6 +163,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 - User outcome (2026-12-05): a player can play a best-of-3 or best-of-5 series against one bot and see the series score after each game and the series winner at the end (R13–R15). In `--creator`, the owner can run such a series between any two catalogue bots, with games that differ (R16). `[DOCUMENT]` D17–D22
 - Primary metric, baseline, threshold, date: not set; nothing has been measured and no target was chosen.
 - What must not get worse: the bitboard engine's agreement with the readable engine (R10). `[DOCUMENT]` D04
+- E34 outcome: an MLP bot that meets the bar in R17 becomes public level 6; otherwise the study records what the MLP learned and no public level changes. `[DOCUMENT]` D23, D24
+- E34 must not make the existing public levels worse: they stay as they are, and their ordering test stays green. `[DOCUMENT]` D24
 
 ## Scope
 
@@ -142,6 +182,12 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
     - a series between two catalogue bots, in `--creator` only, opening each game per R16 (D22).
 
     Both are best of 3 or best of 5, scored per R13 and run per R14–R15 (D18–D21). See Key flows › Series of games.
+  - Added 2026-12-05, E34 (#132):
+    - an MLP evaluation on the study's features (spec M4), in two variants, from zero and bootstrapped (D25);
+    - their training within the pod budget (D26);
+    - a final tournament against every bot by node count and on the 1 s clock, judged by R17 (D23);
+    - if a variant passes, public level 6 (D24), after the hard limit per move on the clock (#154).
+    - The research record gets the result either way.
 - **Later:**
   - ~~Tournaments of many games, scored per R08–R09 (D03).~~ Moved to Now on 2026-12-05 as series of games (D17).
   - Variety inside the bots themselves (a random choice among equal or nearly equal moves, or evaluation noise), if ever wanted: a measured study, not part of this scope (D22).
@@ -162,6 +208,9 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | Series | a best-of-3 or best-of-5 run of games between the same two opponents (a player and a bot, or two bots) on one board size; it ends when one side reaches 2 or 3 wins (R14). The owner's word was "tournament"; it is not `bot-tune tournament`, the offline round robin in `docs/engine.md` | owner | players |
 | Score | +1 for the winner and −1 for the loser of every game (R13); a series is decided by games won | owner | players |
 | Random opening | the few seeded random passes that start each game of a bot series (R16) | owner | the owner |
+| G3 | `search-learned-g3:200000`: the linear learned model trained once on self-play games of the E08 weights (E31); the strongest bot by node count in E33 | owner | creator mode (classic group) |
+| MLP | a small neural network (one or two hidden layers) evaluating positions from the study's features (spec M4) | owner | developers |
+| By node count / on the clock | two ways bots are measured: each move searches a fixed number of positions (200 000), or thinks up to 1 s as the public levels do on the server | owner | developers |
 
 ## Key flows
 
@@ -222,6 +271,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | R14 | A series is best of 3 or best of 5. It ends as soon as one side has 2 wins (best of 3) or 3 wins (best of 5). | series | `[DOCUMENT]` D19 | active | unknown | owner approves a superseding row | owner | none |
 | R15 | In a series, the first game's starting side is drawn at random, and the start alternates from game to game. The board size and the two opponents stay the same for the whole series. | series | `[DOCUMENT]` D19 | active | unknown | owner approves a superseding row | owner | none |
 | R16 | Each game of a series between two bots opens with a few random passes, chosen by the series' seed. A random pass never brings the ball too close to the mover's own goal, and when the mover can reach the opponent's goal, it scores. The number of passes and the distance are set by the spec (Q11). | series between two bots | `[DOCUMENT]` D22 | active | unknown | owner approves a superseding row | owner | none |
+| R17 | An E34 MLP variant becomes a public level only if it meets both conditions, both by node count (tournament of the full panel) and on the 1 s clock (series of the top bots): (1) it is first by Elo point estimate, with no other bot significantly above it; (2) its difference to G3 (`search-learned-g3:200000`) has a 95% interval, from resampling over seeds, that excludes zero. It also needs the hard limit per move on the clock (#154) first. | public levels, E34 | `[DOCUMENT]` D23, D24; G5 decision of 2026-12-05 (research README) | active | when E34's final tournament is planned | owner approves a superseding row | owner | none |
 
 ## Non-goals
 
@@ -234,6 +284,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N05 | Server or wire-format changes, saved or exported replays, move notation | the finished Game and Match already carry every pass; persistence and notation would become protected surfaces once they exist (`BACKWARD_COMPATIBILITY.md`) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D16 (agent proposal, confirmed 2026-12-01); data presence per `docs/api.md` | none |
 | N06 | Two humans playing each other, in a single game or a series | the owner chose series against a bot and between bots, not human against human | owner | proposal | when two-player play is raised | owner approves | `[DOCUMENT]` D17 (option (c) not chosen; recording it as a non-goal is the agent's proposal) | none |
 | N07 | A round robin of many bots in the browser | the owner clarified that a tournament means a series between the same two opponents; the round robin stays offline in `bot-tune tournament` | owner | proposal | unknown | owner approves | `[DOCUMENT]` D17 clarification (recording it as a non-goal is the agent's proposal) | none |
+| N08 | Path B in E34: policy/value networks with MCTS, or a network on the raw board alone | E34 keeps the learned evaluation inside the existing search (path A) on the study's hand-designed features; spec Q2 still allows a small raw part next to them | owner | active | if the MLP stage fails R17 | owner approves a superseding row | `[DOCUMENT]` spec `.ai/specs/2026-12-01-learned-eval-bot.md` D1 and Q2 (owner, 2026-12-01) | none |
 
 ## Decisions
 
@@ -261,6 +312,13 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D20 | 2026-12-05 | A resignation counts as a lost game in a series (R13) | the owner's answer to Q09 | owner | active | any scoring change | owner approves a superseding row | `[DOCUMENT]` research/decisions/D20-resign-loses-series-game.md | none |
 | D21 | 2026-12-05 | A series lives in server memory and may be lost on a restart; no storage for now | the owner's answer to Q10; storage and login (N02) were the alternative | owner | active | when login (N02) is planned | owner approves a superseding row | `[DOCUMENT]` research/decisions/D21-series-in-memory.md | none |
 | D22 | 2026-12-05 | Games of a bot series open with seeded random passes, constrained per R16 | the agent offered four ways to vary the games (random opening; random choice among equal or nearly equal moves; evaluation noise) and recommended the random opening as cheap, proven in `bot-tune` and needing no bot change. The owner accepted it and added the constraint. | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D22-bot-series-random-opening.md | none |
+| D23 | 2026-12-05 | The MLP bot's success bar, by node count and on the 1 s clock: the best Elo of all bots and a lead over G3 whose interval excludes zero (R17) | the owner's own bar; measurement and strictness were the agent's recommendations, accepted. The agent's first proposal, beating `search-access` on the clock, was not taken | owner | active | when E34's final tournament is planned | owner approves a superseding row | `[DOCUMENT]` research/decisions/D23-mlp-success-bar.md | none |
+| D24 | 2026-12-05 | A passing MLP bot becomes public level 6, above `search-access`; the five existing levels stay | the owner's choice over replacing level 5 or the catalogue only | owner | active | if level 6 is too slow on the server, or if a sixth level confuses players | owner approves a superseding row | `[DOCUMENT]` research/decisions/D24-mlp-public-level-6.md | none |
+| D25 | 2026-12-05 | Train two MLP variants, from zero by self-play and bootstrapped from G3/E08 games or weights, and compare them | G3 suggests the training games matter; the owner chose to test both rather than pick one | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D25-mlp-two-training-variants.md | spec D2 (2026-12-01), for the bootstrapped variant only |
+| D26 | 2026-12-05 | E34 may use all remaining December pod-hours (19.35 h); each block is still approved before it starts | the owner's choice over 8 h or 12 h | owner | active | if other December work needs pod time | owner approves a superseding row | `[DOCUMENT]` research/decisions/D26-e34-pod-budget.md | none |
+| D27 | 2026-12-05 | Level 6 must also win at least 70% (14 of 20 at 20 000 nodes) against `search-access` in the CI ordering gate | the owner kept the bar of every search pair rather than lower it as issue #60 did | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D27-level-6-ci-gate-70.md | none |
+| D28 | 2026-12-05 | If both MLP variants pass, the one with the higher Elo on the 1 s clock becomes level 6; the other joins the classic group | accepted agent proposal; preferring the from-zero variant was the alternative | owner | active | if the two cannot be told apart on the clock | owner approves a superseding row | `[DOCUMENT]` research/decisions/D28-both-pass-higher-clock-elo.md | none |
+| D29 | 2026-12-05 | An MLP variant that fails R17 joins the catalogue's experiment group with its measured Elo | accepted agent proposal, as spec I3 did for `search-learned:N`; classic-if-strong and not catalogued were the alternatives | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D29-failing-variant-experiment-group.md | none |
 
 ## Riskiest assumptions
 
@@ -270,10 +328,16 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | A02 | The stronger alpha-beta and MCTS levels can answer within an acceptable time on the server `[ASSUMPTION]` no material; the time limit is unset (Q03) | medium | none | the strongest levels need tuning or are cut | after both engines exist, time each level per move on 10×8 against the Q03 limit | owner | after the engines | untested |
 | A03 | The house rules and bot levels set this apart from existing paper-soccer apps `[ASSUMPTION]` no comparison made | low for the first version | none | it only matters if public reach is the goal | check two or three existing apps against R01–R11 | owner | unknown | untested |
 | A04 | Paper soccer is fairly popular in Poland, and people would welcome a way to play it `[ASSUMPTION]` owner's belief, 2026-12-05 | low for the owner's own play and the bot series; high if the series is meant to draw public players (Q05) | one second-hand request (interview note 2026-12-05) | the series is still useful to the owner, but polish aimed at outside players loses its purpose | ask the person who requested tournaments what they wanted and how they play today; once the series ships, see whether anyone other than the owner finishes one | owner | before public-launch work | accepted untested (D17) |
+| A05 | An MLP on the study's features plays measurably stronger than the linear models `[ASSUMPTION]` the owner's and the study's bet; the linear plateau is measured, its cause is not | high: it is the reason for E34 | none for the MLP; the linear plateau and G3's lead are measured (Problems) | E34 ends with no public level, and the record says what the MLP learned | E34's own tournament, judged by R17 | owner | E34's final tournament | untested |
+| A06 | The MLP's leaf is cheap enough that its lead survives the 1 s clock `[ASSUMPTION]` no material; the linear leaf was measured (spec M2), an MLP leaf was not | high for level 6, which plays on the clock | none | a variant may pass by node count and fail on the clock, and R17 fails | measure the MLP leaf cost per 200 000 nodes against the linear `LearnedEval`, as spec M2, before training at scale | owner | before the first E34 pod block | untested |
+| A07 | A lead over G3 large enough for R17 can be shown with the games the budget allows `[ASSUMPTION]` no material; E33's 47 openings gave intervals of about ±40 Elo by node count and ±50–60 on the clock, and four seeded passes give only about 60 different openings, all already seen by the learned bots | medium | E33 interval widths; research README, "The final tournament", setup | a real but small lead shows as "not significant", and the bar fails | before E34's final tournament, size it from E33's interval widths and decide where the extra openings come from if about 60 are not enough | owner | when the final tournament is planned | untested |
+| A08 | Players want a level stronger than `search-access` `[ASSUMPTION]` owner's belief, no material | low for the study; matters for level 6 if public reach is the goal (Q05) | none | level 6 adds a public level nobody plays | see A01; watch whether anyone picks level 6 once it exists | owner | unknown | untested |
 
 ## Kill criteria
 
 Not decided. The owner has not said what result would lead them to stop or change direction. This matters only if public reach is the goal (A01, Q05).
+
+E34: if no MLP variant meets R17 and the CI gate (D27), no public level changes; a failing variant joins the experiment group (D29). The result is recorded in the research record (D23, D24). Whether a slow MLP leaf (A06) stops E34 before the pod blocks is not decided.
 
 ## Hypotheses to test
 
@@ -294,6 +358,9 @@ None. No synthetic walkthrough was run.
 | Q09 | Does a resignation count as a lost game in a series (+1 / −1)? | no | owner | closed: yes, D20 and R13 |
 | Q10 | Games live in server memory only, so a series is lost on a restart, and there is no login to resume it elsewhere. Is that acceptable for now? | no | owner | closed: acceptable, D21 |
 | Q11 | How many random opening passes does a bot series play, and how close to the mover's own goal is "too close" (R16)? | no; the spec proposes values and the owner approves them | owner | open |
+| Q12 | If both MLP variants pass R17, which one becomes level 6? | — | owner | closed: settled by D28 |
+| Q13 | Where does an MLP variant that fails R17 go? | — | owner | closed: settled by D29 |
+| Q14 | Must level 6 also clear the CI ordering gate's 70% against `search-access`? | — | owner | closed: yes, settled by D27 |
 
 ## Definition of Ready addendum (own)
 
@@ -335,6 +402,29 @@ None. No synthetic walkthrough was run.
 - **Decisions still open:** Q11 (values for R16), which the spec proposes.
 - **Ready for:** a feature spec of both kinds of series. Signed by the owner (session user), 2026-12-05.
 - **Tracker:** epic E05 (#8) still describes tournaments and login as parked. Its scope should be split when the backlog is filed: series of games become stories, login stays parked.
+## Definition of Ready addendum (existing) — E34, the MLP bot, 2026-12-05
+
+- **Support for the problem:** the study's measurements of bots against bots (Problems). They support a research question, how far a learned evaluation can go. They do not support a player need for a stronger level (A08).
+- **Affected users:** the owner, who runs the study. If a variant passes, players of the public levels, who get a sixth level.
+- **What stays unchanged:** the rules and both engines. The five public levels and their ids, ranks and clocks also stay, and so do the catalogue bots and their recorded results.
+- **Compatibility surfaces touched, only on promotion:**
+  - Config's public level list gains rank 6, an additive change. The rank-6 entry needs an `evaluation` value for the learned evaluation, which the public list does not carry today (`docs/api.md`). `docs/api.md`, `test/ApiSpec.hs` and `web/` change together (`BACKWARD_COMPATIBILITY.md`).
+  - The ordering test in `test/BotSpec.hs` gains the pair `search-access` < level 6, and its exact list of level ids changes. That pair keeps the 70% bar (D27).
+  - The training itself touches only `learn/`, `bot-tune` and the learned evaluation.
+- **Prerequisite for promotion:** #154, a hard limit per move on the clock (owner's G5 decision, 2026-12-05).
+- **Migration and rollback:** none for data; rollback of a promotion is removing rank 6, before the first release a pre-release change.
+- **Decisions still open:** whether to stop if the MLP leaf is too slow (A06, Kill criteria); it does not block the spec. Q12–Q14 were settled by D27–D29.
+- **For the spec, not the owner:**
+  - the network's size within M4;
+  - how variant (b) bootstraps, from G3/E08 games or from G3's weights;
+  - the iteration plan within D26;
+  - the number of games and the source of openings for R17 (A07);
+  - whether to add spec Q2's small raw part next to the features;
+  - the clock series for R17 runs after #154, so it measures the bots as the server will play them;
+  - the clock panel ("the top bots");
+  - the `layers` format of the model file.
+- **Ready for:** an E34 addendum to `.ai/specs/2026-12-01-learned-eval-bot.md`, then its backlog. Signed by the owner (session user), 2026-12-05.
+- **Not ready for:** promoting a bot to level 6 until a variant passes R17 and the 70% gate (D27), and #154 is done.
 
 ## Collection plan
 
