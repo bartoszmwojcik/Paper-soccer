@@ -17,6 +17,8 @@
 -- "PaperSoccer.Learned.Release" (@Ladder.parseLevel@). The form with a model
 -- file, @search-learned:N@FILE@, exists only in @bot-tune@
 -- ('parseLearnedId'); @parseLevel@ never sees a file.
+{-# OPTIONS_GHC -O2 #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module PaperSoccer.Learned
@@ -184,15 +186,26 @@ modelLogit m s xs = case mdNet m of
     WeightSet b ws = weightSet m s
     v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
 
--- | The forward pass (N2, M4).
+-- | The forward pass (N2, M4): strict loops over unboxed vectors, so a
+-- leaf allocates only one vector per layer.
 netOutput :: Net -> SealState -> [Int] -> Double
 netOutput (Net layers) s xs = go layers input
   where
-    input = VU.fromListN netInputCount (map fromIntegral xs <> [if i == sealIndex s then 1 else 0 | i <- [0 .. length sealStates - 1]])
-    go [l] h = VU.head (dense l h)
-    go (l : ls) h = go ls (VU.map (max 0) (dense l h))
+    seal = featureCount + sealIndex s
+    input = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(seal, 1)]
+    go [l] h = dot l 0 h
+    go (l : ls) h = go ls (VU.generate (VU.length (lyBias l)) (\i -> max 0 (dot l i h)))
     go [] _ = 0 -- never: 'decodeModel' requires an output layer
-    dense (Layer n w b) h = VU.imap (\i bi -> bi + VU.sum (VU.zipWith (*) (VU.unsafeSlice (i * n) n w) h)) b
+
+-- | Output i of a layer: its bias plus row i of the weights times the input.
+dot :: Layer -> Int -> VU.Vector Double -> Double
+dot (Layer n w b) i h = loop 0 (VU.unsafeIndex b i)
+  where
+    base = i * n
+    loop !j !acc
+      | j >= n = acc
+      | otherwise = loop (j + 1) (acc + VU.unsafeIndex w (base + j) * VU.unsafeIndex h j)
+{-# INLINE dot #-}
 
 -- The file ---------------------------------------------------------------------------
 

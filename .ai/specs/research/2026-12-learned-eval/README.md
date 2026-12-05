@@ -456,3 +456,23 @@ $F/run.sh "$(cabal list-bin bot-tune)" OUTDIR    # plays every game again, about
 ```
 
 `clock-late-moves.txt` holds the lines that the search itself logs for a move over 2 s or a capped move generation (`grep 'ms, depth' OUTDIR/clock.part*.log`).
+
+## E34: the MLP leaf cost (E34-S01, #161, 2026-12-05)
+
+Spec: the E34 addendum of `.ai/specs/2026-12-01-learned-eval-bot.md`, N7 (A06). Measured before any E34 pod block, on prodesk1 with one core and nothing else running. `bot-tune leafcost --nodes 200000` searched 64 positions (every 8th complete move of 10 games of `search:2000`). The raw output is [`e34/n7-leafcost.txt`](e34/n7-leafcost.txt).
+
+The two MLP files are start models of variant (b) (`learn/mlp.py start g3 --seed 5 --output-scale 1`): G3's linear sets plus a random network with a non-zero output layer, so the network's cost and its effect on the tree are both real. They are [`e34/n7-mlp-1x64.json`](e34/n7-mlp-1x64.json) and [`e34/n7-mlp-2x32.json`](e34/n7-mlp-2x32.json).
+
+| leaf evaluation | µs per call | µs per node | s per 200 000 nodes | nodes per second |
+|---|---|---|---|---|
+| `TrapAware` (`strong`) | 6.4 | 9.14 | 1.83 | 109 000 |
+| `accessEval` (`search-access`) | 5.4 | 15.81 | 3.16 | 63 000 |
+| `LearnedEval` `it24` (linear) | 13.7 | 9.24 | 1.85 | 108 000 |
+| `LearnedEval` G3 (linear) | 13.7 | 11.72 | 2.34 | 85 000 |
+| MLP 19 → 64 → 1 (N3) | 17.5 | 13.26 | 2.65 | 75 000 |
+| MLP 19 → 32 → 32 → 1 (fallback) | 18.3 | 10.66 | 2.13 | 94 000 |
+
+- **The MLP leaf is cheap enough.** The network adds about 4 µs to the 14 µs of the features: a call costs 1.28× the linear one. Per node, the 1×64 search costs 1.13× G3's, its twin without the network, and 1.43× `it24`'s, which searches another tree. All of these are below the 1.5× of the addendum's threshold (OQ1), so the leaf cost does not stop E34.
+- **On the 1 s clock** an MLP bot would search about 75 000 nodes per second on one core of prodesk1, against 85 000 for G3 and 63 000 for `search-access`. A lead by node count would shrink a little on the clock, by less than G3's lead shrank against `search-access` in E33.
+- **The first version was too slow.** A forward pass over boxed lists cost 23 µs per call (1.74× G3 per 200 000 nodes). Strict loops over unboxed vectors and `-O2` for the module brought it to 4 µs.
+- The node counts per search differ from M2's table because these are other positions (64, not 29).
