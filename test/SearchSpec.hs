@@ -10,7 +10,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import GHC.Clock (getMonotonicTime)
 import Control.Exception qualified as X
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig, TimedAnswer (..), chooseMoveTimed, chooseMoveTimedWith, completeMoves, evaluate, levelById, masterLevel, moveCapMs, searchOptions)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig, TimedAnswer (..), chooseMoveTimed, chooseMoveTimedWith, completeMoves, evaluate, levelById, masterLevel, moveCapMs, searchOptions, strongLevel)
 import System.Timeout (timeout)
 import PaperSoccer.Engine (bitboard)
 import PaperSoccer.Ladder (TacticCase (..), casePosition, exhaustiveMoves, forcedWin)
@@ -41,11 +41,15 @@ samplePositions s seed count = do
         ]
   pure (take count [h | h <- cuts, isNothing (B.ending (bb s h))])
 
+-- | The former public level 4, in the catalogue since 2026-12-05.
 strong :: Level
-strong = maybe (error "no strong level") id (levelById "strong")
+strong = strongLevel
 
 searchAccess :: Level
 searchAccess = maybe (error "no search-access level") id (levelById "search-access")
+
+searchLearnedG3 :: Level
+searchLearnedG3 = maybe (error "no search-learned-g3 level") id (levelById "search-learned-g3")
 
 searchConfig :: Level -> SearchConfig
 searchConfig l = case levelAlgorithm l of
@@ -241,19 +245,18 @@ tests =
               assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
           )
           hs
-    , testCase "search-access under the clock answers within 1 s plus 20% on 10x8 (E26, P4)" $ do
+    , testCase "search-access and search-learned-g3 under the clock answer within 1 s plus 20% on 10x8 (E26, P4; 2026-12-05)" $ do
         hs <- samplePositions Size10x8 53 4
-        let sa = maybe (error "no search-access level") id (levelById "search-access")
         mapM_
-          ( \h -> do
+          ( \(sa, h) -> do
               let p = bb Size10x8 h
               t0 <- getMonotonicTime
               m <- chooseMoveTimed sa 1 p
               t1 <- getMonotonicTime
               assertBool "no move" (isJust m)
-              assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
+              assertBool (levelId sa <> " took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 1.2)
           )
-          hs
+          [(sa, h) | sa <- [searchAccess, searchLearnedG3], h <- hs]
     , testCase "master (catalogue since E26) under the clock answers within 5 s plus 20% on 10x8 (R11b)" $ do
         hs <- samplePositions Size10x8 59 3
         let master = masterLevel
@@ -266,7 +269,7 @@ tests =
               assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 6)
           )
           hs
-    , testCase "a slow first iteration: under the hard cap strong and search-access still answer in time with a legal move (#154)" $ do
+    , testCase "a slow first iteration: under the hard cap strong, search-access and search-learned-g3 still answer in time with a legal move (#154)" $ do
         let p = bb Size10x8 slowPosition
             o = searchOptions (searchConfig strong) 2000000000
         -- the position really is slow: the first iteration does not finish in 0.3 s
@@ -286,7 +289,7 @@ tests =
               -- without the cap this move takes about 18 s
               assertBool (levelId lvl <> " took " <> show (t1 - t0) <> " s under a 0.3 s cap") (t1 - t0 <= 1.5)
           )
-          [strong, searchAccess]
+          [strong, searchAccess, searchLearnedG3]
     , testCase "the hard cap leaves ordinary moves to the level's own search (#154)" $ do
         hs <- samplePositions Size10x8 53 2
         mapM_

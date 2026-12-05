@@ -102,11 +102,11 @@ catalogueTests =
         map groupName [minBound .. maxBound] @?= ["public", "classic", "experiment", "rejected"]
         -- the groups come one after another, in that order
         map ceGroup catalogue @?= concatMap (\g -> replicate (length (inGroup g)) g) [minBound .. maxBound]
-        inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "strong", "search-access"]
+        inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
         inGroup GroupClassic @?= ["search-learned-g3:200000", "search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
         inGroup GroupExperiment @?= ["search-phase:200000", "search-learned:200000"]
         inGroup GroupRejected
-          @?= ["master", "master:200000", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000"]
+          @?= ["strong", "master", "master:200000", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000"]
         fmap levelAlgorithm (catalogueLevel "mcts") @?= Just (Mcts 3000)
     , testCase "no id was lost or renamed: every earlier id, the four new ones and ab-retreat:4 parse and are listed (C3)" $
         mapM_
@@ -130,12 +130,16 @@ catalogueTests =
           catalogue
     , testCase "the classic and experiment ids play by their counts, the public twins keep their bounds (C2, negative)" $ do
         fmap levelAlgorithm (catalogueLevel "search-access:200000") @?= fmap levelAlgorithm (levelById "search-access")
-        fmap levelAlgorithm (catalogueLevel "search:200000") @?= fmap levelAlgorithm (levelById "strong")
+        fmap levelAlgorithm (catalogueLevel "search:200000") @?= fmap levelAlgorithm (catalogueLevel "strong")
+        fmap levelAlgorithm (catalogueLevel "search-learned-g3:200000") @?= fmap levelAlgorithm (levelById "search-learned-g3")
         fmap levelAlgorithm (catalogueLevel "ab-progress:4") @?= fmap levelAlgorithm (levelById "ab4")
         fmap levelAlgorithm (catalogueLevel "ab-retreat:4") @?= fmap levelAlgorithm (levelById "ab-retreat4")
         -- the count twins are not public levels, so the server plays them by counts
         mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= Just 0) ["search-access:200000", "search:200000", "ab-progress:4", "ab-retreat:4", "search-phase:200000", "search-learned:200000", "search-learned-g3:200000"]
-        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "strong", "ab4", "ab-retreat4"]
+        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "search-learned-g3", "ab4", "ab-retreat4"]
+        -- strong left the public list (2026-12-05): rank 0, played by its counts
+        fmap levelRank (catalogueLevel "strong") @?= Just 0
+        levelById "strong" @?= Nothing
     , testCase "an id parseLevel knows but the catalogue does not list is rejected (C4, negative)" $ do
         fmap levelId (parseLevel "ab:7") @?= Just "ab:7"
         catalogueLevel "ab:7" @?= Nothing
@@ -154,7 +158,8 @@ catalogueTests =
 -- lose its reason.
 rejectedReasons :: [(String, String)]
 rejectedReasons =
-  [ ("master", "superseded by search-access")
+  [ ("strong", "superseded by search-access and search-learned-g3")
+  , ("master", "superseded by search-access")
   , ("master:200000", "superseded by search-access")
   , ("mcts", "superseded by ab-retreat4 and strong")
   , ("ab:3", "odd depth")

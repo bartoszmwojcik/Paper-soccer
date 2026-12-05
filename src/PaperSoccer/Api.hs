@@ -439,7 +439,8 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
-  -- creator mode only: @search-learned:N@ and @search-learned-g3:N@
+  -- the public level 5 @search-learned-g3@; in creator mode also
+  -- @search-learned:N@ and @search-learned-g3:N@
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.

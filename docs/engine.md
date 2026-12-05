@@ -44,8 +44,12 @@ Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.g
   | 1 | `ab2` | alpha-beta, depth 2 | the R11 weakest level |
   | 2 | `ab4` | alpha-beta, depth 4 | |
   | 3 | `ab-retreat4` | alpha-beta, depth 4, the retreat evaluation and the guard | up to 2 s with a depth-2 fallback (issue #60) |
-  | 4 | `strong` | the search (below), up to 1 s per move | the trap-aware evaluation (E08); 200 000 nodes in tests |
-  | 5 | `search-access` | the search (below), up to 1 s per move | the goal-access evaluation of `ab-access` at the leaves (E25); 200 000 nodes in tests |
+  | 4 | `search-access` | the search (below), up to 1 s per move | the goal-access evaluation of `ab-access` at the leaves (E25); 200 000 nodes in tests |
+  | 5 | `search-learned-g3` | the search (below), up to 1 s per move | the learned evaluation of G3 at the leaves (E31, E33); 200 000 nodes in tests |
+
+  Since the owner's decision of 2026-12-05 `search-access` is level 4 and the public level 5 is `search-learned-g3`, the best bot of the final tournament of the learned bots (E33, "The learned evaluation" below). `strong` (the search with the trap-aware evaluation, rank 4 until then) left the public list; it stays in the bot catalogue (group rejected), where creator mode plays it by its counts (pre-release, `BACKWARD_COMPATIBILITY.md`).
+
+  The ordering gate's pair `search-access < search-learned-g3` needs more than half of the games, not the 70% of the other search pairs: the learned bot won 12 of 20 on the gate's seeds (59 of 94 against `search-access:200000` in E33), and the owner promoted it on that margin (2026-12-05). The 70% bar of D27 still applies to a future level 6.
 
   `mcts` (Monte Carlo tree search, 3000 iterations, UCT with heuristic playouts) was rank 3 until E14. It left the public list and stays in the bot catalogue (below). The ids did not change; the ranks of `ab-retreat4`, `strong` and `master` did (pre-release, `BACKWARD_COMPATIBILITY.md`).
 
@@ -256,8 +260,8 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab2` | public | alpha-beta, depth 2 | progress | no | counts | the weakest public level |
 | `ab4` | public | alpha-beta, depth 4 | progress | no | counts | |
 | `ab-retreat4` | public | alpha-beta, depth 4 | retreat | yes | 2 s, depth-2 fallback | wins by filling its own half early |
-| `strong` | public | the search | trap-aware (fitted) | root trap filter | 1 s | |
-| `search-access` | public | the search | goal access (sealed, bottleneck, two passes) | root trap filter | 1 s | the best bot of the tournament (E26) |
+| `search-access` | public | the search | goal access (sealed, bottleneck, two passes) | root trap filter | 1 s | the best bot of the tournament of 2026-11-30 (E26); public level 4 since 2026-12-05 |
+| `search-learned-g3` | public | the search | learned (G3, as `search-learned-g3:200000`) | root trap filter | 1 s | public level 5 since 2026-12-05: the best bot of the final tournament of the learned bots (E33) |
 | `search-learned-g3:200000` | classic | the search, 200 000 nodes | learned: linear, one weight set per seal state, trained once on 15 000 self-play games of the E08 weights | root trap filter | counts, 60 s wall | final tournament: +285 Elo (+245 to +331), with `search-access:200000` at +229 in the same fit, the strongest bot measured so far; 59 of 94 against `search-access:200000`, 71 of 94 against `strong` (E33). Control match: +314 (E31, G3) |
 | `search-access:200000` | classic | the search, 200 000 nodes | goal access | root trap filter | counts, 60 s wall | tournament Elo +243 (E25) |
 | `ab-phase:4` | classic | alpha-beta, depth 4 | phase-aware (T = 120, escape terms) | yes | counts, 60 s wall | tournament Elo +181; beat `ab-retreat:4` 85 of 100 (E19) |
@@ -269,6 +273,7 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab-retreat:4` | classic | alpha-beta, depth 4 | retreat | yes | counts, 60 s wall | `ab-retreat4` without its 2 s bound; not in the tournament |
 | `search-phase:200000` | experiment | the search, 200 000 nodes | phase-aware (T = 120, escape terms) | root trap filter | counts, 60 s wall | control run: 18 of 36 against `strong`, 12 of 36 against `ab-phase:4` (E25) |
 | `search-learned:200000` | experiment | the search, 200 000 nodes | learned: linear, one weight set per seal state, from zero weights by its own games (the loop's champion `it24`) | root trap filter | counts, 60 s wall | final tournament: +242 Elo (+206 to +279), with `search-access:200000` at +229 in the same fit; 54 of 94 against `search-access:200000`, 61 of 94 against `strong` (E33). Control match: +272 (E32) |
+| `strong` | rejected | the search, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | the former public level 4 (until 2026-12-05): superseded by `search-access` and `search-learned-g3` |
 | `master` | rejected | the search and the endgame solver, 1 000 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | the former public level 5 (until E26): superseded by `search-access`, about 4.4 s per move |
 | `master:200000` | rejected | the search and the solver, 200 000 nodes | trap-aware (fitted) | root trap filter | counts, 60 s wall | superseded by `search-access`; slow late in a game |
 | `mcts` | rejected | MCTS, 3000 iterations | progress | no | counts, 60 s wall | the former public level 3: superseded by `ab-retreat4` and `strong` |
