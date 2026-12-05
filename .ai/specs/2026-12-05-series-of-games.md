@@ -25,7 +25,7 @@ A **series** is best of 3 (first to 2 wins) or best of 5 (first to 3) between th
 | S1 | Server resource or chaining in `web/` for a series against a bot? | **A server resource (Series).** The acceptance asks the API to refuse a game after a decided series (R14), the score must survive a page reload while the server runs (D21), and the bot series needs one anyway for its seed. Chaining in `web/` would put the series rule in the browser, against ADR 0001 §6 (the server owns the rules). | spec, autonomous default A1 |
 | S2 | How does a game of a series relate to Game? | A series **owns ordinary Games** in the game store. A game of a series is played, resigned and replayed through the existing `/games/{id}` endpoints; its JSON gains one additive field, `series`. | spec |
 | S3 | Q11a — how many random opening passes in a bot series? | **4 passes**, as `bot-tune` already opens its games (`PaperSoccer.Ladder`). | autonomous default A2 |
-| S4 | Q11b — how close to the mover's own goal is "too close"? | A random pass may **not end on a row nearer the mover's own goal line than `length/2 + 1` rows** (one row behind the centre: row 6 for the first seat on 10×8, row 5 on 8×8; mirrored for the second seat), and never into the own goal. | autonomous default A3 |
+| S4 | Q11b — how close to the mover's own goal is "too close"? | A random pass may **not end on a row nearer the mover's own goal line than `length/2 − 1` rows** (one row behind the centre: row 6 for the first seat on 10×8, row 5 on 8×8; mirrored for the second seat), and never into the own goal. | autonomous default A3 |
 | S5 | How are the openings of one series kept different? | An opening drawn equal to an earlier game's opening in the same series is redrawn with the next attempt index, deterministically. | autonomous default A4 |
 | S6 | Who starts game 1? | Against a bot: the server's random generator. Between bots: bit 0 of a mix of the series seed decides which bot sits in the first seat. Then the first seat alternates (R15). | R15, autonomous default A5 |
 | S7 | Are opening passes visible? | Yes: each opening pass carries `"opening": true` in the Match JSON; the match screen and replay draw them dashed and the move list labels them "losowe otwarcie". | D14, D22 |
@@ -159,7 +159,7 @@ The sentence "No score is reported. Tournament scoring (R08) is out of scope (N0
 |---|---|---|---|---|
 | A1 | Server resource or `web/` chaining (S1) | Server resources Series and MatchSeries | API-enforced R14 and D21; server owns rules (ADR 0001 §6) | owner comment on the spec PR |
 | A2 | Q11 — number of random passes | 4 | same as `bot-tune`; ~60 distinct openings, ample for 5 games with A4 | owner |
-| A3 | Q11 — "too close" to own goal | not nearer than one row behind the centre (`length/2 + 1` rows from the own goal line) | keeps the opening neutral while letting the ball move sideways and back a little | owner |
+| A3 | Q11 — "too close" to own goal | not nearer than one row behind the centre (at least `length/2 − 1` rows from the own goal line) | keeps the opening neutral while letting the ball move sideways and back a little | owner |
 | A4 | Distinct openings | redraw on collision, up to 16 attempts | the acceptance asks that no two games of a series share their passes | owner |
 | A5 | First seat in a bot series | from the series seed | the seed must replay the series (B3) | owner |
 | A6 | Play/pause across games | stops at the end of each game | the owner sees each result and the score | owner |
