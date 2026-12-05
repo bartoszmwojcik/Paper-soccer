@@ -195,7 +195,9 @@ async function openPage(chrome) {
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
   }
-  return { evaluate, waitFor, goto, click, key, shot, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
+  /* The viewport: 1280 × 900 desktop by default, or a phone (C6: 360 px). */
+  const viewport = (width, height, mobile) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: !!mobile });
+  return { evaluate, waitFor, goto, click, key, shot, viewport, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
 }
 
 /* ---------- Assertions ---------- */
@@ -245,6 +247,26 @@ const replayState = () => {
     current: cur ? all.indexOf(cur) : -1, later: document.querySelectorAll("#moves li.is-later").length, entries: all.length
   };
 };
+/* A series (E05): the series bar, the result card's series line and the buttons. */
+const seriesState = () => {
+  const b = (id) => document.getElementById(id);
+  const vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  return {
+    screen: b("app").dataset.screen, busy: document.body.dataset.busy,
+    bar: vis(b("series-bar")) ? b("series-bar").textContent : null,
+    line: vis(b("result-series")) ? b("result-series").textContent : null,
+    mline: vis(b("match-result-series")) ? b("match-result-series").textContent : null,
+    next: vis(b("btn-next-game")), newGame: vis(b("btn-new-game")), newGameSticky: b("btn-new-game").classList.contains("btn-sticky"),
+    again: vis(b("btn-again")), change: vis(b("btn-change")), replay: vis(b("replay")),
+    nextMatch: vis(b("btn-next-match")), newMatch: vis(b("btn-new-match")), newSeries: vis(b("btn-new-series")),
+    firstChoice: vis(b("first-choice")),
+    openingRows: document.querySelectorAll("#moves li.is-opening").length,
+    openingTags: [...document.querySelectorAll("#moves li.is-opening .tag")].map((t) => t.textContent),
+    openingPens: document.querySelectorAll("#board .pens path.opening[stroke-dasharray]").length,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+const getJson = (url) => fetch(url).then((r) => r.json());
 const apiCount = (url) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.length);
 
 /* ---------- Scenarios ---------- */
@@ -302,6 +324,9 @@ async function creatorMatch(page, url, first, second) {
   let m = await page.waitFor("the match screen", () => !document.getElementById("match").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(matchState));
   expect(m.moves === 0 && !m.step && !m.play && !m.newMatch, "a new match has no moves and Krok, Odtwarzaj and Nowy mecz are enabled", m);
   expect(m.subtitle.includes(first) && m.subtitle.includes(second), "the header names both bots", m.subtitle);
+  const single = await page.evaluate(seriesState);
+  expect(single.bar === null && single.openingRows === 0 && single.newMatch && !single.nextMatch && !single.newSeries,
+    "a single match has no series bar, no opening and keeps Nowy mecz", single);
 
   // One Krok adds exactly one move.
   await page.click("#btn-step");
@@ -479,6 +504,9 @@ async function resignedReplay(page, url) {
   await page.click("#btn-resign");
   const r = await page.waitFor("the result screen", () => !document.getElementById("result").hidden && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
   expect(r.pos === "ruch 0 / 0" && r.first && r.prev && r.play && r.next && r.last, "a game resigned before any pass reads ruch 0 / 0 with the step buttons disabled", r);
+  const one = await page.evaluate(seriesState);
+  expect(one.bar === null && one.line === null && !one.next && !one.newGame && one.again && one.change,
+    "a single game has no series bar or series line, and keeps Zagraj jeszcze raz / Zmień ustawienia", one);
 }
 
 /* E28-S05: a finished bot match replays on the match screen (creator mode). */
@@ -503,6 +531,176 @@ async function matchReplay(page) {
   await page.key("End");
 }
 
+/* E05: a best-of-3 series against ab2, to its end (C1–C3, C6). */
+async function seriesGame(page, url) {
+  console.log("a series against the bot (E05-S01): best of 3, then best of 5 at 360 px");
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  const opts = await page.evaluate(() => ({
+    legend: document.querySelector("#series-choice legend").textContent,
+    names: [...document.querySelectorAll("#series-choice .name")].map((n) => n.textContent),
+    checked: document.querySelector("input[name=bestof]:checked")?.value
+  }));
+  expect(opts.legend === "Rozgrywka" && JSON.stringify(opts.names) === JSON.stringify(["jedna gra", "do 2 wygranych (z 3)", "do 3 wygranych (z 5)"]),
+    "the start screen offers Rozgrywka: jedna gra, do 2 wygranych (z 3), do 3 wygranych (z 5)", opts);
+  let st = await page.evaluate(seriesState);
+  expect(opts.checked === "1" && st.firstChoice, "jedna gra is the default and Kto zaczyna shows", { opts, st });
+  await page.click("input[name=bestof][value=\"3\"]");
+  st = await page.evaluate(seriesState);
+  expect(!st.firstChoice, "with a series chosen, Kto zaczyna hides (the series draws it)", st);
+  await page.shot("10-series-start");
+  const logFrom = await page.evaluate(apiCount, url);
+
+  await page.click("#btn-start");
+  st = await page.waitFor("the first game of the series", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false" && !document.getElementById("series-bar").hidden)
+    .then(() => page.evaluate(seriesState));
+  expect(st.bar === "Seria do 2 wygranych · gra 1 · Ty 0 : 0 bot", "the series bar reads Seria do 2 wygranych · gra 1 · Ty 0 : 0 bot", st.bar);
+  const g1 = await page.evaluate(() => location.hash.replace(/^#game\//, ""));
+  const game1 = await page.evaluate(getJson, url + "api/v1/games/" + g1);
+  expect(game1.series && game1.series.index === 0, "the game names its series, index 0", game1.series);
+  const sid = game1.series.id;
+  const log = await page.evaluate((u, n) => fetch(u + "__mock/log").then((r) => r.json()).then((l) => l.slice(n)), url, logFrom);
+  expect(log.some((l) => l.method === "POST" && l.path === "/api/v1/series" && l.status === 201) && !log.some((l) => l.method === "POST" && l.path === "/api/v1/games"),
+    "Zacznij grę posted NewSeries, not NewGame");
+  await page.shot("11-series-game");
+
+  // Game 1: resigned, which counts as a loss (D20).
+  await page.click("#btn-resign");
+  st = await page.waitFor("the result card with the series score", () => !document.getElementById("result").hidden && !document.getElementById("result-series").hidden)
+    .then(() => page.evaluate(seriesState));
+  expect(st.line === "Wynik serii: Ty 0 : 1 bot" && st.bar === "Seria do 2 wygranych · gra 1 · Ty 0 : 1 bot", "after game 1 the card and the bar read Ty 0 : 1 bot", st);
+  expect(st.next && st.newGame && !st.newGameSticky && !st.again && !st.change && st.replay, "the series goes on: Następna gra (main), Nowa gra, and the replay bar", st);
+  await page.shot("12-series-result");
+
+  await page.click("#btn-next-game");
+  st = await page.waitFor("game 2", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false" && /gra 2/.test(document.getElementById("series-bar").textContent))
+    .then(() => page.evaluate(seriesState));
+  expect(st.bar === "Seria do 2 wygranych · gra 2 · Ty 0 : 1 bot", "Następna gra starts game 2: gra 2 · Ty 0 : 1 bot", st.bar);
+  let se = await page.evaluate(getJson, url + "api/v1/series/" + sid);
+  expect(se.games.length === 2 && se.games[0].human !== se.games[1].human, "game 2 is started by the other side (R15)", se.games);
+
+  await page.click("#btn-resign");
+  st = await page.waitFor("the decided series", () => !document.getElementById("result").hidden && /Serię/.test(document.getElementById("result-series").textContent))
+    .then(() => page.evaluate(seriesState));
+  expect(st.line === "Serię wygrywa bot 2 : 0", "a decided series reads Serię wygrywa bot 2 : 0", st.line);
+  expect(!st.next && st.newGame && st.newGameSticky && !st.again, "a decided series offers only Nowa gra", st);
+  se = await page.evaluate(getJson, url + "api/v1/series/" + sid);
+  expect(se.winner === "bot", "the server's series winner is bot", se.winner);
+  await page.shot("13-series-decided");
+
+  // C6: the phone layout at 360 px has no horizontal scroll.
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&still=1#result/" + location_hash_id(se));
+    st = await page.waitFor("the result at 360 px", () => !document.getElementById("result").hidden && !document.getElementById("result-series").hidden).then(() => page.evaluate(seriesState));
+    expect(st.overflow <= 0 && st.bar && st.line, "at 360 px the series result has no horizontal scroll", st);
+    await page.shot("14-series-decided-360");
+    await page.click("#btn-new-game");
+    await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start" && !document.getElementById("btn-start").disabled);
+    await page.click("input[name=bestof][value=\"5\"]");
+    await page.click("#btn-start");
+    st = await page.waitFor("a best-of-5 game", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false" && !document.getElementById("series-bar").hidden)
+      .then(() => page.evaluate(seriesState));
+    expect(st.bar === "Seria do 3 wygranych · gra 1 · Ty 0 : 0 bot" && st.overflow <= 0, "best of 5 at 360 px: Seria do 3 wygranych · gra 1, no horizontal scroll", st);
+    await page.shot("15-series-game-360");
+  } finally { await page.viewport(1280, 900, false); }
+}
+const location_hash_id = (se) => se.games[se.games.length - 1].id;
+
+/* C5: a series the server forgot → the start screen with the "lost" note. */
+async function seriesLost(page, url) {
+  console.log("a forgotten series (C5)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  const se = await page.evaluate((u) => fetch(u + "api/v1/series", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bestOf: 3, size: "8x8", level: "ab2" }) }).then((r) => r.json()), url);
+  await page.evaluate((u, id) => fetch(u + "__mock/forget", { method: "POST", body: JSON.stringify({ series: id }) }), url, se.id);
+  await page.goto(url + "?lang=pl&still=1#game/" + se.game.id);
+  const st = await page.waitFor("the start screen with a note", () => document.getElementById("app").dataset.screen === "start" && !document.getElementById("start-warn").hidden
+    && { hash: location.hash, msg: document.getElementById("start-warn-msg").textContent });
+  expect(/Serwer nie pamięta już tej partii/.test(st.msg) && st.hash === "#start", "a 404 on the series returns to the start screen with the lost note", st);
+}
+
+/* E05-S02/S03: a creator series between two bots, with its random openings (C4, C6). */
+async function creatorMatchSeries(page, url, first, second) {
+  console.log("creator mode: a best-of-3 match series " + first + " vs " + second + " (E05-S02, S03)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.waitFor("the match form", () => document.querySelectorAll("#match-bestof option").length === 3);
+  await page.evaluate((a, b) => {
+    for (const [id, v] of [["match-first", a], ["match-second", b], ["match-size", "8x8"], ["match-bestof", "3"], ["match-seed", "42"]]) {
+      const el = document.getElementById(id);
+      el.value = v;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, first, second);
+  await page.click("#btn-match");
+  let st = await page.waitFor("the first match of the series", () => !document.getElementById("match").hidden && document.body.dataset.busy === "false" && !document.getElementById("series-bar").hidden)
+    .then(() => page.evaluate(seriesState));
+  expect(st.bar === "Seria do 2 wygranych · gra 1 · " + first + " 0 : 0 " + second, "the series bar reads Seria do 2 wygranych · gra 1 · " + first + " 0 : 0 " + second, st.bar);
+  let mid = await page.evaluate(() => location.hash.replace(/^#match\//, ""));
+  let m = await page.evaluate(getJson, url + "api/v1/matches/" + mid);
+  const msid = m.series.id;
+  expect(m.opening === 4 && st.openingPens === m.passes.filter((p) => p.opening).length && st.openingPens > 0,
+    "the opening passes are drawn dashed on the board", { opening: m.opening, pens: st.openingPens });
+  expect(st.openingRows > 0 && st.openingTags.every((t) => t === "losowe otwarcie"), "the move list labels them losowe otwarcie", st);
+  const explain = await page.evaluate(() => document.getElementById("match-explain").textContent);
+  expect(/^Losowe otwarcie: 4/.test(explain), "the match explains the random opening", explain);
+  let ms = await page.evaluate(getJson, url + "api/v1/match-series/" + msid);
+  expect(ms.seed === 42, "the seed field is the series seed", ms.seed);
+  await page.shot("16-match-series-opening");
+
+  let games = 0;
+  for (;;) {
+    games++;
+    // Odtwarzaj plays to the end of this game and stops there (A6).
+    await page.click("#btn-play");
+    st = await page.waitFor("the end of game " + games, () => !document.getElementById("match-result").hidden && document.body.dataset.busy === "false"
+      && document.getElementById("btn-play").getAttribute("aria-pressed") === "false" && !document.getElementById("match-result-series").hidden).then(() => page.evaluate(seriesState));
+    const now = await page.evaluate(() => location.hash.replace(/^#match\//, ""));
+    expect(now === mid, "game " + games + ": play/pause stops at the end of the game, not starting the next one", { now, mid });
+    expect(st.replay && st.openingRows > 0 && st.openingPens > 0, "game " + games + ": the finished match replays with its opening dashed and labelled", st);
+    ms = await page.evaluate(getJson, url + "api/v1/match-series/" + msid);
+    const sc = ms.bots[0] + " " + ms.score[0] + " : " + ms.score[1] + " " + ms.bots[1];
+    if (ms.winner === null) {
+      expect(st.mline === "Wynik serii: " + sc && st.nextMatch && !st.newMatch && !st.newSeries, "game " + games + ": the card reads Wynik serii: " + sc + " and offers Następny mecz", st);
+      if (games === 1) await page.shot("17-match-series-game-end");
+      await page.click("#btn-next-match");
+      st = await page.waitFor("game " + (games + 1), (n) => !document.getElementById("match").hidden && document.body.dataset.busy === "false"
+        && new RegExp("gra " + n + " ").test(document.getElementById("series-bar").textContent), games + 1).then(() => page.evaluate(seriesState));
+      mid = await page.evaluate(() => location.hash.replace(/^#match\//, ""));
+      ms = await page.evaluate(getJson, url + "api/v1/match-series/" + msid);
+      const gs = ms.games;
+      expect(gs[gs.length - 1].first !== gs[gs.length - 2].first, "game " + (games + 1) + ": the first seat alternates (R15)", gs);
+      expect(st.openingPens > 0 && st.bar.startsWith("Seria do 2 wygranych · gra " + (games + 1)), "game " + (games + 1) + " opens with dashed passes and the bar counts it", st);
+    } else {
+      const w = ms.winner;
+      expect(st.mline === "Serię wygrywa " + ms.bots[w] + " " + ms.score[w] + " : " + ms.score[1 - w], "the decided series names its winner", st.mline);
+      expect(!st.nextMatch && st.newSeries && !st.newMatch, "a decided series offers Nowa seria, not Następny mecz", st);
+      break;
+    }
+    if (games > 5) { expect(false, "a best-of-3 series ends within 3 games"); break; }
+  }
+  await page.shot("18-match-series-decided");
+
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&still=1#match/" + mid);
+    st = await page.waitFor("the match at 360 px", () => !document.getElementById("match").hidden && !document.getElementById("series-bar").hidden && !document.getElementById("match-result-series").hidden)
+      .then(() => page.evaluate(seriesState));
+    expect(st.overflow <= 0, "at 360 px the match series has no horizontal scroll", st);
+    await page.key("Home");
+    await page.key("ArrowRight");
+    await page.key("ArrowRight");
+    await page.shot("19-match-series-replay-360");
+    await page.key("End");
+  } finally { await page.viewport(1280, 900, false); }
+
+  await page.click("#btn-new-series");
+  st = await page.waitFor("a new series", () => !document.getElementById("match").hidden && document.body.dataset.busy === "false" && / gra 1 · /.test(document.getElementById("series-bar").textContent))
+    .then(() => page.evaluate(seriesState));
+  const fresh = await page.evaluate(getJson, url + "api/v1/matches/" + (await page.evaluate(() => location.hash.replace(/^#match\//, ""))));
+  expect(fresh.series && fresh.series.id !== msid && / 0 : 0 /.test(st.bar), "Nowa seria starts a fresh series at 0 : 0", st.bar);
+}
+
 /* ---------- Main ---------- */
 const bin = findChrome();
 if (!bin) {
@@ -521,8 +719,11 @@ try {
   await defaultMode(page, plain.url);
   await resultReplay(page, plain.url);
   await resignedReplay(page, plain.url);
+  await seriesGame(page, plain.url);
+  await seriesLost(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
+  await creatorMatchSeries(page, creator.url, "ab-trap:4", "ab:3");
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
 } catch (e) {

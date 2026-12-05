@@ -218,7 +218,9 @@ path.draw-in { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pen-draw va
 .pickers { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-3); }
 .picker { display: flex; flex-direction: column; gap: var(--space-1); min-width: 12rem; }
 .picker .lbl { font-size: var(--size-small); color: var(--ink-soft); }
-.picker select {
+.picker input { width: 100%; }
+.picker input::placeholder { color: var(--ink-soft); }
+.picker select, .picker input {
   font: inherit; color: var(--ink); background: var(--paper-sheet);
   border: 2px solid var(--ink); border-radius: var(--radius-doodle);
   padding: 0.35rem 0.6rem; min-height: 2.75rem;
@@ -227,6 +229,19 @@ path.draw-in { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pen-draw va
 .speeds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
 .speeds .lbl { min-width: 4rem; }
 #btn-play[aria-pressed="true"] { background: var(--selected-fill); }
+
+/* ---------- Series of games (E05) ---------- */
+/* The series bar under the header: the target, the game and the score so far. It wraps on a phone (C6). */
+.series-bar { margin: var(--space-2) 0 0; font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.series-bar[hidden], .series-line[hidden] { display: none !important; }
+/* The series score on a result card; a decided series is underlined in pencil. */
+.series-line { font-family: var(--font-hand); font-size: var(--size-heading); margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.series-line[data-decided="true"] strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+/* Random opening passes of a bot series: dashed underline and a label in the move list (D22). */
+.moves li.is-opening { flex-wrap: wrap; }
+.moves .op { text-decoration-style: dashed; }
+.moves .tag { flex-basis: 100%; padding-left: 2.2rem; margin-top: -0.35rem; font-family: var(--font-text); font-size: var(--size-small); color: var(--ink-soft); white-space: nowrap; line-height: var(--leading); }
+.moves li.is-opening .move-jump { flex-wrap: wrap; }
 
 /* ---------- App layout ---------- */
 .app { display: grid; column-gap: var(--space-6); padding: var(--space-4) var(--space-5) var(--space-6) 0; min-height: 100vh;
