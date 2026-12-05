@@ -24,7 +24,7 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
   <img src="docs/screenshots/start.png" alt="The start screen: pick the pitch, the bot level, a single game or a series, and who starts" width="720">
 </p>
 
-- 🤖 **Five bot levels.** Level 1 is friendly. Level 5 is a tough opponent that guards the way into its own goal. Can you beat them all?
+- 🤖 **Five bot levels.** Level 1 is friendly, level 4 guards the way into its own goal, and level 5 is the strongest bot of all, trained by playing itself. Can you beat them all?
 - 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
 - 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
 - 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
@@ -39,9 +39,9 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
 
 The game's creator gets a little extra: a **creator mode** with the full catalogue of experimental bots and a **bot-vs-bot arena** where you can watch two bots fight it out, move by move. 🍿
 
-### 💪 The strongest bot
+### 💪 Level 5: the trained bot
 
-The top bot didn't stop at hand-written rules. **It was trained further**: it played thousands of games against itself and learned from them what a good position looks like. Think you can outsmart it? 😏
+The top level didn't stop at hand-written rules. **It was trained further**: it played thousands of games against itself and learned from them what a good position looks like. It beat every other bot in the final tournament. Think you can outsmart it? 😏
 
 ## 🚀 Play it yourself
 
@@ -53,6 +53,10 @@ cabal run paper-soccer-server -- --port 8080
 ```
 
 Add `--creator` to turn on creator mode (keep it off on a public server).
+
+## 📜 Licence
+
+Paper Soccer is free and open source under the [MIT licence](LICENSE).
 
 ## 🛠️ For developers
 

@@ -55,7 +55,7 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), Level (..), Move, PhaseConfig (..), SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, defaultAccess, defaultPhase, defaultSafeRows, evaluate, levelById, masterLevel, mctsLevel)
+import PaperSoccer.Bot (AccessConfig (..), Algorithm (..), Level (..), Move, PhaseConfig (..), SearchConfig (..), SearchEval (..), catalogue, ceId, chooseMove, defaultAccess, defaultPhase, defaultSafeRows, evaluate, levelById, masterLevel, mctsLevel, strongLevel)
 import PaperSoccer.Eval (Weights, featureList, features, fittedWeights, fromWeightList, handWeights, weightList)
 import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Learned.Release (releaseModel)
@@ -407,6 +407,7 @@ parseLevel str = case break (== ':') str of
   (name, ':' : d) | Just cfg <- accessVariant name, Just n <- readMaybe d -> Just (Level str 0 (AlphaBetaAccess cfg n))
   ("mcts", "") -> Just mctsLevel
   ("master", "") -> Just masterLevel
+  ("strong", "") -> Just strongLevel
   ("search", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware fittedWeights))
   ("search-hand", ':' : d) | Just n <- readMaybe d -> Just (search n (TrapAware handWeights))
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)

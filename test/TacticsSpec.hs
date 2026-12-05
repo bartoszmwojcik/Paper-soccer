@@ -3,12 +3,13 @@
 -- once), mined from the owner's trap game and from bot-vs-bot games
 -- (@bot-tune mine@). Every case re-verifies under the proof cap, and each
 -- level's pass rate is reported. The existing levels' rates are recorded,
--- not asserted; @strong@ and @search-access@ must reach 90% and @master@
+-- not asserted; @strong@, @search-access@ and @search-learned-g3@ must reach
+-- 90% and @master@
 -- (catalogue) every case (R11c).
 module TacticsSpec (tests, loadSuite, suiteFile) where
 
 import Data.List (isPrefixOf)
-import PaperSoccer.Bot (Level (..), levels, masterLevel)
+import PaperSoccer.Bot (Level (..), levels, masterLevel, strongLevel)
 import PaperSoccer.Ladder
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -22,6 +23,9 @@ required l = case levelId l of
   -- E25-S01, B3: search-access keeps strong's floor, 40 of the 44 cases;
   -- the public level at its 200 000-node test budget is search-access:200000
   "search-access" -> Just 90
+  -- level 5 since 2026-12-05 keeps the floor of the public search levels
+  -- (41 of the 44 cases when promoted)
+  "search-learned-g3" -> Just 90
   _ -> Nothing
 
 suiteFile :: FilePath
@@ -77,6 +81,7 @@ tests =
               Just r -> assertBool summary (rate >= fromIntegral r)
               Nothing -> pure ()
             pure summary
-        | l <- levels
+        -- strong left the public list (2026-12-05) and keeps its floor
+        | l <- levels <> [strongLevel]
         ]
     ]
