@@ -751,14 +751,14 @@ async function present(g, from, drawn, started) {
 
 /* A new game, or with "Rozgrywka" set to a series its first game (C1:
  * NewSeries, without `first`: the series draws who starts). */
-async function startGame() {
+async function startGame(single = false) {
   if (!config || busy) return;
   closeReplay();
   busy = true; startWarn = null; resultWarn = null; renderAll();
   const started = performance.now();
   try {
     let g;
-    if (setup.bestOf > 1) {
+    if (setup.bestOf > 1 && !single) {
       const se = await api.newSeries({ bestOf: setup.bestOf, size: setup.size, level: setup.level });
       series = se; g = se.game;
     } else {
@@ -993,7 +993,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-start") startGame();
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
-  else if (b.id === "btn-again") startGame();
+  else if (b.id === "btn-again") startGame(true); // shown for a single game only: play another single game
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("start"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();

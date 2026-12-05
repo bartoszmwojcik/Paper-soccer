@@ -782,6 +782,9 @@ parseBestOf v = case field "bestOf" v of
 parseNewSeries :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewSeries
 parseNewSeries resolve (Just v@(Object _)) = do
   bo <- parseBestOf v
+  case field "first" v of
+    Nothing -> Right ()
+    Just _ -> Left (BadRequest "a series draws who starts; NewSeries has no first (R15)")
   ng <- parseNewGameWith resolve (Just v)
   pure (NewSeries bo (ngSize ng) (ngLevel ng))
 parseNewSeries _ Nothing = Left (BadRequest "expected {\"bestOf\": 3 or 5}")

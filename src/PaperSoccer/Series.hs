@@ -110,7 +110,9 @@ randomOpening g0 s k = go g0 k (R.newGame s)
       where
         cands = openingCandidates pos
         (w, g') = nextWord64 g
-        d = cands !! fromIntegral (w `mod` fromIntegral (length cands))
+        d = case drop (fromIntegral (w `mod` fromIntegral (length cands))) cands of
+          x : _ -> x
+          [] -> N -- unreachable: the index is below the length of 'cands'
 
 -- | The opening of game @i@ of a bot series with the given seed, redrawn
 -- (attempt 1, 2, …, up to 16) while it equals an earlier game's opening

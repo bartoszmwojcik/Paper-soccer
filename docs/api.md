@@ -208,7 +208,7 @@ A best-of-3 (first to 2 wins) or best-of-5 (first to 3) series of a player again
 {"bestOf": 3, "size": "10x8", "level": "ab2"}
 ```
 
-- `bestOf` is required, `3` or `5`. `size` and `level` follow [NewGame](#newgame) (in creator mode `level` may be any catalogue id). There is no `first`: the series draws it.
+- `bestOf` is required, `3` or `5`. `size` and `level` follow [NewGame](#newgame) (in creator mode `level` may be any catalogue id). There is no `first`: the series draws it, and a body with `first` is rejected with `400`.
 - A missing or other `bestOf`, an unknown size or level is rejected with `400`, code `bad-request`.
 
 ```json
@@ -277,4 +277,4 @@ Think time in creator mode: a catalogue id that is a public level keeps its boun
 
 - Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21).
 - `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
-- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first.
+- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.

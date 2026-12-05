@@ -521,6 +521,7 @@ seriesTests = withResource setupOff (const (pure ())) $ \getApp ->
           , Nothing
           , Just (object ["bestOf" .= (3 :: Int), "size" .= ("9x9" :: Text)])
           , Just (object ["bestOf" .= (3 :: Int), "level" .= ("ab-trap:4" :: Text)])
+          , Just (object ["bestOf" .= (3 :: Int), "first" .= ("human" :: Text)])
           ]
         (c1, _) <- call a methodGet "/api/v1/series/0000000000000001" Nothing
         c1 @?= 404
