@@ -1,4 +1,4 @@
-# D17 — The MLP bot succeeds when it has the best Elo of all bots and beats G3, by node count and on the 1 s clock
+# D23 — The MLP bot succeeds when it has the best Elo of all bots and beats G3, by node count and on the 1 s clock
 - Date, owner: 2026-12-05, product owner (session user)
 - Context and the options weighed: E34 (#132) trains an MLP evaluation. The agent proposed "beats `search-access` on the 1 s clock with an interval excluding zero"; also offered were "beats G3 by counts" and "either measure". The owner chose their own bar: the best Elo of all other bots, plus beating G3 (`search-learned-g3:200000`, the strongest bot by node count in E33). Asked which measurement, the owner chose both counts and clock (agent's recommendation). Asked how strict, the owner chose the agent's recommendation.
 - Decision and why:
