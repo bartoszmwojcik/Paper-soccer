@@ -23,6 +23,7 @@ module PaperSoccer.Search
   , Iteration (..)
   , iterations
   , bestAtBudget
+  , quickMove
   , searchValue
   , minimaxValue
   , winScore
@@ -467,6 +468,36 @@ stuckTrap cap me q
 -- also never spends more than a quarter of the node budget.
 filterCap :: Int
 filterCap = 300000
+
+-- | A move in a few milliseconds, whatever the position: the last resort of
+-- the clock's hard cap (issue #154, "PaperSoccer.Bot" @chooseMoveTimedWith@)
+-- when even the first iteration without the threat check did not finish.
+-- The move generation stops after 'quickCap' expanded positions (open
+-- branches are finished greedily, so every move is still complete). A move
+-- that scores comes first, then one after which the opponent cannot reach
+-- our goal ('B.goalMaybeReachable'), then any other move that keeps the game
+-- on, and a move that loses at once last; within each group the best by
+-- 'soOrder'. 'Nothing' when the game is over or the mover has no move.
+quickMove :: SearchOptions -> B.Position -> Maybe Move
+quickMove o p
+  | isJust (B.ending p) = Nothing
+  | otherwise = case sortOn fst [(rank q, m) | (m, q) <- genMoves g] of
+      ((_, m) : _) -> Just m
+      [] -> Nothing
+  where
+    me = B.toMove p
+    g = movesUntilCap quickCap (\q -> fmap winner (B.ending q) == Just me) p
+    rank q = case B.ending q of
+      Just e
+        | winner e == me -> (0 :: Int, 0)
+        | otherwise -> (3, 0)
+      Nothing
+        | not (B.goalMaybeReachable q) -> (1, negate (soOrder o me q))
+        | otherwise -> (2, negate (soOrder o me q))
+
+-- | How many positions 'quickMove' expands at most.
+quickCap :: Int
+quickCap = 2000
 
 -- | The move of the last iteration finished within the node budget.
 bestAtBudget :: SearchOptions -> B.Position -> Maybe Iteration
