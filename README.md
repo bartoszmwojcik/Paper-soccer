@@ -1,42 +1,63 @@
-# Paper Soccer vs Bot
+# ⚽ Paper Soccer
 
-Paper soccer against a bot in the browser. The backend is Haskell: a readable rules engine, a bitboard engine that must agree with it, a bot with five public levels (and a wider catalogue in creator mode), and a small web server. The frontend is plain JavaScript and SVG, with no build step.
+**The classic pencil-and-paper game you once played in the back of a school notebook — now in your browser, against a bot that really fights back.** ✏️📓
 
-## Run
+<p align="center">
+  <img src="docs/screenshots/game.png" alt="A game in progress: blue and red lines criss-cross the squared-paper pitch, rings show where the ball can go next" width="720">
+</p>
 
-Needs GHC 9.10 and cabal (for example via `ghcup`).
+## 🎲 The game
+
+Two players, one ball, one sheet of squared paper.
+
+- 🟦 The ball starts on the centre spot. On your turn you **pass it to a neighbouring point**: up, down, sideways or diagonally, drawing a line as you go.
+- ✋ **No line can be drawn twice.** You can't pass along the edge of the pitch either.
+- 🔁 **Land on a point that already has a line, and you bounce: pass again!** Clever bounce chains can carry the ball across the whole pitch in a single turn.
+- 🥅 **Put the ball into your opponent's goal and you win.** Put it into your own goal and you lose. 😬
+- 🧱 **Trap your opponent** so they have no free pass left, and you win too.
+
+The rules fit in five lines, but every game turns into a duel of traps, bounce chains and last-second escapes. 🧠
+
+## 📱 The app
+
+<p align="center">
+  <img src="docs/screenshots/start.png" alt="The start screen: pick the pitch, the bot level, a single game or a series, and who starts" width="720">
+</p>
+
+- 🤖 **Five bot levels.** Level 1 is friendly. Level 5 is a tough opponent that guards the way into its own goal. Can you beat them all?
+- 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
+- 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
+- 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
+- ⏪ **Replay** any finished game move by move (or pass by pass) and find the moment it slipped away.
+- 🌙 **Light and night themes**, 🇬🇧 English and 🇵🇱 Polish, and a hand-drawn notebook look that works on a phone, a tablet and a desktop.
+
+<p align="center">
+  <img src="docs/screenshots/series-night.png" alt="The night theme: the bot has just scored in game 1 of a best-of-3 series, with the replay controls under the pitch" width="720">
+</p>
+
+### 🧪 Creator mode
+
+The game's creator gets a little extra: a **creator mode** with the full catalogue of experimental bots and a **bot-vs-bot arena** where you can watch two bots fight it out, move by move. 🍿
+
+### 💪 The strongest bot
+
+The top bot didn't stop at hand-written rules. **It was trained further**: it played thousands of games against itself and learned from them what a good position looks like. Think you can outsmart it? 😏
+
+## 🚀 Play it yourself
+
+You need GHC 9.10 and `cabal` (for example via [ghcup](https://www.haskell.org/ghcup/)).
 
 ```bash
-cabal build all
-cabal run paper-soccer-server -- --port 8080 --web web
-# open http://127.0.0.1:8080/
+cabal run paper-soccer-server -- --port 8080
+# then open http://127.0.0.1:8080/ and kick off 🎉
 ```
 
-Options: `--port N` (or the `PORT` environment variable), `--host H` (default `127.0.0.1`), `--web DIR` (default `web`), `--creator` (off by default).
+Add `--creator` to turn on creator mode (keep it off on a public server).
 
-### Creator mode
+## 🛠️ For developers
 
-```bash
-cabal run paper-soccer-server -- --port 8080 --creator
-```
+Building, testing, the engines, the bots and the API are covered in [`AGENTS.md`](AGENTS.md), [`docs/engine.md`](docs/engine.md) and [`docs/api.md`](docs/api.md).
 
-`--creator` lets the game's creator play every bot in the catalogue (`docs/engine.md`, "The bot catalogue") and watch two bots play each other. The start screen then shows two more sections: "Gra z botem twórcy" (a game against any catalogue id) and "Bot kontra bot" (a match, played with step or play/pause). A catalogue bot outside the public list plays by its counts and may think up to 60 s per move, so do not turn this on for a public instance. Without the flag the API is exactly the public one and the match endpoints answer `404` (`docs/api.md`).
+---
 
-## Check
-
-```bash
-cabal build all
-cabal test all          # rules, engine agreement, bot, tactical suite, API
-node web/check.mjs      # frontend checks (Node 18+, no dependencies)
-```
-
-Bot strength is measured offline with `cabal run bot-tune -- ladder` (a round robin with a win matrix and Elo) and `cabal run bot-tune -- tactics test/fixtures/tactics.txt` (the trap suite). See `docs/engine.md`, section "Measuring strength".
-
-CI (`.github/workflows/ci.yml`) runs the same checks for code changes and only a light documentation check for docs-only changes. See `SDLC.md`, section "CI routes".
-
-## Read more
-
-- `.ai/specs/product-brief.md`: rules R01–R12 and the decisions behind them
-- `docs/engine.md`: the engines, the bot levels and the defaults chosen for the open questions
-- `docs/api.md`: the game API between the server and the frontend
-- `docs/adr/0001-frontend-plain-js-svg.md`: why the frontend is plain JS and SVG
+Have fun, and may your bounces be long! ✏️⚽
