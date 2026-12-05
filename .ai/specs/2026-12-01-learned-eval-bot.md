@@ -341,6 +341,8 @@ Epic E34 (#132), task E34-S01-T01 (#162). Input: the brief's "Definition of Read
 
 ### Questions for the owner (to confirm before E34-S02 starts)
 
+Answered by the owner on 2026-12-05: OQ2, OQ3 and OQ4 as proposed. OQ1 is still open. It does not block A1, because the measured leaf cost (1.13–1.43×, research README "E34: the MLP leaf cost") is below the proposed bar.
+
 | # | Question | Proposal |
 |---|---|---|
 | OQ1 | Does a slow MLP leaf stop E34 before the pod blocks (A06)? | Stop and ask only if an MLP search costs more than 1.5× the linear one per 200 000 nodes (N7). Otherwise go on. |
