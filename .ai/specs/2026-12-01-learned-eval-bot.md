@@ -6,7 +6,7 @@ Related:
 - `.ai/specs/research/2026-11-30-bot-tournament/` (the reference Elo scale);
 - `.ai/specs/2026-11-29-goal-access-bot.md` (`accessEval`, `goalAccess`).
 
-Status: requirements confirmed by the owner (2026-12-01): decisions D1–D6, and Q1–Q7 resolved as proposed. Built as epics E29–E33 (#127–#131); the optional MLP stage is parked as E34 (#132). The result is in `.ai/specs/research/2026-12-learned-eval/README.md`.
+Status: requirements confirmed by the owner (2026-12-01): decisions D1–D6, and Q1–Q7 resolved as proposed. Built as epics E29–E33 (#127–#131). The result is in `.ai/specs/research/2026-12-learned-eval/README.md`. The MLP stage is epic E34 (#132): see [the E34 addendum](#-e34-addendum-the-mlp-bot-2026-12-05) at the end, which refines M4 and R6 for it.
 
 ## 📝 TLDR
 
@@ -194,3 +194,168 @@ The sanity check of G3 uses the E08 weights only to test the pipeline. The bot o
 4. The linear loop from zero weights: blocks R2–R5 and the control matches (G4).
 5. Optional MLP stage: block R6.
 6. Final tournament, research record, `docs/engine.md` E29, the catalogue entry (G5).
+
+## 📝 E34 addendum: the MLP bot (2026-12-05)
+
+Epic E34 (#132), task E34-S01-T01 (#162). Input: the brief's "Definition of Ready addendum (existing) — E34" and the owner's decisions D23–D29 (`.ai/specs/product-brief.md`, `.ai/specs/research/decisions/`). This section settles the choices the brief left to the spec. It refines M4 and R6. Everything above still holds for the linear models, and `it24` and G3 play exactly as before.
+
+### What the owner decided (summary, not changed here)
+
+- D25: two variants. **(a)** learns from zero by self-play (D2 holds for it). **(b)** starts from G3/E08, then continues by self-play (D2 does not hold for it).
+- D23 / R17: a variant passes when, both by node count and on the 1 s clock, (1) it is first by Elo point estimate and no bot is significantly above it, and (2) its difference to G3 has a 95% interval that excludes zero.
+- D24, D27–D29: a passing variant becomes public level 6, if it also wins 14 of 20 against `search-access` in the CI ordering gate. If both pass, the higher Elo on the clock wins. A failing variant joins the experiment group.
+- **Since the brief:** #171 (2026-12-05, after D24 and D27) made G3 public level 5, `search-learned-g3`, with `search-access` as level 4. A level 6 now sits above G3, not directly above `search-access`. OQ4 asks how D27's gate reads now.
+- D26: up to 19.35 pod-hours (the rest of the 30 h after 10.65 h used), each block approved before it starts.
+
+### The network (N)
+
+- N1. **Input: the same 15 features and the seal state.** The input vector is the 15 features of F1, raw, in `featureNames` order, then the seal state one-hot: neither, own, attacked, both. That makes 19 inputs. No new features.
+- N2. **A linear part plus a hidden part.** The logit for the side to move is
+  `z = (b_s + w_s · x) + net(x, s)`.
+  The first term is the linear model of M1, with its four weight sets. `net` is the MLP. The leaf score stays `round (1000 · z)`, clamped to ±100 000 (M2).
+  - Why both parts: a model whose network outputs 0 is exactly a linear model. So variant (a) starts at score 0 everywhere (S4), and variant (b) starts as G3 exactly (V2).
+  - The network only has to learn what the linear model cannot.
+- N3. **Size: one hidden layer of 64 ReLU units** (19 → 64 → 1), about 1 300 weights. That is within M4's "one or two layers of 32–64 units".
+  - The data supports it: a window of W = 3 iterations holds about 600 000 rows.
+  - The cost is small next to the features: about 1 300 multiply-adds per leaf, against a feature call of about 14 µs (M2). The measurement of N6 checks this.
+  - Two layers of 32 (19 → 32 → 32 → 1) is the fallback, if the held-out log-loss of the first iterations shows that one layer underfits. The file format and the engine take either shape.
+- N4. **The file: format 2, with a `layers` field.** Format 1 stays as it is, for linear models only, and a format 1 file with `layers` is still refused.
+
+  ```json
+  {"format": 2,
+   "features": ["progress", ..., "space_parity"],
+   "sets": {"neither": {"bias": b, "weights": [15]}, "own": ..., "attacked": ..., "both": ...},
+   "layers": [
+     {"weights": [[19 numbers], ... 64 rows], "bias": [64 numbers]},
+     {"weights": [[64 numbers]], "bias": [1 number]}
+   ],
+   "training": {"iteration": i, "seeds": "...", "log_loss": l}}
+  ```
+
+  - `layers` lists the dense layers in order. A layer's `weights` has one row per output, and each row has one number per input.
+  - The first layer takes the 19 inputs of N1. Each later layer takes the outputs of the one before.
+  - ReLU follows every layer but the last. The last layer has exactly one output, with no activation.
+  - The engine accepts one or two hidden layers of 1–256 units each. E34 trains only the sizes of N3.
+- N5. **The engine refuses a file and names the reason** when:
+  - the feature names differ (M3, as today);
+  - the first layer does not have 19 inputs;
+  - a layer's input count does not match the previous layer's output count;
+  - a row has the wrong length, or `bias` has the wrong length;
+  - the last layer has more than one output;
+  - there are zero or more than two hidden layers;
+  - a number is not finite.
+- N6. **The forward pass is written by hand in Haskell (M4).** It uses unboxed vectors, is pure, and has no new package. It is checked against Python in two ways.
+  - A fixed model file and a set of feature vectors are committed under `test/data/`. They come with the logits that the numpy forward pass of `learn/mlp.py` computes.
+  - `cabal test` checks that the Haskell forward pass gives the same logits, within 1e-9. `learn/test_mlp.py` checks the numpy side.
+  - CI stays Haskell and web (Q3): the fixture is plain data.
+- N7. **Leaf cost (A06), before any E34 pod block.** `bot-tune leafcost` measures an MLP model as M2 did the linear one: one core, 200 000 nodes, the same 29 positions. Three rows are reported: the linear `LearnedEval` (`it24`), the MLP with random hidden weights, and its time per call. The research record states the expected nodes per second on the 1 s clock.
+  - **Proposed threshold:** if an MLP search costs more than 1.5× the linear one per 200 000 nodes, the owner decides whether E34 goes on before the first pod block. This is the same bar as F4.
+  - Whether a slow leaf stops E34 is the owner's call (OQ1).
+- N8. **No raw part (spec Q2).** The network gets no edges of the board, so the only difference between the linear and the MLP models is capacity. That is the question A05 asks.
+  - A raw part would also need a second feature implementation in the self-play rows (F1), which E34 does not need.
+  - If both variants fail R17, the research record says so, and a raw part is a possible next study. It is out of scope here.
+
+### Training (T, for the MLP)
+
+- T4. `learn/train_mlp.py`, PyTorch on CPU. The pod is the CPU-only `cpu3c-16-32` (R0), and a network this small needs no GPU. `torch` joins `learn/requirements.txt` (Q3). Torch is never needed to build or test the app.
+- T5. **The fit.**
+  - Loss and data: cross-entropy on the same rows and the same window as T1 (W = 3), with the same 10% of games held out by seed hash.
+  - Inputs are standardised inside the trainer, and the export folds the scaling into the first layer and the linear sets. So the file always takes raw features (N1).
+  - The linear part keeps T1's L2 (10, on standardised weights). The hidden part gets a weight decay of 1e-4.
+  - Optimiser: Adam, learning rate 1e-3, batches of 1 024, at most 30 epochs.
+  - The epoch with the lowest held-out log-loss is the one written.
+- T6. **Every fit starts from the variant's start model** (V1, V2), not from the champion. Then the model depends only on its window of data and its seed. This keeps T3's rule that a run can be rebuilt from the repo.
+  - The linear part starts from the start model's sets (zero, or G3's).
+  - The hidden layers start random from the fit's seed, in the trainer's standardised space. The output layer starts at 0.
+  - The start model's own random hidden layer matters only for play at iteration 0, where its output layer of 0 makes the network add nothing. `learn/mlp.py start` writes the start models.
+- T7. **Determinism.** One torch thread, `torch.manual_seed(iteration)`, and batches shuffled by that seed. Numbers are rounded to ten digits, as in T1. Training the same window twice must give the same bytes, and the first iteration of each variant checks this.
+- T8. The log line keeps T2's columns, plus the epoch chosen and the norm of the hidden part.
+
+### The two variants (V)
+
+- V1. **Variant (a), from zero.** Its start model has every linear weight 0 and the output layer 0. The hidden layer gets random weights from seed 0, because ReLU units that all start equal never become different.
+  - Its leaf score is 0 everywhere, as S4 asks.
+  - `loop.py` checks that the start model scores 0 on the fixture positions before iteration 0.
+- V2. **Variant (b), from G3's weights.** Its start model is G3's four linear sets, `learn/runs/g3-sanity/`, with the same random hidden layer as V1 and the output layer 0. So it plays exactly as G3 at iteration 0.
+  - **Why the weights, not the games:** they reproduce from a committed file, with no data to regenerate. G3's own games of the E08 weights, R1, are not in git (T3). The first iteration's self-play is G3 playing itself, which is a G3 game set too.
+  - The record names the source file and its checksum (E34-S03).
+  - T5's L2 pulls the linear part towards 0, not towards G3. So variant (b) keeps G3's knowledge only through the data it plays and its start in each fit.
+- V3. **Seeds (S3) never overlap.** The linear run used training seeds 100000–349999. The S3 formulas get a variant offset:
+
+  | | training | gates | control |
+  |---|---|---|---|
+  | variant (a) | 1 000 000 + 10 000·i + j | 1 500 000 + 1 000·i + j | 3001–3030 |
+  | variant (b) | 2 000 000 + 10 000·i + j | 2 500 000 + 1 000·i + j | 3001–3030 |
+
+  - i < 40 and j < 10 000. The gate's j is below 1 000.
+  - `train_mlp.py` refuses rows outside its variant's training range, as `train.py` refuses rows outside 100000–499999.
+  - The control seeds stay 3001–3030, so the curves are on the same footing as the linear curve (L3).
+- V4. **The loop (L) as in E32, with the settings it ended with.**
+  - Self-play: 10 000 nodes, 5 000 games per iteration, **4 random moves** (the owner's 2026-12-04 decision for R5: more different games, no loss of strength).
+  - Gate: 55% against the champion, and at least 50% against the champion before it.
+  - Stop: L4, per variant.
+- V5. **The control panel gets two bots** next to L3's `search-access:200000`, `search:200000` and `ab-guard:4`:
+  - `search-learned-g3:200000` — R17 is judged against G3;
+  - `ab-trap:4` — the blind spot E33 found.
+
+  It is 300 games per control match, about 5 minutes on the pod. The Elo still comes from `bot-tune elo` with the committed tournament files, so it lies on the reference scale next to `it24` and G3.
+
+### The pod plan within D26 (replaces R6's MLP row)
+
+| block | where | hours | what |
+|---|---|---|---|
+| M0 | prodesk1 | 0 | leaf cost (N7); two iterations of each variant at 500 games, to test the tooling |
+| A1 | pod | 2.5 | variant (a), iterations 0–11, control matches |
+| B1 | pod | 2.5 | variant (b), iterations 0–11, control matches |
+| A2 | pod | 2.5 | variant (a), iterations 12–23, only if L4 has not stopped it |
+| B2 | pod | 2.5 | variant (b), the same |
+| FT | pod | 7 | the final tournament by node count (J2) |
+| grace | — | 1.5 | 15 minutes for each of the six blocks (R4) |
+| reserve | — | 0.85 | reruns, failures |
+
+- Together that is 19.35 h. Each block is approved by the owner before it starts (D26). `pod-block.sh` still refuses to pass 30 h (R4).
+- **Time per iteration:** E32 measured about 10 minutes at 10 000 nodes on `cpu3c-16-32`, so 12 iterations take about 2 hours. N7 corrects this for the MLP leaf before A1 is asked for.
+- **A2 and B2 are optional.** If L4 stops a variant earlier, its hours go to the reserve.
+- **Order:** A1 runs before B1, so that a fault in the tooling is found on one variant first.
+
+### The final tournament and R17 (J)
+
+- J1. **Openings (A07).** E33's 47 openings resolve about ±42 Elo by node count and about ±46 on the clock, for the difference of two bots. Four seeded passes give only about 60 different openings, so the extra openings come from random moves, as in self-play.
+  - The set: E33's 47 counted seeds (1001–1050, without the three degenerate ones), plus **150 new openings**.
+  - A new opening is seeds **600001–600150**, then 2 random complete moves chosen by the seed (S1). No series has used these seeds.
+  - `bot-tune tournament` gets `--random R` for this, played as in `selfplay`. A degenerate opening is left out, as before.
+  - With about 197 openings the interval of a difference narrows to about ±21 Elo by node count. A real lead over G3 smaller than that may still fail R17, which is the risk A07 names.
+- J2. **By node count: the full panel.** The panel is the eight bots of E33, plus the two variants at 200 000 nodes, from their files (`search-learned:200000@FILE`).
+  - All 45 pairs are played on all openings, about 17 700 games.
+  - E33's games on its 47 seeds are reused where the bots are unchanged, because the bots are deterministic. A replay check of three seeds guards this, as in E33.
+  - About 15 100 games are left to play: every pair on the 150 new openings, and the pairs with a variant on E33's 47. At about 26 s per game per core (E33, `final/run.log`) that is about 7 h on a 16-vCPU pod (block FT), or about 1.5 days on prodesk1 with three processes. The owner picks one when FT is due (OQ2).
+- J3. **On the 1 s clock: the top bots, after #154.** The clock panel is the two variants, G3, `it24`, `search-access` and `strong`, with `strong` as the anchor as in E33.
+  - 100 openings: the first 53 new ones and E33's 47. That is 15 pairs × 200 games = 3 000 games, about 13 h on prodesk1 with three processes (48 s per game per core in E33).
+  - It runs on prodesk1, the server's machine, so that 1 s means what it means for a player.
+  - #154 (the hard limit per move) is merged, so the clock series measures the bots as the server will play them.
+  - Clock games are not replayable, so all 15 pairs are played again. None of E33's clock games are reused: they were played before #154.
+- J4. **The verdict** is read with `final/diff.py` on each measurement, from one resampling over openings:
+  - (1) the variant is first by point estimate, and no other bot minus the variant has an interval above zero;
+  - (2) the variant minus G3 has an interval above zero.
+  - The record says which condition failed, if one does. D28 and D29 then place the variants. The CI gate (D27) is checked separately, in E34-S05.
+
+### Questions for the owner (to confirm before E34-S02 starts)
+
+Answered by the owner on 2026-12-05: OQ2, OQ3 and OQ4 as proposed. OQ1 is still open. It does not block A1, because the measured leaf cost (1.13–1.43×, research README "E34: the MLP leaf cost") is below the proposed bar.
+
+| # | Question | Proposal |
+|---|---|---|
+| OQ1 | Does a slow MLP leaf stop E34 before the pod blocks (A06)? | Stop and ask only if an MLP search costs more than 1.5× the linear one per 200 000 nodes (N7). Otherwise go on. |
+| OQ2 | Does the final tournament by node count run on the pod (block FT, about 7 h, about $3.40) or on prodesk1 (about 1.5 days)? | The pod, if the hours allow when FT is due. Otherwise prodesk1. |
+| OQ3 | Is the pod plan above the plan to approve block by block? | Yes. Each block is still asked for separately (D26). |
+| OQ4 | D27 asks level 6 to win 70% against `search-access`, written when `search-access` was the top level. Since #171 the level below level 6 is G3 (level 5). Which pairs does the CI gate check? | Both: level 6 must win at least 14 of 20 against `search-access` (D27 as written), and more than half against `search-learned-g3`, its neighbour. That is the bar #171 set for G3 over `search-access`. 70% against G3 would be about 150 Elo, far beyond what R17 asks. |
+
+### Backlog mapping
+
+| story | this addendum |
+|---|---|
+| E34-S01 (#161) | N1–N7: format 2, the forward pass, the fixture, the leaf cost |
+| E34-S02 (#163) | T4–T8, V1, V3–V5, blocks M0, A1 and A2 |
+| E34-S03 (#164) | V2, blocks B1 and B2 |
+| E34-S04 (#165) | J1–J4, block FT, `tournament --random` |
+| E34-S05 (#166) | level 6 only after a pass and the gate of OQ4 |
