@@ -4,8 +4,8 @@
 -- (@.ai/specs/research/2026-11-30-bot-tournament/README.md@, "The CSV
 -- schema") and the resumable runner that appends them.
 --
--- The plan and the rows are pure; only 'playTimed' (the clock) and
--- 'runTournament' (the file) do IO.
+-- The plan and the rows are pure; only 'playTimed', 'playClocked' (the clock)
+-- and 'runTournament' (the file) do IO.
 module PaperSoccer.Tournament
   ( -- * The plan
     GameKey
@@ -14,6 +14,7 @@ module PaperSoccer.Tournament
     -- * One game
   , TimedGame (..)
   , playTimed
+  , playClocked
     -- * The CSV rows
   , Row (..)
   , csvHeader
@@ -34,7 +35,7 @@ import Data.Set qualified as Set
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level, chooseMove)
+import PaperSoccer.Bot (Level, Move, chooseMove, chooseMoveTimed)
 import PaperSoccer.Ladder (parForIO)
 import System.Directory (doesFileExist)
 import Text.Read (readMaybe)
@@ -78,7 +79,23 @@ data TimedGame = TimedGame
 -- winner and the length do not depend on the times. A final call that finds no
 -- move is timed too.
 playTimed :: Level -> Level -> Size -> Int -> IO TimedGame
-playTimed a b s seed = do
+playTimed = playWith (\l sd p -> X.evaluate (forceMove (chooseMove l sd p)))
+  where
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
+
+-- | 'playTimed' with the bots on their time limit, as the server plays a public
+-- level ('chooseMoveTimed'): a search level thinks for its limit (1 s) instead
+-- of its node budget, @ab-retreat4@ has its bound, the others play by their
+-- counts. The game depends on the machine's speed and load, so it is not
+-- reproducible (E33, the clock series of @bot-tune tournament --timed@).
+playClocked :: Level -> Level -> Size -> Int -> IO TimedGame
+playClocked = playWith chooseMoveTimed
+
+-- | The game of 'playTimed', with the way a bot chooses its move given.
+playWith :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Level -> Level -> Size -> Int -> IO TimedGame
+playWith choose a b s seed = do
   (final, n, ta, tb) <- play start 0 [] []
   pure (TimedGame (fmap ((== aSeat) . winner) (B.ending final)) n (reverse ta) (reverse tb))
   where
@@ -89,15 +106,12 @@ playTimed a b s seed = do
       | otherwise = do
           let isA = (B.toMove p == First) == even seed
           t0 <- getMonotonicTime
-          mm <- X.evaluate (forceMove (chooseMove (if isA then a else b) (seed * 1000 + n) p))
+          mm <- choose (if isA then a else b) (seed * 1000 + n) p
           t1 <- getMonotonicTime
           let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
           case mm of
             Nothing -> pure (p, n, ta', tb')
             Just m -> play (foldl (flip B.passUnchecked) p m) (n + 1 :: Int) ta' tb'
-    forceMove mm = case mm of
-      Nothing -> Nothing
-      Just m -> length m `seq` Just m
     opening _ 0 p = p
     opening sd k p = case B.legalPasses p of
       [] -> p

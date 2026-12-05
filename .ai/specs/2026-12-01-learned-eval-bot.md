@@ -6,7 +6,7 @@ Related:
 - `.ai/specs/research/2026-11-30-bot-tournament/` (the reference Elo scale);
 - `.ai/specs/2026-11-29-goal-access-bot.md` (`accessEval`, `goalAccess`).
 
-Status: requirements confirmed by the owner (2026-12-01): decisions D1–D6, and Q1–Q7 resolved as proposed. Spec only: the backlog and the implementation follow separately.
+Status: requirements confirmed by the owner (2026-12-01): decisions D1–D6, and Q1–Q7 resolved as proposed. Built as epics E29–E33 (#127–#131); the optional MLP stage is parked as E34 (#132). The result is in `.ai/specs/research/2026-12-learned-eval/README.md`.
 
 ## 📝 TLDR
 
@@ -172,7 +172,7 @@ The sanity check of G3 uses the E08 weights only to test the pipeline. The bot o
   - `README.md`: method, the measurement, every iteration, the control Elo curve, the final tournament and the answer to Q1;
   - the control and tournament CSVs;
   - `runpod-hours.csv`.
-- `docs/engine.md` gets a section for this study, **E28**, with the catalogue row.
+- `docs/engine.md` gets a section for this study, **E29** (epics E29–E33), with the catalogue row.
 - RunPod use stays within 30 h, as the ledger shows.
 
 ## 📝 Risks
@@ -193,4 +193,4 @@ The sanity check of G3 uses the E08 weights only to test the pipeline. The bot o
 3. `learn/train.py`, `export.py`, `loop.sh`, `pod-block.sh`. Sanity check with block R1 (G3).
 4. The linear loop from zero weights: blocks R2–R5 and the control matches (G4).
 5. Optional MLP stage: block R6.
-6. Final tournament, research record, `docs/engine.md` E28, the catalogue entry (G5).
+6. Final tournament, research record, `docs/engine.md` E29, the catalogue entry (G5).

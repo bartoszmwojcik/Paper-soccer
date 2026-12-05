@@ -255,7 +255,7 @@ creatorOffTests = withResource setupOff (const (pure ())) $ \getApp ->
               code @?= 400
               str "code" (obj "error" e) @?= "bad-request"
           )
-          ["ab-trap:4", "ab:3", "mcts", "master"]
+          ["ab-trap:4", "ab:3", "mcts", "master", "search-learned:200000"]
     , testCase "the match endpoints answer 404" $ do
         a <- getApp
         (c1, e1) <- call a methodPost "/api/v1/matches" (Just (object ["first" .= ("ab2" :: Text), "second" .= ("ab4" :: Text)]))
@@ -306,6 +306,13 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         (_, v) <- call a methodGet "/api/v1/config" Nothing
         [str "group" e | e <- arr "catalogue" v, str "id" e == "master"] @?= ["rejected"]
         [str "group" e | e <- arr "catalogue" v, str "id" e == "search-access"] @?= ["public"]
+    , testCase "search-learned:200000 is an experiment with its Elo, and starts a game (E33, I3)" $ do
+        a <- getApp
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        [(str "group" e, "Elo" `T.isInfixOf` str "description" e) | e <- arr "catalogue" v, str "id" e == "search-learned:200000"] @?= [("experiment", True)]
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("search-learned:200000" :: Text)]))
+        code @?= 201
+        str "level" g @?= "search-learned:200000"
     , testCase "an id outside the catalogue gives 400 (C4, negative)" $ do
         a <- getApp
         mapM_

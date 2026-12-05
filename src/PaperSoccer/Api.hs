@@ -382,8 +382,7 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
-  -- creator mode only: @search-learned-g3:N@. @search-learned:N@ is not in the
-  -- catalogue yet (E33), so 'PaperSoccer.Ladder.catalogueLevel' refuses it
+  -- creator mode only: @search-learned:N@ and @search-learned-g3:N@
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.

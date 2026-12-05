@@ -9,7 +9,7 @@
 -- > bot-tune tactics FILE [LEVEL ...]
 -- > bot-tune access [--size 10x8] [--seeds N]
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
--- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...
+-- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] LEVEL ...
 -- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N]
 -- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
 -- > bot-tune model OUT.json [--weights zero|e08]
@@ -51,7 +51,8 @@
 -- game length. It only reads ids, so they need not be levels of this build.
 -- Games run on every core (@+RTS -N@ is the default). @--timed@ plays the
 -- search levels under their time limit, as the server does, instead of at
--- their node budget.
+-- their node budget (@match@, @tournament@). A file of @tournament@ does not
+-- record which, so a clock series gets a file of its own.
 module Main (main) where
 
 import Control.Exception qualified as X
@@ -69,7 +70,7 @@ import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfP
 import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
-import PaperSoccer.Tournament (parseRows, playTimed, runTournament, tournamentPlan)
+import PaperSoccer.Tournament (parseRows, playClocked, playTimed, runTournament, tournamentPlan)
 import PaperSoccer.TournamentElo (eloReport)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -135,7 +136,7 @@ usage =
     , "       bot-tune tactics FILE [LEVEL ...]"
     , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
-    , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] LEVEL ...   (resumable round robin, CSV)"
+    , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] LEVEL ...   (resumable round robin, CSV)"
     , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N]   (Elo from tournament files, bootstrap over seeds)"
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
@@ -282,7 +283,7 @@ run "tournament" o = case oRest o of
     let plan = tournamentPlan (oWith o) ids [oFirst o .. oFirst o + oSeeds o - 1]
         level i = maybe (error ("unknown level " <> i)) id (lookup i ls)
         say l = putStrLn l >> hFlush stdout
-    _ <- runTournament (\(x, y, sd) -> playTimed (level x) (level y) (oSize o) sd) out plan say
+    _ <- runTournament (\(x, y, sd) -> (if oTimed o then playClocked else playTimed) (level x) (level y) (oSize o) sd) out plan say
     pure ()
   _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
 run "elo" o = case oRest o of

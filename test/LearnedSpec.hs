@@ -255,6 +255,8 @@ levelTests =
         releaseFeatures @?= featureNames
         -- and passes the loader's checks (weight counts, finite numbers)
         decodeModel (encodeModel releaseModel) @?= Right releaseModel
+    , testCase "the release model is the champion of the loop from zero weights, it24 (E33)" $
+        readModel "learn/runs/linear/models/it24.json" >>= (@?= Right releaseModel)
     , testCase "search-learned:N is search:N with the release model at its leaves, in parseLevel and bot-tune" $ do
         let i = "search-learned:3000"
             withEval e l = case levelAlgorithm l of
@@ -282,8 +284,10 @@ levelTests =
           Nothing -> assertFailure "no level"
           Just l -> forM_ randomSamples $ \(s, ds) ->
             let p = bb s ds in assertBool "not a complete move" (maybe False (`elem` map fst (completeMoves p)) (chooseMove l 1 p))
-    , testCase "the catalogue does not list search-learned:N yet (E33, negative)" $
-        forM_ ["search-learned:3000", "search-learned:200000", "search-learned:200000@model.json"] $ \i -> catalogueLevel i @?= Nothing
+    , testCase "the catalogue lists search-learned at 200000 nodes only, with the release model (I3, E33)" $ do
+        fmap levelAlgorithm (catalogueLevel "search-learned:200000")
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval releaseModel})
+        forM_ ["search-learned:3000", "search-learned", "search-learned:200000@model.json"] $ \i -> catalogueLevel i @?= Nothing
     , testCase "parseLevel refuses the @FILE form, N = 0 and junk (negative)" $ do
         forM_ ["2000@model.json", "2000@", "@model.json", "0", "-5", "", "x", " 2000", "2000 ", "2000x", "(2000)", "0x10", "1e3", "2000:1"] $ \n ->
           parseLevel ("search-learned:" <> n) @?= Nothing
