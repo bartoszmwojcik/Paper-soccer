@@ -4,6 +4,7 @@ spec .ai/specs/2026-12-01-learned-eval-bot.md, S3, T3, L1-L5). Called through
 learn/loop.sh.
 
     loop.sh init RUN [--start zero|e08] [--games G] [--nodes N] ...
+    loop.sh init RUN --model mlp --variant a|b [--games G] ...   an MLP run (E34)
     loop.sh run RUN [--iterations K] [--hours H]
     loop.sh selfplay RUN FIRST-LAST     only the data of these iterations
     loop.sh train RUN I                 only the fit on the window ending at I
@@ -49,6 +50,16 @@ depend on the machines, so neither does the data. A remote machine needs ssh
 without a password, rsync and flock ("dir" is relative to the home there), and gets the binary and the model by
 rsync; use a static binary (learn/build-static.sh) when its libraries differ.
 Training and matches run here, on the cores of the "local" entry.
+
+An MLP run (E34-S02, #163; the spec's E34 addendum T4-T8, V1-V5): init
+--model mlp --variant a|b. Its start.json is `mlp.py start zero` (a) or
+`mlp.py start g3` (b); train_mlp.py fits it, under $MLP_PYTHON (a python with
+torch) when that is set. Its training and gate seeds carry the variant's
+offset (V3: a 1000000 + 10000 i + j and 1500000 + 1000 i + j, b 2000000 and
+2500000), its self-play 4 random moves (V4), and its control panel adds
+search-learned-g3:200000 and ab-trap:4 (V5). Variant (a) must score 0 on the
+fixture positions before it runs (V1); variant (b) starts from G3's weights
+(D25), so the zero-weights rule of a linear run does not hold for it.
 
 bot-tune is --bot-tune FILE, else $BOT_TUNE, else the one cabal built.
 """
@@ -100,6 +111,10 @@ DEFAULTS = {
     # the same bot under its name in the tournament files, so its games there count
     "same_as": {"search:200000": "strong"},
 }
+# E34 (V3-V5): an MLP run, config "model": "mlp" (a linear run has no "model")
+MLP_SEEDS = {"a": (1000000, 1500000), "b": (2000000, 2500000)}  # first training, first gate seed
+MLP_START = {"a": "zero", "b": "g3"}  # mlp.py start
+MLP_DEFAULTS = {"random": 4, "panel": DEFAULTS["panel"] + ["search-learned-g3:200000", "ab-trap:4"]}
 CHANGES = ["nodes", "games", "random"]  # what `set` may change between iterations
 GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "older", "older_points", "promoted"]
 CONTROL_HEADER = ["iteration", "model", "points", "games", "elo", "elo_low", "elo_high", "gain"]
@@ -112,20 +127,26 @@ class LoopError(Exception):
 # Seeds (S3) ---------------------------------------------------------------------------
 
 
-def training_seeds(i: int, games: int) -> range:
+def training_seeds(i: int, games: int, base: int = TRAIN_FIRST) -> range:
     """The training seeds of iteration i. Nothing else chooses training seeds,
-    and these cannot reach the gate, measurement or control seeds."""
+    and these cannot reach the gate, measurement or control seeds. `base` is
+    an MLP variant's (V3)."""
     if not (0 <= i < ITERATIONS and 1 <= games <= TRAIN_STEP):
         raise LoopError(f"iteration {i} with {games} games: the seeds allow iterations 0-{ITERATIONS - 1} of at most {TRAIN_STEP} games (S3)")
-    first = TRAIN_FIRST + TRAIN_STEP * i
+    first = base + TRAIN_STEP * i
     return range(first, first + games)
 
 
-def gate_seeds(i: int, seeds: int) -> range:
+def gate_seeds(i: int, seeds: int, base: int = GATE_FIRST) -> range:
     if not (0 <= i < ITERATIONS and 1 <= seeds <= GATE_STEP):
         raise LoopError(f"gate {i} with {seeds} seeds is outside the gate seeds (S3)")
-    first = GATE_FIRST + GATE_STEP * i
+    first = base + GATE_STEP * i
     return range(first, first + seeds)
+
+
+def seed_bases(conf: dict) -> tuple[int, int]:
+    """(first training seed, first gate seed) of a run: S3, or V3 for an MLP run."""
+    return MLP_SEEDS[conf["variant"]] if conf.get("model") == "mlp" else (TRAIN_FIRST, GATE_FIRST)
 
 
 # Decisions ----------------------------------------------------------------------------
@@ -297,6 +318,10 @@ class Loop:
         missing = set(DEFAULTS) - set(self.conf)
         if missing:
             raise LoopError(f"{run}/config.json lacks {sorted(missing)}")
+        self.mlp = self.conf.get("model", "linear") == "mlp"
+        if self.conf.get("model", "linear") not in ("linear", "mlp") or (self.mlp and self.conf.get("variant") not in MLP_SEEDS):
+            raise LoopError(f"{run}/config.json: model {self.conf.get('model')!r}, variant {self.conf.get('variant')!r}")
+        self.train_first, self.gate_first = seed_bases(self.conf)
         self.bot_tune = find_bot_tune(bot_tune)
         self.machines = read_machines(machines)
         self.cores = next(m.cores for m in self.machines if m.local)
@@ -350,7 +375,7 @@ class Loop:
 
     # L1: self-play
     def selfplay(self, i: int) -> list[Path]:
-        seeds = training_seeds(i, self.at(i)["games"])
+        seeds = training_seeds(i, self.at(i)["games"], self.train_first)
         out = self.run / "data" / name_of(i)
         out.mkdir(exist_ok=True)
         size = self.conf["chunk"]
@@ -470,8 +495,12 @@ class Loop:
         if self.model(name).exists():
             return name
         data = [str(f) for j in range(max(0, i - self.conf["window"] + 1), i + 1) for f in self.selfplay(j)]
-        cmd = [sys.executable, str(HERE / "train.py"), "--iteration", str(i), "--out", str(self.model(name)), "--log", str(self.run / "log.csv")]
-        cmd += ["--l2", str(self.conf["l2"]), "--prev", str(self.model(self.champion(before=i))), *data]
+        if self.mlp:  # T6: every fit starts from the start model
+            cmd = [os.environ.get("MLP_PYTHON") or sys.executable, str(HERE / "train_mlp.py"), "--iteration", str(i), "--out", str(self.model(name)), "--log", str(self.run / "log.csv")]
+            cmd += ["--variant", self.conf["variant"], "--l2", str(self.conf["l2"]), "--start", str(self.model("start")), *data]
+        else:
+            cmd = [sys.executable, str(HERE / "train.py"), "--iteration", str(i), "--out", str(self.model(name)), "--log", str(self.run / "log.csv")]
+            cmd += ["--l2", str(self.conf["l2"]), "--prev", str(self.model(self.champion(before=i))), *data]
         status, text = self.procs.run(cmd)
         if status:
             raise LoopError(f"{name}: training failed: {text.strip()[-500:]}")
@@ -508,7 +537,7 @@ class Loop:
     # L2
     def gate(self, i: int, candidate: str) -> None:
         champion = self.champion()
-        seeds = gate_seeds(i, self.conf["gate_seeds"])
+        seeds = gate_seeds(i, self.conf["gate_seeds"], self.gate_first)
         older = self.older_champion(i) if cycle_seen(self.controls(), i) else None
         a, b, *c = (self.level(n, self.at(i)["nodes"]) for n in (candidate, champion, older) if n)
         out = f"gates/{name_of(i)}.csv"
@@ -595,15 +624,35 @@ class Loop:
         sets = json.loads(self.model("start").read_text())["sets"].values()
         return not any(s["bias"] or any(s["weights"]) for s in sets)
 
+    def start_scores_zero(self) -> bool:
+        """V1: the MLP start model scores 0 on the fixture positions (those of
+        `mlp.py fixture`)."""
+        import mlp  # numpy: only an MLP run needs it here
+
+        try:
+            seal, x = mlp.sample_rows(200, 1)
+            return not mlp.logits(json.loads(self.model("start").read_text()), seal, x).any()
+        except (mlp.BadModel, KeyError, TypeError) as e:
+            raise LoopError(f"models/start.json: {e}") from e
+
+    def gated(self) -> bool:
+        """Whether the run plays gates: a loop. Not the sanity check G3."""
+        return self.mlp or self.from_zero()
+
     def check_run(self) -> None:
-        if not self.from_zero():
-            raise LoopError("the loop starts from zero weights only (D2)")
+        if not self.mlp:
+            if not self.from_zero():
+                raise LoopError("the loop starts from zero weights only (D2)")
+            return
+        zero = self.start_scores_zero()  # also checks the file is a format 2 model
+        if self.conf["variant"] == "a" and not zero:  # (b) starts from G3 (D25)
+            raise LoopError("variant a starts from a model that scores 0 everywhere (V1, D2)")
 
     def check_ahead(self, i: int) -> None:
         """Data is the champion's of its iteration, which is known only after
         the gates before it. A run without gates (G3) has one champion."""
-        training_seeds(i, self.at(i)["games"])
-        if self.from_zero() and i > len(self.gates()):
+        training_seeds(i, self.at(i)["games"], self.train_first)
+        if self.gated() and i > len(self.gates()):
             raise LoopError(f"iteration {i} comes after a gate that was not played yet, so its champion is not known")
 
     def check_control(self, name: str) -> None:
@@ -612,7 +661,7 @@ class Loop:
             raise LoopError(f"there is no model {name}")
         if controls and i <= int(controls[-1]["iteration"]):
             raise LoopError(f"{name} is not newer than {controls[-1]['model']}, the last control match")
-        if self.from_zero() and not any(int(g["iteration"]) == i and g["promoted"] == "1" for g in self.gates()):
+        if self.gated() and not any(int(g["iteration"]) == i and g["promoted"] == "1" for g in self.gates()):
             raise LoopError(f"{name} did not become the champion")
 
     def repair(self) -> None:
@@ -624,7 +673,7 @@ class Loop:
                 self.say(f"{g['candidate']}: the model is missing, training it again")
                 self.train(i)
             levels = [self.level(g[k], self.at(i)["nodes"]) for k in ("candidate", "champion", "older") if g[k]]
-            first = gate_seeds(i, self.conf["gate_seeds"])[0]
+            first = gate_seeds(i, self.conf["gate_seeds"], self.gate_first)[0]
             total = float(g["points"]) + float(g["older_points"] or 0)
             row = {"points": f"{total:g}", "games": str(int(g["games"]) * (len(levels) - 1))}
             out = f"gates/{name_of(i)}.csv"
@@ -654,7 +703,7 @@ class Loop:
             raise LoopError("nothing to change")
         if any(v < (0 if k == "random" else 1) for k, v in new.items()):
             raise LoopError("every setting must be positive")
-        training_seeds(i, new.get("games", 1))
+        training_seeds(i, new.get("games", 1), self.train_first)
         name = name_of(i)
         begun = [self.model(name), self.run / f"gates/{name}.csv", *(self.run / "data" / name).glob("*"), *self.work.glob(name + "-*")]
         if any(f.exists() for f in begun):
@@ -702,19 +751,41 @@ def find_bot_tune(given: str | None) -> str:
     return os.path.abspath(path)
 
 
-def init(run: Path, start: str, changes: dict, bot_tune: str | None) -> None:
-    if (run / "config.json").exists():
-        raise LoopError(f"{run} already exists")
-    conf = dict(DEFAULTS, **{k: v for k, v in changes.items() if v is not None})
+def check_settings(conf: dict) -> None:
     whole = ["nodes", "games", "window", "chunk", "gate_seeds", "control_nodes"]
     if min(conf[k] for k in whole) < 1 or conf["random"] < 0 or not (0 < conf["l2"] < math.inf):
         raise LoopError("every setting must be positive")
-    training_seeds(0, conf["games"])
-    gate_seeds(0, conf["gate_seeds"])
+    train_first, gate_first = seed_bases(conf)
+    training_seeds(0, conf["games"], train_first)
+    gate_seeds(0, conf["gate_seeds"], gate_first)
+
+
+def init(run: Path, start: str | None, changes: dict, bot_tune: str | None, model: str = "linear", variant: str | None = None) -> None:
+    if (run / "config.json").exists():
+        raise LoopError(f"{run} already exists")
+    if model == "mlp":
+        if variant not in MLP_SEEDS or start is not None:
+            raise LoopError("an MLP run takes --variant a|b, which decides its start (V1, V2), and no --start")
+        return init_mlp(run, variant, changes)
+    if variant is not None:
+        raise LoopError("--variant is for an MLP run (--model mlp)")
+    start = start or "zero"
+    conf = dict(DEFAULTS, **{k: v for k, v in changes.items() if v is not None})
+    check_settings(conf)
     (run / "models").mkdir(parents=True, exist_ok=True)
     subprocess.run([find_bot_tune(bot_tune), "model", str(run / "models" / "start.json"), "--weights", start], check=True, stdout=subprocess.DEVNULL)
     write_atomic(run / "config.json", json.dumps(conf, indent=2) + "\n")
     print(f"{run}: ready, starting from {start} weights")
+
+
+def init_mlp(run: Path, variant: str, changes: dict) -> None:
+    conf = dict(DEFAULTS, **MLP_DEFAULTS, model="mlp", variant=variant)
+    conf.update({k: v for k, v in changes.items() if v is not None})
+    check_settings(conf)
+    (run / "models").mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, str(HERE / "mlp.py"), "start", MLP_START[variant], str(run / "models" / "start.json")], check=True)
+    write_atomic(run / "config.json", json.dumps(conf, indent=2) + "\n")
+    print(f"{run}: ready, an MLP run of variant {variant}, starting from {MLP_START[variant]}")
 
 
 def main(argv: list[str]) -> int:
@@ -727,7 +798,9 @@ def main(argv: list[str]) -> int:
     common.add_argument("--work", type=Path, help="unfinished self-play chunks and match logs (default RUN/work; same file system as RUN)")
     common.add_argument("--check", action="store_true", help="only say whether the command can start")
     p = sub.add_parser("init", parents=[common])
-    p.add_argument("--start", choices=["zero", "e08"], default="zero", help="e08 only for the sanity check G3")
+    p.add_argument("--start", choices=["zero", "e08"], help="default zero; e08 only for the sanity check G3")
+    p.add_argument("--model", choices=["linear", "mlp"], default="linear", help="mlp: an E34 run, with --variant")
+    p.add_argument("--variant", choices=sorted(MLP_SEEDS), help="a: from zero, b: from G3's weights (E34 V1-V3)")
     for k in ("nodes", "games", "random", "window", "chunk", "gate_seeds", "control_nodes"):
         p.add_argument("--" + k.replace("_", "-"), type=int, help=f"default {DEFAULTS[k]}")
     p.add_argument("--l2", type=float, help=f"default {DEFAULTS['l2']:g}")
@@ -756,7 +829,7 @@ def main(argv: list[str]) -> int:
         signal.signal(signal.SIGHUP, stop)
     try:
         if o.cmd == "init":
-            init(o.run, o.start, {k: getattr(o, k) for k in DEFAULTS if hasattr(o, k)}, o.bot_tune)
+            init(o.run, o.start, {k: getattr(o, k) for k in DEFAULTS if hasattr(o, k)}, o.bot_tune, o.model, o.variant)
             return 0
         if not (o.run / "config.json").exists():
             raise LoopError(f"{o.run} is not a run; make one with: loop.sh init {o.run}")

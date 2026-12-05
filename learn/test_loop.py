@@ -30,6 +30,7 @@ import train  # first: it sets the BLAS threads
 import numpy as np
 
 import loop
+import mlp
 import signs
 
 NAMES = "progress centre mobility reply_best reply_average few_replies all_own_half own_goal_density their_goal_density k_own k_attacked d_own d_attacked space space_parity".split()
@@ -279,6 +280,20 @@ class Rules(unittest.TestCase):
         for i, games in ((-10, 1), (40, 1), (0, 10001), (0, 0)):
             with self.assertRaises(loop.LoopError):
                 loop.training_seeds(i, games)
+
+    def test_the_mlp_variants_have_seeds_of_their_own(self):
+        """V3: a 1000000 + 10000 i + j, gates 1500000 + 1000 i + j; b 2000000 and 2500000."""
+        every = {"linear": (loop.TRAIN_FIRST, loop.GATE_FIRST), **loop.MLP_SEEDS}
+        sets = {}
+        for name, (t, g) in every.items():
+            sets[name + " training"] = {s for i in range(loop.ITERATIONS) for s in loop.training_seeds(i, 10000, t)}
+            sets[name + " gates"] = {s for i in range(loop.ITERATIONS) for s in loop.gate_seeds(i, 1000, g)}
+        sets["control"] = set(range(loop.CONTROL_FIRST, loop.CONTROL_FIRST + loop.CONTROL_SEEDS))
+        self.assertEqual(sum(map(len, sets.values())), len(set().union(*sets.values())))  # none meet
+        self.assertEqual((min(sets["a training"]), max(sets["a training"]), min(sets["a gates"]), max(sets["a gates"])), (1000000, 1399999, 1500000, 1539999))
+        self.assertEqual((min(sets["b training"]), max(sets["b training"]), min(sets["b gates"])), (2000000, 2399999, 2500000))
+        self.assertEqual(loop.seed_bases({"model": "mlp", "variant": "b"}), (2000000, 2500000))
+        self.assertEqual(loop.seed_bases(dict(loop.DEFAULTS)), (100000, 500000))
 
     def controls(self, elos):
         out = []
@@ -601,6 +616,114 @@ class LoopRun(WithLoop):
         for text in ("{", "[]", '[{"host": "x", "cores": 1}]', '[{"host": "local"}]', '[{"host": "local", "cores": 1}, {"host": "-oProxyCommand=x", "cores": 1}]'):
             (self.d / "machines").write_text(text)
             self.assertEqual(self.sh("selfplay", self.run_dir, "0", "--machines", self.d / "machines")[0], 1, text)
+
+
+# train_mlp.py without torch: the start model again, as the candidate
+FAKE_TRAIN_MLP = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+a = sys.argv[2:]  # sys.argv[1] is train_mlp.py
+with open(Path(os.environ["FAKE"]) / "calls", "a") as f: f.write("train_mlp " + " ".join(a) + "\n")
+opt = lambda k: a[a.index(k) + 1]
+m = json.loads(Path(opt("--start")).read_text())
+m["training"] = {"iteration": int(opt("--iteration")), "seeds": "fake", "log_loss": None}
+Path(opt("--out")).write_text(json.dumps(m))
+print("fake fit")
+'''
+
+
+class MlpRun(WithLoop):
+    """An E34 run (V1-V5): train_mlp.py is a fake unless $TORCH_PYTHON names a
+    python with torch."""
+
+    def setUp(self):
+        super().setUp()
+        (self.d / "python").write_text(FAKE_TRAIN_MLP)
+        (self.d / "python").chmod(0o755)
+        self.env["MLP_PYTHON"] = str(self.d / "python")
+
+    def init(self, variant, *args):
+        run = self.d / variant
+        status, out = self.sh("init", run, "--model", "mlp", "--variant", variant, "--games", "50", "--chunk", "10", *args)
+        self.assertEqual(status, 0, out)
+        return run
+
+    def test_init(self):
+        a, b = self.init("a"), self.init("b")
+        conf = json.loads((a / "config.json").read_text())
+        self.assertEqual((conf["model"], conf["variant"], conf["random"], conf["nodes"]), ("mlp", "a", 4, 10000))
+        self.assertEqual(conf["panel"], ["search-access:200000", "search:200000", "ab-guard:4", "search-learned-g3:200000", "ab-trap:4"])
+        self.assertEqual(json.loads((b / "config.json").read_text())["variant"], "b")
+        start = {v: json.loads((r / "models/start.json").read_text()) for v, r in (("a", a), ("b", b))}
+        for m in start.values():
+            self.assertEqual([w.shape for w, _ in mlp.check(m)], [(64, 19), (1, 64)])
+        seal, x = mlp.sample_rows(200, 1)
+        self.assertFalse(mlp.logits(start["a"], seal, x).any())
+        g3 = json.loads(Path(mlp.G3_FILE).read_text())
+        self.assertEqual(start["b"]["sets"], g3["sets"])
+        self.assertEqual(start["a"]["layers"][0], start["b"]["layers"][0])  # the same random hidden layer
+        # a linear run is as before: no new keys
+        self.assertEqual(set(json.loads((self.run_dir / "config.json").read_text())), set(loop.DEFAULTS))
+        self.assertEqual(self.calls("model"), [["model", str(self.run_dir / "models/start.json"), "--weights", "zero"]])
+        for args in (["--model", "mlp"], ["--model", "mlp", "--variant", "a", "--start", "zero"], ["--variant", "a"], ["--model", "mlp", "--variant", "a", "--games", "10001"]):
+            status, out = self.sh("init", self.d / "bad", *args)
+            self.assertEqual(status, 1, args)
+            self.assertFalse((self.d / "bad/config.json").exists())
+
+    def test_a_run_of_each_variant_with_its_seeds(self):
+        for variant, train, gate in (("a", 1000000, 1500000), ("b", 2000000, 2500000)):
+            with self.subTest(variant):
+                (self.d / "calls").write_text("")
+                run = self.init(variant)
+                status, out = self.sh("run", run, "--iterations", 2)
+                self.assertEqual(status, 0, out)
+                self.assertIn("fake fit", out)
+                firsts = sorted(int(c[c.index("--first") + 1]) for c in self.calls("selfplay"))
+                self.assertEqual((firsts[0], firsts[-1]), (train, train + 10000 + 40))
+                self.assertEqual({c[c.index("--random") + 1] for c in self.calls("selfplay")}, {"4"})
+                fits = self.calls("train_mlp")
+                self.assertEqual(len(fits), 2)
+                self.assertEqual(fits[1][fits[1].index("--variant") + 1], variant)
+                self.assertEqual(fits[1][fits[1].index("--start") + 1], str(run / "models/start.json"))
+                self.assertNotIn("--prev", fits[1])
+                self.assertEqual(sum(f.endswith(".csv.gz") for f in fits[1]), 10)  # it00 and it01
+                self.assertEqual(self.calls("tournament gates/it01.csv")[0][3], str(gate + 1000))
+                control = self.calls("tournament control/it01.csv")[0]
+                self.assertEqual(control[-5:], ["search-access:200000", "search:200000", "ab-guard:4", "search-learned-g3:200000", "ab-trap:4"])
+                self.assertEqual(self.table_of(run, "control.csv")[0]["games"], str(2 * 30 * 5))
+                # data ahead of the gates is refused, as in a linear loop
+                status, out = self.sh("selfplay", run, "4")
+                self.assertEqual((status, "champion is not known" in out), (1, True), out)
+
+    def table_of(self, run, name):
+        with open(run / name) as f:
+            return list(csv.DictReader(f))
+
+    def test_variant_a_must_start_at_score_0(self):
+        a = self.init("a")
+        m = json.loads((a / "models/start.json").read_text())
+        m["layers"][-1]["bias"] = [0.25]
+        (a / "models/start.json").write_text(json.dumps(m))
+        status, out = self.sh("run", a, "--check")
+        self.assertEqual((status, "V1" in out), (1, True), out)
+        (a / "models/start.json").write_text(json.dumps(dict(m, format=1)))
+        status, out = self.sh("run", a, "--check")
+        self.assertEqual((status, "format" in out), (1, True), out)
+        # variant b starts from G3, which is not zero (D25)
+        self.assertEqual(self.sh("run", self.init("b"), "--check")[0], 0)
+
+    @unittest.skipUnless(os.environ.get("TORCH_PYTHON"), "set TORCH_PYTHON to a python with torch to fit for real")
+    def test_with_the_real_trainer(self):
+        self.env["MLP_PYTHON"] = os.environ["TORCH_PYTHON"]
+        run = self.init("b")
+        status, out = self.sh("run", run, "--iterations", 2)
+        self.assertEqual(status, 0, out)
+        for name in ("it00", "it01"):
+            m = json.loads((run / f"models/{name}.json").read_text())
+            mlp.check(m)
+            self.assertNotEqual(m["sets"], json.loads((run / "models/start.json").read_text())["sets"])
+        self.assertEqual([r["iteration"] for r in self.table_of(run, "log.csv")], ["0", "1"])
+        self.assertEqual(self.table_of(run, "log.csv")[1]["seeds"], "2000000-2000049 2010000-2010049")
 
 
 POD = r'''#!/usr/bin/env bash
