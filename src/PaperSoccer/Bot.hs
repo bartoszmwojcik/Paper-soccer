@@ -23,6 +23,9 @@ module PaperSoccer.Bot
   , completeMoves
   , chooseMove
   , chooseMoveTimed
+  , chooseMoveTimedWith
+  , TimedAnswer (..)
+  , moveCapMs
   , searchOptions
   , evaluate
     -- * The retreat evaluation (E10, E11; @ab-retreat4@ public since #60)
@@ -714,16 +717,42 @@ searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate, S.soFir
 timedNodeCeiling :: Int
 timedNodeCeiling = 2000000000
 
--- | 'chooseMove' for the server: a search level thinks for up to its time
--- limit and plays the move of the last iteration finished in time. The
--- first iteration always completes, so a move always comes back, late if
--- the position is huge. A move over twice the limit, and a move generation
--- that hit the safety cap, are logged. An @ab-retreat@ level deeper than
--- 'retreatFallbackDepth' first takes the shallow move, then searches its
--- full depth for what is left of 'retreatTimeMs'; when that runs out it
--- plays the shallow move and logs it. Other levels are 'chooseMove'.
+-- | The hard cap on one move of a search level under the clock (issue
+-- #154): 10 s, the same for every search level. The owner's decision of
+-- 2026-12-05: such a move need not keep to the level's own limit (1 s for
+-- the public ones), but must not take longer than this.
+moveCapMs :: Int
+moveCapMs = 10000
+
+-- | Where a timed move came from ('chooseMoveTimedWith').
+data TimedAnswer
+  = -- | the level's own search (or a level without the cap)
+    Searched
+  | -- | the first iteration ran out of half the cap; the first iteration
+    -- without the leaf threat check ('S.soFirst' 0) finished within 90% of it
+    WithoutThreatCheck
+  | -- | that ran out too: 'S.quickMove'
+    QuickMove
+  deriving (Eq, Show)
+
+-- | 'chooseMove' for the server: 'chooseMoveTimedWith' at 'moveCapMs'.
 chooseMoveTimed :: Level -> Int -> B.Position -> IO (Maybe Move)
-chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
+chooseMoveTimed lvl seed p = fmap (fmap fst) (chooseMoveTimedWith moveCapMs lvl seed p)
+
+-- | 'chooseMove' under the clock, with the hard cap in milliseconds as an
+-- argument (tests use a small one). A search level thinks for up to its
+-- time limit and plays the move of the last iteration finished in time.
+-- The first iteration may run past that limit, so that a move comes back,
+-- but only up to half the cap; then the first iteration without the leaf
+-- threat check gets until 90% of the cap, and when that does not finish
+-- either the level plays 'S.quickMove' (issue #154). A move over twice the
+-- limit, a move generation that hit the safety cap, and every fallback are
+-- logged. An @ab-retreat@ level deeper than 'retreatFallbackDepth' first
+-- takes the shallow move, then searches its full depth for what is left of
+-- 'retreatTimeMs'; when that runs out it plays the shallow move and logs it.
+-- Other levels are 'chooseMove'. Neither of these has the cap.
+chooseMoveTimedWith :: Int -> Level -> Int -> B.Position -> IO (Maybe (Move, TimedAnswer))
+chooseMoveTimedWith capMs lvl seed p = case levelAlgorithm lvl of
   AlphaBetaRetreat d | d > retreatFallbackDepth, B.ending p == Nothing -> do
     t0 <- getMonotonicTime
     shallow <- X.evaluate (forceMove (chooseMove lvl {levelAlgorithm = AlphaBetaRetreat retreatFallbackDepth} seed p))
@@ -731,46 +760,75 @@ chooseMoveTimed lvl seed p = case levelAlgorithm lvl of
     let leftUs = retreatTimeMs * 1000 - round ((tShallow - t0) * 1000000)
     full <- if leftUs > 0 then timeout leftUs (X.evaluate (forceMove (chooseMove lvl seed p))) else pure Nothing
     case full of
-      Just m -> pure m
+      Just m -> pure (searched m)
       Nothing -> do
         t1 <- getMonotonicTime
         hPutStrLn stderr (levelId lvl <> ": depth " <> show d <> " out of time after " <> show (round ((t1 - t0) * 1000) :: Int) <> " ms, playing depth " <> show retreatFallbackDepth)
-        pure shallow
+        pure (searched shallow)
   Search c | B.ending p == Nothing -> do
     t0 <- getMonotonicTime
     -- the solver first, for at most a fifth of the time; a proof is played at once
     proof <-
       if scSolver c && denseEnough p
-        then timeout (solverShare (scTimeMs c) * 1000) (X.evaluate (S.solvedProof (S.solve timedNodeCeiling p)))
+        then timeout (solverShare (limitMs c) * 1000) (X.evaluate (S.solvedProof (S.solve timedNodeCeiling p)))
         else pure Nothing
     case proof >>= provenMove of
-      Just m -> pure (Just m)
+      Just m -> pure (Just (m, Searched))
       Nothing -> timedSearch c t0
-  _ -> X.evaluate (forceMove (chooseMove lvl seed p))
+  _ -> searched <$> X.evaluate (forceMove (chooseMove lvl seed p))
   where
+    searched = fmap (\m -> (m, Searched))
     forceMove mm = case mm of
       Just m -> foldr seq () m `seq` Just m
       Nothing -> Nothing
-    timedSearch c t0 =
-     case S.iterations (searchOptions c timedNodeCeiling) p of
-      [] -> pure Nothing
-      first : rest -> do
-        _ <- X.evaluate first
-        ref <- newIORef first
-        -- the limit counts from the request: the first iteration's time is
-        -- part of it, and when it used the limit up no deeper one starts
-        tFirst <- getMonotonicTime
-        let leftUs = scTimeMs c * 1000 - round ((tFirst - t0) * 1000000)
-        if leftUs > 0
-          then () <$ timeout leftUs (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
-          else pure ()
-        it <- readIORef ref
-        t1 <- getMonotonicTime
-        let ms = round ((t1 - t0) * 1000) :: Int
-        if ms > 2 * scTimeMs c || S.itCapped it > 0
-          then hPutStrLn stderr (levelId lvl <> ": " <> show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
-          else pure ()
-        pure (Just (S.itMove it))
+    -- the level's limit, never above the cap
+    limitMs c = min (scTimeMs c) capMs
+    -- runs the action until a share of the cap (from t0) is up
+    within t0 share act = do
+      now <- getMonotonicTime
+      let us = floor ((t0 + fromIntegral capMs * share / 1000 - now) * 1000000) :: Int
+      if us > 0 then timeout us act else pure Nothing
+    -- the first iteration, forced, and the ones after it
+    firstOf o = X.evaluate $ case S.iterations o p of
+      [] -> Nothing
+      it : rest -> it `seq` Just (it, rest)
+    note msg = hPutStrLn stderr (levelId lvl <> ": " <> msg)
+    elapsedMs t0 = do
+      t1 <- getMonotonicTime
+      pure (round ((t1 - t0) * 1000) :: Int)
+    timedSearch c t0 = do
+      let o = searchOptions c timedNodeCeiling
+      r <- within t0 (0.5 :: Double) (firstOf o)
+      case r of
+        Just Nothing -> pure Nothing
+        Just (Just (first, rest)) -> deepen c t0 first rest
+        Nothing -> do
+          r2 <- within t0 0.9 (firstOf o {S.soFirst = 0})
+          ms <- elapsedMs t0
+          case r2 of
+            Just (Just (it, _)) -> do
+              note ("first iteration out of time, " <> show ms <> " ms, playing it without the threat check (" <> show (S.itNodes it) <> " nodes)")
+              pure (Just (S.itMove it, WithoutThreatCheck))
+            _ -> do
+              m <- X.evaluate (forceMove (S.quickMove o p))
+              ms' <- elapsedMs t0
+              note ("first iteration out of time even without the threat check, " <> show ms' <> " ms, playing a quick move")
+              pure (fmap (\x -> (x, QuickMove)) m)
+    deepen c t0 first rest = do
+      ref <- newIORef first
+      -- the limit counts from the request: the first iteration's time is
+      -- part of it, and when it used the limit up no deeper one starts
+      tFirst <- getMonotonicTime
+      let leftUs = limitMs c * 1000 - round ((tFirst - t0) * 1000000)
+      if leftUs > 0
+        then () <$ timeout leftUs (mapM_ (\it -> X.evaluate it >>= writeIORef ref) rest)
+        else pure ()
+      it <- readIORef ref
+      ms <- elapsedMs t0
+      if ms > 2 * scTimeMs c || S.itCapped it > 0
+        then note (show ms <> " ms, depth " <> show (S.itDepth it) <> ", " <> show (S.itNodes it) <> " nodes, " <> show (S.itCapped it) <> " capped move generations")
+        else pure ()
+      pure (Just (S.itMove it, Searched))
 
 -- The phase-aware and safe-retreat candidates (E17, E18) ----------------------
 --

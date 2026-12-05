@@ -9,7 +9,9 @@ import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import GHC.Clock (getMonotonicTime)
-import PaperSoccer.Bot (Level (..), chooseMoveTimed, completeMoves, evaluate, levelById, masterLevel)
+import Control.Exception qualified as X
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig, TimedAnswer (..), chooseMoveTimed, chooseMoveTimedWith, completeMoves, evaluate, levelById, masterLevel, moveCapMs, searchOptions)
+import System.Timeout (timeout)
 import PaperSoccer.Engine (bitboard)
 import PaperSoccer.Ladder (TacticCase (..), casePosition, exhaustiveMoves, forcedWin)
 import TacticsSpec (loadSuite)
@@ -41,6 +43,38 @@ samplePositions s seed count = do
 
 strong :: Level
 strong = maybe (error "no strong level") id (levelById "strong")
+
+searchAccess :: Level
+searchAccess = maybe (error "no search-access level") id (levelById "search-access")
+
+searchConfig :: Level -> SearchConfig
+searchConfig l = case levelAlgorithm l of
+  Search c -> c
+  _ -> error (levelId l <> " is not a search level")
+
+-- | A dense position from a seeded random game on 10x8 (#154): about 16 000
+-- complete moves, generated in a few hundredths of a second, but the first
+-- iteration of @strong@ and @search-access@ checks the threats after each of
+-- them and takes about 18 s (without the threat check about 2 s).
+slowPosition :: [Direction]
+slowPosition =
+  [ SE, E, SW, SW, W, NE, S, NW, N, NW, N, SE, NE, N, SE, S, NW, NE, E, N, W, SW, E
+  , NE, E, N, SE, SW, SE, SW, S, S, NE, NW, SW, S, W, W, W, W, SW, W, SE, W, NE, N
+  ]
+
+-- | Is the move a legal complete move at @p@: every pass legal, the game on
+-- and the same player to move between passes, and the move over at the end?
+legalComplete :: B.Position -> [Direction] -> Bool
+legalComplete p0 m0 = not (null m0) && go p0 m0
+  where
+    me = B.toMove p0
+    over q = isJust (B.ending q) || B.toMove q /= me
+    go _ [] = False
+    go p (d : ds)
+      | d `notElem` B.legalPasses p = False
+      | otherwise =
+          let q = B.passUnchecked d p
+           in if null ds then over q else not (over q) && go q ds
 
 -- | Sampled positions on both sizes.
 samples :: Int -> Int -> IO [(Size, [Direction])]
@@ -232,6 +266,51 @@ tests =
               assertBool ("took " <> show (t1 - t0) <> " s after " <> show h) (t1 - t0 <= 6)
           )
           hs
+    , testCase "a slow first iteration: under the hard cap strong and search-access still answer in time with a legal move (#154)" $ do
+        let p = bb Size10x8 slowPosition
+            o = searchOptions (searchConfig strong) 2000000000
+        -- the position really is slow: the first iteration does not finish in 0.3 s
+        first <- timeout 300000 (X.evaluate (case iterations o p of (it : _) -> it `seq` True; [] -> False))
+        first @?= Nothing
+        mapM_
+          ( \lvl -> do
+              t0 <- getMonotonicTime
+              r <- chooseMoveTimedWith 300 lvl 1 p
+              t1 <- getMonotonicTime
+              case r of
+                Nothing -> assertFailure "no move"
+                Just (m, how) -> do
+                  how @?= QuickMove
+                  assertBool ("not a legal complete move: " <> show m) (legalComplete p m)
+              assertBool (levelId lvl <> " took " <> show (t1 - t0) <> " s under a 0.3 s cap") (t1 - t0 <= 0.6)
+          )
+          [strong, searchAccess]
+    , testCase "the hard cap leaves ordinary moves to the level's own search (#154)" $ do
+        hs <- samplePositions Size10x8 53 2
+        mapM_
+          ( \h -> do
+              r <- chooseMoveTimedWith moveCapMs strong 1 (bb Size10x8 h)
+              fmap snd r @?= Just Searched
+          )
+          hs
+        moveCapMs @?= 10000
+    , testCase "quickMove gives a legal complete move, a scoring one when there is one, and none when the game is over (#154)" $ do
+        mapM_
+          ( \(s, h) -> do
+              let p = bb s h
+                  me = B.toMove p
+                  scores = any (\(_, q) -> fmap winner (B.ending q) == Just me) (genMoves (moves p))
+              case quickMove opts p of
+                Nothing -> assertFailure ("no quick move after " <> show h)
+                Just m -> do
+                  assertBool ("not a legal complete move after " <> show h) (legalComplete p m)
+                  if scores
+                    then fmap winner (B.ending (foldl (flip B.passUnchecked) p m)) @?= Just me
+                    else pure ()
+          )
+          =<< samples 61 40
+        quickMove opts (bb Size10x8 [NW, NW, NW, N, NW]) @?= Nothing
+        assertBool "a legal move on the slow position" (maybe False (legalComplete (bb Size10x8 slowPosition)) (quickMove opts (bb Size10x8 slowPosition)))
     , testCase "no move when the game is over or the mover is stuck (R07)" $ do
         let p = bb Size10x8 [NW, NW, NW, N, NW]
         B.ending p @?= Just (Stuck First)
