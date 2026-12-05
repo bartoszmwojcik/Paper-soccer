@@ -265,6 +265,9 @@ Epic E34 (#132), task E34-S01-T01 (#162). Input: the brief's "Definition of Read
   - Optimiser: Adam, learning rate 1e-3, batches of 1 024, at most 30 epochs.
   - The epoch with the lowest held-out log-loss is the one written.
 - T6. **Every fit starts from the variant's start model** (V1, V2), not from the champion. Then the model depends only on its window of data and its seed. This keeps T3's rule that a run can be rebuilt from the repo.
+  - The linear part starts from the start model's sets (zero, or G3's).
+  - The hidden layers start random from the fit's seed, in the trainer's standardised space. The output layer starts at 0.
+  - The start model's own random hidden layer matters only for play at iteration 0, where its output layer of 0 makes the network add nothing. `learn/mlp.py start` writes the start models.
 - T7. **Determinism.** One torch thread, `torch.manual_seed(iteration)`, and batches shuffled by that seed. Numbers are rounded to ten digits, as in T1. Training the same window twice must give the same bytes, and the first iteration of each variant checks this.
 - T8. The log line keeps T2's columns, plus the epoch chosen and the norm of the hidden part.
 
