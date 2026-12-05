@@ -803,6 +803,8 @@ chooseMoveTimedWith capMs lvl seed p = case levelAlgorithm lvl of
         Just Nothing -> pure Nothing
         Just (Just (first, rest)) -> deepen c t0 first rest
         Nothing -> do
+          -- a fresh search: the root moves and the root trap filter are
+          -- computed again (only in the rare positions that get here)
           r2 <- within t0 0.9 (firstOf o {S.soFirst = 0})
           ms <- elapsedMs t0
           case r2 of

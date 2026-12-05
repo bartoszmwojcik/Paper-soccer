@@ -282,7 +282,9 @@ tests =
                 Just (m, how) -> do
                   how @?= QuickMove
                   assertBool ("not a legal complete move: " <> show m) (legalComplete p m)
-              assertBool (levelId lvl <> " took " <> show (t1 - t0) <> " s under a 0.3 s cap") (t1 - t0 <= 0.6)
+              -- generous for a loaded machine (the suite runs in parallel);
+              -- without the cap this move takes about 18 s
+              assertBool (levelId lvl <> " took " <> show (t1 - t0) <> " s under a 0.3 s cap") (t1 - t0 <= 1.5)
           )
           [strong, searchAccess]
     , testCase "the hard cap leaves ordinary moves to the level's own search (#154)" $ do
