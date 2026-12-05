@@ -1,0 +1,7 @@
+64 positions (every 8th complete move of 10 games of search:2000, 10x8); search at 200000 nodes, one core
+TrapAware (fitted)                    850.5 ms per search (93000 nodes avg, 9.14 us per node, 1.83 s per 200000 nodes),   6.44 us per evaluation
+accessEval                           1206.0 ms per search (76289 nodes avg, 15.81 us per node, 3.16 s per 200000 nodes),   5.39 us per evaluation
+LearnedEval learn/runs/linear/models/it24.json    937.4 ms per search (101469 nodes avg, 9.24 us per node, 1.85 s per 200000 nodes),  13.67 us per evaluation
+LearnedEval learn/runs/g3-sanity/models/it02.json   1017.4 ms per search (86831 nodes avg, 11.72 us per node, 2.34 s per 200000 nodes),  13.70 us per evaluation
+LearnedEval /tmp/e34lc/mlp-1x64.json   1259.3 ms per search (95003 nodes avg, 13.26 us per node, 2.65 s per 200000 nodes),  17.46 us per evaluation
+LearnedEval /tmp/e34lc/mlp-2x32.json   1001.7 ms per search (93991 nodes avg, 10.66 us per node, 2.13 s per 200000 nodes),  18.32 us per evaluation

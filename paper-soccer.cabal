@@ -105,6 +105,7 @@ test-suite paper-soccer-test
       paper-soccer
     , containers
     , splitmix
+    , vector
     , aeson
     , scientific
     , directory

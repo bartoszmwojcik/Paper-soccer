@@ -15,6 +15,7 @@ import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Vector.Unboxed qualified as VU
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot
@@ -40,6 +41,7 @@ tests =
     "E29 learned evaluation and self-play"
     [ featureTests
     , modelTests
+    , mlpTests
     , levelTests
     , selfPlayTests
     ]
@@ -135,6 +137,7 @@ sample =
     , mdOwn = WeightSet (-1.5) (replicate featureCount 0.001)
     , mdAttacked = WeightSet 3.0e-4 [if even i then 1 else -1 | i <- [1 .. featureCount :: Int]]
     , mdBoth = WeightSet 0 (replicate 13 0 <> [0.01, -0.75])
+    , mdNet = Nothing
     , mdTraining = Training 7 "100000-100999" (Just 0.6123456789)
     }
 
@@ -178,8 +181,9 @@ modelTests =
         expectLeft "unexpected [\"extra\"]" (decodeModel (withNames (featureNames <> ["extra"])))
     , testCase "other broken files are rejected with a reason (negative)" $ do
         expectLeft "not a model file" (decodeModel "{")
-        expectLeft "model format 2" (decodeModel (edited "\"format\":1" "\"format\":2"))
-        expectLeft "hidden layers" (decodeModel (edited "{\"features\"" "{\"layers\":[],\"features\""))
+        expectLeft "model format 3" (decodeModel (edited "\"format\":1" "\"format\":3"))
+        expectLeft "\"layers\" is missing" (decodeModel (edited "\"format\":1" "\"format\":2"))
+        expectLeft "hidden layers (MLP) but is format 1" (decodeModel (edited "{\"features\"" "{\"layers\":[],\"features\""))
         expectLeft "has 14 weights" (decodeModel (encodeModel zeroModel {mdBoth = WeightSet 0 (replicate 14 0)}))
         expectLeft "\"attacked\" is missing" (decodeModel (edited "\"attacked\"" "\"other\""))
     , testCase "zero weights score 0 on every position (S4)" $
@@ -216,6 +220,123 @@ modelTests =
               learnedEval sample me p @?= modelScore sample p
               learnedEval sample (other me) p @?= negate (modelScore sample p)
     ]
+
+-- The MLP (E34 addendum N1-N7, #161) -------------------------------------------------
+
+-- | A net from its layers' (rows, bias); the test's shapes are valid.
+net :: [([[Double]], [Double])] -> Net
+net = Net . map (\(rows, b) -> either error id (mkLayer rows b))
+
+-- | 'sample' with a 19 -> 3 -> 1 network.
+sampleMlp :: Model
+sampleMlp =
+  sample
+    { mdNet =
+        Just
+          ( net
+              [ ([[fromIntegral ((i * 7 + j) `mod` 11 - 5) / 50 | j <- [1 .. netInputCount]] | i <- [1 .. 3 :: Int]], [0.1, -0.2, 0.3])
+              , ([[0.5, -0.25, 1.5]], [-0.125])
+              ]
+          )
+    }
+
+-- | An MLP file's JSON with its layers replaced.
+withLayers :: String -> BL.ByteString
+withLayers ls = edited "\"format\":1" ("\"format\":2,\"layers\":" <> ls)
+
+-- | A dense layer as JSON: @rows@ rows of @cols@ zeros, @rows@ biases.
+zeros :: Int -> Int -> String
+zeros rows cols = "{\"weights\":" <> show (replicate rows (replicate cols (0 :: Int))) <> ",\"bias\":" <> show (replicate rows (0 :: Int)) <> "}"
+
+-- | The committed fixtures: model files and the logits numpy computed for
+-- them (@python3 learn/mlp.py fixture@).
+fixtures :: [(FilePath, FilePath)]
+fixtures = [("test/fixtures/mlp-1x64.json", "test/fixtures/mlp-1x64-logits.csv"), ("test/fixtures/mlp-2x32.json", "test/fixtures/mlp-2x32-logits.csv")]
+
+readFixture :: FilePath -> IO [(SealState, [Int], Double)]
+readFixture f = do
+  ls <- lines <$> readFile f
+  pure [row (splitOn ',' l) | l <- drop 1 ls, not (null l)]
+  where
+    row cells = case (map read (init cells), read (last cells)) of
+      (s : xs, z) -> (toEnum s, xs, z)
+      _ -> error ("bad fixture row in " <> f)
+    splitOn c str = case break (== c) str of
+      (a, []) -> [a]
+      (a, _ : rest) -> a : splitOn c rest
+
+mlpTests :: TestTree
+mlpTests =
+  testGroup
+    "the MLP: format 2, the forward pass, the level (E34 addendum N1-N6)"
+    [ testCase "the forward pass agrees with numpy (learn/mlp.py) within 1e-9, one and two hidden layers" $
+        forM_ fixtures $ \(mf, cf) -> do
+          m <- readModel mf >>= either assertFailure' pure
+          rows <- readFixture cf
+          length rows @?= 200
+          forM_ rows $ \(s, xs, z) -> do
+            let h = modelLogit m s xs
+            assertBool (mf <> ": " <> show (s, xs) <> " Haskell " <> show h <> ", numpy " <> show z) (abs (h - z) <= 1.0e-9 * max 1 (abs z))
+    , testCase "a format 2 model written to JSON and read back equals the original" $ do
+        decodeModel (encodeModel sampleMlp) @?= Right sampleMlp
+        m <- readModel "test/fixtures/mlp-2x32.json" >>= either assertFailure' pure
+        decodeModel (encodeModel m) @?= Right m
+        fmap (fmap (length . (\(Net ls) -> ls)) . mdNet) (decodeModel (encodeModel m)) @?= Right (Just 3)
+    , testCase "an output layer of zeros adds nothing: the model plays as its linear part (V1, V2)" $ do
+        let g3 = G3.releaseModel
+            flat = g3 {mdNet = Just (net [([[fromIntegral (i + j) / 10 | j <- [1 .. netInputCount]] | i <- [1 .. 4 :: Int]], [1, 2, 3, 4]), ([[0, 0, 0, 0]], [0])])}
+        forM_ (randomSamples <> take 300 botPositions) $ \(s, ds) -> do
+          let p = bb s ds
+          if B.ending p == Nothing then modelScore flat p @?= modelScore g3 p else pure ()
+    , testCase "any MLP: the leaf is round (1000 * (linear + net)), clamped (N2, M2)" $
+        case mdNet sampleMlp of
+          Just (Net [Layer _ w1 b1, Layer _ w2 b2]) ->
+            forM_ (randomSamples <> take 300 botPositions) $ \(s, ds) -> do
+              let p = bb s ds
+                  (st, xs) = featureVector p
+                  x = map fromIntegral xs <> [if i == sealIndex st then 1 else 0 | i <- [0 .. 3]]
+                  hidden = [max 0 (b + sum (zipWith (*) (take netInputCount (drop (k * netInputCount) (VU.toList w1))) x)) | (k, b) <- zip [0 ..] (VU.toList b1)]
+                  out = sum (VU.toList b2) + sum (zipWith (*) (VU.toList w2) hidden)
+                  want = linear sampleMlp {mdNet = Nothing} p
+              if B.ending p /= Nothing
+                then pure ()
+                else assertBool "within 1" (abs (modelScore sampleMlp p - max (-100000) (min 100000 (want + round (1000 * out)))) <= 1)
+          _ -> assertFailure "sampleMlp has two layers"
+    , testCase "a mismatched MLP file is rejected, naming the mismatch (N5, negative)" $ do
+        let hidden1 = zeros 4 netInputCount
+            out4 = zeros 1 4
+        Right _ <- pure (decodeModel (withLayers ("[" <> hidden1 <> "," <> out4 <> "]")))
+        Right _ <- pure (decodeModel (withLayers ("[" <> hidden1 <> "," <> zeros 4 4 <> "," <> out4 <> "]")))
+        expectLeft "layer 0 takes 18 inputs, expected 19" (decodeModel (withLayers ("[" <> zeros 4 18 <> "," <> out4 <> "]")))
+        expectLeft "layer 1 takes 5 inputs, expected 4" (decodeModel (withLayers ("[" <> hidden1 <> "," <> zeros 1 5 <> "]")))
+        expectLeft "the last layer has 2 outputs, expected 1" (decodeModel (withLayers ("[" <> hidden1 <> "," <> zeros 2 4 <> "]")))
+        expectLeft "0 hidden layers, expected 1 or 2" (decodeModel (withLayers ("[" <> zeros 1 netInputCount <> "]")))
+        expectLeft "expected 1 or 2" (decodeModel (withLayers "[]"))
+        expectLeft "3 hidden layers, expected 1 or 2" (decodeModel (withLayers ("[" <> hidden1 <> "," <> zeros 4 4 <> "," <> zeros 4 4 <> "," <> out4 <> "]")))
+        expectLeft "layer 0: the rows of a layer differ in length" (decodeModel (withLayers ("[{\"weights\":[[1,2],[1]],\"bias\":[0,0]}," <> out4 <> "]")))
+        expectLeft "layer 0: a layer has 3 biases for 4 outputs" (decodeModel (withLayers ("[{\"weights\":" <> show (replicate 4 (replicate netInputCount (0 :: Int))) <> ",\"bias\":[0,0,0]}," <> out4 <> "]")))
+        expectLeft "at most 256" (decodeModel (withLayers ("[" <> zeros 257 netInputCount <> "," <> zeros 1 257 <> "]")))
+        expectLeft "not a finite number" (decodeModel (withLayers ("[{\"weights\":" <> show (replicate 4 (replicate netInputCount (0 :: Int))) <> ",\"bias\":[0,0,0,1e400]}," <> out4 <> "]")))
+        expectLeft "\"layers\" is missing" (decodeModel (edited "\"format\":1" "\"format\":2"))
+    , testCase "an MLP file whose features differ is rejected (M3, negative)" $ do
+        txt <- BL.readFile "test/fixtures/mlp-1x64.json"
+        expectLeft "features differ" (decodeModel (BLC.pack (swap (BLC.unpack txt))))
+    , testCase "search-learned:N@FILE with an MLP: the same legal complete move twice at a fixed budget (I4)" $ do
+        Right l <- resolveLevel "search-learned:3000@test/fixtures/mlp-1x64.json"
+        forM_ randomSamples $ \(s, ds) -> do
+          let p = bb s ds
+              mv = chooseMove l 1 p
+          chooseMove l 2 p @?= mv
+          case mv of
+            Nothing -> assertBool "only when the game is over" (B.ending p /= Nothing)
+            Just m -> either assertFailure (const (pure ())) (checkComplete s ds m)
+    ]
+  where
+    assertFailure' e = assertFailure e >> error "unreachable"
+    swap str = case str of
+      ('"' : 'c' : 'e' : 'n' : 't' : 'r' : 'e' : '"' : rest) -> "\"middle\"" <> rest
+      c : cs -> c : swap cs
+      [] -> []
 
 -- The level (I1, I2) ------------------------------------------------------------------
 

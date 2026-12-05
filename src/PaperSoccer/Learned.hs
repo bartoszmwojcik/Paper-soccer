@@ -7,17 +7,32 @@
 -- clamped to +-'leafCap' (M2), far from the search's win score (10^6), so
 -- mate scores keep their meaning. Zero weights score 0 everywhere (S4).
 --
+-- E34 (#161, the spec's E34 addendum N1-N6): a model may also carry an MLP,
+-- @mdNet@. Its logit is the linear part of the seal state plus the network's
+-- output (N2); the file is format 2 with a @layers@ field (N4). The forward
+-- pass is written here by hand, pure, over unboxed vectors (M4), and checked
+-- against the numpy reference of @learn/mlp.py@ on committed fixtures.
+--
 -- The search level @search-learned:N@ plays the model compiled in from
 -- "PaperSoccer.Learned.Release" (@Ladder.parseLevel@). The form with a model
 -- file, @search-learned:N@FILE@, exists only in @bot-tune@
 -- ('parseLearnedId'); @parseLevel@ never sees a file.
+{-# OPTIONS_GHC -O2 #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module PaperSoccer.Learned
   ( Model (..)
   , WeightSet (..)
   , Training (..)
+  , Net (..)
+  , Layer (..)
   , formatVersion
+  , mlpFormatVersion
+  , netInputCount
+  , mkLayer
+  , layerRows
+  , modelLogit
   , leafCap
   , zeroModel
   , weightsModel
@@ -31,7 +46,7 @@ module PaperSoccer.Learned
   ) where
 
 import Control.Exception qualified as X
-import Control.Monad (forM, unless, when)
+import Control.Monad (forM, forM_, unless, when)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as A
 import Data.Aeson.Key qualified as Key
@@ -41,6 +56,7 @@ import Data.List (stripPrefix)
 import Data.Scientific (toBoundedInteger, toRealFloat)
 import Data.Text qualified as T
 import Data.Vector qualified as V
+import Data.Vector.Unboxed qualified as VU
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Eval qualified as E
 import PaperSoccer.Features
@@ -65,19 +81,62 @@ data Training = Training
   }
   deriving (Eq, Show)
 
--- | A linear model: the four weight sets by seal state (F2).
+-- | A model: the four linear weight sets by seal state (F2), and for an MLP
+-- (E34) the network added to them.
 data Model = Model
   { mdNeither :: !WeightSet
   , mdOwn :: !WeightSet
   , mdAttacked :: !WeightSet
   , mdBoth :: !WeightSet
+  , mdNet :: !(Maybe Net)
+  -- ^ 'Nothing' for a linear model (format 1), which plays exactly as before
   , mdTraining :: !Training
   }
   deriving (Eq, Show)
 
--- | The version of the file format this build reads and writes.
+-- | One dense layer: @out_i = bias_i + sum_j w_ij * in_j@.
+data Layer = Layer
+  { lyInputs :: !Int
+  , lyWeights :: !(VU.Vector Double)
+  -- ^ row-major: one row of 'lyInputs' weights per output
+  , lyBias :: !(VU.Vector Double)
+  -- ^ one per output
+  }
+  deriving (Eq, Show)
+
+-- | The MLP (N2, N4): the hidden layers, each followed by ReLU, then the
+-- output layer with one output and no activation. Built only through
+-- 'decodeModel' or 'mkLayer', which check the shapes.
+newtype Net = Net [Layer]
+  deriving (Eq, Show)
+
+-- | The version of the linear file format (M3).
 formatVersion :: Int
 formatVersion = 1
+
+-- | The version of the file format with @layers@ (N4).
+mlpFormatVersion :: Int
+mlpFormatVersion = 2
+
+-- | The first layer's inputs: the raw features, then the seal state one hot
+-- (N1).
+netInputCount :: Int
+netInputCount = featureCount + length sealStates
+
+-- | A layer from its rows (one per output) and biases; 'Left' when the rows
+-- are not all of one length or the biases do not match them.
+mkLayer :: [[Double]] -> [Double] -> Either String Layer
+mkLayer rows bias = case rows of
+  [] -> Left "a layer without outputs"
+  r : _
+    | any ((/= length r) . length) rows -> Left "the rows of a layer differ in length"
+    | length bias /= length rows -> Left ("a layer has " <> show (length bias) <> " biases for " <> show (length rows) <> " outputs")
+    | null r -> Left "a layer without inputs"
+    | otherwise -> Right (Layer (length r) (VU.fromList (concat rows)) (VU.fromList bias))
+
+-- | A layer's weights as rows, one per output.
+layerRows :: Layer -> [[Double]]
+layerRows (Layer n w _) = [VU.toList (VU.slice (i * n) n w) | i <- [0 .. VU.length w `div` n - 1]]
 
 -- | The bound of a leaf score (M2).
 leafCap :: Int
@@ -93,7 +152,7 @@ weightSet m s = case s of
 
 -- | Every weight zero: the first iteration's model (S4, D2).
 zeroModel :: Model
-zeroModel = Model z z z z (Training 0 "" Nothing)
+zeroModel = Model z z z z Nothing (Training 0 "" Nothing)
   where
     z = WeightSet 0 (replicate featureCount 0)
 
@@ -103,7 +162,7 @@ zeroModel = Model z z z z (Training 0 "" Nothing)
 -- 'E.score' (up to the clamp). For measuring (M1) and for the pipeline's
 -- sanity check (G3) only; the loop starts from 'zeroModel' (D2).
 weightsModel :: E.Weights -> Model
-weightsModel w = Model s s s s (Training 0 "E08" Nothing)
+weightsModel w = Model s s s s Nothing (Training 0 "E08" Nothing)
   where
     ws = map ((/ 1000) . fromIntegral) (E.weightList w)
     -- the last E08 weight is tempo
@@ -112,13 +171,41 @@ weightsModel w = Model s s s s (Training 0 "E08" Nothing)
 -- | The leaf score for the side to move (M1, M2). Meant for a position
 -- whose game is not over.
 modelScore :: Model -> B.Position -> Int
-modelScore m p = round (max (negate cap) (min cap (1000 * v)))
+modelScore m p = round (max (negate cap) (min cap (1000 * uncurry (modelLogit m) (featureVector p))))
   where
-    (s, xs) = featureVector p
-    WeightSet b ws = weightSet m s
-    v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
     -- clamped before rounding, so a huge score cannot overflow 'Int'
     cap = fromIntegral leafCap :: Double
+
+-- | The logit for the side to move, from the seal state and the feature
+-- vector: the linear part (M1), plus the network's output for an MLP (N2).
+modelLogit :: Model -> SealState -> [Int] -> Double
+modelLogit m s xs = case mdNet m of
+  Nothing -> v
+  Just net -> v + netOutput net s xs
+  where
+    WeightSet b ws = weightSet m s
+    v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
+
+-- | The forward pass (N2, M4): strict loops over unboxed vectors, so a
+-- leaf allocates only one vector per layer.
+netOutput :: Net -> SealState -> [Int] -> Double
+netOutput (Net layers) s xs = go layers input
+  where
+    seal = featureCount + sealIndex s
+    input = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(seal, 1)]
+    go [l] h = dot l 0 h
+    go (l : ls) h = go ls (VU.generate (VU.length (lyBias l)) (\i -> max 0 (dot l i h)))
+    go [] _ = 0 -- never: 'decodeModel' requires an output layer
+
+-- | Output i of a layer: its bias plus row i of the weights times the input.
+dot :: Layer -> Int -> VU.Vector Double -> Double
+dot (Layer n w b) i h = loop 0 (VU.unsafeIndex b i)
+  where
+    base = i * n
+    loop !j !acc
+      | j >= n = acc
+      | otherwise = loop (j + 1) (acc + VU.unsafeIndex w (base + j) * VU.unsafeIndex h j)
+{-# INLINE dot #-}
 
 -- The file ---------------------------------------------------------------------------
 
@@ -130,17 +217,21 @@ modelScore m p = round (max (negate cap) (min cap (1000 * v)))
 encodeModel :: Model -> BL.ByteString
 encodeModel m =
   A.encode $
-    object
-      [ "format" .= formatVersion
+    object $
+      [ "format" .= maybe formatVersion (const mlpFormatVersion) (mdNet m)
       , "features" .= featureNames
       , "sets" .= object [Key.fromString (sealName s) .= setJson (weightSet m s) | s <- sealStates]
-      , "training"
+      ]
+        <> [ "layers" .= [object ["weights" .= layerRows l, "bias" .= VU.toList (lyBias l)] | l <- ls]
+           | Just (Net ls) <- [mdNet m]
+           ]
+        <> [ "training"
           .= object
             [ "iteration" .= trIteration t
             , "seeds" .= trSeeds t
             , "log_loss" .= trLogLoss t
             ]
-      ]
+           ]
   where
     t = mdTraining m
     setJson (WeightSet b ws) = object ["bias" .= b, "weights" .= ws]
@@ -148,15 +239,15 @@ encodeModel m =
 -- | Reads a model file's bytes. Refused, with the reason: not JSON, another
 -- format version, a feature list that differs from 'featureNames' (M3), a
 -- missing seal state, a weight list of the wrong length, a number too large
--- for a 'Double', or an MLP's
--- @layers@ (M4 is not in this build).
+-- for a 'Double'. Format 1 is linear and refuses @layers@; format 2 needs
+-- them, with the shapes of N4 (N5).
 decodeModel :: BL.ByteString -> Either String Model
 decodeModel bytes = do
   v <- either (Left . ("not a model file: " <>)) Right (A.eitherDecode bytes)
   top <- asObject "the model" v
   fmt <- field top "format" >>= asInt "format"
-  unless (fmt == formatVersion) (Left ("model format " <> show fmt <> ", this build reads format " <> show formatVersion))
-  when (KeyMap.member "layers" top) (Left "the model has hidden layers (MLP); this build reads linear models only")
+  unless (fmt == formatVersion || fmt == mlpFormatVersion) (Left ("model format " <> show fmt <> ", this build reads formats " <> show formatVersion <> " and " <> show mlpFormatVersion))
+  when (fmt == formatVersion && KeyMap.member "layers" top) (Left "the model has hidden layers (MLP) but is format 1; an MLP is format 2")
   names <- field top "features" >>= asArray "features" >>= mapM (asString "a feature name")
   checkNames names
   sets <- field top "sets" >>= asObject "sets"
@@ -178,8 +269,12 @@ decodeModel bytes = do
         Just Null -> pure Nothing
         Just x -> Just <$> asDouble "training.log_loss" x
       pure (Training i sd ll)
+  net <-
+    if fmt == formatVersion
+      then pure Nothing
+      else Just <$> (field top "layers" >>= asArray "layers" >>= decodeNet)
   case ws4 of
-    [n, o, a, b] -> pure (Model n o a b tr)
+    [n, o, a, b] -> pure (Model n o a b net tr)
     _ -> Left "four weight sets expected"
   where
     field o k = maybe (Left ("the field " <> show (Key.toString k) <> " is missing")) Right (KeyMap.lookup k o)
@@ -197,6 +292,23 @@ decodeModel bytes = do
     asDouble what _ = Left (what <> " is not a number")
     asInt _ (Number x) | Just i <- toBoundedInteger x = Right i
     asInt what _ = Left (what <> " is not an integer")
+    decodeNet raw = do
+      let hidden = length raw - 1
+      unless (hidden >= 1 && hidden <= 2) (Left ("the model has " <> show hidden <> " hidden layers, expected 1 or 2"))
+      ls <- forM (zip [0 :: Int ..] raw) $ \(k, lv) -> do
+        let what = "layer " <> show k
+        lo <- asObject what lv
+        rows <- field lo "weights" >>= asArray (what <> ".weights") >>= mapM (\r -> asArray (what <> ".weights") r >>= mapM (asDouble (what <> ".weights")))
+        bias <- field lo "bias" >>= asArray (what <> ".bias") >>= mapM (asDouble (what <> ".bias"))
+        either (Left . ((what <> ": ") <>)) Right (mkLayer rows bias)
+      let outs = [VU.length (lyBias l) | l <- ls]
+          ins = [lyInputs l | l <- ls]
+      forM_ (zip3 [0 :: Int ..] ins (netInputCount : outs)) $ \(k, i, want) ->
+        unless (i == want) (Left ("layer " <> show k <> " takes " <> show i <> " inputs, expected " <> show want))
+      forM_ (zip [0 :: Int ..] (init outs)) $ \(k, o) ->
+        unless (o <= 256) (Left ("layer " <> show k <> " has " <> show o <> " units, at most 256"))
+      unless (last outs == 1) (Left ("the last layer has " <> show (last outs) <> " outputs, expected 1"))
+      pure (Net ls)
 
 -- | The feature list must be 'featureNames' exactly (M3); the error names
 -- the first difference.
