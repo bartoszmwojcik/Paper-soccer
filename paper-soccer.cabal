@@ -7,7 +7,8 @@ description:
   (R10), a bot with several strength levels (R11) and a small web server that
   serves the plain-JS frontend in @web/@. Rules come from
   @.ai/specs/product-brief.md@ (R01–R07, R12).
-license:            NONE
+license:            MIT
+license-file:       LICENSE
 author:             bartoszmwojcik
 build-type:         Simple
 tested-with:        GHC == 9.10.1

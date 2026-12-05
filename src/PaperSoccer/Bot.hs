@@ -47,6 +47,7 @@ module PaperSoccer.Bot
   , catalogue
   , mctsLevel
   , masterLevel
+  , strongLevel
     -- * The phase-aware and safe-retreat candidates (E17, E18)
   , PhaseConfig (..)
   , defaultPhase
@@ -71,6 +72,7 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Eval qualified as E
 import PaperSoccer.Learned qualified as L
+import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Search qualified as S
 import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
@@ -167,18 +169,29 @@ data Level = Level
 -- before it. Five distinct steps (spec
 -- @.ai/specs/2026-11-29-creator-mode-bot-catalogue.md@, Q1, P1): @mcts@
 -- left the public list and stays in the 'catalogue'. Since E26 (spec
--- @.ai/specs/2026-11-30-tournament-and-search-access.md@, D3, P1) level 5
--- is @search-access@, the measured best bot of the tournament of
--- 2026-11-30; @master@ left the public list and stays in the catalogue
--- ('masterLevel').
+-- @.ai/specs/2026-11-30-tournament-and-search-access.md@, D3, P1)
+-- @master@ left the public list and stays in the catalogue
+-- ('masterLevel'). Since the owner's decision of 2026-12-05 @strong@ left
+-- the public list too ('strongLevel'): @search-access@ is level 4 and
+-- level 5 is @search-learned-g3@, the search with the learned evaluation
+-- of the sanity check G3 (spec @.ai/specs/2026-12-01-learned-eval-bot.md@),
+-- the best bot of the final tournament of the learned bots (E33), with
+-- @search-access@'s 1 s per move and test budget.
 levels :: [Level]
 levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "ab-retreat4" 3 (AlphaBetaRetreat 4)
-  , Level "strong" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
-  , Level "search-access" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess}))
+  , Level "search-access" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess}))
+  , Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel}))
   ]
+
+-- | The former public level @strong@ (the search with the trap-aware
+-- evaluation, up to 1 s per move; 200 000 nodes in tests), in the catalogue
+-- only since the owner's decision of 2026-12-05. Its rank is 0, as for every
+-- level outside the public list; creator mode plays it by its counts.
+strongLevel :: Level
+strongLevel = Level "strong" 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
 
 -- | The former public level @mcts@ (3000 iterations), now in the catalogue
 -- only. Its rank is 0, as for every level outside the public list.
@@ -237,8 +250,8 @@ catalogue =
   [ CatalogueEntry "ab2" GroupPublic "Alpha-beta, depth 2: the weakest public level."
   , CatalogueEntry "ab4" GroupPublic "Alpha-beta, depth 4, the progress evaluation."
   , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
-  , CatalogueEntry "strong" GroupPublic "The search with the trap-aware evaluation, up to 1 s per move."
-  , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament (+243 Elo)."
+  , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament of 2026-11-30 (+243 Elo)."
+  , CatalogueEntry "search-learned-g3" GroupPublic "The search with the learned evaluation of G3, up to 1 s per move: the best bot of the final tournament of the learned bots."
   , CatalogueEntry "search-learned-g3:200000" GroupClassic "The search with a learned evaluation at 200 000 nodes, trained once on self-play of the hand-made weights: final tournament Elo +285, above search-access:200000 (+229 there); control Elo +314."
   , CatalogueEntry "search-access:200000" GroupClassic "The search with the goal-access evaluation at 200 000 nodes: tournament Elo +243, the best of the 2026-11-30 tournament."
   , CatalogueEntry "ab-phase:4" GroupClassic "Alpha-beta, depth 4, the phase-aware evaluation and the guard: tournament Elo +181."
@@ -250,6 +263,7 @@ catalogue =
   , CatalogueEntry "ab-retreat:4" GroupClassic "Alpha-beta, depth 4, the retreat evaluation and the guard (ab-retreat4 by counts): not in the tournament."
   , CatalogueEntry "search-phase:200000" GroupExperiment "The search with the phase-aware evaluation at 200 000 nodes: even with strong, below its twin ab-phase:4."
   , CatalogueEntry "search-learned:200000" GroupExperiment "The search with a learned evaluation at 200 000 nodes, learned from zero by self-play: final tournament Elo +242, about even with search-access:200000 (+229 there); control Elo +272."
+  , CatalogueEntry "strong" GroupRejected "The search with the trap-aware evaluation, 200 000 nodes: the former public level 4, superseded by search-access and search-learned-g3."
   , CatalogueEntry "master" GroupRejected "The search with the endgame solver, 1 000 000 nodes: superseded by search-access as level 5, about 4.4 s per move."
   , CatalogueEntry "master:200000" GroupRejected "The search with the endgame solver at 200 000 nodes: superseded by search-access."
   , CatalogueEntry "mcts" GroupRejected "Monte Carlo tree search, 3000 iterations: the former public level 3, superseded by ab-retreat4 and strong."

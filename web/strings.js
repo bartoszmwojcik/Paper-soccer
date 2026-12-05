@@ -23,7 +23,7 @@ export const STR = {
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + " " + plural(lv.iterations, "iteracja", "iteracje", "iteracji")
       : lv.algorithm === "search"
-        ? "alfa-beta, do " + seconds(lv.timeMs) + " s na ruch" + (lv.evaluation === "goal-access" ? ", pilnuje dojść do swojej bramki" : "")
+        ? "alfa-beta, do " + seconds(lv.timeMs) + " s na ruch" + (lv.evaluation === "goal-access" ? ", pilnuje dojść do swojej bramki" : lv.evaluation === "learned" ? ", wytrenowany w grach z samym sobą" : "")
         : "alfa-beta, głębokość " + lv.depth + (lv.evaluation === "retreat" ? ", trzyma piłkę przy swojej bramce" : ""),
     whoFirst: "Kto zaczyna", firstYou: "Ty", firstYouHint: "rysujesz niebieskim, grubą kreską",
     firstBot: "Bot", firstBotHint: "ty rysujesz czerwonym, cienką kreską",
@@ -133,7 +133,7 @@ export const STR = {
     levelHint: (lv) => lv.algorithm === "mcts"
       ? "MCTS, " + lv.iterations + (lv.iterations === 1 ? " iteration" : " iterations")
       : lv.algorithm === "search"
-        ? "alpha-beta, up to " + seconds(lv.timeMs) + " s per move" + (lv.evaluation === "goal-access" ? ", guards the way into its own goal" : "")
+        ? "alpha-beta, up to " + seconds(lv.timeMs) + " s per move" + (lv.evaluation === "goal-access" ? ", guards the way into its own goal" : lv.evaluation === "learned" ? ", trained by playing itself" : "")
         : "alpha-beta, depth " + lv.depth + (lv.evaluation === "retreat" ? ", keeps the ball near its own goal" : ""),
     whoFirst: "Who starts", firstYou: "You", firstYouHint: "you draw in blue, the thick line",
     firstBot: "The bot", firstBotHint: "you draw in red, the thin line",

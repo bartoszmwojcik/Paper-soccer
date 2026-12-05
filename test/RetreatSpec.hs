@@ -189,7 +189,7 @@ levelTests =
         fmap levelAlgorithm (parseLevel "mcts-retreat:5000") @?= Just (MctsRetreat 5000)
         fmap levelId (parseLevel "ab-retreat:x") @?= Nothing
         fmap levelId (parseLevel "mcts-retreat:x") @?= Nothing
-    , testCase "ab-retreat4 is the one public retreat level, rank 3 between ab4 and strong (issue #60, E14, R11)" $ do
+    , testCase "ab-retreat4 is the one public retreat level, rank 3 between ab4 and search-access (issue #60, E14, R11; 2026-12-05)" $ do
         let retreatAlgo a = case a of
               AlphaBetaRetreat _ -> True
               MctsRetreat _ -> True
@@ -197,7 +197,7 @@ levelTests =
         map (\l -> (levelId l, levelRank l, levelAlgorithm l)) (filter (retreatAlgo . levelAlgorithm) levels)
           @?= [("ab-retreat4", 3, AlphaBetaRetreat 4)]
         let ids = map levelId levels
-        dropWhile (/= "ab4") ids `startsWith` ["ab4", "ab-retreat4", "strong"]
+        dropWhile (/= "ab4") ids `startsWith` ["ab4", "ab-retreat4", "search-access"]
         levelById "ab-retreat:4" @?= Nothing
         fmap levelAlgorithm (parseLevel "ab-retreat4") @?= Just (AlphaBetaRetreat 4)
     , testCase "on the server, ab-retreat4 plays its depth-4 move when it finishes in time (issue #60)" $

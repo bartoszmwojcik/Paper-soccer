@@ -2,7 +2,7 @@
 -- E15): how the server lets a catalogue bot think (S4).
 --
 -- A catalogue id that is a public level keeps its own bound
--- ('chooseMoveTimed': @strong@ and @search-access@ 1 s, @ab-retreat4@ 2 s with the
+-- ('chooseMoveTimed': @search-access@ and @search-learned-g3@ 1 s, @ab-retreat4@ 2 s with the
 -- depth-2 fallback). Every other id plays by its counts, as in @bot-tune@
 -- ('chooseMove'), under a hard wall of 'creatorWallMs' per move. Past the
 -- wall the server plays a shallower move ('fallbackLevel') and logs it.
