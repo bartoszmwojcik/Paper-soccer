@@ -65,8 +65,11 @@ def check(model: dict) -> list[tuple[np.ndarray, np.ndarray]]:
         raise BadModel("layers must hold one or two hidden layers and the output layer")
     layers, inputs = [], INPUTS
     for k, layer in enumerate(raw):
-        w = np.array(layer["weights"], dtype=np.float64)
-        b = np.array(layer["bias"], dtype=np.float64)
+        try:
+            w = np.array(layer["weights"], dtype=np.float64)
+            b = np.array(layer["bias"], dtype=np.float64)
+        except ValueError as e:
+            raise BadModel(f"layer {k}: the rows differ in length, or a value is not a number ({e})") from e
         if w.ndim != 2 or w.shape[1] != inputs:
             raise BadModel(f"layer {k} takes {w.shape[-1] if w.ndim else 0} inputs, expected {inputs}")
         if b.shape != (w.shape[0],):

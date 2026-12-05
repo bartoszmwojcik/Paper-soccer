@@ -209,7 +209,7 @@ def render(model: dict, module: str = "Release") -> str:
             "Nothing" if loss is None else f"(Just {hs_double(loss)})",
         ]
     )
-    body = "\n    , ".join([*fields, training])
+    body = "\n    , ".join([*fields, "mdNet = Nothing", training])
     release = module == "Release"
     return f"""\
 {RELEASE if release else KEPT}\
