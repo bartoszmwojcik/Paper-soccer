@@ -519,3 +519,27 @@ The control matches: seeds 3001–3030, both colours, the V5 panel, 60 games per
 - **This is still a control match:** 300 games on 30 seeds, all of which the loop has seen. Whether the MLP passes R17 is for the final tournament (J1–J4), on new openings and on the 1 s clock.
 - **The block stopped by its time budget, not by L4:** the last control match was still a gain. Block A2 (12 more iterations, 2.5 h) is the plan's next step for this variant, after B1.
 - The held-out log-loss rose after iteration 6. The window then holds stronger champions' games, which are harder to predict, so it says little about strength, as in E32.
+
+## E34: block B1, variant (b) from G3's weights (E34-S03, #164, 2026-12-06)
+
+The run is [`learn/runs/mlp-b/`](../../../../learn/runs/mlp-b/), the block's log [`e34/b1/`](e34/b1/). Approved by the owner on 2026-12-06 (2.5 h). It ran on `cpu3c-16-32` (EU-RO-1) from 08:16 to 10:27 UTC: **2.19 h**, about $1.05. The pod was terminated. The ledger stands at **14.93 h of 30 h**.
+
+- **The start (V2):** `models/start.json` is `learn/mlp.py start g3`. Its linear part is G3's four sets from `learn/runs/g3-sanity/models/it02.json` (sha256 `e6f4fc66…0cec`), its network output 0. So iteration 0's self-play is G3 playing itself. Settings as variant (a) (V4).
+
+| iteration | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| gate points | 64 | 39 | 55 | 49 | 51 | 52 | 54 | 51 | 51 | 47 |
+| new champion | `it00` | | `it02` | | | | | | | |
+| held-out log-loss | 0.627 | 0.631 | 0.627 | 0.627 | 0.624 | 0.627 | 0.630 | 0.630 | 0.633 | 0.630 |
+
+Control match (seeds 3001–3030, both colours, the V5 panel, games won of 60):
+
+| champion | `search-access` | `strong` | `ab-guard:4` | G3 | `ab-trap:4` | Elo | 95% interval |
+|---|---|---|---|---|---|---|---|
+| (b) `it02` | 48 | 43 | 54 | 36 | 39 | +347 | +286 to +426 |
+| (a) `it08`, for comparison | 48 | 50 | 55 | 39 | 45 | +412 | +359 to +467 |
+
+- **Iteration 0 beat its start, G3 itself, 64 to 36 in the gate.** The network on top of G3's sets added something at once.
+- **Then it stalled.** After `it02` no candidate reached 55 in seven gates (47–54), so `it02` stayed champion, and its control match is the only one of the block.
+- **Variant (a) is ahead so far:** +412 against +347, though the two intervals overlap. Starting from G3 did not help the MLP within ten iterations. G3's games may hold the network near G3's own play.
+- The block ended by its time budget (another iteration and a control match did not fit). L4 did not stop it, but its curve has one point only.
