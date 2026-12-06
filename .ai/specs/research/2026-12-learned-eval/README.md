@@ -476,3 +476,46 @@ The two MLP files are start models of variant (b) (`learn/mlp.py start g3 --seed
 - **On the 1 s clock** an MLP bot would search about 75 000 nodes per second on one core of prodesk1, against 85 000 for G3 and 63 000 for `search-access`. A lead by node count would shrink a little on the clock, by less than G3's lead shrank against `search-access` in E33.
 - **The first version was too slow.** A forward pass over boxed lists cost 23 µs per call (1.74× G3 per 200 000 nodes). Strict loops over unboxed vectors and `-O2` for the module brought it to 4 µs.
 - The node counts per search differ from M2's table because these are other positions (64, not 29).
+
+## E34: block M0 on prodesk1 (E34-S02, #163, 2026-12-05)
+
+A test of the MLP tooling before any pod block, as the addendum's pod plan asks: prodesk1, 3 cores, 500 games per iteration instead of 5 000, torch 2.15 CPU in a venv. Logs: [`e34/m0/`](e34/m0/).
+
+| step | variant (a), from zero | variant (b), from G3 |
+|---|---|---|
+| start model | leaf 0 everywhere (V1, checked by `loop.py`) | G3's four sets exactly, network output 0 (V2) |
+| self-play, 500 games | 4–5 min per iteration | 8 min |
+| the fit (`train_mlp.py`) | 4 s; epochs 25 and 29 chosen; held-out log-loss 0.663, then 0.648 | 4 s; epoch 0 chosen (G3 itself): 460 games of G3 are too few to improve on G3 |
+| gate | 57/100, then 55/100: both new champions | not played |
+| control match, 300 games (V5 panel) | 48 min; Elo **+178** (+127 to +232) | not played |
+
+- **Everything works end to end:** self-play with an MLP champion, the fit, the gate, the control match against the five-bot panel, and the Elo report.
+- After only about 900 games of its own, `it01` of variant (a) won 33/60 against `strong`, 33/60 against `ab-trap:4`, 28/60 against G3 and 24/60 against `search-access`. That is a smoke test, not a result: M0's data is not reused.
+- The pod gets the same tooling: `pod-loop.sh` bundles `mlp.py`, `train_mlp.py` and torch's CPU wheels, pinned in `learn/torch-wheels.sha256`. Unzipped onto `PYTHONPATH` with the pod's Python 3.12 and numpy 2.1.3, they pass `learn/test_train_mlp.py`.
+
+## E34: block A1, variant (a) from zero (E34-S02, #163, 2026-12-05)
+
+The run is [`learn/runs/mlp-a/`](../../../../learn/runs/mlp-a/), the block's log [`e34/a1/`](e34/a1/). Approved by the owner on 2026-12-05 (2.5 h). It ran on `cpu3c-16-32` (EU-RO-1) from 21:46 to 23:51 UTC: **2.09 h**, about $1.00. The pod was terminated and no pod is left on the account. The ledger stands at **12.74 h of 30 h**.
+
+Settings as V4: 10 000 nodes, 5 000 games per iteration, 4 random moves, network 19 → 64 → 1. About 11–12 minutes per iteration, as E32.
+
+| iteration | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| gate points | 70 | 59 | 50 | 53 | 51 | 54 | 61 | 43 | 61 | 47 |
+| new champion | `it00` | `it01` | | | | | `it06` | | `it08` | |
+| held-out log-loss | 0.644 | 0.635 | 0.633 | 0.626 | 0.621 | 0.621 | 0.621 | 0.631 | 0.633 | 0.634 |
+
+The control matches: seeds 3001–3030, both colours, the V5 panel, 60 games per opponent. Games won:
+
+| champion | `search-access` | `strong` | `ab-guard:4` | G3 | `ab-trap:4` | Elo | 95% interval |
+|---|---|---|---|---|---|---|---|
+| `it01` | 43 | 47 | 55 | 38 | 35 | +332 | +268 to +397 |
+| `it08` | 48 | 50 | 55 | 39 | 45 | **+412** | +359 to +467 |
+| linear `it05` (best of E32) | 33 | 41 | 51 | — | — | +282 | +226 to +354 |
+| linear G3 | 35 | 44 | 52 | — | — | +314 | +250 to +384 |
+
+- **The MLP from zero is above every linear model in the control matches.** `it08`'s interval (+359 to +467) lies entirely above `it05`'s point and above G3's point (+314). The linear loop never passed +282 in 24 iterations. This MLP reached +332 after two iterations and +412 after nine.
+- **It beats G3 head to head:** 39 of 60 (65%), and `search-access` 48 of 60. The blind spot `ab-trap:4` (which won 42–45 of 94 against the linear bots in E33) lost 45 of 60 to `it08`.
+- **This is still a control match:** 300 games on 30 seeds, all of which the loop has seen. Whether the MLP passes R17 is for the final tournament (J1–J4), on new openings and on the 1 s clock.
+- **The block stopped by its time budget, not by L4:** the last control match was still a gain. Block A2 (12 more iterations, 2.5 h) is the plan's next step for this variant, after B1.
+- The held-out log-loss rose after iteration 6. The window then holds stronger champions' games, which are harder to predict, so it says little about strength, as in E32.
