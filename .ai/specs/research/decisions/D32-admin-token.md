@@ -1,0 +1,6 @@
+# D32 — The administrator is recognised by one secret token
+- Date, owner: 2026-12-06, product owner (session user)
+- Context and the options weighed: there is no login (N02), and the public server runs with `--creator`, so creator mode cannot mark the administrator. The agent offered: a secret token; admin endpoints on 127.0.0.1 only, reached through an SSH tunnel; basic auth on the reverse proxy; full login.
+- Decision and why: the token, the agent's recommendation, accepted by the owner ("token"). The server reads one long random token from a file named by a flag. Without the flag the admin endpoints do not exist. The administrator opens the app once per browser with the token after `#admin=`; the page keeps it in `localStorage`, removes it from the address bar, and sends it only to the admin endpoints. A wrong token is refused. Changing the file and restarting revokes the old token. The owner asked whether anyone giving their own token would get their own admin view; the answer, that only the one token on the server is accepted, raised no objection.
+- Consequences, and what would make us revisit it: one administrator token. Several administrators with their own tokens are not planned (N11, proposal). Revisit with login (N02).
+- Status: active
