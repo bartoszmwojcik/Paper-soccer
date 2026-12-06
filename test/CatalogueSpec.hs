@@ -103,7 +103,7 @@ catalogueTests =
         -- the groups come one after another, in that order
         map ceGroup catalogue @?= concatMap (\g -> replicate (length (inGroup g)) g) [minBound .. maxBound]
         inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
-        inGroup GroupClassic @?= ["search-learned-g3:200000", "search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
+        inGroup GroupClassic @?= ["search-learned-mlp-g3:200000", "search-learned-mlp:200000", "search-learned-g3:200000", "search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
         inGroup GroupExperiment @?= ["search-phase:200000", "search-learned:200000"]
         inGroup GroupRejected
           @?= ["strong", "master", "master:200000", "mcts", "ab:3", "ab:5", "mcts:5000", "mcts:10000", "ab-retreat:2", "ab-retreat:5", "mcts-retreat:5000", "search:20000", "search-hand:20000", "search-old:200000"]
@@ -135,7 +135,7 @@ catalogueTests =
         fmap levelAlgorithm (catalogueLevel "ab-progress:4") @?= fmap levelAlgorithm (levelById "ab4")
         fmap levelAlgorithm (catalogueLevel "ab-retreat:4") @?= fmap levelAlgorithm (levelById "ab-retreat4")
         -- the count twins are not public levels, so the server plays them by counts
-        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= Just 0) ["search-access:200000", "search:200000", "ab-progress:4", "ab-retreat:4", "search-phase:200000", "search-learned:200000", "search-learned-g3:200000"]
+        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= Just 0) ["search-access:200000", "search:200000", "ab-progress:4", "ab-retreat:4", "search-phase:200000", "search-learned:200000", "search-learned-g3:200000", "search-learned-mlp:200000", "search-learned-mlp-g3:200000"]
         mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "search-learned-g3", "ab4", "ab-retreat4"]
         -- strong left the public list (2026-12-05): rank 0, played by its counts
         fmap levelRank (catalogueLevel "strong") @?= Just 0
