@@ -1,0 +1,6 @@
+08:16:31Z pod ei04bd3wvgyp7r: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-06T10:46:30Z, the pod's own switch 2026-12-06T11:01:30Z
+08:16:49Z SSH after 19 s
+08:17:23Z job job-loop.sh started
+10:27:29Z job finished
+10:27:36Z pod terminated after 7866 s; no pod of this block is left
+the results are in /home/claude-admin/learn-e34/learn/runs/mlp-b
