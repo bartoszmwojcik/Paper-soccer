@@ -341,7 +341,7 @@ Epic E34 (#132), task E34-S01-T01 (#162). Input: the brief's "Definition of Read
 
 ### Questions for the owner (to confirm before E34-S02 starts)
 
-Answered by the owner on 2026-12-05: OQ2, OQ3 and OQ4 as proposed. OQ1 is still open. It does not block A1, because the measured leaf cost (1.13–1.43×, research README "E34: the MLP leaf cost") is below the proposed bar.
+Answered by the owner on 2026-12-05 and 2026-12-06: OQ1–OQ4 as proposed. The measured leaf cost (1.13–1.43×, research README "E34: the MLP leaf cost") is below OQ1's bar of 1.5×.
 
 | # | Question | Proposal |
 |---|---|---|
