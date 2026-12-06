@@ -1,0 +1,6 @@
+10:28:25Z pod olukpguv9qncyv: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-06T12:58:24Z, the pod's own switch 2026-12-06T13:13:24Z
+10:28:54Z SSH after 30 s
+10:29:10Z job job-loop.sh started
+12:37:14Z job finished
+12:37:20Z pod terminated after 7736 s; no pod of this block is left
+the results are in /home/claude-admin/learn-e34/learn/runs/mlp-a

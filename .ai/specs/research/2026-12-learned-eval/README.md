@@ -543,3 +543,19 @@ Control match (seeds 3001–3030, both colours, the V5 panel, games won of 60):
 - **Then it stalled.** After `it02` no candidate reached 55 in seven gates (47–54), so `it02` stayed champion, and its control match is the only one of the block.
 - **Variant (a) is ahead so far:** +412 against +347, though the two intervals overlap. Starting from G3 did not help the MLP within ten iterations. G3's games may hold the network near G3's own play.
 - The block ended by its time budget (another iteration and a control match did not fit). L4 did not stop it, but its curve has one point only.
+
+## E34: block A2, variant (a) continued (E34-S02, #163, 2026-12-06)
+
+Approved by the owner on 2026-12-06, run straight after B1. On `cpu3c-16-32` (EU-RO-1) from 10:28 to 12:37 UTC: **2.15 h**, about $1.03. The pod was terminated. The ledger stands at **17.08 h of 30 h**: E34 has used 6.43 of its 19.35 h (D26), and 12.92 h are left. Log: [`e34/a2/`](e34/a2/).
+
+| iteration | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| gate points | 57 | 45 | 52 | 49 | 48 | 47 | 57 | 47 | 60 | 50 | 44 | 49 | 40 |
+| against the older champion `it10` | | | | | | | | 60 | 46 | 46 | 46 | 53 | 44 |
+| new champion | `it10` | | | | | | `it16` | | | | | | |
+
+The control match of `it16` (games won of 60): `search-access` 42, `strong` 38, `ab-guard:4` 53, G3 35, `ab-trap:4` 36. **Elo +298 (+257 to +350), no gain**, against `it08`'s +412 (+359 to +467).
+
+- **The curve fell back.** `it16` is below `it08`, and their intervals barely touch. This is the self-play cycle seen in E32 (`it11` below `it05`): beating the last champion in a 100-game gate does not mean beating an older one. From iteration 17 on, candidates also had to score 50 against `it10`. `it18` beat `it16` 60–40 but lost to `it10` 46–54.
+- **L4 has not stopped the run:** one control match without a gain, of the three it needs. The block ended by its time budget.
+- **The best MLP so far is `it08`** of variant (a): +412 in its control match, and 39 of 60 against G3. That is the candidate for the final tournament from this variant. `it16`, the loop's current champion, is the other.

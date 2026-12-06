@@ -1,3 +1,4 @@
 iteration,model,points,games,elo,elo_low,elo_high,gain
 1,it01,218,300,332,268,397,1
 8,it08,237,300,412,359,467,1
+16,it16,204,300,298,257,350,0
