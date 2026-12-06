@@ -19,9 +19,11 @@ one() {
 }
 export -f one
 xargs -P "$procs" -L 1 bash -c 'one "$@"' _ <"$list"
+# joined in seed order; globs, not `ls | head`, which pipefail turns into a
+# SIGPIPE failure (status 141, block FT)
 for name in $(cut -d' ' -f1 "$list" | sort -u); do
-  first=$(ls "$out/parts/$name".*.csv | head -1)
-  head -1 "$first" >"$out/$name.csv"
-  for f in $(ls "$out/parts/$name".*.csv | sort -t. -k2 -n); do tail -n +2 "$f"; done >>"$out/$name.csv"
+  mapfile -t parts < <(printf '%s\n' "$out/parts/$name".*.csv | sort -t. -k2 -n)
+  head -n 1 "${parts[0]}" >"$out/$name.csv"
+  for f in "${parts[@]}"; do tail -n +2 "$f"; done >>"$out/$name.csv"
   echo "$(date -u +%FT%TZ) $name: $(($(wc -l <"$out/$name.csv") - 1)) games"
 done
