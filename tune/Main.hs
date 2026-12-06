@@ -9,7 +9,7 @@
 -- > bot-tune tactics FILE [LEVEL ...]
 -- > bot-tune access [--size 10x8] [--seeds N]
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
--- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] LEVEL ...
+-- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] LEVEL ...
 -- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N]
 -- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
 -- > bot-tune model OUT.json [--weights zero|e08]
@@ -58,7 +58,7 @@ module Main (main) where
 import Control.Exception qualified as X
 import Control.Monad (forM_, unless)
 import Data.List (nubBy)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
@@ -70,7 +70,7 @@ import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfP
 import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
-import PaperSoccer.Tournament (parseRows, playClocked, playTimed, runTournament, tournamentPlan)
+import PaperSoccer.Tournament (parseRows, playClockedR, playTimedR, runTournament, tournamentPlan)
 import PaperSoccer.TournamentElo (eloReport)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -98,15 +98,19 @@ data Opts = Opts
   -- ^ every @--model@, in order (@leafcost@)
   , oNodes :: Maybe Int
   -- ^ @--nodes N@: @selfplay@ (default 2000), @leafcost@ (default 200 000)
-  , oRandom :: Int
-  -- ^ @selfplay --random R@ (default 2, Q6)
+  , oRandom :: Maybe Int
+  -- ^ @--random R@: @selfplay@ (default 2, Q6), @tournament@ (default 0, E34 J1)
   , oWeights :: String
   -- ^ @model --weights zero|e08@ (default zero)
   , oRest :: [String]
   }
 
+-- | The random complete moves of @selfplay@ (default 2, Q6).
+selfRandom :: Opts -> Int
+selfRandom = fromMaybe 2 . oRandom
+
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing 2 "zero" [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing "zero" [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -119,7 +123,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--boot" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oBoot = n} r
     go o ("--model" : v : r) = go o {oModel = Just v, oModels = oModels o <> [v]} r
     go o ("--nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oNodes = Just n} r
-    go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = n} r
+    go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = Just n} r
     go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
@@ -136,7 +140,7 @@ usage =
     , "       bot-tune tactics FILE [LEVEL ...]"
     , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
-    , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] LEVEL ...   (resumable round robin, CSV)"
+    , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] LEVEL ...   (resumable round robin, CSV; --random R complete moves after the seeded opening, default 0 for tournaments)"
     , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N]   (Elo from tournament files, bootstrap over seeds)"
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
@@ -283,7 +287,7 @@ run "tournament" o = case oRest o of
     let plan = tournamentPlan (oWith o) ids [oFirst o .. oFirst o + oSeeds o - 1]
         level i = maybe (error ("unknown level " <> i)) id (lookup i ls)
         say l = putStrLn l >> hFlush stdout
-    _ <- runTournament (\(x, y, sd) -> (if oTimed o then playClocked else playTimed) (level x) (level y) (oSize o) sd) out plan say
+    _ <- runTournament (\(x, y, sd) -> (if oTimed o then playClockedR else playTimedR) (fromMaybe 0 (oRandom o)) (level x) (level y) (oSize o) sd) out plan say
     pure ()
   _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
 run "elo" o = case oRest o of
@@ -301,9 +305,9 @@ run "selfplay" o = case (oRest o, oModel o) of
     unless (null (filter isControlSeed seeds)) $
       die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
     t0 <- getMonotonicTime
-    (games, rows) <- runSelfPlay (selfPlayConfig nodes m (oRandom o) (oSize o)) (selfPlayGame lvl (oRandom o) (oSize o)) out seeds say
+    (games, rows) <- runSelfPlay (selfPlayConfig nodes m (selfRandom o) (oSize o)) (selfPlayGame lvl (selfRandom o) (oSize o)) out seeds say
     t1 <- getMonotonicTime
-    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (oRandom o) =<< getNumCapabilities
+    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (selfRandom o) =<< getNumCapabilities
   ([_], Nothing) -> die' ("selfplay needs --model FILE\n" <> usage)
   _ -> die' usage
 run "model" o = case oRest o of
