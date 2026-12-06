@@ -1,0 +1,45 @@
+2026-12-05T21:47:58Z it00: self-play of start, 200 of 200 chunks to play, seeds 1000000-1004999
+2026-12-05T21:54:34Z it00: self-play done in 396 s
+2026-12-05T21:54:46Z it00: trained: iteration 0, games 4625, rows 172094, rows_neither 157868, rows_own 6735, rows_attacked 6624, rows_both 867, train_log_loss 0.64028, held_log_loss 0.64407, norm_neither 0.30115, norm_own 0.80126, norm_attacked 0.47625, norm_both 0.89972, l2 10, seeds 1000000-1004999, epoch 28, norm_hidden 4.46928
+2026-12-05T21:54:57Z it00: gate 70/100 against start: the new champion
+2026-12-05T21:54:57Z it01: self-play of it00, 200 of 200 chunks to play, seeds 1010000-1014999
+2026-12-05T22:02:43Z it01: self-play done in 466 s
+2026-12-05T22:03:03Z it01: trained: iteration 1, games 9248, rows 354974, rows_neither 325691, rows_own 13827, rows_attacked 14010, rows_both 1446, train_log_loss 0.63308, held_log_loss 0.63475, norm_neither 0.32635, norm_own 0.91675, norm_attacked 0.61710, norm_both 0.95109, l2 10, seeds 1000000-1004999 1010000-1014999, epoch 30, norm_hidden 4.73487
+2026-12-05T22:03:24Z it01: gate 59/100 against it00: the new champion
+2026-12-05T22:03:24Z it01: control match against search-access:200000, search:200000, ab-guard:4, search-learned-g3:200000, ab-trap:4
+2026-12-05T22:10:52Z it01: control 43/60 against search-access:200000, 47/60 against search:200000, 55/60 against ab-guard:4, 38/60 against search-learned-g3:200000, 35/60 against ab-trap:4; Elo +332 (+268 to +397), a gain; 448 s
+2026-12-05T22:10:52Z it02: self-play of it01, 200 of 200 chunks to play, seeds 1020000-1024999
+2026-12-05T22:19:25Z it02: self-play done in 513 s
+2026-12-05T22:19:50Z it02: trained: iteration 2, games 13879, rows 544860, rows_neither 500596, rows_own 20887, rows_attacked 21370, rows_both 2007, train_log_loss 0.63118, held_log_loss 0.63327, norm_neither 0.37396, norm_own 0.80369, norm_attacked 0.99535, norm_both 1.14740, l2 10, seeds 1000000-1004999 1010000-1014999 1020000-1024999, epoch 27, norm_hidden 4.91517
+2026-12-05T22:20:05Z it02: gate 50/100 against it01: it01 stays
+2026-12-05T22:20:05Z it03: self-play of it01, 200 of 200 chunks to play, seeds 1030000-1034999
+2026-12-05T22:28:36Z it03: self-play done in 511 s
+2026-12-05T22:29:03Z it03: trained: iteration 3, games 13872, rows 560917, rows_neither 515892, rows_own 21193, rows_attacked 22107, rows_both 1725, train_log_loss 0.62291, held_log_loss 0.62556, norm_neither 0.39525, norm_own 0.99511, norm_attacked 0.93194, norm_both 1.03978, l2 10, seeds 1010000-1014999 1020000-1024999 1030000-1034999, epoch 25, norm_hidden 5.16154
+2026-12-05T22:29:18Z it03: gate 53/100 against it01: it01 stays
+2026-12-05T22:29:18Z it04: self-play of it01, 200 of 200 chunks to play, seeds 1040000-1044999
+2026-12-05T22:39:38Z it04: self-play done in 621 s
+2026-12-05T22:40:07Z it04: trained: iteration 4, games 13883, rows 566255, rows_neither 521562, rows_own 21074, rows_attacked 21950, rows_both 1669, train_log_loss 0.62300, held_log_loss 0.62099, norm_neither 0.38340, norm_own 1.10730, norm_attacked 0.93080, norm_both 1.08239, l2 10, seeds 1020000-1024999 1030000-1034999 1040000-1044999, epoch 28, norm_hidden 5.37096
+2026-12-05T22:40:28Z it04: gate 51/100 against it01: it01 stays
+2026-12-05T22:40:28Z it05: self-play of it01, 200 of 200 chunks to play, seeds 1050000-1054999
+2026-12-05T22:51:12Z it05: self-play done in 644 s
+2026-12-05T22:51:40Z it05: trained: iteration 5, games 13862, rows 566681, rows_neither 522070, rows_own 21059, rows_attacked 21908, rows_both 1644, train_log_loss 0.62198, held_log_loss 0.62054, norm_neither 0.34821, norm_own 1.31908, norm_attacked 0.87601, norm_both 0.89677, l2 10, seeds 1030000-1034999 1040000-1044999 1050000-1054997, epoch 24, norm_hidden 5.48357
+2026-12-05T22:52:00Z it05: gate 54/100 against it01: it01 stays
+2026-12-05T22:52:00Z it06: self-play of it01, 200 of 200 chunks to play, seeds 1060000-1064999
+2026-12-05T23:02:48Z it06: self-play done in 648 s
+2026-12-05T23:03:17Z it06: trained: iteration 6, games 13849, rows 565385, rows_neither 521570, rows_own 20710, rows_attacked 21515, rows_both 1590, train_log_loss 0.62316, held_log_loss 0.62095, norm_neither 0.41469, norm_own 1.53951, norm_attacked 1.34852, norm_both 1.09597, l2 10, seeds 1040000-1044999 1050000-1054997 1060000-1064999, epoch 30, norm_hidden 5.36399
+2026-12-05T23:03:42Z it06: gate 61/100 against it01: the new champion
+2026-12-05T23:03:42Z it07: self-play of it06, 200 of 200 chunks to play, seeds 1070000-1074999
+2026-12-05T23:16:56Z it07: self-play done in 794 s
+2026-12-05T23:17:24Z it07: trained: iteration 7, games 13814, rows 561758, rows_neither 521262, rows_own 19054, rows_attacked 19850, rows_both 1592, train_log_loss 0.62554, held_log_loss 0.63069, norm_neither 0.35583, norm_own 1.30377, norm_attacked 1.04987, norm_both 1.01958, l2 10, seeds 1050000-1054997 1060000-1064999 1070000-1074999, epoch 24, norm_hidden 5.24921
+2026-12-05T23:17:52Z it07: gate 43/100 against it06: it06 stays
+2026-12-05T23:17:52Z it08: self-play of it06, 200 of 200 chunks to play, seeds 1080000-1084999
+2026-12-05T23:31:37Z it08: self-play done in 825 s
+2026-12-05T23:32:04Z it08: trained: iteration 8, games 13816, rows 557749, rows_neither 519462, rows_own 17957, rows_attacked 18722, rows_both 1608, train_log_loss 0.62789, held_log_loss 0.63251, norm_neither 0.36301, norm_own 1.14684, norm_attacked 0.71840, norm_both 1.12962, l2 10, seeds 1060000-1064999 1070000-1074999 1080000-1084999, epoch 26, norm_hidden 5.29611
+2026-12-05T23:32:28Z it08: gate 61/100 against it06: the new champion
+2026-12-05T23:32:28Z it08: control match against search-access:200000, search:200000, ab-guard:4, search-learned-g3:200000, ab-trap:4
+2026-12-05T23:40:21Z it08: control 48/60 against search-access:200000, 50/60 against search:200000, 55/60 against ab-guard:4, 39/60 against search-learned-g3:200000, 45/60 against ab-trap:4; Elo +412 (+359 to +467), a gain; 473 s
+2026-12-05T23:40:21Z it09: self-play of it08, 200 of 200 chunks to play, seeds 1090000-1094999
+2026-12-05T23:50:43Z it09: self-play done in 622 s
+2026-12-05T23:51:10Z it09: trained: iteration 9, games 13840, rows 555446, rows_neither 518013, rows_own 17524, rows_attacked 18263, rows_both 1646, train_log_loss 0.62894, held_log_loss 0.63385, norm_neither 0.33349, norm_own 1.12288, norm_attacked 0.99860, norm_both 1.34278, l2 10, seeds 1070000-1074999 1080000-1084999 1090000-1094999, epoch 28, norm_hidden 5.35038
+2026-12-05T23:51:28Z it09: gate 47/100 against it08: it08 stays
+2026-12-05T23:51:28Z stopped: another iteration and a control match do not fit in 2.35 h
