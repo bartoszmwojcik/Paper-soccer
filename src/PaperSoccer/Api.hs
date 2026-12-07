@@ -134,6 +134,8 @@ data ApiError
   -- ^ @next@ on a series whose current game is still on (E05)
   | SeriesOver
   -- ^ @next@ on a decided series (R14)
+  | Unauthorized
+  -- ^ an admin endpoint without the admin token (spec admin view, H12)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -145,6 +147,7 @@ errorStatus e = case e of
   BotNoMove -> 500
   GameNotOver -> 409
   SeriesOver -> 409
+  Unauthorized -> 401
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -563,6 +566,7 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       BotNoMove -> ("bot-no-move", [], "the bot found no move in a match that is not over")
       GameNotOver -> ("game-not-over", [], "the current game of the series is still on")
       SeriesOver -> ("series-over", [], "the series is decided (R14)")
+      Unauthorized -> ("unauthorized", [], "this needs the admin token in X-Admin-Token")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
