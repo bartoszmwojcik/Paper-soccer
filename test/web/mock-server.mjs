@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -23,11 +23,19 @@
 // it. The bot is trivial: it scores when it can, avoids its own goal when it
 // can, and otherwise picks a random legal pass.
 //
+// --admin-token T mimics `--admin-token-file` (spec 2026-12-07-admin-view): the
+// admin endpoints (GET /api/v1/admin/session, …/entries, …/entries/{kind}/{id},
+// …/stats) answer a request whose X-Admin-Token header is T, and 401
+// `unauthorized` any other; without the flag they answer 404 like any unknown
+// path. Their history is canned (test/web/mock-admin.mjs). The mock reads the
+// X-Admin-Token and X-Browser-Id headers of every API request into /__mock/log.
+//
 // Extra, mock-only endpoints (outside /api/, never used by the app):
 //   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
 //     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
 //       Play the `hint` points (in order) to reach it; the bot then follows a script.
-//   GET  /__mock/log → the last 200 API requests (method, path, status).
+//   GET  /__mock/log → the last 200 API requests (seq, method, path, status, and
+//     the request's adminToken and browserId headers, or null).
 //   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
 //     match series), as the server does after a restart, so it answers 404.
 import { createServer } from "node:http";
@@ -35,6 +43,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
+import { createAdmin } from "./mock-admin.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = normalize(join(here, "..", "..", "web"));
@@ -42,6 +51,7 @@ const arg = (name, def) => { const i = process.argv.indexOf("--" + name); return
 const PORT = Number(arg("port", process.env.PORT || 8787));
 const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
+const ADMIN_TOKEN = arg("admin-token", null);
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -184,6 +194,7 @@ function scenario(size, level, first, outcome) {
 /* ---------- HTTP ---------- */
 const games = new Map();
 const log = [];
+let logSeq = 0;                    // every logged request's number, so a test can read "the requests since"
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2",
   ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8" };
@@ -381,7 +392,24 @@ async function mseriesApi(req, res, path) {
   return fail(res, 404, "not-found", "unknown API path");
 }
 
-async function api(req, res, path) {
+/* ---------- Admin endpoints (spec 2026-12-07-admin-view) ---------- */
+let admin = null;
+function adminApi(req, res, path, query) {
+  if (!ADMIN_TOKEN) return fail(res, 404, "not-found", "unknown API path");
+  if (req.headers["x-admin-token"] !== ADMIN_TOKEN) return fail(res, 401, "unauthorized", "the admin token is missing or wrong");
+  if (req.method !== "GET") return fail(res, 404, "not-found", "unknown API path");
+  if (!admin) admin = createAdmin({ newGame, applyPass, legal: (g) => g.M.legal(g.st), seeded, sizes: CONFIG.sizes, now: Date.now() });
+  const reply = (r) => send(res, r.status, r.body);
+  if (path === "/api/v1/admin/session") return send(res, 200, { admin: true, dataDir: false });
+  if (path === "/api/v1/admin/entries") return reply(admin.list(query));
+  if (path === "/api/v1/admin/stats") return reply(admin.stats(query));
+  const m = path.match(/^\/api\/v1\/admin\/entries\/([^/]+)\/([^/]+)$/);
+  if (m) return reply(admin.detail(m[1], m[2]));
+  return fail(res, 404, "not-found", "unknown API path");
+}
+
+async function api(req, res, path, query) {
+  if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) return adminApi(req, res, path, query);
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
   if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
@@ -459,12 +487,15 @@ async function file(req, res, path) {
 }
 
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, "http://mock.invalid").pathname;
+  const url = new URL(req.url, "http://mock.invalid"), path = url.pathname;
   res.on("finish", () => {
-    if (path.startsWith("/api/")) { log.push({ method: req.method, path, status: res.statusCode }); if (log.length > 200) log.shift(); }
+    if (path.startsWith("/api/")) {
+      log.push({ seq: ++logSeq, method: req.method, path, status: res.statusCode, adminToken: req.headers["x-admin-token"] ?? null, browserId: req.headers["x-browser-id"] ?? null });
+      if (log.length > 200) log.shift();
+    }
   });
   try {
-    if (path.startsWith("/api/")) return await api(req, res, path);
+    if (path.startsWith("/api/")) return await api(req, res, path, url.searchParams);
     if (path.startsWith("/__mock/")) return await mock(req, res, path);
     return await file(req, res, path);
   } catch (e) {

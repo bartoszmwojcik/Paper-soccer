@@ -5,8 +5,8 @@
 //
 //   node test/web/ui.test.mjs [--shots <dir>] [--require] [--headed]
 //
-// It starts test/web/mock-server.mjs twice on free ports — once without flags
-// and once with `--creator --seed 1` — and drives headless Chrome through the
+// It starts test/web/mock-server.mjs twice on free ports — once with only
+// `--admin-token` (the admin view) and once with `--creator --seed 1` — and drives headless Chrome through the
 // DevTools protocol over a pipe (--remote-debugging-pipe). Clicks are real mouse
 // events at the element's centre, so a hidden or covered button fails the test;
 // only the Odtwarzaj → Pauza pair is clicked in-page, in one task, to read the
@@ -155,13 +155,14 @@ async function openPage(chrome) {
   }
   async function waitFor(what, fn, ...args) {
     const end = Date.now() + WAIT_MS;
-    let last;
+    let last, err = null;
     while (Date.now() < end) {
-      last = await evaluate(fn, ...args);
+      // A probe that runs while the page navigates away loses its context: try again.
+      try { last = await evaluate(fn, ...args); err = null; } catch (e) { last = undefined; err = e; }
       if (last) return last;
       await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error("timed out waiting for " + what + (last !== undefined ? " (last: " + JSON.stringify(last) + ")" : ""));
+    throw new Error("timed out waiting for " + what + (last !== undefined ? " (last: " + JSON.stringify(last) + ")" : "") + (err ? " (" + err.message + ")" : ""));
   }
   async function goto(url) {
     await send("Page.navigate", { url });
@@ -204,7 +205,12 @@ async function openPage(chrome) {
   }
   /* The viewport: 1280 × 900 desktop by default, or a phone (C6: 360 px). */
   const viewport = (width, height, mobile) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: !!mobile });
-  return { evaluate, waitFor, goto, click, key, shot, viewport, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
+  /* The tab's history entries (URLs), oldest first. */
+  const navHistory = () => send("Page.getNavigationHistory").then((h) => h.entries.map((e) => e.url));
+  /* A script run in every new document of the tab before its own scripts, until removed. */
+  const addInit = (source) => send("Page.addScriptToEvaluateOnNewDocument", { source }).then((r) => r.identifier);
+  const removeInit = (identifier) => send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  return { evaluate, waitFor, goto, click, key, shot, viewport, navHistory, addInit, removeInit, errors, close: () => chrome.send("Target.closeTarget", { targetId }) };
 }
 
 /* ---------- Assertions ---------- */
@@ -274,6 +280,10 @@ const seriesState = () => {
   };
 };
 const getJson = (url) => fetch(url).then((r) => r.json());
+/* The mock's request log after request number `seq` (0: all it keeps). */
+const logSince = (url, seq) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.filter((e) => e.seq > seq));
+const lastSeq = (url) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => (l.length ? l[l.length - 1].seq : 0));
+const ADMIN_TOKEN = "test-admin-token-0123456789+ok";
 const apiCount = (url) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.length);
 
 /* ---------- Scenarios ---------- */
@@ -286,6 +296,8 @@ async function defaultMode(page, url) {
   expect(s.catalogue.length === 0, "no catalogue radios", s.catalogue);
   expect(!s.creatorGame && !/Gra z botem twórcy/.test(s.text), "no \"Gra z botem twórcy\" region");
   expect(!s.creatorMatch && !/Bot kontra bot/.test(s.text), "no \"Bot kontra bot\" region");
+  const adm = await page.evaluate(() => ({ entry: !document.getElementById("admin-entry").hidden, link: !!document.getElementById("admin-link").offsetParent, text: /\bAdmin\b/.test(document.body.innerText) }));
+  expect(!adm.entry && !adm.link && !adm.text, "a player without a token sees no Admin link (C3)", adm);
   await page.shot("01-default-start");
 }
 
@@ -503,7 +515,8 @@ async function resultReplay(page, url) {
 /* E28-S01: a game resigned before any pass. */
 async function resignedReplay(page, url) {
   console.log("move replay of a game resigned before any pass");
-  await page.goto(url + "?lang=pl&still=1#start");
+  // A query that differs each time: a real page load, not a jump within the page.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
   await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
@@ -708,6 +721,244 @@ async function creatorMatchSeries(page, url, first, second) {
   expect(fresh.series && fresh.series.id !== msid && / 0 : 0 /.test(st.bar), "Nowa seria starts a fresh series at 0 : 0", st.bar);
 }
 
+/* ---------- Admin view (spec 2026-12-07-admin-view, C1–C5) ---------- */
+let loads = 0;
+const startGameOnce = async (page, url) => {
+  // A query that differs each time: a real page load, not a jump within the page.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.click("input[name=first][value=human]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
+};
+
+/* C2: every request that starts something carries X-Browser-Id, the same id each time. */
+async function browserIdHeaders(page, url) {
+  console.log("start requests carry X-Browser-Id (E37-S03, C2)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  const before = await page.evaluate(() => ({ id: localStorage.getItem("paper-soccer.browserId"), token: localStorage.getItem("paper-soccer.adminToken") }));
+  expect(before.token === null, "this browser holds no admin token yet", before);
+  const from = await page.evaluate(lastSeq, url);
+  await startGameOnce(page, url);
+  await startGameOnce(page, url);  // a fresh page load: the id comes from localStorage
+  const log = await page.evaluate(logSince, url, from);
+  const id = await page.evaluate(() => localStorage.getItem("paper-soccer.browserId"));
+  const starts = log.filter((l) => l.method === "POST" && l.path === "/api/v1/games");
+  const others = log.filter((l) => !(l.method === "POST" && l.path === "/api/v1/games"));
+  expect(/^[0-9a-f]{32}$/.test(id || ""), "the browser id is 32 lowercase hex characters in localStorage", id);
+  expect(starts.length === 2 && starts.every((l) => l.browserId === id), "both start requests (two page loads) send the same X-Browser-Id", starts);
+  expect(starts.every((l) => l.adminToken === null), "without a stored token no start request sends X-Admin-Token", starts);
+  expect(others.length > 0 && others.every((l) => l.browserId === null && l.adminToken === null), "other requests send neither header", others);
+  return id;
+}
+
+/* H12 as the mock answers it: 404 without a token flag, 401 with a wrong, missing or browser-id-only request. */
+async function adminEndpoints(page, url, noTokenUrl) {
+  console.log("admin endpoints: 404 without the token flag, 401 without the token");
+  // From Node: the two mocks are two origins, and the browser would preflight a cross-origin header.
+  const get = (base, h) => fetch(base + "api/v1/admin/session", { headers: h || {} }).then((r) => r.status);
+  const st = {
+    noFlag: await get(noTokenUrl, { "X-Admin-Token": ADMIN_TOKEN }), none: await get(url), wrong: await get(url, { "X-Admin-Token": "nope-nope-nope-nope" }),
+    browserOnly: await get(url, { "X-Browser-Id": "0123456789abcdef0123456789abcdef" }), ok: await get(url, { "X-Admin-Token": ADMIN_TOKEN })
+  };
+  expect(st.noFlag === 404, "without --admin-token the admin endpoints answer 404", st);
+  expect(st.none === 401 && st.wrong === 401 && st.browserOnly === 401, "no token, a wrong token or only a browser id → 401", st);
+  expect(st.ok === 200, "the token → 200", st);
+}
+
+/* C1 + C3 + C2: #admin=<token> is stored, the hash goes, the admin page opens; the start screen shows Admin; starts carry the token. */
+async function adminCapture(page, url, bid) {
+  console.log("#admin=<token> (C1), the Admin link (C3) and the token on start requests (E37-S02)");
+  // Record every history.replaceState of the tab (sessionStorage outlives the page's own navigation).
+  const hook = await page.addInit("(() => { const r = history.replaceState.bind(history); history.replaceState = (s, t, u) => { " +
+    "sessionStorage.setItem('replaced', JSON.stringify([location.href, String(u)])); return r(s, t, u); }; })();");
+  await page.goto(url + "?lang=pl&still=1#admin=" + encodeURIComponent(ADMIN_TOKEN));
+  const at = await page.waitFor("the admin page", () => location.pathname.endsWith("/admin.html") && document.readyState === "complete" &&
+    { href: location.href, token: localStorage.getItem("paper-soccer.adminToken"), replaced: JSON.parse(sessionStorage.getItem("replaced") || "null") });
+  await page.removeInit(hook);
+  expect(at.replaced && at.replaced[0].includes("#admin=") && !at.replaced[1].includes("#") && at.replaced[1].endsWith("?lang=pl&still=1"),
+    "history.replaceState swapped the address for one without the hash before admin.html opened", at.replaced);
+  expect(at.token === ADMIN_TOKEN, "the token from #admin= is stored URL-decoded under paper-soccer.adminToken", at);
+  expect(!at.href.includes("admin=") && !at.href.includes("#"), "the admin page's address carries no token", at.href);
+  // No entry of the tab's history holds the token (Chrome also folds a navigation made while loading into the entry).
+  const hist = await page.navHistory();
+  expect(hist[hist.length - 1].endsWith("/admin.html") && !hist.some((h) => h.includes("admin=")), "no history entry holds the token", hist.slice(-2));
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  const link = await page.evaluate(() => ({ shown: !!document.getElementById("admin-link").offsetParent, href: document.getElementById("admin-link").getAttribute("href"), text: document.getElementById("admin-link").textContent }));
+  expect(link.shown && link.href === "admin.html" && link.text === "Admin", "with a stored token the start screen shows a small Admin link", link);
+  await page.shot("20-admin-link");
+  const from = await page.evaluate(lastSeq, url);
+  await startGameOnce(page, url);
+  const starts = (await page.evaluate(logSince, url, from)).filter((l) => l.method === "POST" && l.path === "/api/v1/games");
+  expect(starts.length === 1 && starts[0].adminToken === ADMIN_TOKEN && starts[0].browserId === bid, "a start request carries X-Admin-Token and the same X-Browser-Id", starts);
+}
+
+const listState = () => {
+  const vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const rows = [...document.querySelectorAll("#entries tr.entry")];
+  return {
+    rows: rows.length, ids: rows.map((r) => r.dataset.id), kinds: rows.map((r) => r.dataset.kind), states: rows.map((r) => r.dataset.state),
+    mine: document.querySelectorAll("#entries tr.is-mine").length, shown: document.getElementById("entries-shown").textContent,
+    more: vis(document.getElementById("btn-more")), hide: document.getElementById("hide-admin").checked, busy: document.body.dataset.busy,
+    heads: [...document.querySelectorAll("#entries-head th")].map((h) => h.textContent)
+  };
+};
+const adminGet = (url, path, tok) => fetch(url + "api/v1/admin/" + path, { headers: { "X-Admin-Token": tok } }).then((r) => r.json());
+
+async function setSelect(page, id, value) {
+  await page.evaluate((i, v) => { const el = document.getElementById(i); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }, id, value);
+}
+
+/* E38-S01: the list, newest first, filters, Hide my games (on by default), More by 100. */
+async function adminList(page, url) {
+  console.log("admin view: the list (E38-S01)");
+  await page.goto(url + "admin.html?lang=pl&still=1");
+  let l = await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0 && document.body.dataset.busy === "false").then(() => page.evaluate(listState));
+  const api = await page.evaluate(adminGet, url, "entries?hideAdmin=1", ADMIN_TOKEN);
+  expect(l.hide && l.mine === 0, "Hide my games is on by default and no admin entry shows", l.mine);
+  expect(l.rows === 100 && JSON.stringify(l.ids) === JSON.stringify(api.entries.map((e) => e.id)), "the first page is the server's 100 newest entries, in its order", { rows: l.rows });
+  expect(l.shown === "Pokazano 100 z " + api.total + "." && l.more, "it says how many of the total show and offers Więcej", l.shown);
+  expect(JSON.stringify(l.heads) === JSON.stringify(["Rodzaj", "Start", "Ostatni ruch", "Boisko", "Poziom / boty", "Zaczyna", "Stan i koniec", "Ruchy", "Seria", "Admin"]),
+    "the columns: kind, start, last move, size, level or bots, starter, state and ending, moves, series score, admin", l.heads);
+  await page.click("#btn-more");
+  l = await page.waitFor("the next page", (n) => document.querySelectorAll("#entries tr.entry").length === n, api.total).then(() => page.evaluate(listState));
+  expect(l.rows === api.total && !l.more, "Więcej appends the rest and then hides", { rows: l.rows, more: l.more });
+  await page.click("#hide-admin");
+  l = await page.waitFor("the list with my games", () => document.body.dataset.busy === "false" && document.querySelectorAll("#entries tr.is-mine").length > 0).then(() => page.evaluate(listState));
+  const all = await page.evaluate(adminGet, url, "entries?limit=1", ADMIN_TOKEN);
+  expect(!l.hide && l.shown === "Pokazano 100 z " + all.total + "." && l.mine >= 1, "with the switch off the admin's entries show, marked", { mine: l.mine, shown: l.shown });
+  const markText = await page.evaluate(() => document.querySelector("#entries tr.is-mine td:last-child").textContent);
+  expect(/moja/.test(markText), "an admin entry carries the mark", markText);
+  await page.shot("21-admin-list");
+  await setSelect(page, "filter-kind", "series");
+  l = await page.waitFor("series only", () => document.body.dataset.busy === "false" && [...document.querySelectorAll("#entries tr.entry")].every((r) => r.dataset.kind === "series") && document.querySelectorAll("#entries tr.entry").length > 0).then(() => page.evaluate(listState));
+  expect(l.kinds.length === 2 && l.kinds.every((k) => k === "series"), "the kind filter leaves only series", l.kinds);
+  await setSelect(page, "filter-kind", "");
+  await setSelect(page, "filter-state", "on");
+  l = await page.waitFor("entries that are on", () => document.body.dataset.busy === "false" && [...document.querySelectorAll("#entries tr.entry")].every((r) => r.dataset.state === "on") && document.querySelectorAll("#entries tr.entry").length > 0).then(() => page.evaluate(listState));
+  expect(l.states.length >= 2 && l.states.every((k) => k === "on") && /trwa/.test(await page.evaluate(() => document.querySelector("#entries tr.entry .state").textContent)), "the state filter leaves only entries that are on, labelled trwa", l.states);
+  await setSelect(page, "filter-state", "");
+  await page.click("#hide-admin");
+  await page.waitFor("the default list again", () => document.body.dataset.busy === "false" && document.getElementById("hide-admin").checked && document.querySelectorAll("#entries tr.is-mine").length === 0 && document.querySelectorAll("#entries tr.entry").length === 100);
+}
+
+const reviewState = () => {
+  const vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  return {
+    review: vis(document.getElementById("view-review")), h: document.getElementById("review-h").textContent,
+    pens: document.querySelectorAll("#board .pens path").length, targets: document.querySelectorAll("#board .target").length,
+    score: vis(document.getElementById("review-score")) ? document.getElementById("review-score").textContent : null,
+    picks: [...document.querySelectorAll("#review-games-list .game-pick")].map((b) => b.getAttribute("aria-pressed")),
+    pos: document.getElementById("replay-pos").textContent, goalMark: !!document.querySelector("#board .goal-mark"),
+    unfinished: vis(document.getElementById("review-unfinished")), jumps: document.querySelectorAll("#moves .move-jump").length,
+    last: document.getElementById("rp-last").disabled, first: document.getElementById("rp-first").disabled
+  };
+};
+
+/* E38-S02: the review of a series (score, game picker, replay) and of an unfinished game (current position). */
+async function adminReview(page, url) {
+  console.log("admin view: the review (E38-S02)");
+  await page.goto(url + "admin.html?lang=pl&still=1#list");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0);
+  await page.click("#entries tr[data-kind=series][data-state=over] .open-entry");
+  let r = await page.waitFor("the series review", () => document.querySelectorAll("#review-games-list .game-pick").length > 0 && document.querySelectorAll("#board .pens path").length > 0).then(() => page.evaluate(reviewState));
+  const sid = await page.evaluate(() => location.hash.split("/")[2]);
+  const d = await page.evaluate(adminGet, url, "entries/series/" + sid, ADMIN_TOKEN);
+  const lastItem = d.items[d.items.length - 1];
+  expect(r.review && r.picks.length === d.items.length && r.picks[r.picks.length - 1] === "true", "a series shows a game picker with every game, the last one open", r.picks);
+  expect(r.score === "Wynik serii: gracz " + d.score.human + " : " + d.score.bot + " bot · " + (d.bestOf === 3 ? "do 2 wygranych (z 3)" : "do 3 wygranych (z 5)"), "the series score shows", r.score);
+  expect(r.pens === lastItem.passes.length && r.targets === 0 && r.last && r.jumps === lastItem.moves, "the board shows the open game's every pass, read-only, with the move list", r);
+  await page.click("#review-games-list .game-pick[data-game=\"0\"]");
+  r = await page.evaluate(reviewState);
+  expect(r.pens === d.items[0].passes.length && r.picks[0] === "true", "the picker opens game 1", r);
+  await page.click("#rp-first");
+  r = await page.evaluate(reviewState);
+  expect(r.pens === 0 && r.first && /^ruch 0 \//.test(r.pos), "⏮ shows the empty board", r);
+  await page.click("#rp-next");
+  r = await page.evaluate(reviewState);
+  expect(/^ruch 1 \//.test(r.pos) && r.pens > 0, "▶ steps one move", r);
+  await page.click("#replay [data-speed=fast]");
+  await page.click("#rp-play");
+  r = await page.waitFor("auto-play to the end", () => document.getElementById("rp-play").getAttribute("aria-pressed") === "false" && document.getElementById("rp-next").disabled).then(() => page.evaluate(reviewState));
+  expect(r.pens === d.items[0].passes.length, "⏯ plays to the end", r);
+  await page.shot("22-admin-review");
+  const mine = await page.evaluate(adminGet, url, "entries?kind=match-series", ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=pl&still=1#entry/match-series/" + mine.entries[0].id);
+  r = await page.waitFor("the bot series review", () => document.querySelectorAll("#board .pens path.opening").length > 0).then(() => page.evaluate(reviewState));
+  expect(r.picks.length === mine.entries[0].games && /^Wynik serii: ab-trap:4 \d : \d ab:3/.test(r.score || ""), "a bot series shows its score and its matches, the opening dashed", r);
+  await page.shot("23-admin-review-bot-series");
+  const on = await page.evaluate(adminGet, url, "entries?kind=game&state=on", ADMIN_TOKEN);
+  const g = await page.evaluate(adminGet, url, "entries/game/" + on.entries[0].id, ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=pl&still=1#entry/game/" + g.id);
+  r = await page.waitFor("the unfinished game", () => document.querySelectorAll("#board .pens path").length > 0).then(() => page.evaluate(reviewState));
+  const m = /^ruch (\d+) \/ (\d+)/.exec(r.pos);
+  expect(r.unfinished && r.pens === g.passes.length && m && m[1] === m[2] && !r.goalMark && r.targets === 0, "an unfinished game opens read-only at its current position (V6)", r);
+  const log = await page.evaluate(logSince, url, 0);
+  expect(!log.some((l) => l.method !== "GET" && l.path.startsWith("/api/v1/games/" + g.id)), "the review sent no request that changes the game", null);
+}
+
+/* E38-S03: statistics as tables and bars, "browsers", the shared switch. */
+async function adminStats(page, url) {
+  console.log("admin view: statistics (E38-S03)");
+  await page.goto(url + "admin.html?lang=pl&still=1#list");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0);
+  await page.click("#tab-stats");
+  const probe = () => {
+    const rows = {};
+    // "table caption|row label" → the figure
+    document.querySelectorAll("#stats-grid table").forEach((tb) => tb.querySelectorAll("tr").forEach((tr) => {
+      rows[tb.caption.textContent + "|" + tr.querySelector("th").textContent] = tr.querySelector(".num").textContent;
+    }));
+    return { rows, bars: document.querySelectorAll("#stats-grid .bar").length, hours: document.querySelectorAll("#stats-hour .col").length,
+      days: document.querySelectorAll("#stats-day .col").length, text: document.getElementById("view-stats").innerText, hide: document.getElementById("hide-admin").checked };
+  };
+  let s = await page.waitFor("the statistics", () => document.querySelectorAll("#stats-grid table").length > 0).then(() => page.evaluate(probe));
+  const api = await page.evaluate(adminGet, url, "stats?hideAdmin=1", ADMIN_TOKEN);
+  expect(s.hide && s.rows["Razem|gry z botem"] === String(api.totals.games) && s.rows["Razem|mecze botów"] === String(api.totals.matches), "with the switch on, the totals are the server's hideAdmin=1 figures", s.rows);
+  expect(s.rows["Razem|przeglądarki"] === String(api.browsers) && !/\bludzi|\bosoby\b|people/i.test(s.text), "the distinct browser ids are labelled przeglądarki, not people", s.rows["Razem|przeglądarki"]);
+  const ends = "Jak skończyły się gry z botem|";
+  expect(s.rows[ends + "wygrał gracz"] === String(api.endings.humanWon) && s.rows[ends + "porzucone"] === String(api.endings.abandoned) && s.bars > 0, "the endings show as a table with bars", s.rows);
+  expect(s.rows["Gry według poziomu bota|" + api.byLevel[0].level] === String(api.byLevel[0].games), "games by level", s.rows);
+  expect(s.hours === 48 && s.days === api.perDay.length, "48 hourly columns and one per day", { hours: s.hours, days: s.days });
+  await page.shot("24-admin-stats");
+  await page.click("#hide-admin");
+  const all = await page.evaluate(adminGet, url, "stats", ADMIN_TOKEN);
+  s = await page.waitFor("the statistics with my games", (n) => document.querySelectorAll("#stats-grid table").length > 0 &&
+    [...document.querySelector("#stats-grid table").querySelectorAll("tr")].some((tr) => tr.querySelector("th").textContent === "mecze botów" && tr.querySelector(".num").textContent === String(n)), all.totals.matches).then(() => page.evaluate(probe));
+  expect(!s.hide && s.rows["Razem|gry z botem"] === String(all.totals.games) && all.totals.matches !== api.totals.matches, "the switch off counts the admin's games too", s.rows);
+  await page.click("#hide-admin");
+}
+
+/* Log out: the token goes and the page returns to the game; no Admin link. */
+async function adminLogout(page, url) {
+  console.log("admin view: Log out");
+  await page.goto(url + "admin.html?lang=pl&still=1");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0);
+  await page.click("#btn-logout");
+  const st = await page.waitFor("the start screen", () => location.pathname === "/" && document.getElementById("btn-start") && !document.getElementById("btn-start").disabled &&
+    { token: localStorage.getItem("paper-soccer.adminToken"), link: !document.getElementById("admin-entry").hidden });
+  expect(st.token === null && !st.link, "Log out removes the token and returns to the game, with no Admin link", st);
+  await page.goto(url + "admin.html?lang=pl&still=1");
+  const none = await page.waitFor("the no-token note", () => !document.getElementById("state-none").hidden && document.getElementById("state-none").innerText);
+  expect(/Ta przeglądarka nie ma tokenu administratora/.test(none) && await page.evaluate(() => document.getElementById("admin-main").hidden),
+    "without a token the admin page says so and shows no data", none);
+}
+
+/* 401: a wrong stored token → "The server refused the token" with Log out. */
+async function adminRefused(page, url) {
+  console.log("admin view: a refused token");
+  await page.evaluate(() => localStorage.setItem("paper-soccer.adminToken", "a-wrong-token-0000000000"));
+  await page.goto(url + "admin.html?lang=en&still=1");
+  const txt = await page.waitFor("the refused note", () => !document.getElementById("state-refused").hidden && document.getElementById("state-refused").innerText);
+  expect(/The server refused the token\./.test(txt) && await page.evaluate(() => document.getElementById("admin-main").hidden), "a wrong token: \"The server refused the token.\" and no data", txt);
+  await page.shot("25-admin-refused");
+  await page.click("#btn-logout-refused");
+  const st = await page.waitFor("the game page", () => location.pathname === "/" && document.readyState === "complete" && { token: localStorage.getItem("paper-soccer.adminToken") });
+  expect(st.token === null, "Log out removes the refused token", st);
+  await page.evaluate(() => localStorage.setItem("paper-soccer.lang", "pl"));
+}
+
 /* ---------- Main ---------- */
 const bin = findChrome();
 if (!bin) {
@@ -719,7 +970,7 @@ if (!bin) {
 
 let page;
 try {
-  const [plain, creator] = await Promise.all([startMock([]), startMock(["--creator", "--seed", "1"])]);
+  const [plain, creator] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
@@ -731,6 +982,14 @@ try {
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
   await creatorMatchSeries(page, creator.url, "ab-trap:4", "ab:3");
+  const bid = await browserIdHeaders(page, plain.url);
+  await adminEndpoints(page, plain.url, creator.url);
+  await adminCapture(page, plain.url, bid);
+  await adminList(page, plain.url);
+  await adminReview(page, plain.url);
+  await adminStats(page, plain.url);
+  await adminLogout(page, plain.url);
+  await adminRefused(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
 } catch (e) {
