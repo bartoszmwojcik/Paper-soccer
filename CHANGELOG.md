@@ -5,6 +5,17 @@ package version in `paper-soccer.cabal` (PVP: `0.1.0.0` is released as tag
 `v0.1.0`). The release workflow (`.github/workflows/release.yml`) publishes the
 section of the tagged version as the GitHub Release notes.
 
+## [Unreleased]
+
+### Changed
+- 🤖 **Level 5 is a new bot** (`search-learned-mlp`): the search with a small neural network (MLP) as its evaluation, trained from zero by playing itself (E34). In the final tournament it was about 110 Elo above the previous level 5, both by node count and with 1 s per move (owner's decision D38).
+
+### Deprecated
+- `search-learned-g3`, level 5 of v0.1.0, is no longer listed in Config. A new game with `"level": "search-learned-g3"` still plays the same bot as before; the id will be removed in a later release. In creator mode the bot stays in the catalogue as `search-learned-g3:200000` (classic).
+
+### Added
+- Creator mode: `search-learned-mlp:200000` and `search-learned-mlp-g3:200000`, the two MLP bots of E34, in the classic group.
+
 ## [0.1.0] - 2026-12-05
 
 The first release: paper soccer in the browser against a bot, with a small

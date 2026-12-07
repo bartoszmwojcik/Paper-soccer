@@ -33,7 +33,7 @@ import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
 import PaperSoccer.Api
-import PaperSoccer.Bot (Level, chooseMoveTimed, levelById)
+import PaperSoccer.Bot (Level, chooseMoveTimed, newGameLevel)
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Series (firstBotOf, seriesOpening, seriesWinner, startsGame)
@@ -306,8 +306,10 @@ withMatchSeries (Store var _ _) sid f = do
         Left e -> (ms, Left e)
         Right (ms', a) -> (ms', Right a)
 
+-- | The level of a NewGame or NewSeries body: the catalogue in creator mode,
+-- otherwise a public level or a deprecated one (@Bot.newGameLevel@).
 levelResolver :: Store -> String -> Maybe Level
-levelResolver store = if isCreator store then catalogueLevel else levelById
+levelResolver store = if isCreator store then catalogueLevel else newGameLevel
 
 -- | Adds a match. Its id is a random 53-bit number in hex ('matchIdMask');
 -- unless the body names a seed, the seed is that number, so the id alone

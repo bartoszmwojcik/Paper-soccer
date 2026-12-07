@@ -3,7 +3,7 @@
 -- once), mined from the owner's trap game and from bot-vs-bot games
 -- (@bot-tune mine@). Every case re-verifies under the proof cap, and each
 -- level's pass rate is reported. The existing levels' rates are recorded,
--- not asserted; @strong@, @search-access@ and @search-learned-g3@ must reach
+-- not asserted; @strong@, @search-access@ and @search-learned-mlp@ must reach
 -- 90% and @master@
 -- (catalogue) every case (R11c).
 module TacticsSpec (tests, loadSuite, suiteFile) where
@@ -25,7 +25,7 @@ required l = case levelId l of
   "search-access" -> Just 90
   -- level 5 since 2026-12-05 keeps the floor of the public search levels
   -- (41 of the 44 cases when promoted)
-  "search-learned-g3" -> Just 90
+  "search-learned-mlp" -> Just 90
   _ -> Nothing
 
 suiteFile :: FilePath
