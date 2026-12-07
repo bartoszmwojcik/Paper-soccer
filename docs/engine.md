@@ -262,6 +262,8 @@ The think-time bound is the server's: a public level keeps its own bound; every 
 | `ab-retreat4` | public | alpha-beta, depth 4 | retreat | yes | 2 s, depth-2 fallback | wins by filling its own half early |
 | `search-access` | public | the search | goal access (sealed, bottleneck, two passes) | root trap filter | 1 s | the best bot of the tournament of 2026-11-30 (E26); public level 4 since 2026-12-05 |
 | `search-learned-g3` | public | the search | learned (G3, as `search-learned-g3:200000`) | root trap filter | 1 s | public level 5 since 2026-12-05: the best bot of the final tournament of the learned bots (E33) |
+| `search-learned-mlp:200000` | classic | the search, 200 000 nodes | learned: MLP (19 → 64 → 1) plus the linear sets, trained from zero by self-play (E34 variant a, `learn/runs/mlp-a/models/it08.json`) | root trap filter | counts, 60 s wall | E34 final tournament: +403 (+384 to +422) by node count, +106 over G3 (+88 to +123); +283 (+251 to +321) on the 1 s clock, +116 over G3 (+84 to +151). The best bot on the clock |
+| `search-learned-mlp-g3:200000` | classic | the search, 200 000 nodes | learned: MLP (19 → 64 → 1) plus G3's linear sets as its start, then self-play (E34 variant b, `learn/runs/mlp-b/models/it02.json`) | root trap filter | counts, 60 s wall | E34 final tournament: +405 (+388 to +424) by node count, +108 over G3 (+90 to +125); +272 (+239 to +308) on the 1 s clock, +105 over G3 (+73 to +140). The best bot by node count |
 | `search-learned-g3:200000` | classic | the search, 200 000 nodes | learned: linear, one weight set per seal state, trained once on 15 000 self-play games of the E08 weights | root trap filter | counts, 60 s wall | final tournament: +285 Elo (+245 to +331), with `search-access:200000` at +229 in the same fit, the strongest bot measured so far; 59 of 94 against `search-access:200000`, 71 of 94 against `strong` (E33). Control match: +314 (E31, G3) |
 | `search-access:200000` | classic | the search, 200 000 nodes | goal access | root trap filter | counts, 60 s wall | tournament Elo +243 (E25) |
 | `ab-phase:4` | classic | alpha-beta, depth 4 | phase-aware (T = 120, escape terms) | yes | counts, 60 s wall | tournament Elo +181; beat `ab-retreat:4` 85 of 100 (E19) |
@@ -476,7 +478,7 @@ cabal run bot-tune -- tournament round2.csv --first 1001 --seeds 50 --with searc
 
 The bots are deterministic at a fixed budget, so a replay gives the same games; only the times depend on the machine.
 
-## E29: the learned evaluation (epics E29–E33)
+## E29: the learned evaluation (epics E29–E34)
 
 > Spec: `.ai/specs/2026-12-01-learned-eval-bot.md`. The record: `.ai/specs/research/2026-12-learned-eval/`.
 
@@ -491,6 +493,7 @@ Path A: the search of `strong` and `search-access` stays as it is, and only its 
 
 - **The goal of the study is met (Q1):** the bot from zero is clearly above `strong`. It is about level with `search-access`; a lead over it is not shown.
 - **Their weak spots:** `ab-trap:4` wins more games against both than its rating predicts (42 and 45 of 94), and `search-access` is still far better in games of 45 moves and more.
+- **E34, the MLP** (spec addendum N1–N8, research record "E34: the final tournament"). Model file format 2 adds `layers`: a 19 → 64 → 1 ReLU network on the same features plus the seal state, added to the linear sets. Two variants were trained by self-play on the pod: (a) from zero and (b) from G3's weights. Both are about 105–115 Elo above G3, by node count and on the 1 s clock, with intervals that exclude zero. They are level with each other: (a) − (b) is −2 by node count and +11 on the clock, both inside the noise. They are in the classic group as `search-learned-mlp:200000` (a) and `search-learned-mlp-g3:200000` (b), compiled in by `learn/export.py` like G3.
 - **On the clock** a late move could take much longer than 1 s (up to 77 s was seen; `search-access` had one of 38 s), because `Search.soFirst` below does not limit it there. Since #154 the hard cap of 10 s per move (`Bot.moveCapMs`, see "Budget" above) bounds it for every search level.
 
 - **Features** (`PaperSoccer.Features`, F1). The vector has 15 features for the side to move, in a fixed order:

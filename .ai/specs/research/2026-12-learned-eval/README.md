@@ -559,3 +559,83 @@ The control match of `it16` (games won of 60): `search-access` 42, `strong` 38, 
 - **The curve fell back.** `it16` is below `it08`, and their intervals barely touch. This is the self-play cycle seen in E32 (`it11` below `it05`): beating the last champion in a 100-game gate does not mean beating an older one. From iteration 17 on, candidates also had to score 50 against `it10`. `it18` beat `it16` 60–40 but lost to `it10` 46–54.
 - **L4 has not stopped the run:** one control match without a gain, of the three it needs. The block ended by its time budget.
 - **The best MLP so far is `it08`** of variant (a): +412 in its control match, and 39 of 60 against G3. That is the candidate for the final tournament from this variant. `it16`, the loop's current champion, is the other.
+
+## E34: the final tournament (E34-S04, #165, 2026-12-06/07)
+
+**Result: both MLP variants are clearly the strongest bots, by node count and on the 1 s clock, about 105–115 Elo above G3. The two variants cannot be told apart.**
+
+Everything is in [`e34/final/`](e34/final/): the scripts (`plan.sh`, `chunks.sh`, `job-ft.sh`, `ft-pod.sh`), the games, the Elo reports and the differences.
+
+### Setup (addendum J1–J3)
+
+- **The candidates** (the owner's choice, 2026-12-06: best by control): (a) `it08` (`learn/runs/mlp-a/models/it08.json`, control +412) and (b) `it02` (`learn/runs/mlp-b/models/it02.json`, control +347), at 200 000 nodes, from their files.
+- **Openings:**
+  - E33's seeds 1001–1050.
+  - 150 new openings, seeds 600001–600150: the seeded passes, then 2 random complete moves (`bot-tune tournament --random 2`, new in this epic). They give 146 different starting positions where the seeded passes alone give 59.
+  - Openings decided in the first move are dropped as degenerate, as before: 14 by node count, 8 on the clock.
+- **By node count:**
+  - **The panel:** the ten bots, E33's eight plus the two variants.
+  - **Games played:** 15 200 on a `cpu3c-16-32` pod. These are the pairs with a variant on E33's seeds (1 700), and every pair on the new openings (13 500).
+  - **Block FT:** 4.18 h, about $2.00.
+  - **E33's games of its eight bots are reused.** A replay of seeds 1002–1004 with this build gave the same winner and length in all 168 games ([`replay.csv`](e34/final/replay.csv), `replay-check.py`).
+  - **Counted:** 16 740 games on 186 openings.
+- **On the 1 s clock:**
+  - **The panel:** the two variants, G3, `it24`, `search-access` and `strong` (the anchor), on prodesk1 with three processes, after #154.
+  - **Openings:** E33's 50 seeds and the first 53 new ones. 3 090 games were played, 2 850 counted on 95 openings.
+  - **About 13 h of play.** The series was interrupted once (its processes ran under the agent's session and were stopped with it) and resumed under the controlling account. The games finished before the stop are kept.
+  - **Every move stayed within #154's hard cap of 10 s.** The longest took 9.0 s (variant (a)), and 30–43 moves per bot of about 22 000 took over 2 s.
+
+### By node count ([report](e34/final/counts-elo.md))
+
+| # | bot | Elo (`ab-guard:4` = 0) | 95% interval |
+|---|---|---|---|
+| 1 | (b) `search-learned-mlp-g3` | **+405** | +388 to +424 |
+| 2 | (a) `search-learned-mlp` | **+403** | +384 to +422 |
+| 3 | G3 | +297 | +280 to +315 |
+| 4 | `it24` | +274 | +255 to +294 |
+| 5 | `search-access:200000` | +219 | +204 to +237 |
+| 6 | `ab-phase:4` | +201 | +184 to +220 |
+| 7 | `ab-trap:4` | +169 | +151 to +190 |
+| 8 | `strong` | +147 | +131 to +165 |
+| 9 | `ab-access:4` | +116 | +99 to +134 |
+| 10 | `ab-guard:4` | 0 | — |
+
+### On the 1 s clock ([report](e34/final/clock-elo.md))
+
+| # | bot | Elo (`strong` = 0) | 95% interval |
+|---|---|---|---|
+| 1 | (a) `search-learned-mlp` | **+283** | +251 to +321 |
+| 2 | (b) `search-learned-mlp-g3` | **+272** | +239 to +308 |
+| 3 | G3 | +167 | +137 to +198 |
+| 4 | `it24` | +166 | +138 to +198 |
+| 5 | `search-access` | +110 | +80 to +143 |
+| 6 | `strong` | 0 | — |
+
+### The differences ([counts](e34/final/differences-counts.txt), [clock](e34/final/differences-clock.txt))
+
+| | by node count | on the 1 s clock |
+|---|---|---|
+| (a) − G3 | **+106** (+88 to +123) | **+116** (+84 to +151) |
+| (b) − G3 | **+108** (+90 to +125) | **+105** (+73 to +140) |
+| (a) − (b) | −2 (−21 to +15) | +11 (−14 to +36) |
+| (a) − `search-access` | +183 (+166 to +200) | +173 (+142 to +206) |
+
+### R17
+
+- **Condition (2), the lead over G3:** met by both variants in both measurements. Every interval is far from zero.
+- **Condition (1), first by point estimate with no bot significantly above:**
+  - no bot is significantly above either variant, in either measurement;
+  - but the first place differs: (b) by node count (by 2 Elo), (a) on the clock (by 11);
+  - read strictly, "first" in both measurements, neither variant meets it;
+  - read as D28 assumes ("if both pass"), with the two variants inside each other's noise, both pass.
+  - Which reading holds is the owner's decision.
+- **If both pass (D28):** the higher Elo on the clock makes (a), `search-learned-mlp`, the level-6 candidate. (b) joins the classic group.
+- **Either way, both are in the classic group now,** as the strongest measured bots (D29 would put a failing variant in the experiment group; neither fails condition (2)).
+- **Counts versus clock (A06):** the MLP's dearer leaf cost it nothing measurable. Its lead over G3 is as large on the clock as by node count.
+
+### What the MLP learned
+
+- **A network on the same 15 features gains about 110 Elo over the best linear model.** That is more than the whole linear loop gained over `search-access` (A05). The linear models' plateau was a limit of the linear form, not of the features.
+- **Starting from G3 did not help in the end.** The variant from zero reached the same strength. Measured by control matches it was even ahead, and it got there from no knowledge at all, as D2 asked.
+- **Both learned within a few iterations:** (a) reached its best at iteration 8 (about 45 000 games), (b) at iteration 2. Later iterations did not improve the control matches: the gate's 100 games let in candidates that beat the last champion but not an older one, as in E32.
+- **Pod hours:** A1 2.09, B1 2.19, A2 2.15, FT 4.18. E34 used 10.61 of its 19.35 h. The ledger stands at 21.26 of 30 h.

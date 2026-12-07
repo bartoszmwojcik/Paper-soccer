@@ -1,0 +1,12 @@
+# on the 1 s clock
+95 seeds, 1000 resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned:200000@learn/runs/mlp-b/models/it02.json: +11 (95% -14 to +36), above in 81.1% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned-g3:200000: +116 (95% +84 to +151), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned:200000: +117 (95% +88 to +154), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-access: +173 (95% +142 to +206), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - strong: +283 (95% +252 to +321), above in 100.0% of the resamples
+95 seeds, 1000 resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-learned-g3:200000: +105 (95% +73 to +140), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-learned:200000: +106 (95% +81 to +135), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-access: +162 (95% +132 to +195), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - strong: +272 (95% +242 to +307), above in 100.0% of the resamples
