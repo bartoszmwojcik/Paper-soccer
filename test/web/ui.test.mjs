@@ -167,14 +167,21 @@ async function openPage(chrome) {
     await send("Page.navigate", { url });
     await waitFor("the page to load", () => document.readyState === "complete");
   }
-  /* A real mouse click at the centre of the element; it must be visible, enabled and on top. */
+  /* A real mouse click at the centre of the element; it must be visible, enabled and on top.
+   * The element must also stand still for two frames: a click on the replay
+   * bar can scroll the page a frame later (focus moves into the move list), and
+   * a box measured during that scroll sent the next click onto the board
+   * (a flaky CI failure of PR #190). */
   async function click(selector) {
-    const box = await waitFor("a clickable " + selector, (sel) => {
+    const box = await waitFor("a clickable " + selector, async (sel) => {
       const el = document.querySelector(sel);
       if (!el || el.disabled) return null;
       el.scrollIntoView({ block: "center", inline: "center" });
+      const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+      const r0 = el.getBoundingClientRect();
+      await frame(); await frame();
       const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) return null;
+      if (!r.width || !r.height || r.left !== r0.left || r.top !== r0.top) return null;
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
       const top = document.elementFromPoint(x, y);
       return top && (top === el || el.contains(top) || top.contains(el) || (el.control && el.control === top)) ? { x, y } : null;
