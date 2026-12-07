@@ -8,7 +8,7 @@ section of the tagged version as the GitHub Release notes.
 ## [Unreleased]
 
 ### Changed
-- 🤖 **Level 5 is a new bot** (`search-learned-mlp`): the search with a small neural network (MLP) as its evaluation, trained from zero by playing itself (E34). In the final tournament it was about 110 Elo above the previous level 5, both by node count and with 1 s per move (owner's decision D30).
+- 🤖 **Level 5 is a new bot** (`search-learned-mlp`): the search with a small neural network (MLP) as its evaluation, trained from zero by playing itself (E34). In the final tournament it was about 110 Elo above the previous level 5, both by node count and with 1 s per move (owner's decision D38).
 
 ### Deprecated
 - `search-learned-g3`, level 5 of v0.1.0, is no longer listed in Config. A new game with `"level": "search-learned-g3"` still plays the same bot as before; the id will be removed in a later release. In creator mode the bot stays in the catalogue as `search-learned-g3:200000` (classic).

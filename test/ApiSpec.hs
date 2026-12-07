@@ -70,7 +70,7 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
         a <- getApp
         (code, _) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("strong" :: Text)]))
         code @?= 400
-    , testCase "search-learned-g3, level 5 until D30, still starts a game but is not listed (deprecated after v0.1.0)" $ do
+    , testCase "search-learned-g3, level 5 until D38, still starts a game but is not listed (deprecated after v0.1.0)" $ do
         a <- getApp
         (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("search-learned-g3" :: Text)]))
         code @?= 201

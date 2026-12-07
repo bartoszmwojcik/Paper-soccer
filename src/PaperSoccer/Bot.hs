@@ -176,7 +176,7 @@ data Level = Level
 -- @master@ left the public list and stays in the catalogue
 -- ('masterLevel'). Since the owner's decision of 2026-12-05 @strong@ left
 -- the public list too ('strongLevel'): @search-access@ is level 4 and
--- level 5 was @search-learned-g3@. Since the owner's decision D30
+-- level 5 was @search-learned-g3@. Since the owner's decision D38
 -- (2026-12-07) level 5 is @search-learned-mlp@: the search with the MLP
 -- evaluation trained from zero (E34 variant a, spec
 -- @.ai/specs/2026-12-01-learned-eval-bot.md@, E34 addendum), about 110 Elo
@@ -331,7 +331,7 @@ levelById i = lookup i [(levelId l, l) | l <- levels]
 -- | Public ids that left the list after the first release (v0.1.0) but are
 -- still accepted as a NewGame level for a deprecation period
 -- (@BACKWARD_COMPATIBILITY.md@): they play as before, and Config no longer
--- lists them. @search-learned-g3@ was level 5 until D30 (2026-12-07).
+-- lists them. @search-learned-g3@ was level 5 until D38 (2026-12-07).
 deprecatedLevels :: [Level]
 deprecatedLevels =
   [ Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel}))

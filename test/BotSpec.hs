@@ -229,7 +229,7 @@ levelTests =
         -- test budget with the goal-access evaluation at the leaves
         fmap levelAlgorithm (levelById "search-access")
           @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = AccessEval defaultAccess})
-        -- search-learned-mlp is level 5 since D30 (2026-12-07): the same search
+        -- search-learned-mlp is level 5 since D38 (2026-12-07): the same search
         -- with the MLP of E34 variant a, the count twin search-learned-mlp:200000;
         -- G3 left the public list and stays in the classic group
         fmap levelAlgorithm (levelById "search-learned-mlp") @?= fmap levelAlgorithm (parseLevel "search-learned-mlp:200000")
@@ -286,8 +286,8 @@ seriesSeeds = [1 .. 20]
 -- with @search-access@ as the first argument of 'playGame', it wins 15 of
 -- 20 (14 needed). The gate is deterministic, but the margin is one game: a
 -- change to either bot re-measures the pair before it touches the bar.
--- From 2026-12-05 to D30 (2026-12-07) the top pair was
--- @search-access < search-learned-g3@ with "more than half". Since D30 level 5
+-- From 2026-12-05 to D38 (2026-12-07) the top pair was
+-- @search-access < search-learned-g3@ with "more than half". Since D38 level 5
 -- is the MLP @search-learned-mlp@, and the pair keeps D27's 70%: it wins 14 of
 -- 20 here (14 needed, measured with @bot-tune match@ before the change), so
 -- the margin is again one game.
