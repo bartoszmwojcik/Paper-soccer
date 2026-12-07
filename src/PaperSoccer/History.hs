@@ -1,0 +1,966 @@
+{-# LANGUAGE MultiWayIf #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | The history of games, series, matches and bot series (spec
+-- @.ai/specs/2026-12-07-admin-view.md@, E36-E38): what the admin view lists,
+-- reviews and counts.
+--
+-- Every change to an entry is 'record'ed here as a full snapshot ('Entry').
+-- The index keeps a small 'Summary' per entry in memory (H4). With a data
+-- directory each snapshot also goes to a queue (the latest snapshot per entry
+-- wins) that one background thread writes to @DIR/entries/{kind}-{id}.json@
+-- through a temporary file and a rename (V2, V3); at start every saved file
+-- is loaded back as history, never playable (V4). Without a data directory
+-- nothing touches the disk and the full entries stay in memory, at most
+-- 'maxEntries' of each kind (H3, H8).
+--
+-- The list, the detail and the statistics are pure functions over a snapshot
+-- of the summaries, so they are tested with fixed clocks.
+module PaperSoccer.History
+  ( -- * Entries
+    Kind (..)
+  , kindText
+  , parseKind
+  , Key
+  , Meta (..)
+  , newMeta
+  , Entry (..)
+  , Body (..)
+  , GameDoc (..)
+  , MatchDoc (..)
+  , SeriesDoc (..)
+  , MatchSeriesDoc (..)
+  , entryKind
+  , entryKey
+    -- * The saved document (H6)
+  , savedFormat
+  , encodeEntry
+  , decodeEntry
+  , formatTimeMs
+  , parseTimeMs
+  , truncateMs
+    -- * The store
+  , History
+  , maxEntries
+  , prepareDataDir
+  , openHistory
+  , historyOnDisk
+  , historyClock
+  , record
+  , flush
+  , closeHistory
+  , summaries
+  , fetchDetail
+    -- * Retention (H9, V10)
+  , expired
+  , retentionPass
+  , retentionLoop
+  , retentionIntervalSeconds
+    -- * Summaries, list, detail, statistics (pure)
+  , Summary (..)
+  , summarize
+  , EntryState (..)
+  , stateText
+  , abandonAfterMinutes
+  , entryState
+  , lastActivity
+  , ListQuery (..)
+  , defaultListQuery
+  , parseListQuery
+  , parseHideAdmin
+  , entryList
+  , entryDetail
+  , stats
+  ) where
+
+import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
+import Control.Concurrent.STM
+import Control.Exception (IOException, try)
+import Control.Monad (forM, forM_, forever, unless, void, when)
+import Data.Aeson (Value (..), eitherDecode, encode, object, (.:), (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Pair, Parser, parseEither, withObject)
+import Data.ByteString (ByteString)
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (toList)
+import Data.List (isSuffixOf, sort, sortBy, sortOn)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Ord (Down (..), comparing)
+import Data.Scientific (toBoundedInteger)
+import Data.Sequence (Seq, (|>))
+import Data.Sequence qualified as Seq
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time
+import Data.Time.Format.ISO8601 (iso8601ParseM)
+import PaperSoccer.Board (Player (..), Size, parseSize, sizeLength, sizeName, sizeWidth)
+import PaperSoccer.Series (seriesWinner, tally)
+import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
+import System.FilePath (takeExtension, (</>))
+import System.IO (IOMode (WriteMode), hFlush, hPutStrLn, stderr, withBinaryFile)
+
+-- Entries ---------------------------------------------------------------------------
+
+-- | The four kinds of entry (H1).
+data Kind = KGame | KSeries | KMatch | KMatchSeries
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+kindText :: Kind -> Text
+kindText k = case k of
+  KGame -> "game"
+  KSeries -> "series"
+  KMatch -> "match"
+  KMatchSeries -> "match-series"
+
+parseKind :: Text -> Maybe Kind
+parseKind t = lookup t [(kindText k, k) | k <- [minBound .. maxBound]]
+
+type Key = (Kind, Text)
+
+-- | What every entry carries besides its play (H1, H2, H13): the start, the
+-- latest pass, the admin mark and the browser id. Times are kept to the
+-- millisecond, as they are saved.
+data Meta = Meta
+  { mStartedAt :: UTCTime
+  , mLastMoveAt :: Maybe UTCTime
+  , mAdmin :: Bool
+  , mBrowser :: Maybe Text
+  }
+  deriving (Eq, Show)
+
+-- | A new entry's marks, started now.
+newMeta :: UTCTime -> Bool -> Maybe Text -> Meta
+newMeta now admin browser = Meta (truncateMs now) Nothing admin browser
+
+-- | A full snapshot of one entry: the saved document (H6).
+data Entry = Entry
+  { eId :: Text
+  , eMeta :: Meta
+  , eBody :: Body
+  }
+  deriving (Eq, Show)
+
+data Body
+  = BGame GameDoc
+  | BMatch MatchDoc
+  | BSeries SeriesDoc
+  | BMatchSeries MatchSeriesDoc
+  deriving (Eq, Show)
+
+-- | A game against a bot. The passes and the result are the Game shapes of
+-- @docs/api.md@, kept as they are on the wire.
+data GameDoc = GameDoc
+  { gdSize :: Size
+  , gdLevel :: Text
+  , gdHuman :: Player
+  , gdPasses :: [Value]
+  , gdResigned :: Bool
+  , gdResult :: Value
+  , gdSeries :: Maybe (Text, Int)
+  }
+  deriving (Eq, Show)
+
+-- | A match between two catalogue bots; passes and result in the Match shapes.
+data MatchDoc = MatchDoc
+  { mdSize :: Size
+  , mdFirst :: Text
+  , mdSecond :: Text
+  , mdSeed :: Int
+  , mdOpening :: Int
+  , mdPasses :: [Value]
+  , mdResult :: Value
+  , mdSeries :: Maybe (Text, Int)
+  }
+  deriving (Eq, Show)
+
+data SeriesDoc = SeriesDoc
+  { sdBestOf :: Int
+  , sdSize :: Size
+  , sdLevel :: Text
+  , sdHumanFirst :: Bool
+  , sdGames :: [Text]
+  }
+  deriving (Eq, Show)
+
+data MatchSeriesDoc = MatchSeriesDoc
+  { msdBestOf :: Int
+  , msdSize :: Size
+  , msdBots :: (Text, Text)
+  , msdSeed :: Int
+  , msdFirstBot :: Int
+  , msdGames :: [Text]
+  }
+  deriving (Eq, Show)
+
+entryKind :: Entry -> Kind
+entryKind e = case eBody e of
+  BGame _ -> KGame
+  BMatch _ -> KMatch
+  BSeries _ -> KSeries
+  BMatchSeries _ -> KMatchSeries
+
+entryKey :: Entry -> Key
+entryKey e = (entryKind e, eId e)
+
+-- The saved document -----------------------------------------------------------------
+
+-- | The version of the saved document; a file with a greater one is skipped.
+savedFormat :: Int
+savedFormat = 1
+
+-- | UTC, ISO 8601 with milliseconds and @Z@ (H1).
+formatTimeMs :: UTCTime -> Text
+formatTimeMs t = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S" t <> "." <> pad3 ms <> "Z")
+  where
+    ms = (diffTimeToPicoseconds (utctDayTime t) `div` 1000000000) `mod` 1000
+    pad3 n = let s = show n in replicate (3 - length s) '0' <> s
+
+parseTimeMs :: Text -> Maybe UTCTime
+parseTimeMs = iso8601ParseM . T.unpack
+
+-- | The time cut to whole milliseconds, as it is saved.
+truncateMs :: UTCTime -> UTCTime
+truncateMs t = t {utctDayTime = picosecondsToDiffTime ((diffTimeToPicoseconds (utctDayTime t) `div` 1000000000) * 1000000000)}
+
+timeJson :: Maybe UTCTime -> Value
+timeJson = maybe Null (String . formatTimeMs)
+
+seatText :: Player -> Text
+seatText First = "first"
+seatText Second = "second"
+
+seriesTagJson :: Maybe (Text, Int) -> Value
+seriesTagJson = maybe Null (\(sid, i) -> object ["id" .= sid, "index" .= i])
+
+sizeId :: Size -> Text
+sizeId = T.pack . sizeName
+
+sizeObject :: Size -> Value
+sizeObject s = object ["id" .= sizeId s, "length" .= sizeLength s, "width" .= sizeWidth s]
+
+encodeEntry :: Entry -> Value
+encodeEntry e = object (common <> specific)
+  where
+    m = eMeta e
+    common =
+      [ "format" .= savedFormat
+      , "kind" .= kindText (entryKind e)
+      , "id" .= eId e
+      , "startedAt" .= timeJson (Just (mStartedAt m))
+      , "lastMoveAt" .= timeJson (mLastMoveAt m)
+      , "admin" .= mAdmin m
+      , "browser" .= mBrowser m
+      ]
+    specific = case eBody e of
+      BGame g ->
+        [ "size" .= sizeId (gdSize g)
+        , "level" .= gdLevel g
+        , "human" .= seatText (gdHuman g)
+        , "passes" .= gdPasses g
+        , "resigned" .= gdResigned g
+        , "result" .= gdResult g
+        , "series" .= seriesTagJson (gdSeries g)
+        ]
+      BMatch d ->
+        [ "size" .= sizeId (mdSize d)
+        , "first" .= mdFirst d
+        , "second" .= mdSecond d
+        , "seed" .= mdSeed d
+        , "opening" .= mdOpening d
+        , "passes" .= mdPasses d
+        , "result" .= mdResult d
+        , "series" .= seriesTagJson (mdSeries d)
+        ]
+      BSeries s ->
+        [ "bestOf" .= sdBestOf s
+        , "size" .= sizeId (sdSize s)
+        , "level" .= sdLevel s
+        , "humanFirst" .= sdHumanFirst s
+        , "games" .= sdGames s
+        ]
+      BMatchSeries s ->
+        [ "bestOf" .= msdBestOf s
+        , "size" .= sizeId (msdSize s)
+        , "bots" .= [fst (msdBots s), snd (msdBots s)]
+        , "seed" .= msdSeed s
+        , "firstBot" .= msdFirstBot s
+        , "games" .= msdGames s
+        ]
+
+-- | Reads a saved document; an unknown format or kind, or a missing field,
+-- is an error.
+decodeEntry :: Value -> Either String Entry
+decodeEntry = parseEither $ withObject "entry" $ \o -> do
+  fmt <- o .: "format"
+  when (fmt /= savedFormat) (fail ("unknown format " <> show fmt))
+  kindT <- o .: "kind"
+  kind <- maybe (fail ("unknown kind " <> T.unpack kindT)) pure (parseKind kindT)
+  eid <- o .: "id"
+  started <- o .: "startedAt" >>= time
+  lastMove <- o .: "lastMoveAt" >>= maybe (pure Nothing) (fmap Just . time)
+  admin <- o .: "admin"
+  browser <- o .: "browser"
+  let meta = Meta started lastMove admin browser
+  body <- case kind of
+    KGame ->
+      fmap BGame $
+        GameDoc
+          <$> (o .: "size" >>= size)
+          <*> o .: "level"
+          <*> (o .: "human" >>= seat)
+          <*> o .: "passes"
+          <*> o .: "resigned"
+          <*> o .: "result"
+          <*> (o .: "series" >>= tag)
+    KMatch ->
+      fmap BMatch $
+        MatchDoc
+          <$> (o .: "size" >>= size)
+          <*> o .: "first"
+          <*> o .: "second"
+          <*> o .: "seed"
+          <*> o .: "opening"
+          <*> o .: "passes"
+          <*> o .: "result"
+          <*> (o .: "series" >>= tag)
+    KSeries ->
+      fmap BSeries $
+        SeriesDoc
+          <$> o .: "bestOf"
+          <*> (o .: "size" >>= size)
+          <*> o .: "level"
+          <*> o .: "humanFirst"
+          <*> o .: "games"
+    KMatchSeries -> do
+      bots <- o .: "bots"
+      pair <- case bots of
+        [a, b] -> pure (a, b)
+        _ -> fail "bots must be two ids"
+      fmap BMatchSeries $
+        MatchSeriesDoc
+          <$> o .: "bestOf"
+          <*> (o .: "size" >>= size)
+          <*> pure pair
+          <*> o .: "seed"
+          <*> o .: "firstBot"
+          <*> o .: "games"
+  pure (Entry eid meta body)
+  where
+    time :: Text -> Parser UTCTime
+    time t = maybe (fail ("bad time " <> T.unpack t)) pure (parseTimeMs t)
+    size :: Text -> Parser Size
+    size t = maybe (fail ("bad size " <> T.unpack t)) pure (parseSize (T.unpack t))
+    seat :: Text -> Parser Player
+    seat t = case t of
+      "first" -> pure First
+      "second" -> pure Second
+      _ -> fail "human must be first or second"
+    tag :: Maybe Value -> Parser (Maybe (Text, Int))
+    tag Nothing = pure Nothing
+    tag (Just Null) = pure Nothing
+    tag (Just v) = withObject "series" (\s -> (\a b -> Just (a, b)) <$> s .: "id" <*> s .: "index") v
+
+-- The store -----------------------------------------------------------------------
+
+-- | Without a data directory the index keeps at most this many entries of
+-- each kind, the oldest dropped, as the live stores do (H3).
+maxEntries :: Int
+maxEntries = 1000
+
+data Index = Index
+  { ixSummaries :: Map Key Summary
+  , ixFull :: Map Key Entry
+  -- ^ the full entries, only without a data directory
+  , ixOrder :: Map Kind (Seq Text)
+  -- ^ oldest first, only without a data directory
+  }
+
+data History = History
+  { hDir :: Maybe FilePath
+  , hClock :: IO UTCTime
+  , hIndex :: TVar Index
+  , hPending :: TVar (Map Key (Int, Entry))
+  -- ^ snapshots waiting for the writer, each with its version
+  , hVersion :: TVar Int
+  , hWriter :: Maybe ThreadId
+  }
+
+historyOnDisk :: History -> Bool
+historyOnDisk = isJust . hDir
+
+historyClock :: History -> IO UTCTime
+historyClock = hClock
+
+entriesDir :: FilePath -> FilePath
+entriesDir dir = dir </> "entries"
+
+entryPath :: FilePath -> Key -> FilePath
+entryPath dir (k, i) = entriesDir dir </> (T.unpack (kindText k) <> "-" <> T.unpack i <> ".json")
+
+-- | Creates @DIR@ and @DIR/entries@ when missing and checks that a file can
+-- be written there and removed (H5).
+prepareDataDir :: FilePath -> IO (Either String ())
+prepareDataDir dir = do
+  r <- try $ do
+    createDirectoryIfMissing True (entriesDir dir)
+    let probe = entriesDir dir </> ".write-probe"
+    BL.writeFile probe "probe"
+    removeFile probe
+  pure $ case r of
+    Left (err :: IOException) -> Left ("the data directory " <> dir <> " cannot be created or written: " <> show err)
+    Right () -> Right ()
+
+-- | The history with the given clock. With a directory (already prepared,
+-- 'prepareDataDir') it deletes leftover @*.tmp@ files, loads every saved
+-- entry as history, runs the retention pass and starts the writer; without
+-- one it is an empty index in memory.
+openHistory :: Maybe FilePath -> IO UTCTime -> IO History
+openHistory mdir clock = do
+  loaded <- maybe (pure []) loadDir mdir
+  let ix =
+        Index
+          { ixSummaries = Map.fromList [(entryKey e, summarize False e) | e <- loaded]
+          , ixFull = Map.empty
+          , ixOrder = Map.empty
+          }
+  index <- newTVarIO ix
+  pending <- newTVarIO Map.empty
+  version <- newTVarIO 0
+  writer <- case mdir of
+    Nothing -> pure Nothing
+    Just dir -> Just <$> forkIO (writerLoop dir pending)
+  let h = History mdir clock index pending version writer
+  _ <- retentionPass h
+  pure h
+
+-- | Every @DIR/entries/*.json@ that parses; @*.tmp@ leftovers deleted, and a
+-- file that does not parse logged to stderr and left on disk (V3, H7).
+loadDir :: FilePath -> IO [Entry]
+loadDir dir = do
+  names <- sort <$> listDirectory (entriesDir dir)
+  fmap catMaybes . forM names $ \n -> do
+    let path = entriesDir dir </> n
+    if
+      | ".tmp" `isSuffixOf` n -> do
+          r <- try (removeFile path)
+          case r of
+            Left (err :: IOException) -> logLine ("history: cannot delete " <> path <> ": " <> show err)
+            Right () -> logLine ("history: deleted the leftover " <> path)
+          pure Nothing
+      | takeExtension n == ".json" -> do
+          r <- try (BL.readFile path >>= \bs -> BL.length bs `seq` pure bs)
+          case r of
+            Left (err :: IOException) -> Nothing <$ logLine ("history: skipping " <> path <> ": " <> show err)
+            Right bs -> case eitherDecode bs >>= decodeEntry of
+              Left err -> Nothing <$ logLine ("history: skipping " <> path <> ": " <> err)
+              Right e -> pure (Just e)
+      | otherwise -> pure Nothing
+
+logLine :: String -> IO ()
+logLine = hPutStrLn stderr
+
+-- | One writer drains the queue: it writes the oldest snapshot waiting and
+-- takes it off the queue only when no newer one arrived meanwhile, so a
+-- review never misses a snapshot and 'flush' waits for the disk.
+writerLoop :: FilePath -> TVar (Map Key (Int, Entry)) -> IO ()
+writerLoop dir pending = forever $ do
+  (key, (v, e)) <- atomically $ do
+    m <- readTVar pending
+    case sortOn (fst . snd) (Map.toList m) of
+      [] -> retry
+      x : _ -> pure x
+  r <- try (writeEntry dir e)
+  case r of
+    Left (err :: IOException) -> logLine ("history: cannot write " <> entryPath dir key <> ": " <> show err)
+    Right () -> pure ()
+  atomically $ modifyTVar' pending (Map.update (\x@(v', _) -> if v' == v then Nothing else Just x) key)
+
+writeEntry :: FilePath -> Entry -> IO ()
+writeEntry dir e = do
+  let path = entryPath dir (entryKey e)
+      tmp = path <> ".tmp"
+  withBinaryFile tmp WriteMode $ \hd -> BL.hPut hd (encode (encodeEntry e)) >> hFlush hd
+  renameFile tmp path
+
+-- | Records a change to an entry (H3): its summary in the index and, with a
+-- data directory, the snapshot for the writer; otherwise the full entry in
+-- memory. It never waits for the disk (V2).
+record :: History -> Entry -> IO ()
+record h e = atomically $ do
+  let key = entryKey e
+  modifyTVar' (hIndex h) $ \ix ->
+    let sums = Map.insert key (summarize True e) (ixSummaries ix)
+     in case hDir h of
+          Just _ -> ix {ixSummaries = sums}
+          Nothing ->
+            let full = Map.insert key e (ixFull ix)
+                order = Map.findWithDefault Seq.empty (fst key) (ixOrder ix)
+                order'
+                  | Map.member key (ixSummaries ix) = order
+                  | otherwise = order |> snd key
+                (dropped, kept) = Seq.splitAt (max 0 (Seq.length order' - maxEntries)) order'
+                gone = [(fst key, i) | i <- toList dropped]
+             in Index
+                  { ixSummaries = foldr Map.delete sums gone
+                  , ixFull = foldr Map.delete full gone
+                  , ixOrder = Map.insert (fst key) kept (ixOrder ix)
+                  }
+  when (isJust (hDir h)) $ do
+    v <- stateTVar (hVersion h) (\n -> (n, n + 1))
+    modifyTVar' (hPending h) (Map.insert key (v, e))
+
+-- | Waits until every recorded snapshot is on disk (tests, shutdown).
+flush :: History -> IO ()
+flush h = atomically (readTVar (hPending h) >>= check . Map.null)
+
+-- | Flushes and stops the writer.
+closeHistory :: History -> IO ()
+closeHistory h = flush h >> mapM_ killThread (hWriter h)
+
+-- | The summaries now.
+summaries :: History -> IO (Map Key Summary)
+summaries h = ixSummaries <$> readTVarIO (hIndex h)
+
+-- | The full entry: the snapshot waiting for the writer, else the file
+-- (with a data directory) or memory (without). 'Nothing' when it is not in
+-- the index, or its file is missing or does not parse.
+fetchEntry :: History -> Key -> IO (Maybe Entry)
+fetchEntry h key = do
+  (known, waiting, inMemory) <- atomically $ do
+    ix <- readTVar (hIndex h)
+    p <- readTVar (hPending h)
+    pure (Map.member key (ixSummaries ix), snd <$> Map.lookup key p, Map.lookup key (ixFull ix))
+  case (known, waiting, hDir h) of
+    (False, _, _) -> pure Nothing
+    (_, Just e, _) -> pure (Just e)
+    (_, _, Nothing) -> pure inMemory
+    (_, _, Just dir) -> do
+      r <- try (BL.readFile (entryPath dir key) >>= \bs -> BL.length bs `seq` pure bs)
+      pure $ case r of
+        Left (_ :: IOException) -> Nothing
+        Right bs -> either (const Nothing) Just (eitherDecode bs >>= decodeEntry)
+
+-- | The EntryDetail of an entry, 'Nothing' for an unknown one.
+fetchDetail :: History -> Key -> IO (Maybe Value)
+fetchDetail h key = do
+  sums <- summaries h
+  case Map.lookup key sums of
+    Nothing -> pure Nothing
+    Just s -> do
+      let keys = key : map summaryKey (children sums s)
+      fulls <- Map.fromList . catMaybes <$> mapM (\k -> fmap (\e -> (k, e)) <$> fetchEntry h k) keys
+      now <- hClock h
+      pure (entryDetail now sums fulls key)
+
+-- Retention ------------------------------------------------------------------------
+
+-- | An entry is expired when its last activity is three calendar years old
+-- or more (V10, H9): @expired now lastActivity@.
+expired :: UTCTime -> UTCTime -> Bool
+expired now t = UTCTime (addGregorianYearsClip 3 (utctDay t)) (utctDayTime t) <= now
+
+retentionIntervalSeconds :: Int
+retentionIntervalSeconds = 6 * 3600
+
+-- | Removes every expired entry from the index and the disk; a series or bot
+-- series goes with all its games, judged by the latest activity among them
+-- (V10). Returns the keys removed.
+retentionPass :: History -> IO [Key]
+retentionPass h = do
+  now <- hClock h
+  gone <- atomically $ do
+    ix <- readTVar (hIndex h)
+    let ks = expiredKeys now (ixSummaries ix)
+    unless (null ks) $
+      writeTVar (hIndex h) ix
+        { ixSummaries = foldr Map.delete (ixSummaries ix) ks
+        , ixFull = foldr Map.delete (ixFull ix) ks
+        , ixOrder = Map.mapWithKey (\k o -> Seq.filter (\i -> (k, i) `notElem` ks) o) (ixOrder ix)
+        }
+    pure ks
+  forM_ (hDir h) $ \dir -> forM_ gone $ \k -> do
+    r <- try (removeFile (entryPath dir k))
+    case r of
+      Left (_ :: IOException) -> pure ()
+      Right () -> pure ()
+  unless (null gone) (logLine ("history: retention removed " <> show (length gone) <> " entries"))
+  pure gone
+
+expiredKeys :: UTCTime -> Map Key Summary -> [Key]
+expiredKeys now sums = concat [ks | ks <- Map.elems groups, expired now (maximum (map activity ks))]
+  where
+    groups = Map.fromListWith (<>) [(rootOf s, [summaryKey s]) | s <- Map.elems sums]
+    activity k = maybe (mStartedAt (meta k)) id (mLastMoveAt (meta k))
+    meta k = maybe (Meta now Nothing False Nothing) (eMeta . suEntry) (Map.lookup k sums)
+    rootOf s = case parentKey s of
+      Just p | Map.member p sums -> p
+      _ -> summaryKey s
+
+-- | Runs 'retentionPass' every 6 hours (A9), for ever.
+retentionLoop :: History -> IO ()
+retentionLoop h = forever $ do
+  threadDelay (retentionIntervalSeconds * 1000000)
+  void (try (retentionPass h) :: IO (Either IOException [Key]))
+
+-- Summaries ------------------------------------------------------------------------
+
+-- | What the list and the statistics need of one entry (H4): the entry
+-- without its passes, the complete moves played, and whether it was recorded
+-- by this server process (loaded history is not).
+data Summary = Summary
+  { suEntry :: Entry
+  , suMoves :: Int
+  , suLive :: Bool
+  }
+  deriving (Eq, Show)
+
+summarize :: Bool -> Entry -> Summary
+summarize live e = case eBody e of
+  BGame g -> Summary e {eBody = BGame g {gdPasses = []}} (movesOf (gdPasses g)) live
+  BMatch d -> Summary e {eBody = BMatch d {mdPasses = []}} (movesOf (mdPasses d)) live
+  _ -> Summary e 0 live
+
+-- | The last pass's @move@ + 1; 0 without passes.
+movesOf :: [Value] -> Int
+movesOf [] = 0
+movesOf ps = case last ps of
+  Object o | Just (Number n) <- KeyMap.lookup "move" o -> maybe 0 (+ 1) (toBoundedInteger n)
+  _ -> 0
+
+summaryKey :: Summary -> Key
+summaryKey = entryKey . suEntry
+
+summaryMeta :: Summary -> Meta
+summaryMeta = eMeta . suEntry
+
+parentKey :: Summary -> Maybe Key
+parentKey s = case eBody (suEntry s) of
+  BGame g -> (\(i, _) -> (KSeries, i)) <$> gdSeries g
+  BMatch d -> (\(i, _) -> (KMatchSeries, i)) <$> mdSeries d
+  _ -> Nothing
+
+-- | A single game or match, a series or a bot series: what the list shows.
+topLevel :: Summary -> Bool
+topLevel = isNothing . parentKey
+
+-- | The games (or matches) of a series in the index, oldest first.
+children :: Map Key Summary -> Summary -> [Summary]
+children sums s = case eBody (suEntry s) of
+  BSeries d -> mapMaybe (\i -> Map.lookup (KGame, i) sums) (sdGames d)
+  BMatchSeries d -> mapMaybe (\i -> Map.lookup (KMatch, i) sums) (msdGames d)
+  _ -> []
+
+data EntryState = On | Over | Abandoned
+  deriving (Eq, Show)
+
+stateText :: EntryState -> Text
+stateText s = case s of
+  On -> "on"
+  Over -> "over"
+  Abandoned -> "abandoned"
+
+-- | An unfinished entry is abandoned this long after its last activity (V5).
+abandonAfterMinutes :: Int
+abandonAfterMinutes = 60
+
+ownActivity :: Summary -> UTCTime
+ownActivity s = fromMaybe (mStartedAt m) (mLastMoveAt m)
+  where
+    m = summaryMeta s
+
+-- | 'mLastMoveAt', or the start without one; for a series the latest among
+-- its games (H1).
+lastActivity :: Map Key Summary -> Summary -> UTCTime
+lastActivity sums s = case children sums s of
+  [] -> ownActivity s
+  cs -> maximum (map ownActivity cs)
+
+-- | The latest pass of an entry; for a series the latest among its games.
+lastMoveOf :: Map Key Summary -> Summary -> Maybe UTCTime
+lastMoveOf sums s = case children sums s of
+  [] -> mLastMoveAt (summaryMeta s)
+  cs -> case mapMaybe (mLastMoveAt . summaryMeta) cs of
+    [] -> Nothing
+    ts -> Just (maximum ts)
+
+resultOf :: Summary -> Value
+resultOf s = case eBody (suEntry s) of
+  BGame g -> gdResult g
+  BMatch d -> mdResult d
+  _ -> Null
+
+resultField :: Text -> Value -> Maybe Text
+resultField k (Object o) = case KeyMap.lookup (Key.fromText k) o of
+  Just (String t) -> Just t
+  _ -> Nothing
+resultField _ _ = Nothing
+
+-- | The series score and its winner: by side (0 the human, 1 the bot) for a
+-- series, by index into @bots@ for a bot series.
+seriesScore :: Map Key Summary -> Summary -> Maybe (Int, (Int, Int), Maybe Int)
+seriesScore sums s = case eBody (suEntry s) of
+  BSeries d -> Just (sdBestOf d, tally ws, seriesWinner (sdBestOf d) ws)
+    where
+      ws = [side <$> resultField "winner" (resultOf c) | c <- children sums s]
+      side w = if w == "human" then 0 else 1
+  BMatchSeries d -> Just (msdBestOf d, tally ws, seriesWinner (msdBestOf d) ws)
+    where
+      ws = [fmap (botOf i) (resultField "winner" (resultOf c)) | (i, c) <- zip [0 :: Int ..] (children sums s)]
+      firstBot i = if even i then msdFirstBot d else 1 - msdFirstBot d
+      botOf i w = if w == "first" then firstBot i else 1 - firstBot i
+  _ -> Nothing
+
+-- | @over@ with a result or a decided series; @on@ when recorded by this
+-- process and active within 'abandonAfterMinutes'; @abandoned@ otherwise.
+entryState :: UTCTime -> Map Key Summary -> Summary -> EntryState
+entryState now sums s
+  | over = Over
+  | suLive s && diffUTCTime now (lastActivity sums s) < fromIntegral (abandonAfterMinutes * 60) = On
+  | otherwise = Abandoned
+  where
+    over = case seriesScore sums s of
+      Just (_, _, w) -> isJust w
+      Nothing -> resultOf s /= Null
+
+-- The list ---------------------------------------------------------------------------
+
+data ListQuery = ListQuery
+  { lqKind :: Maybe Kind
+  , lqState :: Maybe EntryState
+  , lqHideAdmin :: Bool
+  , lqOffset :: Int
+  , lqLimit :: Int
+  }
+  deriving (Eq, Show)
+
+defaultListQuery :: ListQuery
+defaultListQuery = ListQuery Nothing Nothing False 0 100
+
+-- | The EntryList query parameters; a malformed one is an error message
+-- (@400@). @limit@ above 500 is cut to 500.
+parseListQuery :: [(ByteString, Maybe ByteString)] -> Either Text ListQuery
+parseListQuery q = do
+  k <- opt "kind" (\t -> maybe (Left "kind must be game, series, match or match-series") Right (parseKind t))
+  s <- opt "state" $ \t -> case t of
+    "on" -> Right On
+    "over" -> Right Over
+    "abandoned" -> Right Abandoned
+    _ -> Left "state must be on, over or abandoned"
+  hide <- parseHideAdmin q
+  off <- opt "offset" (nat "offset")
+  lim <- opt "limit" (nat "limit")
+  pure (ListQuery k s hide (fromMaybe 0 off) (min 500 (fromMaybe 100 lim)))
+  where
+    opt name f = case lookup name q of
+      Nothing -> Right Nothing
+      Just v -> Just <$> f (maybe "" (T.pack . BC.unpack) v)
+    nat name t = case reads (T.unpack t) of
+      [(n, "")] | n >= (0 :: Int) -> Right n
+      _ -> Left (T.pack (BC.unpack name) <> " must be a non-negative integer")
+
+-- | @hideAdmin@: @1@ leaves out the admin's entries, @0@ (or none) keeps them.
+parseHideAdmin :: [(ByteString, Maybe ByteString)] -> Either Text Bool
+parseHideAdmin q = case lookup "hideAdmin" q of
+  Nothing -> Right False
+  Just (Just "1") -> Right True
+  Just (Just "0") -> Right False
+  _ -> Left "hideAdmin must be 1 or 0"
+
+listPairs :: UTCTime -> Map Key Summary -> Summary -> [Pair]
+listPairs now sums s =
+  [ "kind" .= kindText (entryKind e)
+  , "id" .= eId e
+  , "startedAt" .= timeJson (Just (mStartedAt m))
+  , "lastMoveAt" .= timeJson (lastMoveOf sums s)
+  , "size" .= sizeId size
+  , "level" .= level
+  , "bots" .= bots
+  , "starter" .= starter
+  , "state" .= stateText (entryState now sums s)
+  , "result" .= resultOf s
+  , "winner" .= winner
+  , "moves" .= moves
+  , "bestOf" .= fmap (\(b, _, _) -> b) score
+  , "score" .= scoreJson
+  , "games" .= gamesCount
+  , "admin" .= mAdmin m
+  ]
+  where
+    e = suEntry s
+    m = eMeta e
+    score = seriesScore sums s
+    cs = children sums s
+    (size, level, bots, starter, winner, moves, gamesCount, scoreJson) = case eBody e of
+      BGame g ->
+        ( gdSize g
+        , Just (gdLevel g)
+        , Nothing
+        , if gdHuman g == First then "human" else "bot" :: Text
+        , resultField "winner" (gdResult g)
+        , suMoves s
+        , 1 :: Int
+        , Null
+        )
+      BMatch d ->
+        ( mdSize d
+        , Nothing
+        , Just [mdFirst d, mdSecond d]
+        , mdFirst d
+        , fmap (\w -> if w == "first" then mdFirst d else mdSecond d) (resultField "winner" (mdResult d))
+        , suMoves s
+        , 1
+        , Null
+        )
+      BSeries d ->
+        ( sdSize d
+        , Just (sdLevel d)
+        , Nothing
+        , if sdHumanFirst d then "human" else "bot"
+        , score >>= \(_, _, w) -> fmap (\i -> if i == 0 then "human" else "bot") w
+        , sum (map suMoves cs)
+        , length (sdGames d)
+        , maybe Null (\(_, (a, b), _) -> object ["human" .= a, "bot" .= b]) score
+        )
+      BMatchSeries d ->
+        let (a, b) = msdBots d
+            botAt i = if i == 0 then a else b
+         in ( msdSize d
+            , Nothing
+            , Just [a, b]
+            , botAt (msdFirstBot d)
+            , score >>= \(_, _, w) -> fmap botAt w
+            , sum (map suMoves cs)
+            , length (msdGames d)
+            , maybe Null (\(_, (x, y), _) -> toJSONList [x, y]) score
+            )
+    toJSONList xs = Array (foldr (\x acc -> pure (Number (fromIntegral x)) <> acc) mempty xs)
+
+visible :: Bool -> Summary -> Bool
+visible hideAdmin s = not (hideAdmin && mAdmin (summaryMeta s))
+
+-- | The EntryList (top-level entries only, newest start first, ties by id).
+entryList :: UTCTime -> ListQuery -> Map Key Summary -> Value
+entryList now q sums =
+  object
+    [ "total" .= length matching
+    , "entries" .= map (object . listPairs now sums) (take (lqLimit q) (drop (lqOffset q) matching))
+    ]
+  where
+    matching =
+      sortBy (comparing (Down . mStartedAt . summaryMeta) <> comparing (eId . suEntry))
+        [ s
+        | s <- Map.elems sums
+        , topLevel s
+        , visible (lqHideAdmin q) s
+        , maybe True (== entryKind (suEntry s)) (lqKind q)
+        , maybe True (== entryState now sums s) (lqState q)
+        ]
+
+-- | The EntryDetail of an entry, from the summaries and the full entries
+-- fetched for it and its games. A game whose full entry is missing is left
+-- out of its series.
+entryDetail :: UTCTime -> Map Key Summary -> Map Key Entry -> Key -> Maybe Value
+entryDetail now sums fulls key = do
+  s <- Map.lookup key sums
+  full <- Map.lookup key fulls
+  pure (detailOf s full)
+  where
+    detailOf s full = object (filter ((/= "size") . fst) (listPairs now sums s) <> extra full)
+    extra full = case eBody full of
+      BGame g ->
+        [ "size" .= sizeObject (gdSize g)
+        , "human" .= seatText (gdHuman g)
+        , "passes" .= gdPasses g
+        , "series" .= seriesTagJson (gdSeries g)
+        ]
+      BMatch d ->
+        [ "size" .= sizeObject (mdSize d)
+        , "first" .= mdFirst d
+        , "second" .= mdSecond d
+        , "seed" .= mdSeed d
+        , "opening" .= mdOpening d
+        , "passes" .= mdPasses d
+        , "series" .= seriesTagJson (mdSeries d)
+        ]
+      BSeries d -> ["size" .= sizeObject (sdSize d), "items" .= items KGame (sdGames d)]
+      BMatchSeries d -> ["size" .= sizeObject (msdSize d), "items" .= items KMatch (msdGames d)]
+    items k ids =
+      [ detailOf c full
+      | i <- ids
+      , Just c <- [Map.lookup (k, i) sums]
+      , Just full <- [Map.lookup (k, i) fulls]
+      ]
+
+-- Statistics -------------------------------------------------------------------------
+
+-- | The Stats object over every entry in the index; with @hideAdmin@ the
+-- admin's entries are left out of every figure.
+stats :: UTCTime -> Bool -> Map Key Summary -> Value
+stats now hideAdmin sums =
+  object
+    [ "generatedAt" .= formatTimeMs now
+    , "abandonAfterMinutes" .= abandonAfterMinutes
+    , "totals"
+        .= object
+          [ "games" .= length games
+          , "series" .= length (ofKind KSeries)
+          , "matches" .= length matches
+          , "matchSeries" .= length (ofKind KMatchSeries)
+          ]
+    , "byKind"
+        .= object
+          [ "single" .= length (filter topLevel games)
+          , "inSeries" .= length (filter (not . topLevel) games)
+          , "match" .= length matches
+          ]
+    , "byLevel" .= [object ["level" .= l, "games" .= n] | (l, n) <- byLevel]
+    , "endings"
+        .= object
+          [ "humanWon" .= count (== EHumanWon)
+          , "botWon" .= count (== EBotWon)
+          , "resign" .= count (== EResign)
+          , "stuck" .= count (== EStuck)
+          , "unfinished" .= count (== EUnfinished)
+          , "abandoned" .= count (== EAbandoned)
+          ]
+    , "averageMoves" .= object ["game" .= average games, "match" .= average matches]
+    , "perHour" .= [object ["hour" .= T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:00Z" h), "games" .= startedIn h (addUTCTime 3600 h)] | h <- hours]
+    , "perDay" .= [object ["day" .= T.pack (showGregorian d), "games" .= length (filter ((== d) . utctDay) starts)] | d <- days]
+    , "browsers" .= Set.size (Set.fromList (mapMaybe (mBrowser . summaryMeta) counted))
+    ]
+  where
+    counted = filter (visible hideAdmin) (Map.elems sums)
+    ofKind k = filter ((== k) . entryKind . suEntry) counted
+    games = ofKind KGame
+    matches = ofKind KMatch
+    byLevel =
+      sortBy (comparing (Down . snd) <> comparing fst) . Map.toList $
+        Map.fromListWith (+) [(l, 1 :: Int) | s <- games, BGame g <- [eBody (suEntry s)], let l = gdLevel g]
+    endings = map ending games
+    count p = length (filter p endings)
+    ending s = case entryState now sums s of
+      On -> EUnfinished
+      Abandoned -> EAbandoned
+      Over -> case (resultField "kind" (resultOf s), resultField "winner" (resultOf s)) of
+        (Just "resign", _) -> EResign
+        (Just "stuck", _) -> EStuck
+        (_, Just "human") -> EHumanWon
+        _ -> EBotWon
+    average xs = case [fromIntegral (suMoves s) :: Double | s <- xs, entryState now sums s == Over] of
+      [] -> Nothing
+      ms -> Just (sum ms / fromIntegral (length ms))
+    starts = map (mStartedAt . summaryMeta) (games <> matches)
+    startedIn a b = length (filter (\t -> t >= a && t < b) starts)
+    hourNow = UTCTime (utctDay now) (fromIntegral ((floor (utctDayTime now) :: Int) `div` 3600 * 3600))
+    hours = [addUTCTime (fromIntegral (-3600 * k)) hourNow | k <- [47, 46 .. 0 :: Int]]
+    days = case map (utctDay . mStartedAt . summaryMeta) counted of
+      [] -> []
+      ds -> [minimum ds .. utctDay now]
+
+data Ending = EHumanWon | EBotWon | EResign | EStuck | EUnfinished | EAbandoned
+  deriving (Eq, Show)

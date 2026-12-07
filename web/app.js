@@ -20,6 +20,8 @@
  * with random passes (`opening`), drawn dashed and listed as "losowe otwarcie".
  *
  * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>.
+ * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
+ * admin.html; with a stored token the start screen shows a small Admin link (C3).
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
  * Theme, language and the dots setting are remembered in localStorage.
  */
@@ -31,6 +33,24 @@ import { STR } from "./strings.js";
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
 const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
 const $ = (id) => document.getElementById(id);
+
+/* ---------- The admin token in the address (C1) ---------- */
+/* `#admin=<token>`: store the token (URL-decoded), replace the address with one
+ * without the hash, and open the admin page. Nothing else reads the hash token. */
+function captureAdmin() {
+  if (!location.hash.startsWith("#admin=")) return false;
+  const raw = location.hash.slice("#admin=".length);
+  let token = raw;
+  try { token = decodeURIComponent(raw); } catch { /* keep it as typed */ }
+  token = token.trim();
+  if (token) api.setAdminToken(token);
+  history.replaceState(null, "", location.pathname + location.search);
+  location.assign("admin.html");
+  return true;
+}
+const leaving = captureAdmin();
+/* Back from the admin page may restore this page as it was left, never started: start it afresh. */
+if (leaving) window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
 /* ---------- Preferences ---------- */
 const params = new URLSearchParams(location.search);
@@ -157,6 +177,7 @@ function renderStart() {
   const sw = $("start-warn");
   if (startWarn) { $("start-warn-msg").textContent = s.warn[startWarn] || s.warn.server; sw.hidden = false; } else sw.hidden = true;
   $("btn-retry").hidden = !!config;
+  $("admin-entry").hidden = !api.adminToken();
   $("btn-start").disabled = !config || busy;
   $("btn-start").textContent = busy ? s.starting : s.startGame;
   if (!config) { $("sizes").innerHTML = "<p class=\"t-soft\">" + esc(s.loading) + "</p>"; $("levels").innerHTML = ""; return; }
@@ -907,6 +928,7 @@ function go(hash) {
 }
 
 async function route() {
+  if (captureAdmin()) return;
   const h = (location.hash || "#start").slice(1);
   const m = /^(game|result|match)\/([A-Za-z0-9_-]+)$/.exec(h);
   ++epoch;
@@ -1035,5 +1057,7 @@ window.addEventListener("resize", () => {
 window.addEventListener("popstate", route);
 window.addEventListener("hashchange", route);
 
-renderTexts();
-loadConfig().then(() => { if (location.hash && location.hash !== "#start") route(); else show("start"); });
+if (!leaving) {
+  renderTexts();
+  loadConfig().then(() => { if (location.hash && location.hash !== "#start") route(); else show("start"); });
+}

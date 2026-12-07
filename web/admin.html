@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- Paper Soccer — the admin view (spec .ai/specs/2026-12-07-admin-view.md, C4): the list of saved entries,
+     the read-only review of any of them, and statistics. Reached from /#admin=<token>; the token lives in
+     localStorage and travels only in the X-Admin-Token header. Plain ES modules and SVG, no build step. -->
+<html lang="pl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Admin — Piłkarzyki na kartce</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="admin.css">
+  <script type="module" src="admin.js"></script>
+</head>
+<body class="notebook">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  </svg>
+
+  <div class="admin" id="admin">
+    <header class="masthead admin-head">
+      <div>
+        <h1 class="t-display" data-i18n="admin.heading">Widok administratora</h1>
+        <p class="subtitle"><a class="back-link" id="back-link" data-i18n="admin.back">← Do gry</a></p>
+      </div>
+      <div class="admin-tools">
+        <div class="row" role="group" aria-label="Język · Language">
+          <button type="button" class="chip" data-set-lang="pl" lang="pl">polski</button>
+          <button type="button" class="chip" data-set-lang="en" lang="en">English</button>
+        </div>
+        <div class="row" role="group" aria-labelledby="lbl-theme">
+          <span class="lbl visually-hidden" id="lbl-theme" data-i18n="theme">Motyw</span>
+          <button type="button" class="chip" data-set-theme="light" data-i18n="light">jasny</button>
+          <button type="button" class="chip" data-set-theme="dark" data-i18n="night">noc</button>
+        </div>
+        <button type="button" class="btn-doodle" id="btn-logout" data-i18n="admin.logout" hidden>Wyloguj</button>
+      </div>
+    </header>
+
+    <!-- No token stored in this browser. -->
+    <section class="admin-state" id="state-none" hidden>
+      <p class="t-heading" data-i18n="admin.noToken">Ta przeglądarka nie ma tokenu administratora.</p>
+      <p class="t-soft" data-i18n="admin.noTokenHint"></p>
+      <p><a class="back-link" id="none-back" data-i18n="admin.back">← Do gry</a></p>
+    </section>
+
+    <!-- The server refused the token (401), has no admin view (404), or could not be reached. -->
+    <section class="admin-state" id="state-refused" hidden>
+      <div class="warn" role="alert"><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="refused-msg"></span></div>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-logout-refused" data-i18n="admin.logout">Wyloguj</button>
+        <button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry" hidden>Spróbuj jeszcze raz</button>
+      </div>
+    </section>
+
+    <p class="t-soft admin-loading" id="state-loading" data-i18n="admin.loading" hidden>Wczytuję…</p>
+
+    <div class="admin-main" id="admin-main" hidden>
+      <div class="admin-bar">
+        <nav class="row admin-tabs" aria-label="Admin">
+          <a class="chip tab" id="tab-list" href="#list" data-i18n="admin.tabList">Lista</a>
+          <a class="chip tab" id="tab-stats" href="#stats" data-i18n="admin.tabStats">Statystyki</a>
+        </nav>
+        <label class="check"><input type="checkbox" id="hide-admin" checked> <span data-i18n="admin.hideMine">Ukryj moje gry</span></label>
+      </div>
+      <p class="note" id="memory-note" data-i18n="admin.memoryOnly" hidden></p>
+      <div class="warn" id="admin-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="admin-warn-msg"></span></div>
+
+      <!-- ===== List ===== -->
+      <section id="view-list" aria-labelledby="tab-list" hidden>
+        <div class="pickers">
+          <label class="picker"><span class="lbl" data-i18n="admin.filterKind">Rodzaj</span><select id="filter-kind"></select></label>
+          <label class="picker"><span class="lbl" data-i18n="admin.filterState">Stan</span><select id="filter-state"></select></label>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table" id="entries-table">
+            <thead><tr id="entries-head"></tr></thead>
+            <tbody id="entries"></tbody>
+          </table>
+        </div>
+        <p class="t-soft" id="entries-shown" aria-live="polite"></p>
+        <div class="actions"><button type="button" class="btn-doodle" id="btn-more" data-i18n="admin.more" hidden>Więcej</button></div>
+      </section>
+
+      <!-- ===== Review (read-only) ===== -->
+      <section class="review" id="view-review" aria-labelledby="review-h" hidden>
+        <p><a class="back-link" href="#list" id="review-back" data-i18n="admin.backToList">← Lista</a></p>
+        <h2 class="t-title" id="review-h"></h2>
+        <p class="series-line" id="review-score" hidden></p>
+        <div class="row game-picker" id="review-games" role="group" aria-labelledby="review-games-h" hidden>
+          <span class="lbl" id="review-games-h" data-i18n="admin.gamesH">Gry serii</span>
+          <span id="review-games-list"></span>
+        </div>
+        <div class="review-grid">
+          <aside class="margin" aria-labelledby="moves-h">
+            <h2 id="moves-h" data-i18n="moves">Ruchy</h2>
+            <ol class="moves" id="moves"></ol>
+          </aside>
+          <div class="review-board">
+            <div class="sheet">
+              <span class="tape tape-l" aria-hidden="true"></span>
+              <span class="tape tape-r" aria-hidden="true"></span>
+              <svg id="board"></svg>
+            </div>
+            <div class="replay" id="replay" role="group" aria-labelledby="replay-h">
+              <span class="visually-hidden" id="replay-h" data-i18n="replayH">Powtórka</span>
+              <div class="replay-steps">
+                <button type="button" class="btn-doodle replay-btn" id="rp-first" data-rp="first">⏮</button>
+                <button type="button" class="btn-doodle replay-btn" id="rp-prev" data-rp="prev">◀</button>
+                <button type="button" class="btn-doodle replay-btn" id="rp-play" data-rp="play" aria-pressed="false">⏯</button>
+                <button type="button" class="btn-doodle replay-btn" id="rp-next" data-rp="next">▶</button>
+                <button type="button" class="btn-doodle replay-btn" id="rp-last" data-rp="last">⏭</button>
+                <output class="replay-pos" id="replay-pos" aria-live="off"></output>
+              </div>
+              <div class="replay-opts">
+                <div class="row" role="group" aria-labelledby="lbl-unit">
+                  <span class="lbl" id="lbl-unit" data-i18n="replayUnit">Krok o</span>
+                  <button type="button" class="chip" data-unit="move" data-i18n="unitMove">ruch</button>
+                  <button type="button" class="chip" data-unit="pass" data-i18n="unitPass">podanie</button>
+                </div>
+                <div class="row" role="group" aria-labelledby="lbl-rp-speed">
+                  <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
+                  <button type="button" class="chip" data-speed="slow" data-i18n="speedSlow">wolno</button>
+                  <button type="button" class="chip" data-speed="normal" data-i18n="speedNormal">normalnie</button>
+                  <button type="button" class="chip" data-speed="fast" data-i18n="speedFast">szybko</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="review-side">
+            <p class="note" id="review-unfinished" data-i18n="admin.unfinished" hidden></p>
+            <div class="result-card review-card">
+              <p class="verdict" id="review-ending"></p>
+              <dl id="review-facts"></dl>
+            </div>
+            <ul class="legend" id="review-legend"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Statistics ===== -->
+      <section class="stats" id="view-stats" aria-labelledby="tab-stats" hidden>
+        <p class="t-soft" id="stats-generated"></p>
+        <div class="stats-grid" id="stats-grid"></div>
+        <section class="stats-block">
+          <h2 class="t-heading" data-i18n="admin.stats.perHourH">Rozpoczęte w ostatnich 48 godzinach (UTC)</h2>
+          <div class="columns" id="stats-hour"></div>
+        </section>
+        <section class="stats-block">
+          <h2 class="t-heading" data-i18n="admin.stats.perDayH">Rozpoczęte dziennie (UTC)</h2>
+          <div class="columns" id="stats-day"></div>
+        </section>
+      </section>
+    </div>
+  </div>
+  <noscript><p class="noscript">Ta strona wymaga JavaScriptu. · This page needs JavaScript.</p></noscript>
+</body>
+</html>

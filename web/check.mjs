@@ -6,7 +6,7 @@
 //   references   every relative import / href / src / url() resolves to a file
 //   no-remote    no http(s) URL is loaded at runtime from HTML, CSS or JS (ADR 0001 §4)
 //   fonts        each vendored font has its OFL licence beside it
-//   strings      PL and EN strings have the same keys (and functions the same arity)
+//   strings      PL and EN strings have the same keys (and functions the same arity); every data-i18n key exists
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
 //   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
@@ -155,8 +155,8 @@ async function asyncChecks() {
     const pl = walkKeys(STR.pl, "", new Map()), en = walkKeys(STR.en, "", new Map());
     for (const [k, v] of pl) if (!en.has(k)) strings.problems.push("en is missing " + k); else if (en.get(k) !== v) strings.problems.push(k + ": pl " + v + " vs en " + en.get(k));
     for (const k of en.keys()) if (!pl.has(k)) strings.problems.push("pl is missing " + k);
-    // Every data-i18n key used in index.html exists.
-    for (const m of read(join(WEB, "index.html")).matchAll(/data-i18n="([^"]+)"/g)) if (!pl.has(m[1])) strings.problems.push("index.html uses unknown string key " + m[1]);
+    // Every data-i18n key used in a page (index.html, admin.html) exists; a dotted key names a nested string.
+    for (const f of ofType(".html")) for (const m of read(f).matchAll(/data-i18n="([^"]+)"/g)) if (pl.get(m[1]) !== "string") strings.problems.push(rel(f) + " uses unknown string key " + m[1]);
   } catch (e) { strings.problems.push("cannot load strings.js: " + e.message); }
 
   const tokens = results.find((r) => r.name === "tokens");

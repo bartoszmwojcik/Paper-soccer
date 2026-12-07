@@ -1,6 +1,6 @@
 # Game API (backend ↔ frontend), v1
 
-The Haskell server (`paper-soccer-server`) serves the frontend files from `web/` and this JSON API under `/api/v1`. The API is plain request/response, with no SSE or WebSocket, and needs no authentication: play is anonymous (ADR 0001, D01, N02). This wire format is a protected surface (`BACKWARD_COMPATIBILITY.md`).
+The Haskell server (`paper-soccer-server`) serves the frontend files from `web/` and this JSON API under `/api/v1`. The API is plain request/response, with no SSE or WebSocket, and needs no authentication: play is anonymous (ADR 0001, D01, N02). Only the optional [admin view](#admin-view) needs a token. This wire format is a protected surface (`BACKWARD_COMPATIBILITY.md`).
 
 The server is the only source of rules (ADR 0001 §6). The browser never decides whether a pass is legal. It shows `legal` and sends the point the player picked.
 
@@ -32,7 +32,14 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `GET /api/v1/match-series/{id}` | — | `200` [MatchSeries](#matchseries) | `404` |
 | `POST /api/v1/match-series/{id}/next` | — | `200` [MatchSeries](#matchseries), the next match started and opened | `404`, `409` (`game-not-over`, `series-over`) |
 
+| `GET /api/v1/admin/session` | — | `200` `{"admin": true, "dataDir": bool}` | `401`; `404` without an admin token |
+| `GET /api/v1/admin/entries` | — (query: `kind`, `state`, `hideAdmin`, `offset`, `limit`) | `200` [EntryList](#entrylist) | `400`, `401`; `404` without an admin token |
+| `GET /api/v1/admin/entries/{kind}/{id}` | — | `200` [EntryDetail](#entrydetail) | `401`, `404` |
+| `GET /api/v1/admin/stats` | — (query: `hideAdmin`) | `200` [Stats](#stats) | `400`, `401`; `404` without an admin token |
+
 The three match endpoints and the three match-series endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path. The series endpoints (E05, spec `.ai/specs/2026-12-05-series-of-games.md`, added before the first release, additive) are described under [Series](#series).
+
+The four admin endpoints exist only when the server has an admin token (`--admin-token-file`); see [Admin view](#admin-view).
 
 Every other `GET` path serves a file from `web/`, and `/` serves `web/index.html`. An unknown `/api/` path answers `404` with an [Error](#error).
 
@@ -269,6 +276,103 @@ Creator mode only. A best-of-3 or best-of-5 series between two catalogue bots (D
 
 `score`, `games[].first` (the bot in the first seat), `games[].winner` and `winner` are indexes into `bots`, 0 or 1. `match` is the current match in full. `next` follows the rules of the Series `next`.
 
+## Request headers
+
+Two optional headers, both added for the admin view (spec `.ai/specs/2026-12-07-admin-view.md`, additive). A client that sends neither works as before.
+
+| Header | Sent with | Meaning |
+|---|---|---|
+| `X-Admin-Token: <token>` | the four requests that start something (`POST /games`, `/series`, `/matches`, `/match-series`) and every admin request | Equal to the server's admin token (compared in constant time), it marks the new entry as the admin's (`admin: true` in the history) and opens the admin endpoints. Any other value, or any value when the server has no token, is ignored on a start request (it succeeds unmarked) and answered `401` on an admin request. The token is never read from the query string. |
+| `X-Browser-Id: <id>` | the four start requests | A random id the browser keeps, exactly 32 lowercase hex characters; any other value is ignored. It is saved with the new entry only to count distinct browsers in the statistics. It never sets the admin mark and never opens an admin endpoint. |
+
+No IP address, user agent or other request data is stored. A game started by `POST /series/{id}/next` (and a match by `POST /match-series/{id}/next`) takes the admin mark and the browser id of its series, whatever headers `next` carries.
+
+## Admin view
+
+With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET` and every response carries `Cache-Control: no-store`, as every API response does.
+
+The admin view reads the **history**: every game, series, match and bot series this server recorded (with `--data-dir`, also those saved by earlier runs). The history never makes an entry playable: an entry of an earlier run answers `404` on the player endpoints.
+
+Times are UTC, ISO 8601 with milliseconds and `Z`, e.g. `"2026-12-07T10:15:00.123Z"`. `startedAt` is the time of the request that created the entry; `lastMoveAt` the time the latest pass was recorded, or `null`. Last activity is `lastMoveAt`, or `startedAt` without it; for a series, the latest among its games.
+
+### Session
+
+`GET /api/v1/admin/session` answers `{"admin": true, "dataDir": true}`; `dataDir` says whether the history is saved to disk (`--data-dir`).
+
+### EntryList
+
+`GET /api/v1/admin/entries`, query parameters all optional: `kind` (`game` | `series` | `match` | `match-series`), `state` (`on` | `over` | `abandoned`), `hideAdmin` (`1` leaves out the admin's entries, `0` keeps them), `offset` (default 0), `limit` (default 100, at most 500: a larger one is cut to 500). Any other value is `400 bad-request`.
+
+The list holds top-level entries only: single games, series, single matches and bot series (a game of a series is in its series). Newest `startedAt` first, ties by id.
+
+```json
+{
+  "total": 214,
+  "entries": [
+    {"kind": "game", "id": "3f9c1a7e5b2d4c60", "startedAt": "2026-12-07T10:15:00.123Z", "lastMoveAt": "2026-12-07T10:21:40.002Z",
+     "size": "10x8", "level": "ab2", "bots": null, "starter": "human", "state": "over",
+     "result": {"kind": "goal", "by": "human", "winner": "human", "rule": "R04"}, "winner": "human",
+     "moves": 23, "bestOf": null, "score": null, "games": 1, "admin": false}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `total` | entries matching the filters, before `offset` and `limit` |
+| `kind`, `id` | the entry's kind and id |
+| `startedAt`, `lastMoveAt` | as above; for a series `lastMoveAt` is the latest among its games |
+| `size` | size id |
+| `level` | the bot's id for `game` and `series`; `null` for the bot kinds |
+| `bots` | `[first, second]` for a `match`, the series' `bots` for a `match-series`; `null` otherwise |
+| `starter` | who started (game 0 for a series): `"human"` or `"bot"` for `game` and `series`; the catalogue id in the first seat for `match` and `match-series` |
+| `state` | `over`: a result, or a decided series. `on`: not over, recorded by this server process, last activity under 60 minutes ago. `abandoned`: not over otherwise (an entry of an earlier run is never `on`) |
+| `result` | the [Result](#result) of a `game`, or of a `match` (seats as in [Match](#match)); `null` otherwise |
+| `winner` | `game` and `series`: `"human"`, `"bot"` or `null`; `match` and `match-series`: the winning catalogue id or `null` |
+| `moves` | complete moves played (the last pass's `move` + 1, 0 without passes); for a series the sum over its games |
+| `bestOf`, `score` | a series: `bestOf` and `{"human": n, "bot": n}`; a bot series: `bestOf` and `[n, n]` (indexes into `bots`); `null` for single entries |
+| `games` | the number of games (1 for a single entry) |
+| `admin` | the admin mark |
+
+The browser id is never shown.
+
+### EntryDetail
+
+`GET /api/v1/admin/entries/{kind}/{id}`: the list item's fields, with `size` as the full size object (`{"id", "length", "width"}`), plus:
+
+- `game`: `human` (`"first"` or `"second"`), `passes` (the [Game](#game) pass shape) and `series` (`{"id", "index"}` or `null`).
+- `match`: `first`, `second`, `seed`, `opening`, `passes` (the [Match](#match) pass shape) and `series`.
+- `series` and `match-series`: `items`, every game (or match) of the series as its own EntryDetail, oldest first. A game whose saved file is missing is left out.
+
+An entry that is still on is returned as it is at the moment of the request: read-only, nothing changes. An unknown kind or id is `404`.
+
+### Stats
+
+`GET /api/v1/admin/stats`, with the optional `hideAdmin=1` that leaves out every entry marked as the admin's. Over every entry in the history:
+
+```json
+{
+  "generatedAt": "2026-12-07T12:00:00.000Z",
+  "abandonAfterMinutes": 60,
+  "totals": {"games": 180, "series": 12, "matches": 30, "matchSeries": 2},
+  "byKind": {"single": 150, "inSeries": 30, "match": 30},
+  "byLevel": [{"level": "ab2", "games": 90}, {"level": "search-access", "games": 40}],
+  "endings": {"humanWon": 40, "botWon": 70, "resign": 20, "stuck": 10, "unfinished": 2, "abandoned": 38},
+  "averageMoves": {"game": 21.4, "match": 48.0},
+  "perHour": [{"hour": "2026-12-06T13:00Z", "games": 3}, …],
+  "perDay": [{"day": "2026-12-01", "games": 12}, …],
+  "browsers": 17
+}
+```
+
+- `totals.games` counts games against a bot, single and in series; `totals.matches` counts matches, single and in bot series.
+- `byKind`: `single` games not in a series, `inSeries` games in a series, `match` all matches.
+- `byLevel`: games against a bot by level id, most games first, ties by id.
+- `endings`, over games against a bot: `humanWon` and `botWon` are games ended by `goal` or `own-goal` with that winner; `resign`; `stuck` (either side); `unfinished` the games in state `on`; `abandoned` those in state `abandoned`. They add up to `totals.games`.
+- `averageMoves`: the mean complete moves over finished games against a bot (`game`) and finished matches (`match`); `null` when there is none.
+- `perHour`: games and matches started in each of the last 48 whole UTC hours up to and including the current one, oldest first, zeros included. `perDay`: every UTC day from the first start in the history to today, oldest first, zeros included.
+- `browsers`: distinct browser ids among the counted entries. Entries without one count everywhere else, not here. It counts browsers, not people.
+
 ## Creator mode
 
 The server flag `--creator` (off by default, `README.md`) turns on creator mode: the `catalogue` field of [Config](#config), catalogue ids in [NewGame](#newgame) and [NewSeries](#newseries), and the [Match](#match) and [MatchSeries](#matchseries) endpoints. With it off the API is the one above without those, exactly as before.
@@ -277,6 +381,7 @@ Think time in creator mode: a catalogue id that is a public level keeps its boun
 
 ## Limits
 
-- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21).
+- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21). This holds with `--data-dir` too: a saved game is history for the admin view, never playable again (D37).
+- The history the admin view reads: without `--data-dir` it lives in memory, at most 1000 entries of each kind, the oldest dropped, and is lost on restart. With `--data-dir DIR` every entry is saved as one JSON file under `DIR/entries/` and kept until its last activity is three calendar years old; expired entries are deleted at start and every 6 hours.
 - `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
 - While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.
