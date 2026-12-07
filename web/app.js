@@ -391,6 +391,7 @@ function renderMatchBoard() {
     padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
     targets: [], targetSeat: 0, onTarget: () => {}, onMiss: null,
     labels: { top: s.goalFor(m.first), bottom: s.goalFor(m.second) },
+    labelSeats: { top: 0, bottom: 1 },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(m.size), passes.length, ball.x, ball.y),
     goalMark, stuck: over && m.result.kind === "stuck"

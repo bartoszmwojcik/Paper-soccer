@@ -47,7 +47,8 @@ function path(d, attrs, parent) { return el("path", Object.assign({ d, fill: "no
  *   passes: [{from, to, seat, move, opening?}], ball: {x,y} | null, lastMove: number | -1,
  *   animateFrom: index of the first pass drawn with the pen animation | -1,
  *   dots: bool, targets: [{x,y}], targetSeat: 0|1, onTarget(p), onMiss(p),
- *   labels: {top, bottom}, ariaLabel, dirName(dx, dy, goal) -> string (screen directions),
+ *   labels: {top, bottom}, labelSeats?: {top, bottom} (seat whose pen colours each label),
+ *   ariaLabel, dirName(dx, dy, goal) -> string (screen directions),
  *   goalMark: "top" | "bottom" | null (screen side), stuck: bool
  * } */
 export function draw(svg, opts) {
@@ -86,8 +87,11 @@ function drawIn(svg, opts) {
   el("circle", { cx: (Wd / 2) * C, cy: (L / 2) * C, r: 3, fill: ink }, deco);
 
   if (!opts.compact && opts.labels) {
-    text(svg, opts.labels.top, (Wd / 2) * C, -1.45 * C, ink);
-    text(svg, opts.labels.bottom, (Wd / 2) * C, (L + 1.85) * C, ink);
+    // With `labelSeats` each label is written in the pen of the seat that scores there.
+    const seats = opts.labelSeats || {};
+    const labelInk = (seat) => (seat === 0 || seat === 1 ? pen(seat).color : ink);
+    text(svg, opts.labels.top, (Wd / 2) * C, -1.45 * C, labelInk(seats.top), "label-top");
+    text(svg, opts.labels.bottom, (Wd / 2) * C, (L + 1.85) * C, labelInk(seats.bottom), "label-bottom");
   }
 
   // The result: the goal that decided the game is circled in pencil.
@@ -186,8 +190,8 @@ function drawIn(svg, opts) {
   if (opts.ariaLabel) svg.setAttribute("aria-label", opts.ariaLabel);
 }
 
-function text(svg, s, x, y, color) {
-  const e = el("text", { x, y, "text-anchor": "middle", fill: color, "font-size": 21, "font-family": css("font-hand"), "font-weight": 700 }, svg);
+function text(svg, s, x, y, color, cls) {
+  const e = el("text", { x, y, "text-anchor": "middle", fill: color, "font-size": 21, "font-family": css("font-hand"), "font-weight": 700, class: cls || "" }, svg);
   e.textContent = s;
 }
 
