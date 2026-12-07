@@ -13,12 +13,61 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, body) {
+/* ---------- The admin token and the browser id (spec 2026-12-07-admin-view, C2) ---------- */
+const TOKEN_KEY = "paper-soccer.adminToken";
+const BROWSER_KEY = "paper-soccer.browserId";
+const BROWSER_ID = /^[0-9a-f]{32}$/;
+let pageBrowserId = null;          // the id for this page when localStorage is not there (private mode)
+
+/** The stored admin token, or null. */
+export function adminToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || null; } catch { return null; }
+}
+/** Stores the admin token (C1). Returns false when localStorage refuses it. */
+export function setAdminToken(token) {
+  try { localStorage.setItem(TOKEN_KEY, token); return true; } catch { return false; }
+}
+/** Log out: forgets the admin token. */
+export function clearAdminToken() {
+  try { localStorage.removeItem(TOKEN_KEY); } catch { /* private mode: nothing stored */ }
+}
+
+/** This browser's anonymous id: 16 random bytes as 32 lowercase hex characters,
+ * made on the first request that starts something and kept in localStorage (or
+ * for the page only, in private mode). It only counts distinct browsers. */
+export function browserId() {
+  try {
+    const kept = localStorage.getItem(BROWSER_KEY);
+    if (kept && BROWSER_ID.test(kept)) return kept;
+  } catch { /* private mode */ }
+  if (!pageBrowserId) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    pageBrowserId = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  try { localStorage.setItem(BROWSER_KEY, pageBrowserId); } catch { /* private mode: the page keeps it */ }
+  return pageBrowserId;
+}
+
+/* The headers of a request that starts a game, series, match or bot series. */
+function startHeaders() {
+  const h = { "X-Browser-Id": browserId() }, token = adminToken();
+  if (token) h["X-Admin-Token"] = token;
+  return h;
+}
+/* The header of an admin request. */
+function adminHeaders() {
+  const token = adminToken();
+  return token ? { "X-Admin-Token": token } : {};
+}
+
+async function call(method, path, body, extra) {
   let res;
   try {
+    const headers = body !== undefined ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" };
     res = await fetch(BASE + path, {
       method,
-      headers: body !== undefined ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" },
+      headers: Object.assign(headers, extra || {}),
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
   } catch (e) {
@@ -35,7 +84,7 @@ async function call(method, path, body) {
 
 export const getConfig = () => call("GET", "/config");
 /** newGame({size, level, first}) — every field optional (defaults from config). */
-export const newGame = (opts) => call("POST", "/games", opts || {});
+export const newGame = (opts) => call("POST", "/games", opts || {}, startHeaders());
 export const getGame = (id) => call("GET", "/games/" + encodeURIComponent(id));
 export const pass = (id, to) => call("POST", "/games/" + encodeURIComponent(id) + "/passes", { to: { x: to.x, y: to.y } });
 export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + "/resign", {});
@@ -43,7 +92,7 @@ export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + 
 /* Creator mode (docs/api.md, "Match"): two catalogue bots play each other, one
  * complete move per `next` request. The endpoints answer 404 with the switch off. */
 /** newMatch({first, second, size, seed}) — `first` and `second` are catalogue ids. */
-export const newMatch = (opts) => call("POST", "/matches", opts);
+export const newMatch = (opts) => call("POST", "/matches", opts, startHeaders());
 export const getMatch = (id) => call("GET", "/matches/" + encodeURIComponent(id));
 export const nextMove = (id) => call("POST", "/matches/" + encodeURIComponent(id) + "/next");
 
@@ -51,13 +100,31 @@ export const nextMove = (id) => call("POST", "/matches/" + encodeURIComponent(id
  * games are ordinary Games, played through the game endpoints above. `next`
  * answers 409 `game-not-over` or `series-over`; a forgotten series 404. */
 /** newSeries({bestOf, size, level}) — `bestOf` is 3 or 5; the server draws who starts. */
-export const newSeries = (opts) => call("POST", "/series", opts);
+export const newSeries = (opts) => call("POST", "/series", opts, startHeaders());
 export const getSeries = (id) => call("GET", "/series/" + encodeURIComponent(id));
 export const nextSeries = (id) => call("POST", "/series/" + encodeURIComponent(id) + "/next");
 
 /* Creator mode: a series between two catalogue bots ("MatchSeries"). Its
  * matches are ordinary Matches, played with `nextMove`. */
 /** newMatchSeries({bestOf, size, bots: [a, b], seed}) */
-export const newMatchSeries = (opts) => call("POST", "/match-series", opts);
+export const newMatchSeries = (opts) => call("POST", "/match-series", opts, startHeaders());
 export const getMatchSeries = (id) => call("GET", "/match-series/" + encodeURIComponent(id));
 export const nextMatchSeries = (id) => call("POST", "/match-series/" + encodeURIComponent(id) + "/next");
+
+/* The admin view (spec 2026-12-07-admin-view, E38): every call sends the stored
+ * token as X-Admin-Token. Without the server's token file they answer 404, with
+ * a wrong or missing token 401 `unauthorized`. */
+const query = (o) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(o || {})) if (v !== undefined && v !== null && v !== "" && v !== false) q.set(k, v === true ? "1" : String(v));
+  const s = q.toString();
+  return s ? "?" + s : "";
+};
+/** {admin: true, dataDir: bool} */
+export const adminSession = () => call("GET", "/admin/session", undefined, adminHeaders());
+/** adminEntries({kind, state, hideAdmin, offset, limit}) → EntryList */
+export const adminEntries = (opts) => call("GET", "/admin/entries" + query(opts), undefined, adminHeaders());
+/** adminEntry(kind, id) → EntryDetail */
+export const adminEntry = (kind, id) => call("GET", "/admin/entries/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), undefined, adminHeaders());
+/** adminStats({hideAdmin}) → Stats */
+export const adminStats = (opts) => call("GET", "/admin/stats" + query(opts), undefined, adminHeaders());
