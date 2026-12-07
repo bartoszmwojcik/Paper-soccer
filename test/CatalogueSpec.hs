@@ -131,7 +131,8 @@ catalogueTests =
     , testCase "the classic and experiment ids play by their counts, the public twins keep their bounds (C2, negative)" $ do
         fmap levelAlgorithm (catalogueLevel "search-access:200000") @?= fmap levelAlgorithm (levelById "search-access")
         fmap levelAlgorithm (catalogueLevel "search:200000") @?= fmap levelAlgorithm (catalogueLevel "strong")
-        fmap levelAlgorithm (catalogueLevel "search-learned-g3:200000") @?= fmap levelAlgorithm (levelById "search-learned-g3")
+        fmap levelAlgorithm (catalogueLevel "search-learned-g3:200000") @?= fmap levelAlgorithm (newGameLevel "search-learned-g3")
+        fmap levelAlgorithm (catalogueLevel "search-learned-mlp:200000") @?= fmap levelAlgorithm (levelById "search-learned-mlp")
         fmap levelAlgorithm (catalogueLevel "ab-progress:4") @?= fmap levelAlgorithm (levelById "ab4")
         fmap levelAlgorithm (catalogueLevel "ab-retreat:4") @?= fmap levelAlgorithm (levelById "ab-retreat4")
         -- the count twins are not public levels, so the server plays them by counts
