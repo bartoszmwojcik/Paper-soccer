@@ -2,78 +2,129 @@
 
 -- | The HTTP layer: the JSON API of @docs/api.md@ under @/api/v1@, and the
 -- frontend files from a directory (@web/@ by default) for every other GET.
--- Games and matches live in memory only. Creator mode (@--creator@, spec
+-- Games and matches live in memory; every change to one is also recorded in
+-- the history ("PaperSoccer.History", spec
+-- @.ai/specs/2026-12-07-admin-view.md@), which only the admin endpoints read.
+-- Creator mode (@--creator@, spec
 -- @.ai/specs/2026-11-29-creator-mode-bot-catalogue.md@) adds the bot
 -- catalogue to the config and new games, and the Match resource; with it off
--- the match paths answer 404.
+-- the match paths answer 404. The admin endpoints exist only with an admin
+-- token (@--admin-token-file@); without one they answer 404 too (H12).
 module PaperSoccer.Server
   ( Store
+  , StoreConfig (..)
   , newStore
   , newStoreWith
   , newCreatorStoreWith
+  , newStoreFrom
+  , serverThinker
+  , storeHistory
   , app
   , maxGames
+    -- * The admin token and the browser id (H10, H11, H13)
+  , loadAdminToken
+  , tokenMatches
+  , validBrowserId
   ) where
 
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
 import Control.Exception qualified as X
-import Data.Aeson (Value, decode, encode)
-import Data.Bits ((.&.))
+import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bits (xor, (.&.), (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isAlphaNum)
+import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.Time (UTCTime, getCurrentTime)
 import Data.Word (Word64)
 import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
 import PaperSoccer.Api
-import PaperSoccer.Bot (Level, chooseMoveTimed, newGameLevel)
+import PaperSoccer.Bot (Level (..), chooseMoveTimed, newGameLevel)
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
+import PaperSoccer.History
 import PaperSoccer.Ladder (catalogueLevel)
+import PaperSoccer.Readable qualified as R
 import PaperSoccer.Series (firstBotOf, seriesOpening, seriesWinner, startsGame)
-import Data.Maybe (isJust, isNothing)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, (</>))
 import System.Random.SplitMix (SMGen, initSMGen, nextInt, nextWord64)
+
+-- | A live record with its history marks: start, latest pass, admin mark
+-- and browser id (H1, H2).
+data Live a = Live
+  { lvRecord :: !a
+  , lvMeta :: !Meta
+  }
 
 -- | Each game has its own lock, so the bot thinking in one game does not
 -- hold up requests for any other (R11d). The store's lock is held only to
 -- find, add or drop a game.
 data Games = Games
-  { games :: Map Text (MVar GameRecord)
+  { games :: Map Text (MVar (Live GameRecord))
   , order :: Seq Text
   -- ^ oldest first, to drop games beyond 'maxGames'
-  , matches :: Map Text (MVar MatchRecord)
+  , matches :: Map Text (MVar (Live MatchRecord))
   , matchOrder :: Seq Text
   -- ^ oldest first, dropped on the same rule ('maxGames')
-  , series :: Map Text (MVar SeriesRecord)
+  , series :: Map Text (MVar (Live SeriesRecord))
   , seriesOrder :: Seq Text
-  , matchSeries :: Map Text (MVar MatchSeriesRecord)
+  , matchSeries :: Map Text (MVar (Live MatchSeriesRecord))
   , matchSeriesOrder :: Seq Text
   -- ^ series of both kinds, dropped on the same rule (spec SR4)
   , gen :: SMGen
   }
 
--- | The games and matches, the thinker, and whether creator mode is on.
-data Store = Store (MVar Games) Thinker Bool
+-- | The games and matches, the thinker, whether creator mode is on, the
+-- history and the admin token (if any).
+data Store = Store
+  { stVar :: MVar Games
+  , stThink :: Thinker
+  , stCreator :: Bool
+  , stHistory :: History
+  , stToken :: Maybe ByteString
+  }
+
+-- | What a store is made of: creator mode, the thinker, the history (with
+-- its clock and data directory) and the admin token, if the server has one.
+data StoreConfig = StoreConfig
+  { scCreator :: Bool
+  , scThinker :: Thinker
+  , scHistory :: History
+  , scAdminToken :: Maybe ByteString
+  }
+
+storeHistory :: Store -> History
+storeHistory = stHistory
 
 -- | Live games kept in memory; the oldest are dropped beyond this.
 maxGames :: Int
 maxGames = 1000
 
--- | The server's store: the bot thinks with the clock. With creator mode on
--- (the flag), a catalogue bot that is not a public level plays by its counts
--- under the 60 s wall ('creatorThink').
+-- | The server's thinker: the bot thinks with the clock. With creator mode
+-- on, a catalogue bot that is not a public level plays by its counts under
+-- the 60 s wall ('creatorThink').
+serverThinker :: Bool -> Thinker
+serverThinker creator
+  | creator = creatorThink creatorWallMs
+  | otherwise = chooseMoveTimed
+
+-- | The server's store with the history in memory and no admin token.
 newStore :: Bool -> IO Store
-newStore creator
-  | creator = newCreatorStoreWith (creatorThink creatorWallMs)
-  | otherwise = newStoreWith chooseMoveTimed
+newStore creator = newStoreMode creator (serverThinker creator)
 
 -- | A store with creator mode off whose bot picks moves with the given
 -- thinker (tests use 'pureThinker' for deterministic answers).
@@ -86,12 +137,139 @@ newCreatorStoreWith = newStoreMode True
 
 newStoreMode :: Bool -> Thinker -> IO Store
 newStoreMode creator think = do
+  h <- openHistory Nothing getCurrentTime
+  newStoreFrom (StoreConfig creator think h Nothing)
+
+newStoreFrom :: StoreConfig -> IO Store
+newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty g)
-  pure (Store var think creator)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg))
 
 isCreator :: Store -> Bool
-isCreator (Store _ _ c) = c
+isCreator = stCreator
+
+-- The admin token and the browser id ----------------------------------------------
+
+-- | The token in the file, surrounding whitespace trimmed; an error for a
+-- missing or unreadable file or a token under 16 characters (H10). The
+-- error never shows the token.
+loadAdminToken :: FilePath -> IO (Either String ByteString)
+loadAdminToken path = do
+  r <- X.try (BS.readFile path)
+  pure $ case r of
+    Left (err :: X.IOException) -> Left ("cannot read the admin token file " <> path <> ": " <> show err)
+    Right raw ->
+      let t = T.strip (decodeUtf8Lenient raw)
+       in if T.length t < 16
+            then Left ("the admin token in " <> path <> " is shorter than 16 characters")
+            else Right (encodeUtf8 t)
+
+-- | Whether the given header value is the token: lengths compared first,
+-- then every byte, with no early exit (H11).
+tokenMatches :: ByteString -> ByteString -> Bool
+tokenMatches token given =
+  BS.length token == BS.length given
+    && foldl' (.|.) 0 (BS.zipWith xor token given) == 0
+
+-- | A browser id is exactly 32 lowercase hex characters (H13).
+validBrowserId :: ByteString -> Maybe Text
+validBrowserId b
+  | BS.length b == 32 && BC.all (`elem` ("0123456789abcdef" :: String)) b = Just (T.pack (BC.unpack b))
+  | otherwise = Nothing
+
+-- | Whether the request carries the admin token (H11); never when the
+-- server has none.
+isAdmin :: Store -> Request -> Bool
+isAdmin store req = case (stToken store, lookup "X-Admin-Token" (requestHeaders req)) of
+  (Just token, Just given) -> tokenMatches token given
+  _ -> False
+
+-- | The marks of a new entry from its start request (H13): the admin mark
+-- and the browser id. Nothing else of the request is kept (H14).
+newMarks :: Store -> Request -> IO Meta
+newMarks store req = do
+  now <- historyClock (stHistory store)
+  pure (newMeta now (isAdmin store req) (lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId))
+
+-- | The marks of a game or match a series starts: the series' admin mark
+-- and browser id (H2), started now.
+inherited :: Store -> Meta -> IO Meta
+inherited store m = do
+  now <- historyClock (stHistory store)
+  pure (newMeta now (mAdmin m) (mBrowser m))
+
+-- | The meta after an update: the latest pass's time when passes were added.
+touched :: Store -> Int -> Int -> Meta -> IO Meta
+touched store before after m
+  | after > before = do
+      now <- historyClock (stHistory store)
+      pure m {mLastMoveAt = Just (truncateMs now)}
+  | otherwise = pure m
+
+-- History entries -------------------------------------------------------------------
+
+jsonField :: Text -> Value -> Value
+jsonField k (Object o) = maybe Null id (KeyMap.lookup (Key.fromText k) o)
+jsonField _ _ = Null
+
+jsonList :: Value -> [Value]
+jsonList (Array xs) = toList xs
+jsonList _ = []
+
+gameEntry :: Live GameRecord -> Entry
+gameEntry (Live g m) =
+  Entry (grId g) m . BGame $
+    GameDoc
+      { gdSize = R.size (grPosition g)
+      , gdLevel = T.pack (levelId (grLevel g))
+      , gdHuman = grHuman g
+      , gdPasses = jsonList (jsonField "passes" v)
+      , gdResigned = grResigned g
+      , gdResult = jsonField "result" v
+      , gdSeries = grSeries g
+      }
+  where
+    v = gameJson g []
+
+matchEntry :: Live MatchRecord -> Entry
+matchEntry (Live mr m) =
+  Entry (mrId mr) m . BMatch $
+    MatchDoc
+      { mdSize = R.size (mrPosition mr)
+      , mdFirst = T.pack (levelId (mrFirst mr))
+      , mdSecond = T.pack (levelId (mrSecond mr))
+      , mdSeed = mrSeed mr
+      , mdOpening = mrOpening mr
+      , mdPasses = jsonList (jsonField "passes" v)
+      , mdResult = jsonField "result" v
+      , mdSeries = mrSeries mr
+      }
+  where
+    v = matchJson mr
+
+seriesEntry :: Live SeriesRecord -> Entry
+seriesEntry (Live sr m) =
+  Entry (srId sr) m . BSeries $
+    SeriesDoc (srBestOf sr) (srSize sr) (T.pack (levelId (srLevel sr))) (srHumanFirst sr) (srGames sr)
+
+matchSeriesEntry :: Live MatchSeriesRecord -> Entry
+matchSeriesEntry (Live ms m) =
+  Entry (msId ms) m . BMatchSeries $
+    MatchSeriesDoc (msBestOf ms) (msSize ms) (both (msBots ms)) (msSeed ms) (msFirstBot ms) (msGames ms)
+  where
+    both (a, b) = (T.pack (levelId a), T.pack (levelId b))
+
+-- | A series' latest pass: the latest among its games.
+latestMove :: [Meta] -> Maybe UTCTime
+latestMove ms = case mapMaybe mLastMoveAt ms of
+  [] -> Nothing
+  ts -> Just (maximum ts)
+
+remember :: Store -> Entry -> IO ()
+remember store = record (stHistory store)
+
+-- The application -------------------------------------------------------------------
 
 -- | The application, serving the frontend from the given directory.
 app :: Store -> FilePath -> Application
@@ -123,16 +301,17 @@ api store m path req = case path of
     case body >>= parseNewGameWith (levelResolver store) of
       Left e -> pure (fromError e)
       Right ng -> do
-        (g, botMove) <- create store Nothing ng
-        pure (201, gameJson g botMove)
+        meta <- newMarks store req
+        (g, botMove) <- create store Nothing meta ng
+        pure (201, gameJson (lvRecord g) botMove)
   ["games", gid] | m == methodGet -> do
-    found <- withGame store gid (\g -> pure (Right (g, (g, []))))
-    pure (either fromError (\(g, b) -> (200, gameJson g b)) found)
+    found <- peekGame store gid
+    pure (either fromError (\g -> (200, gameJson g [])) found)
   ["games", gid, "passes"] | m == methodPost -> do
     body <- readJson req
     case body >>= parsePoint of
       Left e -> do
-        exists <- withGame store gid (\g -> pure (Right (g, ())))
+        exists <- peekGame store gid
         pure (either fromError (const (fromError e)) exists)
       Right to -> do
         r <- withGame store gid $ \g -> case humanPassOnly to g of
@@ -147,7 +326,33 @@ api store m path req = case path of
   "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
   "match-series" : _ | isCreator store -> matchSeriesApi store m path req
+  "admin" : rest | Just token <- stToken store -> adminApi store token m rest req
   _ -> pure (notFound "unknown API path")
+
+-- | The admin endpoints (spec E38), only with an admin token: @401@ without
+-- the token in @X-Admin-Token@ (H11, H12).
+adminApi :: Store -> ByteString -> Method -> [Text] -> Request -> IO (Int, Value)
+adminApi store token m path req
+  | not (maybe False (tokenMatches token) (lookup "X-Admin-Token" (requestHeaders req))) = pure (fromError Unauthorized)
+  | m /= methodGet = pure (notFound "unknown API path")
+  | otherwise = case path of
+      ["session"] -> pure (200, object ["admin" .= True, "dataDir" .= historyOnDisk h])
+      ["entries"] -> case parseListQuery (queryString req) of
+        Left e -> pure (fromError (BadRequest e))
+        Right q -> do
+          now <- historyClock h
+          (\sums -> (200, entryList now q sums)) <$> summaries h
+      ["entries", k, i] -> case parseKind k of
+        Nothing -> pure (notFound "no such entry")
+        Just kind -> maybe (notFound "no such entry") (\v -> (200, v)) <$> fetchDetail h (kind, i)
+      ["stats"] -> case parseHideAdmin (queryString req) of
+        Left e -> pure (fromError (BadRequest e))
+        Right hide -> do
+          now <- historyClock h
+          (\sums -> (200, stats now hide sums)) <$> summaries h
+      _ -> pure (notFound "unknown API path")
+  where
+    h = stHistory store
 
 -- | The Match resource (spec M1-M4), creator mode only.
 matchApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
@@ -156,12 +361,14 @@ matchApi store m path req = case path of
     body <- readJson req
     case body >>= parseNewMatch catalogueLevel of
       Left e -> pure (fromError e)
-      Right nm -> (\mr -> (201, matchJson mr)) <$> createMatch store nm
+      Right nm -> do
+        meta <- newMarks store req
+        (\mr -> (201, matchJson (lvRecord mr))) <$> createMatch store meta nm
   ["matches", mid] | m == methodGet -> do
-    r <- withMatch store mid (\mr -> pure (Right (mr, mr)))
+    r <- withMatch store False mid (\mr -> pure (Right (mr, mr)))
     pure (either fromError (\mr -> (200, matchJson mr)) r)
   ["matches", mid, "next"] | m == methodPost -> do
-    r <- withMatch store mid $ \mr -> fmap (\mr' -> (mr', mr')) <$> matchNextWith (thinker store) mr
+    r <- withMatch store True mid $ \mr -> fmap (\mr' -> (mr', mr')) <$> matchNextWith (thinker store) mr
     pure (either fromError (\mr -> (200, matchJson mr)) r)
   _ -> pure (notFound "unknown API path")
 
@@ -173,24 +380,29 @@ seriesApi store m path req = case path of
     case body >>= parseNewSeries (levelResolver store) of
       Left e -> pure (fromError e)
       Right ns -> do
-        r <- createSeries store ns
+        meta <- newMarks store req
+        r <- createSeries store meta ns
         pure (either fromError (\v -> (201, v)) r)
   ["series", sid] | m == methodGet -> do
-    r <- withSeries store sid $ \sr -> fmap (\gs -> (sr, seriesJson sr gs [])) <$> seriesGames store sr
+    r <- withSeries store False sid $ \sr -> fmap (\gs -> (sr, seriesJson (lvRecord sr) (map lvRecord gs) [])) <$> seriesGames store (lvRecord sr)
     pure (either fromError (\v -> (200, v)) r)
   ["series", sid, "next"] | m == methodPost -> do
-    r <- withSeries store sid $ \sr -> do
+    r <- withSeries store True sid $ \lsr@(Live sr meta) -> do
       found <- seriesGames store sr
       case found of
         Left e -> pure (Left e)
-        Right gs
+        Right lgs
           | isJust (seriesWinner (srBestOf sr) (seriesWinners gs)) -> pure (Left SeriesOver)
           | any (isNothing . gameWinner) gs -> pure (Left GameNotOver)
           | otherwise -> do
               let i = length gs
-              (g, b) <- create store (Just (srId sr, i)) (seriesGame sr i)
-              let sr' = sr {srGames = srGames sr <> [grId g]}
-              pure (Right (sr', seriesJson sr' (gs <> [g]) b))
+              gm <- inherited store meta
+              (g, b) <- create store (Just (srId sr, i)) gm (seriesGame sr i)
+              let sr' = sr {srGames = srGames sr <> [grId (lvRecord g)]}
+                  meta' = meta {mLastMoveAt = latestMove (map lvMeta (lgs <> [g]))}
+              pure (Right (lsr {lvRecord = sr', lvMeta = meta'}, seriesJson sr' (gs <> [lvRecord g]) b))
+          where
+            gs = map lvRecord lgs
     pure (either fromError (\v -> (200, v)) r)
   _ -> pure (notFound "unknown API path")
 
@@ -199,41 +411,49 @@ seriesGame :: SeriesRecord -> Int -> NewGame
 seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot)
 
 -- | Adds a series and starts its first game, the starting side drawn at
--- random (R15).
-createSeries :: Store -> NewSeries -> IO (Either ApiError Value)
-createSeries store@(Store var _ _) ns = do
+-- random (R15). The game inherits the series' marks (H2).
+createSeries :: Store -> Meta -> NewSeries -> IO (Either ApiError Value)
+createSeries store meta ns = do
+  let var = stVar store
   (sid, humanFirst) <- modifyMVar var $ \st -> do
     let (w, g1) = nextWord64 (gen st)
         (coin, g2) = nextWord64 g1
     pure (st {gen = g2}, (T.pack (pad16 (showHex w "")), coin .&. 1 == 0))
   let sr0 = SeriesRecord sid (nsBestOf ns) (nsSize ns) (nsLevel ns) humanFirst []
-  (g, b) <- create store (Just (sid, 0)) (seriesGame sr0 0)
-  let sr = sr0 {srGames = [grId g]}
-  cell <- newMVar sr
+  gm <- inherited store meta
+  (g, b) <- create store (Just (sid, 0)) gm (seriesGame sr0 0)
+  let sr = sr0 {srGames = [grId (lvRecord g)]}
+      live = Live sr meta {mLastMoveAt = mLastMoveAt (lvMeta g)}
+  cell <- newMVar live
   modifyMVar_ var $ \st ->
     let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (seriesOrder st) + 1 - maxGames)) (seriesOrder st)
      in pure st {series = Map.insert sid cell (foldr Map.delete (series st) dropped), seriesOrder = kept |> sid}
-  pure (Right (seriesJson sr [g] b))
+  remember store (seriesEntry live)
+  pure (Right (seriesJson sr [lvRecord g] b))
 
 -- | The games of a series, read from the game store; a dropped game makes
 -- the whole series gone (spec SR4).
-seriesGames :: Store -> SeriesRecord -> IO (Either ApiError [GameRecord])
-seriesGames (Store var _ _) sr = do
-  st <- readMVar var
+seriesGames :: Store -> SeriesRecord -> IO (Either ApiError [Live GameRecord])
+seriesGames store sr = do
+  st <- readMVar (stVar store)
   case traverse (`Map.lookup` games st) (srGames sr) of
     Nothing -> pure (Left (NotFound "the series is gone (a game of it was dropped)"))
     Just cells -> Right <$> mapM readMVar cells
 
-withSeries :: Store -> Text -> (SeriesRecord -> IO (Either ApiError (SeriesRecord, a))) -> IO (Either ApiError a)
-withSeries (Store var _ _) sid f = do
-  found <- Map.lookup sid . series <$> readMVar var
+-- | Runs an update on one series under its own lock; with @changes@ the
+-- new state is recorded in the history.
+withSeries :: Store -> Bool -> Text -> (Live SeriesRecord -> IO (Either ApiError (Live SeriesRecord, a))) -> IO (Either ApiError a)
+withSeries store changes sid f = do
+  found <- Map.lookup sid . series <$> readMVar (stVar store)
   case found of
     Nothing -> pure (Left (NotFound "no such series"))
     Just cell -> modifyMVar cell $ \sr -> do
       r <- f sr
-      pure $ case r of
-        Left e -> (sr, Left e)
-        Right (sr', a) -> (sr', Right a)
+      case r of
+        Left e -> pure (sr, Left e)
+        Right (sr', a) -> do
+          if changes then remember store (seriesEntry sr') else pure ()
+          pure (sr', Right a)
 
 -- | The MatchSeries resource (spec B1-B2), creator mode only.
 matchSeriesApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
@@ -242,69 +462,80 @@ matchSeriesApi store m path req = case path of
     body <- readJson req
     case body >>= parseNewMatchSeries catalogueLevel of
       Left e -> pure (fromError e)
-      Right nms -> (\v -> (201, v)) <$> createMatchSeries store nms
+      Right nms -> do
+        meta <- newMarks store req
+        (\v -> (201, v)) <$> createMatchSeries store meta nms
   ["match-series", sid] | m == methodGet -> do
-    r <- withMatchSeries store sid $ \ms -> fmap (\mrs -> (ms, matchSeriesJson ms mrs)) <$> seriesMatches store ms
+    r <- withMatchSeries store False sid $ \ms -> fmap (\mrs -> (ms, matchSeriesJson (lvRecord ms) (map lvRecord mrs))) <$> seriesMatches store (lvRecord ms)
     pure (either fromError (\v -> (200, v)) r)
   ["match-series", sid, "next"] | m == methodPost -> do
-    r <- withMatchSeries store sid $ \ms -> do
+    r <- withMatchSeries store True sid $ \(Live ms meta) -> do
       found <- seriesMatches store ms
       case found of
         Left e -> pure (Left e)
-        Right mrs
+        Right lmrs
           | isJust (seriesWinner (msBestOf ms) (matchSeriesWinners ms mrs)) -> pure (Left SeriesOver)
           | any (not . matchOver) mrs -> pure (Left GameNotOver)
           | otherwise -> do
-              (ms', mr) <- addSeriesMatch store ms
-              pure (Right (ms', matchSeriesJson ms' (mrs <> [mr])))
+              (ms', mr) <- addSeriesMatch store meta ms
+              let meta' = meta {mLastMoveAt = latestMove (map lvMeta (lmrs <> [mr]))}
+              pure (Right (Live ms' meta', matchSeriesJson ms' (mrs <> [lvRecord mr])))
+          where
+            mrs = map lvRecord lmrs
     pure (either fromError (\v -> (200, v)) r)
   _ -> pure (notFound "unknown API path")
 
 -- | Adds a bot series and its first match. Unless the body names a seed,
 -- the seed is the series id read as hex (below 2^53), as for a match (B1).
-createMatchSeries :: Store -> NewMatchSeries -> IO Value
-createMatchSeries store@(Store var _ _) nms = do
+createMatchSeries :: Store -> Meta -> NewMatchSeries -> IO Value
+createMatchSeries store meta nms = do
+  let var = stVar store
   w <- modifyMVar var $ \st -> let (w0, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w0 .&. matchIdMask)
   let sid = T.pack (pad16 (showHex w ""))
       seed = maybe (fromIntegral w) id (nmsSeed nms)
       ms0 = MatchSeriesRecord sid (nmsBestOf nms) (nmsSize nms) (nmsBots nms) seed (firstBotOf seed) [] []
-  (ms, mr) <- addSeriesMatch store ms0
-  cell <- newMVar ms
+  (ms, mr) <- addSeriesMatch store meta ms0
+  let live = Live ms meta
+  cell <- newMVar live
   modifyMVar_ var $ \st ->
     let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchSeriesOrder st) + 1 - maxGames)) (matchSeriesOrder st)
      in pure st {matchSeries = Map.insert sid cell (foldr Map.delete (matchSeries st) dropped), matchSeriesOrder = kept |> sid}
-  pure (matchSeriesJson ms [mr])
+  remember store (matchSeriesEntry live)
+  pure (matchSeriesJson ms [lvRecord mr])
 
 -- | Starts the next match of a bot series: the seats alternate (R15), its
 -- seed is @(seed + i) mod 2^53@ (B3), and it opens with the series' random
--- opening for game @i@ (R16, O1-O3).
-addSeriesMatch :: Store -> MatchSeriesRecord -> IO (MatchSeriesRecord, MatchRecord)
-addSeriesMatch store ms = do
+-- opening for game @i@ (R16, O1-O3). The match inherits the series' marks.
+addSeriesMatch :: Store -> Meta -> MatchSeriesRecord -> IO (MatchSeriesRecord, Live MatchRecord)
+addSeriesMatch store meta ms = do
   let i = length (msGames ms)
       (a, b) = msBots ms
       aFirst = startsGame (msFirstBot ms == 0) i
       nm = NewMatch (msSize ms) (if aFirst then a else b) (if aFirst then b else a) (Just ((msSeed ms + i) `mod` (fromIntegral matchIdMask + 1)))
       opening = seriesOpening (msSeed ms) i (msSize ms) (msOpenings ms)
-  mr <- createMatchWith store nm (openMatch opening . (\m -> m {mrSeries = Just (msId ms, i)}))
-  pure (ms {msGames = msGames ms <> [mrId mr], msOpenings = msOpenings ms <> [opening]}, mr)
+  mm <- inherited store meta
+  mr <- createMatchWith store mm nm (openMatch opening . (\m -> m {mrSeries = Just (msId ms, i)}))
+  pure (ms {msGames = msGames ms <> [mrId (lvRecord mr)], msOpenings = msOpenings ms <> [opening]}, mr)
 
-seriesMatches :: Store -> MatchSeriesRecord -> IO (Either ApiError [MatchRecord])
-seriesMatches (Store var _ _) ms = do
-  st <- readMVar var
+seriesMatches :: Store -> MatchSeriesRecord -> IO (Either ApiError [Live MatchRecord])
+seriesMatches store ms = do
+  st <- readMVar (stVar store)
   case traverse (`Map.lookup` matches st) (msGames ms) of
     Nothing -> pure (Left (NotFound "the series is gone (a match of it was dropped)"))
     Just cells -> Right <$> mapM readMVar cells
 
-withMatchSeries :: Store -> Text -> (MatchSeriesRecord -> IO (Either ApiError (MatchSeriesRecord, a))) -> IO (Either ApiError a)
-withMatchSeries (Store var _ _) sid f = do
-  found <- Map.lookup sid . matchSeries <$> readMVar var
+withMatchSeries :: Store -> Bool -> Text -> (Live MatchSeriesRecord -> IO (Either ApiError (Live MatchSeriesRecord, a))) -> IO (Either ApiError a)
+withMatchSeries store changes sid f = do
+  found <- Map.lookup sid . matchSeries <$> readMVar (stVar store)
   case found of
     Nothing -> pure (Left (NotFound "no such series"))
     Just cell -> modifyMVar cell $ \ms -> do
       r <- f ms
-      pure $ case r of
-        Left e -> (ms, Left e)
-        Right (ms', a) -> (ms', Right a)
+      case r of
+        Left e -> pure (ms, Left e)
+        Right (ms', a) -> do
+          if changes then remember store (matchSeriesEntry ms') else pure ()
+          pure (ms', Right a)
 
 -- | The level of a NewGame or NewSeries body: the catalogue in creator mode,
 -- otherwise a public level or a deprecated one (@Bot.newGameLevel@).
@@ -315,35 +546,43 @@ levelResolver store = if isCreator store then catalogueLevel else newGameLevel
 -- unless the body names a seed, the seed is that number, so the id alone
 -- replays the match (M3). The oldest matches are dropped beyond 'maxGames'
 -- (M4).
-createMatch :: Store -> NewMatch -> IO MatchRecord
-createMatch store nm = createMatchWith store nm id
+createMatch :: Store -> Meta -> NewMatch -> IO (Live MatchRecord)
+createMatch store meta nm = createMatchWith store meta nm id
 
 -- | 'createMatch', the new record passed through a function first (a
 -- series match plays its random opening there).
-createMatchWith :: Store -> NewMatch -> (MatchRecord -> MatchRecord) -> IO MatchRecord
-createMatchWith (Store var _ _) nm f = modifyMVar var $ \st -> do
-  let (w0, g1) = nextWord64 (gen st)
-      w = w0 .&. matchIdMask
-      mid = T.pack (pad16 (showHex w ""))
-      record = f (newMatch mid (maybe (fromIntegral w) id (nmSeed nm)) nm)
-      (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchOrder st) + 1 - maxGames)) (matchOrder st)
-  cell <- newMVar record
-  let matches' = Map.insert mid cell (foldr Map.delete (matches st) dropped)
-  pure (st {matches = matches', matchOrder = kept |> mid, gen = g1}, record)
+createMatchWith :: Store -> Meta -> NewMatch -> (MatchRecord -> MatchRecord) -> IO (Live MatchRecord)
+createMatchWith store meta nm f = do
+  live <- modifyMVar (stVar store) $ \st -> do
+    let (w0, g1) = nextWord64 (gen st)
+        w = w0 .&. matchIdMask
+        mid = T.pack (pad16 (showHex w ""))
+        record' = Live (f (newMatch mid (maybe (fromIntegral w) id (nmSeed nm)) nm)) meta
+        (dropped, kept) = Seq.splitAt (max 0 (Seq.length (matchOrder st) + 1 - maxGames)) (matchOrder st)
+    cell <- newMVar record'
+    let matches' = Map.insert mid cell (foldr Map.delete (matches st) dropped)
+    pure (st {matches = matches', matchOrder = kept |> mid, gen = g1}, record')
+  remember store (matchEntry live)
+  pure live
 
 -- | Runs an update on one match under its own lock: the bot thinks inside
--- it, so other games and matches keep answering (M2, R11d).
-withMatch :: Store -> Text -> (MatchRecord -> IO (Either ApiError (MatchRecord, a))) -> IO (Either ApiError a)
-withMatch (Store var _ _) mid f = do
-  found <- Map.lookup mid . matches <$> readMVar var
+-- it, so other games and matches keep answering (M2, R11d). With
+-- @changes@ the new state is recorded in the history.
+withMatch :: Store -> Bool -> Text -> (MatchRecord -> IO (Either ApiError (MatchRecord, a))) -> IO (Either ApiError a)
+withMatch store changes mid f = do
+  found <- Map.lookup mid . matches <$> readMVar (stVar store)
   case found of
     Nothing -> pure (Left (NotFound "no such match"))
-    Just cell -> modifyMVar cell $ \mr -> do
+    Just cell -> modifyMVar cell $ \(Live mr meta) -> do
       r <- f mr
       case r of
-        Left e -> pure (mr, Left e)
+        Left e -> pure (Live mr meta, Left e)
         -- the move is played (and so thought) under the lock, not later
-        Right (mr', a) -> length (mrPasses mr') `seq` length (mrLastMove mr') `seq` pure (mr', Right a)
+        Right (mr', a) -> length (mrPasses mr') `seq` length (mrLastMove mr') `seq` do
+          meta' <- touched store (length (mrPasses mr)) (length (mrPasses mr')) meta
+          let live = Live mr' meta'
+          if changes then remember store (matchEntry live) else pure ()
+          pure (live, Right a)
 
 -- | A match id, and so its default seed, keeps 53 bits: the seed is exact
 -- as a JSON number in a browser (2^53 - 1 is JavaScript's largest safe
@@ -364,44 +603,59 @@ readJson req = do
       else maybe (Left (BadRequest "the body is not valid JSON")) (Right . Just) (decode raw)
 
 thinker :: Store -> Thinker
-thinker (Store _ t _) = t
+thinker = stThink
 
 -- | Adds a game; when the bot moves first, it thinks under the new game's
 -- own lock, after the store's lock is released. If its thinking fails, the
 -- game is dropped again, so no game is left waiting for a bot that never
--- moves.
-create :: Store -> Maybe (Text, Int) -> NewGame -> IO (GameRecord, [PassRecord])
-create store@(Store var _ _) tag ng = do
+-- moves. The game enters the history once its first state is settled.
+create :: Store -> Maybe (Text, Int) -> Meta -> NewGame -> IO (Live GameRecord, [PassRecord])
+create store tag meta ng = do
+  let var = stVar store
   (gid, cell) <- modifyMVar var $ \st -> do
     let (w, g1) = nextWord64 (gen st)
         (seed, g2) = nextInt g1
         gid = T.pack (pad16 (showHex w ""))
-        record = (newRecord gid seed ng) {grSeries = tag}
+        record' = Live ((newRecord gid seed ng) {grSeries = tag}) meta
         (dropped, kept) = Seq.splitAt (max 0 (Seq.length (order st) + 1 - maxGames)) (order st)
-    cell <- newMVar record
+    cell <- newMVar record'
     let games' = Map.insert gid cell (foldr Map.delete (games st) dropped)
     pure (st {games = games', order = kept |> gid, gen = g2}, (gid, cell))
   r <-
-    withCell cell (\g -> do (g', b) <- botTurnWith (thinker store) g; pure (Right (g', (g', b))))
+    withCell store True cell (\g -> do (g', b) <- botTurnWith (thinker store) g; pure (Right (g', b)))
       `X.onException` modifyMVar_ var (\st -> pure st {games = Map.delete gid (games st), order = Seq.filter (/= gid) (order st)})
-  either (const (fmap (\g -> (g, [])) (readMVar cell))) pure r
+  live <- readMVar cell
+  pure (live, either (const []) id r)
 
--- | Runs an update on one game, atomically under that game's lock. The bot
--- thinks inside it, so a second request on the same game waits for the
--- first, while other games are answered at once (R11d).
+-- | Runs an update on one game, atomically under that game's lock, and
+-- records the new state in the history. The bot thinks inside it, so a
+-- second request on the same game waits for the first, while other games
+-- are answered at once (R11d).
 withGame :: Store -> Text -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
-withGame (Store var _ _) gid f = do
-  found <- Map.lookup gid . games <$> readMVar var
+withGame store gid f = do
+  found <- Map.lookup gid . games <$> readMVar (stVar store)
   case found of
     Nothing -> pure (Left (NotFound "no such game"))
-    Just cell -> withCell cell f
+    Just cell -> withCell store True cell f
 
-withCell :: MVar GameRecord -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
-withCell cell f = modifyMVar cell $ \g -> do
+-- | The game as it is, after any update in progress on it (under its lock).
+peekGame :: Store -> Text -> IO (Either ApiError GameRecord)
+peekGame store gid = do
+  found <- Map.lookup gid . games <$> readMVar (stVar store)
+  case found of
+    Nothing -> pure (Left (NotFound "no such game"))
+    Just cell -> withCell store False cell (\g -> pure (Right (g, g)))
+
+withCell :: Store -> Bool -> MVar (Live GameRecord) -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
+withCell store changes cell f = modifyMVar cell $ \(Live g meta) -> do
   r <- f g
   case r of
-    Left e -> pure (g, Left e)
-    Right (g', a) -> a `seq` g' `seq` pure (g', Right a)
+    Left e -> pure (Live g meta, Left e)
+    Right (g', a) -> a `seq` g' `seq` do
+      meta' <- touched store (length (grPasses g)) (length (grPasses g')) meta
+      let live = Live g' meta'
+      if changes then remember store (gameEntry live) else pure ()
+      pure (live, Right a)
 
 -- Static files ---------------------------------------------------------------------
 

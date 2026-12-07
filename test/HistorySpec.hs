@@ -1,0 +1,594 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | The admin view's server side (spec @.ai/specs/2026-12-07-admin-view.md@,
+-- E36-E38, issues #182-#189): the saved history, retention, the admin token,
+-- the marks on new entries, and the list, detail and statistics. Every test
+-- uses its own temporary directory and a fixed clock.
+module HistorySpec (tests) where
+
+import Control.Monad (forM_)
+import Data.Aeson (Value (..), decode, eitherDecode, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (toList)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (sort)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Scientific (toBoundedInteger, toRealFloat)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import Data.Time
+import Network.HTTP.Types (HeaderName, Method, methodGet, methodPost)
+import Network.Wai (Application, requestHeaders, requestMethod)
+import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
+import PaperSoccer.Api (pureThinker)
+import PaperSoccer.Board (Player (..), Size (..))
+import PaperSoccer.History
+import PaperSoccer.Server (StoreConfig (..), app, loadAdminToken, newStoreFrom, tokenMatches, validBrowserId)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
+import System.FilePath ((</>))
+import Test.Tasty
+import Test.Tasty.HUnit
+
+tests :: TestTree
+tests =
+  testGroup
+    "history and admin view (E36-E38)"
+    [ pureTests
+    , savedTests
+    , adminTests
+    , marksTests
+    ]
+
+-- Fixed times -------------------------------------------------------------------------
+
+t0 :: UTCTime
+t0 = UTCTime (fromGregorian 2026 12 7) (fromIntegral (10 * 3600 + 15 * 60 :: Int) + 0.123)
+
+minutes :: Int -> UTCTime -> UTCTime
+minutes n = addUTCTime (fromIntegral (n * 60))
+
+token :: ByteString
+token = "0123456789abcdef-admin"
+
+browserA :: ByteString
+browserA = "0123456789abcdef0123456789abcdef"
+
+-- Pure functions ------------------------------------------------------------------------
+
+pureTests :: TestTree
+pureTests =
+  testGroup
+    "pure parts"
+    [ testCase "expired: exactly three years old is expired, three years minus one day stays (H9, V10)" $ do
+        let now = UTCTime (fromGregorian 2029 12 7) 43200
+        expired now (UTCTime (fromGregorian 2026 12 7) 43200) @?= True
+        expired now (UTCTime (fromGregorian 2026 12 8) 43200) @?= False
+        expired now (UTCTime (fromGregorian 2026 12 7) 43201) @?= False
+        -- calendar years: 29 February plus three years clips to 28 February
+        expired (UTCTime (fromGregorian 2031 2 28) 0) (UTCTime (fromGregorian 2028 2 29) 0) @?= True
+        expired (UTCTime (fromGregorian 2031 2 27) 0) (UTCTime (fromGregorian 2028 2 29) 0) @?= False
+    , testCase "times are ISO 8601 UTC with milliseconds and Z (H1)" $ do
+        formatTimeMs t0 @?= "2026-12-07T10:15:00.123Z"
+        formatTimeMs (UTCTime (fromGregorian 2026 1 2) 3) @?= "2026-01-02T00:00:03.000Z"
+        parseTimeMs "2026-12-07T10:15:00.123Z" @?= Just t0
+        truncateMs (addUTCTime 0.0004 t0) @?= t0
+    , testCase "the saved document of every kind reads back as it was written; format 2 is refused (H6, H7)" $ do
+        forM_ sampleEntries $ \e -> decodeEntry (encodeEntry e) @?= Right e
+        let v = encodeEntry (firstOf sampleEntries)
+        field "format" v @?= Number 1
+        field "kind" v @?= String "game"
+        field "size" v @?= String "10x8"
+        assertBool "format 2 refused" (either (const True) (const False) (decodeEntry (setField "format" (Number 2) v)))
+    , testCase "the token compares whole, and the browser id is 32 lowercase hex characters (H11, H13)" $ do
+        tokenMatches token token @?= True
+        tokenMatches token (token <> "x") @?= False
+        tokenMatches token "0123456789abcdef-admiN" @?= False
+        tokenMatches token "" @?= False
+        validBrowserId browserA @?= Just "0123456789abcdef0123456789abcdef"
+        validBrowserId "0123456789ABCDEF0123456789ABCDEF" @?= Nothing
+        validBrowserId "0123456789abcdef" @?= Nothing
+        validBrowserId "0123456789abcdef0123456789abcdeg" @?= Nothing
+    , testCase "the admin token file: trimmed, at least 16 characters, missing file refused (H10)" $ do
+        dir <- freshDir "token"
+        BL.writeFile (dir </> "ok") "  0123456789abcdef-admin \n"
+        BL.writeFile (dir </> "short") "short-token\n"
+        loadAdminToken (dir </> "ok") >>= (@?= Right token)
+        loadAdminToken (dir </> "short") >>= assertBool "short refused" . either (const True) (const False)
+        loadAdminToken (dir </> "missing") >>= assertBool "missing refused" . either (const True) (const False)
+    , testCase "stats on a fixed set of entries (E38-S03)" $ do
+        let now = minutes 30 t0
+            v = stats now False fixedSet
+        field "generatedAt" v @?= String "2026-12-07T10:45:00.123Z"
+        field "abandonAfterMinutes" v @?= Number 60
+        field "totals" v @?= object ["games" .= (6 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
+        field "byKind" v @?= object ["single" .= (4 :: Int), "inSeries" .= (2 :: Int), "match" .= (1 :: Int)]
+        field "byLevel" v @?= toJSONList [object ["level" .= ("ab2" :: Text), "games" .= (5 :: Int)], object ["level" .= ("ab4" :: Text), "games" .= (1 :: Int)]]
+        field "endings" v @?= object ["humanWon" .= (1 :: Int), "botWon" .= (0 :: Int), "resign" .= (1 :: Int), "stuck" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        -- finished games: 10, 5 and 7 moves; the one match 30
+        number (field "game" (field "averageMoves" v)) @?= 22 / 3
+        number (field "match" (field "averageMoves" v)) @?= 30
+        field "browsers" v @?= Number 2
+        let hours = arrOf "perHour" v
+        length hours @?= 48
+        field "hour" (last hours) @?= String "2026-12-07T10:00Z"
+        field "hour" (firstOf hours) @?= String "2026-12-05T11:00Z"
+        -- every game and match but g5 (three days old) started in the window
+        sum (map (num "games") hours) @?= 6
+        map (field "day") (arrOf "perDay" v) @?= [String "2026-12-04", String "2026-12-05", String "2026-12-06", String "2026-12-07"]
+        map (num "games") (arrOf "perDay" v) @?= [1, 0, 0, 6]
+        let hidden = stats now True fixedSet
+        field "totals" hidden @?= object ["games" .= (5 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
+        field "endings" hidden @?= object ["humanWon" .= (1 :: Int), "botWon" .= (0 :: Int), "resign" .= (0 :: Int), "stuck" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        field "browsers" hidden @?= Number 1
+        field "averageMoves" (stats now False Map.empty) @?= object ["game" .= Null, "match" .= Null]
+    , testCase "the list: top-level entries only, newest first, filters, paging, series score (E38-S01)" $ do
+        let now = minutes 30 t0
+            list q = entryList now q fixedSet
+            ids q = map (str "id") (arrOf "entries" (list q))
+        ids defaultListQuery @?= ["m1", "g1", "g2", "s1", "g6", "g5"]
+        num "total" (list defaultListQuery) @?= 6
+        ids defaultListQuery {lqKind = Just KGame} @?= ["g1", "g2", "g6", "g5"]
+        ids defaultListQuery {lqState = Just On} @?= ["s1"]
+        ids defaultListQuery {lqState = Just Abandoned} @?= ["g6", "g5"]
+        ids defaultListQuery {lqHideAdmin = True} @?= ["m1", "g1", "s1", "g6", "g5"]
+        ids defaultListQuery {lqOffset = 1, lqLimit = 2} @?= ["g1", "g2"]
+        num "total" (list defaultListQuery {lqOffset = 1, lqLimit = 2}) @?= 6
+        let byId i = firstOf [e | e <- arrOf "entries" (list defaultListQuery), str "id" e == i]
+            s1 = byId "s1"
+        field "score" s1 @?= object ["human" .= (0 :: Int), "bot" .= (1 :: Int)]
+        field "bestOf" s1 @?= Number 3
+        field "games" s1 @?= Number 2
+        field "moves" s1 @?= Number 10
+        field "state" s1 @?= String "on"
+        field "level" s1 @?= String "ab2"
+        field "starter" s1 @?= String "bot"
+        field "lastMoveAt" s1 @?= String (formatTimeMs (minutes 20 t0))
+        let g1 = byId "g1"
+        field "winner" g1 @?= String "human"
+        field "moves" g1 @?= Number 10
+        field "starter" g1 @?= String "human"
+        field "bots" g1 @?= Null
+        field "score" g1 @?= Null
+        assertBool "no browser in the list" (not (KeyMap.member "browser" (asObject g1)))
+        let m1 = byId "m1"
+        field "bots" m1 @?= toJSONList [String "ab2", String "ab4"]
+        field "winner" m1 @?= String "ab4"
+        field "starter" m1 @?= String "ab2"
+        field "level" m1 @?= Null
+        field "state" (byId "g2") @?= String "over"
+        field "admin" (byId "g2") @?= Bool True
+    , testCase "query parameters: a malformed one is refused, limit is cut to 500" $ do
+        parseListQuery [("kind", Just "nope")] @?= Left "kind must be game, series, match or match-series"
+        assertBool "bad state" (isLeft (parseListQuery [("state", Just "x")]))
+        assertBool "bad offset" (isLeft (parseListQuery [("offset", Just "-1")]))
+        assertBool "bad limit" (isLeft (parseListQuery [("limit", Just "ten")]))
+        assertBool "bad hideAdmin" (isLeft (parseListQuery [("hideAdmin", Just "yes")]))
+        fmap lqLimit (parseListQuery [("limit", Just "5000")]) @?= Right 500
+        parseListQuery [("kind", Just "match-series"), ("state", Just "over"), ("hideAdmin", Just "1"), ("offset", Just "3"), ("limit", Just "7")]
+          @?= Right (ListQuery (Just KMatchSeries) (Just Over) True 3 7)
+    ]
+
+-- | g1 single human win (b1), g2 single resign (admin, b2), s1 a series of
+-- g3 (stuck, bot won, b1) and g4 (on), g5 loaded and unfinished, g6 live
+-- but quiet for 61 minutes, m1 a single match won by the second seat.
+fixedSet :: Map.Map Key Summary
+fixedSet =
+  Map.fromList
+    [ (entryKey e, summarize live e)
+    | (live, e) <-
+        [ (True, gameE "g1" t0 (Just (minutes 5 t0)) False (Just "b1") "ab2" First 9 (goal "human") Nothing)
+        , (True, gameE "g2" t0 (Just (minutes 6 t0)) True (Just "b2") "ab4" First 4 resigned Nothing)
+        , (True, gameE "g3" (minutes (-10) t0) (Just (minutes 10 t0)) False (Just "b1") "ab2" Second 6 (stuck "human" "bot") (Just ("s1", 0)))
+        , (True, gameE "g4" (minutes 11 t0) (Just (minutes 20 t0)) False (Just "b1") "ab2" First 2 Null (Just ("s1", 1)))
+        , (False, gameE "g5" (minutes (-3 * 24 * 60) t0) (Just (minutes (-3 * 24 * 60 + 5) t0)) False Nothing "ab2" First 3 Null Nothing)
+        , (True, gameE "g6" (minutes (-40) t0) (Just (minutes (-31) t0)) False Nothing "ab2" First 0 Null Nothing)
+        , (True, Entry "s1" (Meta (minutes (-10) t0) Nothing False (Just "b1")) (BSeries (SeriesDoc 3 Size10x8 "ab2" False ["g3", "g4"])))
+        , (True, Entry "m1" (Meta (minutes 1 t0) (Just (minutes 2 t0)) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 29) (goalSeat "second") Nothing)))
+        ]
+    ]
+
+gameE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Text -> Player -> Int -> Value -> Maybe (Text, Int) -> Entry
+gameE i start lastMove adm browser level human lastMoveIx result tag =
+  Entry i (Meta start lastMove adm browser) . BGame $
+    GameDoc Size10x8 level human (passesTo lastMoveIx) (result == resigned) result tag
+
+-- | Passes whose last one belongs to move @n@.
+passesTo :: Int -> [Value]
+passesTo n = [object ["from" .= object ["x" .= (4 :: Int), "y" .= (5 :: Int)], "to" .= object ["x" .= (4 :: Int), "y" .= (4 :: Int)], "by" .= ("human" :: Text), "move" .= k, "bounce" .= False] | k <- [0 .. n]]
+
+goal :: Text -> Value
+goal w = object ["kind" .= ("goal" :: Text), "by" .= w, "winner" .= w, "rule" .= ("R04" :: Text)]
+
+goalSeat :: Text -> Value
+goalSeat = goal
+
+stuck :: Text -> Text -> Value
+stuck by w = object ["kind" .= ("stuck" :: Text), "by" .= by, "winner" .= w, "rule" .= ("R07" :: Text)]
+
+resigned :: Value
+resigned = object ["kind" .= ("resign" :: Text), "by" .= ("human" :: Text), "winner" .= ("bot" :: Text), "rule" .= Null]
+
+sampleEntries :: [Entry]
+sampleEntries =
+  [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 3 (goal "bot") (Just ("00000000000000b1", 2))
+  , gameE "00000000000000a2" t0 Nothing False Nothing "search-access" First (-1) Null Nothing
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 5) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff")) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  ]
+
+-- Saved history over a directory ------------------------------------------------------------
+
+savedTests :: TestTree
+savedTests =
+  testGroup
+    "saved history (E36)"
+    [ testCase "save, restart over the same directory: list and detail unchanged; the unfinished game is 404 to players and abandoned (H3-H7, V4, V5)" $ do
+        dir <- freshDir "restart"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) (Just token) clock
+        -- a finished game, an unfinished game with a move, a series and a match
+        (_, g1) <- request a methodPost "/api/v1/games" [] (Just (object ["size" .= ("8x8" :: Text), "level" .= ("ab2" :: Text)]))
+        writeIORef clock (minutes 1 t0)
+        g1' <- playUntilOver a g1
+        assertBool "finished" (field "result" g1' /= Null)
+        writeIORef clock (minutes 2 t0)
+        (_, g2) <- request a methodPost "/api/v1/games" [] (Just (object ["level" .= ("ab2" :: Text)]))
+        writeIORef clock (minutes 3 t0)
+        (c2, g2') <- pass a g2 (point (firstOf (arrOf "legal" g2)))
+        c2 @?= 200
+        (cs, _) <- request a methodPost "/api/v1/series" [] (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "level" .= ("ab2" :: Text)]))
+        cs @?= 201
+        (cm, m) <- request a methodPost "/api/v1/matches" [] (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text), "seed" .= (3 :: Int)]))
+        cm @?= 201
+        (_, _) <- request a methodPost ("/api/v1/matches/" <> str "id" m <> "/next") [] Nothing
+        flush h
+        files <- listDirectory (dir </> "entries")
+        length (filter (".json" `T.isSuffixOf`) (map T.pack files)) @?= 5 -- 2 games, series + its game, match
+        (_, before) <- admin a "/api/v1/admin/entries"
+        num "total" before @?= 4
+        detailsBefore <- mapM (\e -> snd <$> admin a (entryUrl e)) (arrOf "entries" before)
+        stateOf g2 before @?= "on"
+        -- the saved game holds its start and last-move time (D30)
+        saved <- readSaved (dir </> "entries" </> ("game-" <> T.unpack (str "id" g2) <> ".json"))
+        field "startedAt" saved @?= String "2026-12-07T10:17:00.123Z"
+        field "lastMoveAt" saved @?= String "2026-12-07T10:18:00.123Z"
+        length (arrOf "passes" saved) @?= length (arrOf "passes" g2')
+        -- restart
+        (b, _) <- server (Just dir) (Just token) clock
+        (_, later) <- admin b "/api/v1/admin/entries"
+        map dropState (arrOf "entries" later) @?= map dropState (arrOf "entries" before)
+        stateOf g2 later @?= "abandoned"
+        stateOf g1 later @?= "over"
+        detailsAfter <- mapM (\e -> snd <$> admin b (entryUrl e)) (arrOf "entries" later)
+        map dropStates detailsAfter @?= map dropStates detailsBefore
+        (code, _) <- request b methodGet (gameUrl g2) [] Nothing
+        code @?= 404
+        (code', _) <- request b methodPost (gameUrl g2 <> "/resign") [] Nothing
+        code' @?= 404
+    , testCase "without --data-dir nothing is written and the session says so (H8)" $ do
+        dir <- freshDir "nodir"
+        clock <- newIORef t0
+        (a, h) <- server Nothing (Just token) clock
+        g <- snd <$> request a methodPost "/api/v1/games" [] (Just (object ["size" .= ("8x8" :: Text)]))
+        _ <- playUntilOver a g
+        flush h
+        historyOnDisk h @?= False
+        listDirectory dir >>= (@?= [])
+        (_, s) <- admin a "/api/v1/admin/session"
+        s @?= object ["admin" .= True, "dataDir" .= False]
+        (_, l) <- admin a "/api/v1/admin/entries"
+        num "total" l @?= 1
+        (_, d) <- admin a (entryUrl (firstOf (arrOf "entries" l)))
+        assertBool "passes kept in memory" (not (null (arrOf "passes" d)))
+    , testCase "a .tmp leftover is deleted and a corrupt file skipped; the other entries load (V3, H7)" $ do
+        dir <- freshDir "corrupt"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) Nothing clock
+        _ <- request a methodPost "/api/v1/games" [] Nothing
+        _ <- request a methodPost "/api/v1/games" [] Nothing
+        flush h
+        let e = dir </> "entries"
+        BL.writeFile (e </> "game-00000000000000ff.json.tmp") "{\"format\":1,\"ki"
+        BL.writeFile (e </> "game-00000000000000fe.json") "not json"
+        BL.writeFile (e </> "game-00000000000000fd.json") (encode (setField "format" (Number 2) (encodeEntry (firstOf sampleEntries))))
+        h2 <- openHistory (Just dir) (readIORef clock)
+        sums <- summaries h2
+        Map.size sums @?= 2
+        doesFileExist (e </> "game-00000000000000ff.json.tmp") >>= (@?= False)
+        doesFileExist (e </> "game-00000000000000fe.json") >>= (@?= True)
+    , testCase "retention: a game three years old goes from disk, list, review and stats; one day younger stays (H9, E36-S02)" $ do
+        dir <- freshDir "retention"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) (Just token) clock
+        (_, old) <- request a methodPost "/api/v1/games" [] Nothing
+        writeIORef clock (addUTCTime 86400 t0)
+        (_, young) <- request a methodPost "/api/v1/games" [] Nothing
+        (_, sr) <- request a methodPost "/api/v1/series" [] (Just (object ["bestOf" .= (3 :: Int)]))
+        flush h
+        let threeYears = UTCTime (fromGregorian 2029 12 7) (utctDayTime t0)
+        writeIORef clock threeYears
+        gone <- retentionPass h
+        sort gone @?= [(KGame, str "id" old)]
+        (_, l) <- admin a "/api/v1/admin/entries"
+        sort (map (str "id") (arrOf "entries" l)) @?= sort [str "id" sr, str "id" young]
+        (c, _) <- admin a ("/api/v1/admin/entries/game/" <> str "id" old)
+        c @?= 404
+        (_, st) <- admin a "/api/v1/admin/stats"
+        num "games" (field "totals" st) @?= 2
+        doesFileExist (dir </> "entries" </> ("game-" <> T.unpack (str "id" old) <> ".json")) >>= (@?= False)
+        -- a series goes with its game, judged by their latest activity
+        writeIORef clock (addUTCTime 86400 threeYears)
+        gone' <- retentionPass h
+        sort gone' @?= sort [(KGame, str "id" young), (KSeries, str "id" sr), (KGame, str "id" (field "game" sr))]
+        listDirectory (dir </> "entries") >>= (@?= [])
+    , testCase "a data directory is created when missing; an unwritable one is refused (H5)" $ do
+        base <- freshDir "prepare"
+        prepareDataDir (base </> "new" </> "data") >>= (@?= Right ())
+        doesDirectoryExist (base </> "new" </> "data" </> "entries") >>= (@?= True)
+        BL.writeFile (base </> "file") "x"
+        r <- prepareDataDir (base </> "file" </> "data")
+        assertBool "refused" (isLeft r)
+    ]
+
+-- The admin token -------------------------------------------------------------------------
+
+adminTests :: TestTree
+adminTests =
+  testGroup
+    "admin endpoints (E37-S01, E38)"
+    [ testCase "without --admin-token-file every admin path is 404 like an unknown path, even with a token (H12)" $ do
+        clock <- newIORef t0
+        (a, _) <- server Nothing Nothing clock
+        forM_ ["/api/v1/admin/session", "/api/v1/admin/entries", "/api/v1/admin/stats", "/api/v1/admin/entries/game/x"] $ \p -> do
+          (c, v) <- request a methodGet p [("X-Admin-Token", token)] Nothing
+          c @?= 404
+          str "code" (field "error" v) @?= "not-found"
+    , testCase "with it: 401 without the header, with a wrong token, a browser id only or the token in the query; 200 with it, never cached (H11, H12)" $ do
+        clock <- newIORef t0
+        (a, _) <- server Nothing (Just token) clock
+        forM_
+          [ ("/api/v1/admin/session", [])
+          , ("/api/v1/admin/session", [("X-Admin-Token", "0123456789abcdef-admiX")])
+          , ("/api/v1/admin/session", [("X-Admin-Token", token <> " ")])
+          , ("/api/v1/admin/entries", [("X-Browser-Id", browserA)])
+          , ("/api/v1/admin/stats?token=0123456789abcdef-admin", [])
+          , ("/api/v1/admin/nope", [])
+          ]
+          $ \(p, hs) -> do
+            (c, hdrs, v) <- requestFull a methodGet p hs Nothing
+            c @?= 401
+            str "code" (field "error" v) @?= "unauthorized"
+            lookup "Cache-Control" hdrs @?= Just "no-store"
+        (c, hdrs, v) <- requestFull a methodGet "/api/v1/admin/session" [("X-Admin-Token", token)] Nothing
+        c @?= 200
+        v @?= object ["admin" .= True, "dataDir" .= False]
+        lookup "Cache-Control" hdrs @?= Just "no-store"
+        (c2, _) <- admin a "/api/v1/admin/entries/nope/1"
+        c2 @?= 404
+        (c3, _) <- admin a "/api/v1/admin/entries/game/unknown"
+        c3 @?= 404
+        (c4, e4) <- admin a "/api/v1/admin/entries?state=later"
+        c4 @?= 400
+        str "code" (field "error" e4) @?= "bad-request"
+        (c5, _) <- admin a "/api/v1/admin/stats?hideAdmin=2"
+        c5 @?= 400
+        (c6, _) <- request a methodPost "/api/v1/admin/session" [("X-Admin-Token", token)] Nothing
+        c6 @?= 404
+    , testCase "a new token file and a restart revoke the old token (H12)" $ do
+        clock <- newIORef t0
+        (a, _) <- server Nothing (Just "another-token-0123456789") clock
+        (c, _) <- admin a "/api/v1/admin/session"
+        c @?= 401
+    , testCase "players notice nothing: the game API is unchanged with both flags (H8)" $ do
+        dir <- freshDir "players"
+        clock <- newIORef t0
+        (a, _) <- server (Just dir) (Just token) clock
+        (c, g) <- request a methodPost "/api/v1/games" [("X-Admin-Token", token), ("X-Browser-Id", browserA)] Nothing
+        c @?= 201
+        assertBool "no new fields on Game" (all (`notElem` ["admin", "browser", "startedAt", "lastMoveAt"]) (KeyMap.keys (asObject g)))
+    ]
+
+-- Marks on new entries --------------------------------------------------------------------
+
+marksTests :: TestTree
+marksTests =
+  testGroup
+    "admin mark and browser id (E37-S02, E37-S03)"
+    [ testCase "the token marks a new game the admin's; another token, none, or a server without a token leave it unmarked (H13)" $ do
+        dir <- freshDir "marks"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) (Just token) clock
+        (c1, g1) <- request a methodPost "/api/v1/games" [("X-Admin-Token", token), ("X-Browser-Id", browserA)] Nothing
+        (c2, g2) <- request a methodPost "/api/v1/games" [("X-Admin-Token", "0123456789abcdef-wrong!"), ("X-Browser-Id", "NOT-AN-ID")] Nothing
+        (c3, g3) <- request a methodPost "/api/v1/games" [] Nothing
+        (c4, g4) <- request a methodPost "/api/v1/games" [("X-Browser-Id", browserA)] Nothing
+        [c1, c2, c3, c4] @?= [201, 201, 201, 201]
+        flush h
+        let savedOf g = readSaved (dir </> "entries" </> ("game-" <> T.unpack (str "id" g) <> ".json"))
+        s1 <- savedOf g1
+        (field "admin" s1, field "browser" s1) @?= (Bool True, String (T.pack "0123456789abcdef0123456789abcdef"))
+        s2 <- savedOf g2
+        (field "admin" s2, field "browser" s2) @?= (Bool False, Null)
+        s3 <- savedOf g3
+        (field "admin" s3, field "browser" s3) @?= (Bool False, Null)
+        s4 <- savedOf g4
+        (field "admin" s4, field "browser" s4) @?= (Bool False, String "0123456789abcdef0123456789abcdef")
+        -- nothing else of the request is kept (H14)
+        sort (map Key.toText (KeyMap.keys (asObject s1)))
+          @?= sort ["format", "kind", "id", "startedAt", "lastMoveAt", "admin", "browser", "size", "level", "human", "passes", "resigned", "result", "series"]
+        (_, l) <- admin a "/api/v1/admin/entries?hideAdmin=1"
+        num "total" l @?= 3
+        -- a server without a token ignores any token
+        clock2 <- newIORef t0
+        (b, hb) <- server Nothing Nothing clock2
+        (cb, _) <- request b methodPost "/api/v1/games" [("X-Admin-Token", token)] Nothing
+        cb @?= 201
+        sums <- summaries hb
+        map (mAdmin . eMeta . suEntry) (Map.elems sums) @?= [False]
+    , testCase "series games and bot-series matches inherit the marks, also after next (H2)" $ do
+        dir <- freshDir "inherit"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) (Just token) clock
+        let marks = [("X-Admin-Token", token), ("X-Browser-Id", browserA)]
+        (c, sr) <- request a methodPost "/api/v1/series" marks (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "level" .= ("ab2" :: Text)]))
+        c @?= 201
+        _ <- playUntilOver a (field "game" sr)
+        (cn, sr') <- request a methodPost ("/api/v1/series/" <> str "id" sr <> "/next") [] Nothing
+        cn @?= 200
+        (cm, ms) <- request a methodPost "/api/v1/match-series" marks (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "bots" .= ["ab2" :: Text, "ab2"], "seed" .= (11 :: Int)]))
+        cm @?= 201
+        flush h
+        let gameIds = map (str "id") (arrOf "games" sr')
+        length gameIds @?= 2
+        forM_ gameIds $ \i -> do
+          s <- readSaved (dir </> "entries" </> ("game-" <> T.unpack i <> ".json"))
+          (field "admin" s, field "browser" s) @?= (Bool True, String "0123456789abcdef0123456789abcdef")
+        s <- readSaved (dir </> "entries" </> ("match-" <> T.unpack (str "id" (field "match" ms)) <> ".json"))
+        (field "admin" s, field "browser" s) @?= (Bool True, String "0123456789abcdef0123456789abcdef")
+        -- the series detail lists every game as its own detail
+        (_, d) <- admin a ("/api/v1/admin/entries/series/" <> str "id" sr)
+        map (str "id") (arrOf "items" d) @?= gameIds
+        assertBool "admin" (all ((== Bool True) . field "admin") (arrOf "items" d))
+        field "size" d @?= object ["id" .= ("8x8" :: Text), "length" .= (8 :: Int), "width" .= (8 :: Int)]
+        field "games" d @?= Number 2
+        (_, l) <- admin a "/api/v1/admin/entries?hideAdmin=1"
+        num "total" l @?= 0
+        (_, st) <- admin a "/api/v1/admin/stats"
+        field "browsers" st @?= Number 1
+        num "inSeries" (field "byKind" st) @?= 2
+    , testCase "a game in review is read-only: its detail changes nothing (V6)" $ do
+        clock <- newIORef t0
+        (a, _) <- server Nothing (Just token) clock
+        (_, g) <- request a methodPost "/api/v1/games" [] Nothing
+        (_, d) <- admin a ("/api/v1/admin/entries/game/" <> str "id" g)
+        field "state" d @?= String "on"
+        field "human" d @?= String "first"
+        arrOf "passes" d @?= arrOf "passes" g
+        (_, g') <- request a methodGet (gameUrl g) [] Nothing
+        g' @?= g
+    ]
+
+-- Setup -------------------------------------------------------------------------------
+
+-- | A creator-mode server over the given data directory (or none), with the
+-- given token and the clock in the IORef.
+server :: Maybe FilePath -> Maybe ByteString -> IORef UTCTime -> IO (Application, History)
+server dir tok clock = do
+  mapM_ (\d -> prepareDataDir d >>= either assertFailure pure) dir
+  h <- openHistory dir (readIORef clock)
+  store <- newStoreFrom (StoreConfig True pureThinker h tok)
+  web <- (</> "paper-soccer-history-test-web") <$> getTemporaryDirectory
+  createDirectoryIfMissing True web
+  pure (app store web, h)
+
+freshDir :: String -> IO FilePath
+freshDir name = do
+  tmp <- getTemporaryDirectory
+  let dir = tmp </> ("paper-soccer-history-test-" <> name)
+  exists <- doesDirectoryExist dir
+  if exists then removeDirectoryRecursive dir else pure ()
+  createDirectoryIfMissing True dir
+  pure dir
+
+readSaved :: FilePath -> IO Value
+readSaved p = BL.readFile p >>= either assertFailure pure . eitherDecode
+
+-- HTTP helpers ------------------------------------------------------------------------
+
+requestFull :: Application -> Method -> Text -> [(HeaderName, ByteString)] -> Maybe Value -> IO (Int, [(HeaderName, ByteString)], Value)
+requestFull a m path hs body = do
+  let req = setPath defaultRequest {requestMethod = m, requestHeaders = hs} (encodeUtf8 path)
+  r <- runSession (srequest (SRequest req (maybe "" encode body))) a
+  pure (fromEnum (simpleStatus r), simpleHeaders r, fromMaybe Null (decode (simpleBody r)))
+
+request :: Application -> Method -> Text -> [(HeaderName, ByteString)] -> Maybe Value -> IO (Int, Value)
+request a m path hs body = (\(c, _, v) -> (c, v)) <$> requestFull a m path hs body
+
+admin :: Application -> Text -> IO (Int, Value)
+admin a path = request a methodGet path [("X-Admin-Token", token)] Nothing
+
+entryUrl :: Value -> Text
+entryUrl e = "/api/v1/admin/entries/" <> str "kind" e <> "/" <> str "id" e
+
+gameUrl :: Value -> Text
+gameUrl g = "/api/v1/games/" <> str "id" g
+
+pass :: Application -> Value -> (Int, Int) -> IO (Int, Value)
+pass a g (x, y) = request a methodPost (gameUrl g <> "/passes") [] (Just (object ["to" .= object ["x" .= x, "y" .= y]]))
+
+-- | Plays the first legal target each turn until the game ends.
+playUntilOver :: Application -> Value -> IO Value
+playUntilOver a = go (300 :: Int)
+  where
+    go 0 cur = pure cur
+    go n cur = case (field "result" cur, arrOf "legal" cur) of
+      (Null, t : _) -> do
+        (_, next) <- pass a cur (point t)
+        go (n - 1) next
+      _ -> pure cur
+
+stateOf :: Value -> Value -> Text
+stateOf g l = case [e | e <- arrOf "entries" l, str "id" e == str "id" g] of
+  e : _ -> str "state" e
+  [] -> "missing"
+
+dropState :: Value -> Value
+dropState (Object o) = Object (KeyMap.delete "state" o)
+dropState v = v
+
+-- | The detail without the state, also in its items.
+dropStates :: Value -> Value
+dropStates (Object o) = Object (KeyMap.map dropStates (KeyMap.delete "state" o))
+dropStates (Array xs) = Array (fmap dropStates xs)
+dropStates v = v
+
+-- JSON helpers ------------------------------------------------------------------------
+
+asObject :: Value -> KeyMap.KeyMap Value
+asObject (Object o) = o
+asObject _ = KeyMap.empty
+
+field :: Text -> Value -> Value
+field k v = fromMaybe Null (KeyMap.lookup (Key.fromText k) (asObject v))
+
+setField :: Text -> Value -> Value -> Value
+setField k x (Object o) = Object (KeyMap.insert (Key.fromText k) x o)
+setField _ _ v = v
+
+arrOf :: Text -> Value -> [Value]
+arrOf k v = case field k v of
+  Array xs -> toList xs
+  _ -> []
+
+toJSONList :: [Value] -> Value
+toJSONList = Array . foldr (\x acc -> pure x <> acc) mempty
+
+str :: Text -> Value -> Text
+str k v = case field k v of
+  String t -> t
+  other' -> T.pack (show other')
+
+num :: Text -> Value -> Int
+num k v = case field k v of
+  Number n -> fromMaybe (-1) (toBoundedInteger n)
+  _ -> -1
+
+number :: Value -> Double
+number (Number n) = toRealFloat n
+number _ = -1
+
+point :: Value -> (Int, Int)
+point v = (num "x" v, num "y" v)
+
+firstOf :: [a] -> a
+firstOf (x : _) = x
+firstOf [] = error "empty list"
+
+isLeft :: Either a b -> Bool
+isLeft = either (const True) (const False)

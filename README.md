@@ -73,6 +73,15 @@ cabal run paper-soccer-server -- --port 8080
 
 Add `--creator` to turn on creator mode (keep it off on a public server).
 
+Two more flags turn on the admin view (games list, review and statistics):
+
+- `--data-dir DIR` saves every game, series and bot match as a JSON file under `DIR/entries/` and loads them back as history at start (they are never playable again). Entries are deleted three years after their last move. The server creates `DIR` when missing and stops if it cannot write there. **Keep `DIR` outside the deployed source tree** (for example not under `~/ps/src`, which a deploy replaces with `rsync --delete`). Without the flag nothing is written to disk.
+- `--admin-token-file FILE` reads the admin token (at least 16 characters) from `FILE`; keep the file readable only by the server's account. Open the app once as `/#admin=<token>`: the browser keeps the token and the admin page uses it. Without the flag the admin endpoints do not exist. Replace the file and restart to revoke a token.
+
+```bash
+cabal run paper-soccer-server -- --port 8080 --data-dir ~/ps-data --admin-token-file ~/ps-admin-token
+```
+
 ## 📜 Licence
 
 Paper Soccer is free and open source under the [MIT licence](LICENSE).
