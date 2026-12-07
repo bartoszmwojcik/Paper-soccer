@@ -1,0 +1,19 @@
+# D30 — The MLP from zero replaces public level 5; the bootstrapped MLP goes to classic
+- Date, owner: 2026-12-07, product owner (session user)
+- Context and the options weighed:
+  - E34's final tournament (research README, "E34: the final tournament") put both MLP variants about 105–115 Elo above G3, the current level 5, by node count and on the 1 s clock. Both intervals exclude zero.
+  - The two variants are level with each other: (b) is first by node count by 2 Elo, (a) on the 1 s clock by 11. Both gaps are inside the noise.
+  - So R17's condition (1), "first by point estimate", held for neither variant in both measurements when read strictly. Read as D28 assumes, it held for both.
+  - The agent offered the two readings: both pass (D28: (a), higher on the clock, becomes level 6), or none passes (no new level).
+- Decision and why:
+  - "In this case and after feedback from players": variant (a), the MLP trained from zero (`search-learned-mlp`, `learn/runs/mlp-a/models/it08.json`), **replaces public level 5**, `search-learned-g3`.
+  - Variant (b) (`search-learned-mlp-g3:200000`) goes to the classic group.
+  - There is no level 6.
+- Consequences:
+  - D24 is superseded: the public list keeps five levels, and level 5 changes its bot.
+  - G3 leaves the public list. It stays in the classic group as `search-learned-g3:200000`.
+  - The public id changes from `search-learned-g3` to `search-learned-mlp`, a pre-release change to a protected surface (`BACKWARD_COMPATIBILITY.md`): `docs/api.md`, `test/ApiSpec.hs` and `web/` change together.
+  - The CI ordering gate's top pair becomes `search-access < search-learned-mlp`, with D27's bar of 14 of 20 if it holds on the gate's seeds.
+- Revisit if players find level 5 too strong, or if it is too slow on the server.
+- Supersedes: D24 (2026-12-05).
+- Status: active

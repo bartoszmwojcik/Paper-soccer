@@ -6,4 +6,4 @@
   - The owner's G5 decision of 2026-12-05 (research README) requires a hard limit per move on the clock before any learned public level, so #154 is a prerequisite.
   - The public level list is a protected contract surface (`BACKWARD_COMPATIBILITY.md`, `docs/api.md`); the ordering test in `test/BotSpec.hs` gains a pair `search-access` < the new level.
   - Revisit if level 6 is too slow on the server or if a sixth level confuses players.
-- Status: active
+- Status: superseded by D30 (2026-12-07)
