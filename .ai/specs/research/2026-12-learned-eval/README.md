@@ -628,7 +628,7 @@ Everything is in [`e34/final/`](e34/final/): the scripts (`plan.sh`, `chunks.sh`
   - but the first place differs: (b) by node count (by 2 Elo), (a) on the clock (by 11);
   - read strictly, "first" in both measurements, neither variant meets it;
   - read as D28 assumes ("if both pass"), with the two variants inside each other's noise, both pass.
-  - **The owner's decision (D30, 2026-12-07):** "in this case and after feedback from players", (a) replaces public level 5. (b) joins the classic group, and there is no level 6.
+  - **The owner's decision (D38, 2026-12-07):** "in this case and after feedback from players", (a) replaces public level 5. (b) joins the classic group, and there is no level 6.
 - **If both pass (D28):** the higher Elo on the clock makes (a), `search-learned-mlp`, the level-6 candidate. (b) joins the classic group.
 - **Either way, both are in the classic group now,** as the strongest measured bots (D29 would put a failing variant in the experiment group; neither fails condition (2)).
 - **Counts versus clock (A06):** the MLP's dearer leaf cost it nothing measurable. Its lead over G3 is as large on the clock as by node count.

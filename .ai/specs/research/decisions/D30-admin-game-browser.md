@@ -1,0 +1,6 @@
+# D30 — An administrator can browse the games held on the server, with statistics
+- Date, owner: 2026-12-06, product owner (session user)
+- Context and the options weighed: the owner wants to know the traffic, how many games there are and their statistics (interview note 2026-12-06). Today the server has no list of games; a game is fetched only by its id.
+- Decision and why: an admin view with (1) a list of the games, series and bot matches held in server memory, with the details that tell them apart, (2) each entry opening a review like the replay of one's own finished game (D14–D16), and (3) statistics. The statistics are the agent's proposed set, accepted by the owner ("1 ok"): games by kind (game against a bot, series, bot match) and by bot level; results (human won, bot won, resignation, stuck, unfinished or abandoned); average length in moves; traffic as games started per hour and per day since the last restart. The server records each game's start time and last-move time, which the traffic count needs (agent recommendation given with the set).
+- Consequences, and what would make us revisit it: statistics cover only what is in memory (D31). Revisit if the window since a restart proves too short to be useful.
+- Status: active

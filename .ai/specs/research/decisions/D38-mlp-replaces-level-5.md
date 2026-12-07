@@ -1,4 +1,4 @@
-# D30 — The MLP from zero replaces public level 5; the bootstrapped MLP goes to classic
+# D38 — The MLP from zero replaces public level 5; the bootstrapped MLP goes to classic
 - Date, owner: 2026-12-07, product owner (session user)
 - Context and the options weighed:
   - E34's final tournament (research README, "E34: the final tournament") put both MLP variants about 105–115 Elo above G3, the current level 5, by node count and on the 1 s clock. Both intervals exclude zero.
