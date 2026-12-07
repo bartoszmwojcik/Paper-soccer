@@ -54,8 +54,8 @@ The quickest way is the online version at **[papersoccer.byst.re](https://papers
 Grab `paper-soccer-<version>-linux-x86_64.tar.gz` from the [Releases page](https://github.com/bartoszmwojcik/Paper-soccer/releases), then:
 
 ```bash
-tar xzf paper-soccer-0.1.0-linux-x86_64.tar.gz
-cd paper-soccer-0.1.0-linux-x86_64
+tar xzf paper-soccer-0.2.0-linux-x86_64.tar.gz
+cd paper-soccer-0.2.0-linux-x86_64
 ./paper-soccer-server --port 8080
 # then open http://127.0.0.1:8080/
 ```

@@ -7,15 +7,21 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+A stronger top level and an admin view of the games played.
+
 ### Changed
-- 🤖 **Level 5 is a new bot** (`search-learned-mlp`): the search with a small neural network (MLP) as its evaluation, trained from zero by playing itself (E34). In the final tournament it was about 110 Elo above the previous level 5, both by node count and with 1 s per move (owner's decision D38).
+- 🤖 **Level 5 is a new bot** (`search-learned-mlp`): the search with a small neural network (MLP) as its evaluation, trained from zero by playing itself (E34). In the final tournament it was about 110 Elo above the previous level 5, both by node count and with 1 s per move (owner's decision D38, #191).
+- Bot matches: the goal labels are drawn in the pen colour of the side that scored (#192).
 
 ### Deprecated
 - `search-learned-g3`, level 5 of v0.1.0, is no longer listed in Config. A new game with `"level": "search-learned-g3"` still plays the same bot as before; the id will be removed in a later release. In creator mode the bot stays in the catalogue as `search-learned-g3:200000` (classic).
 
 ### Added
-- 🗂️ **Admin view, server side** (E36–E38): `--data-dir DIR` saves every game, series and bot match with its start and last-move time and loads them back as history at start (deleted three years after their last move); `--admin-token-file FILE` opens the admin endpoints (`/api/v1/admin/…`: session, list, review, statistics). Start requests may carry `X-Admin-Token` (marks the entry as the admin's) and `X-Browser-Id` (counts distinct browsers). Without either flag nothing changes for players.
-- Creator mode: `search-learned-mlp:200000` and `search-learned-mlp-g3:200000`, the two MLP bots of E34, in the classic group.
+- 🗂️ **Admin view** (E36–E38): `--data-dir DIR` saves every game, series and bot match with its start and last-move time and loads them back as history at start (deleted three years after their last move); `--admin-token-file FILE` opens the admin endpoints (`/api/v1/admin/…`: session, list, review, statistics). Start requests may carry `X-Admin-Token` (marks the entry as the admin's) and `X-Browser-Id` (counts distinct browsers). Without either flag nothing changes for players (#194).
+- The admin page (`admin.html`), opened once with `/#admin=<token>`: the list of saved games with filters, a read-only replay of any of them, and statistics with a switch that leaves out the admin's own games (#194).
+- Creator mode: `search-learned-mlp:200000` and `search-learned-mlp-g3:200000`, the two MLP bots of E34, in the classic group (#190).
 
 ## [0.1.0] - 2026-12-05
 
@@ -60,4 +66,5 @@ Haskell server and a plain-JS frontend.
   attached to each GitHub Release.
 - MIT licence (#171).
 
+[0.2.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.1.0

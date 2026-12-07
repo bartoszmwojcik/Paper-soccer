@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               paper-soccer
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           Paper soccer against a bot: rules engines, bot and web server
 description:
   A readable reference rules engine, a bitboard engine that must agree with it
