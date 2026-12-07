@@ -148,7 +148,8 @@ class BadModels(unittest.TestCase):
 
     def test_the_top_level(self):
         self.refused("not an object", [])
-        self.refused("model format 2", model(format=2))
+        self.refused("model format 3", model(format=3))
+        self.refused("no field 'layers'", model(format=2))
         self.refused("not an integer", model(format=True))
         self.refused("not an integer", model(format="1"))
         self.refused("hidden layers", model(layers=[]))
@@ -217,7 +218,7 @@ class CommandLine(unittest.TestCase):
         self.run_export(json.dumps(trained()))
         before = self.read_out()
         overflow = json.dumps(model()).replace('"bias": 0', '"bias": 1e400', 1)
-        for text, reason in [("{", "not a model file"), ("", "not a model file"), (json.dumps(model(format=2)), "model format 2"), (overflow, "not a finite number")]:
+        for text, reason in [("{", "not a model file"), ("", "not a model file"), (json.dumps(model(format=3)), "model format 3"), (overflow, "not a finite number")]:
             r = self.run_export(text)
             self.assertEqual(r.returncode, 1)
             self.assertIn(reason, r.stderr)
@@ -237,6 +238,42 @@ class CommandLine(unittest.TestCase):
 
     def test_the_default_output_is_the_release_module(self):
         self.assertEqual(os.path.relpath(export.DEFAULT_OUT, os.path.dirname(HERE)), os.path.join("src", "PaperSoccer", "Learned", "Release.hs"))
+
+
+
+class Mlp(unittest.TestCase):
+    """Format 2 (E34 addendum N4): an MLP compiled into a module of its own."""
+
+    FIXTURE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test", "fixtures", "mlp-2x32.json")
+
+    def test_an_mlp_renders_its_layers(self):
+        m = export.read_model(self.FIXTURE)
+        self.assertEqual([len(rows) for rows, _ in m["layers"]], [32, 32, 1])
+        text = export.render(m, "MlpTest")
+        self.assertIn("import Data.Vector.Unboxed qualified as VU", text)
+        self.assertIn("Layer (..), Model (..), Net (..)", text)
+        self.assertEqual(text.count("Layer\n"), 3)
+        self.assertEqual(export.render(m, "MlpTest"), text)  # the same bytes
+
+    def test_a_linear_model_keeps_its_module(self):
+        text = export.render(export.validate(model()), "G3")
+        self.assertIn("mdNet = Nothing", text)
+        self.assertNotIn("VU", text)
+
+    def test_bad_layers_are_refused(self):
+        with open(self.FIXTURE) as f:
+            good = json.load(f)
+        for edit, reason in [
+            (lambda m: m["layers"][0]["weights"][0].pop(), "takes 19 inputs"),
+            (lambda m: m["layers"][-1]["bias"].append(0), "one bias per output"),
+            (lambda m: m.__setitem__("layers", m["layers"][-1:]), "one or two hidden layers"),
+            (lambda m: m["layers"][-1]["weights"].append(m["layers"][-1]["weights"][0]), "one bias per output"),
+        ]:
+            bad = json.loads(json.dumps(good))
+            edit(bad)
+            with self.assertRaises(export.BadModel) as e:
+                export.validate(bad)
+            self.assertIn(reason, str(e.exception))
 
 
 if __name__ == "__main__":

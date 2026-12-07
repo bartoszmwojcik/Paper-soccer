@@ -81,6 +81,20 @@ gameTests =
         let endless = Level "endless" 0 (Search SearchConfig {scTimeMs = 5, scNodes = maxBound `div` 100, scSolver = False, scEval = OldEval})
         g <- timeout 60000000 (playClocked endless a Size10x8 3)
         assertBool "the search level did not stop at its time limit" (maybe False ((> 0) . tgMoves) g)
+    , testCase "--random R: R seeded complete moves after the opening; 0 is the old opening (E34 J1)" $ do
+        let starts r = [randomOpening r Size10x8 sd | sd <- [600001 .. 600150]]
+            distinct = length . nub
+        assertBool "the same seeds give the same openings" (starts 2 == starts 2)
+        assertBool "fewer than 70 different openings without random moves" (distinct (starts 0) < 70)
+        assertBool "at least 140 of 150 different openings with 2 random moves" (distinct (starts 2) >= 140)
+        a <- level "ab:1"
+        b <- level "ab:2"
+        g1 <- playTimedR 2 a b Size10x8 600003
+        g2 <- playTimedR 2 a b Size10x8 600003
+        (tgWinner g1, tgMoves g1) @?= (tgWinner g2, tgMoves g2)
+        g0 <- playTimedR 0 a b Size10x8 3
+        let r0 = playGameRecord a b Size10x8 3
+        (tgWinner g0, tgMoves g0) @?= (grWinner r0, grMoves r0)
     , testCase "one time per move, the two sides alternate" $ do
         a <- level "ab:1"
         b <- level "ab:2"

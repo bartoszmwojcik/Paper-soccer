@@ -15,6 +15,9 @@ module PaperSoccer.Tournament
   , TimedGame (..)
   , playTimed
   , playClocked
+  , playTimedR
+  , playClockedR
+  , randomOpening
     -- * The CSV rows
   , Row (..)
   , csvHeader
@@ -35,9 +38,10 @@ import Data.Set qualified as Set
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level, Move, chooseMove, chooseMoveTimed)
+import PaperSoccer.Bot (Level, Move, chooseMove, chooseMoveTimed, completeMoves)
 import PaperSoccer.Ladder (parForIO)
 import System.Directory (doesFileExist)
+import System.Random.SplitMix (mkSMGen, nextInt)
 import Text.Read (readMaybe)
 
 -- The plan ------------------------------------------------------------------------------
@@ -79,7 +83,11 @@ data TimedGame = TimedGame
 -- winner and the length do not depend on the times. A final call that finds no
 -- move is timed too.
 playTimed :: Level -> Level -> Size -> Int -> IO TimedGame
-playTimed = playWith (\l sd p -> X.evaluate (forceMove (chooseMove l sd p)))
+playTimed = playTimedR 0
+
+-- | 'playTimed' after @r@ random complete moves (E34 addendum J1).
+playTimedR :: Int -> Level -> Level -> Size -> Int -> IO TimedGame
+playTimedR = playWith (\l sd p -> X.evaluate (forceMove (chooseMove l sd p)))
   where
     forceMove mm = case mm of
       Nothing -> Nothing
@@ -91,16 +99,41 @@ playTimed = playWith (\l sd p -> X.evaluate (forceMove (chooseMove l sd p)))
 -- counts. The game depends on the machine's speed and load, so it is not
 -- reproducible (E33, the clock series of @bot-tune tournament --timed@).
 playClocked :: Level -> Level -> Size -> Int -> IO TimedGame
-playClocked = playWith chooseMoveTimed
+playClocked = playClockedR 0
+
+-- | 'playClocked' after @r@ random complete moves (E34 addendum J1).
+playClockedR :: Int -> Level -> Level -> Size -> Int -> IO TimedGame
+playClockedR = playWith chooseMoveTimed
+
+-- | The start of a game: the four seeded opening passes of
+-- 'PaperSoccer.Ladder.playGameRecord', then @r@ complete moves chosen
+-- uniformly by the seed, as @bot-tune selfplay@ plays them (S1). The same
+-- seed gives the same start for both colours, so a pair's two games on a seed
+-- are the same opening with colours swapped. A game that ends during the
+-- random moves starts over, and its seed counts as degenerate (no bot moved).
+-- With @r = 0@ it is the opening of every earlier tournament.
+randomOpening :: Int -> Size -> Int -> B.Position
+randomOpening r s seed = random r (mkSMGen (fromIntegral seed)) (opening seed (4 :: Int) (B.newGame s))
+  where
+    opening _ 0 p = p
+    opening sd k p = case B.legalPasses p of
+      [] -> p
+      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
+    random 0 _ p = p
+    random k g p
+      | isJust (B.ending p) = p
+      | otherwise = case completeMoves p of
+          [] -> p
+          ms -> let (i, g') = nextInt g in random (k - 1 :: Int) g' (snd (ms !! (i `mod` length ms)))
 
 -- | The game of 'playTimed', with the way a bot chooses its move given.
-playWith :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Level -> Level -> Size -> Int -> IO TimedGame
-playWith choose a b s seed = do
+playWith :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Int -> Level -> Level -> Size -> Int -> IO TimedGame
+playWith choose r a b s seed = do
   (final, n, ta, tb) <- play start 0 [] []
   pure (TimedGame (fmap ((== aSeat) . winner) (B.ending final)) n (reverse ta) (reverse tb))
   where
     aSeat = if even seed then First else Second
-    start = opening seed (4 :: Int) (B.newGame s)
+    start = randomOpening r s seed
     play p n ta tb
       | isJust (B.ending p) || n > 300 = pure (p, n, ta, tb)
       | otherwise = do
@@ -112,10 +145,6 @@ playWith choose a b s seed = do
           case mm of
             Nothing -> pure (p, n, ta', tb')
             Just m -> play (foldl (flip B.passUnchecked) p m) (n + 1 :: Int) ta' tb'
-    opening _ 0 p = p
-    opening sd k p = case B.legalPasses p of
-      [] -> p
-      ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
 
 -- The CSV rows --------------------------------------------------------------------------
 

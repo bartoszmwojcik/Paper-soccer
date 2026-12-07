@@ -1,0 +1,10 @@
+# by node count
+186 seeds, 1000 resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned:200000@learn/runs/mlp-b/models/it02.json: -2 (95% -21 to +15), above in 40.2% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned-g3:200000: +106 (95% +88 to +123), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-learned:200000: +128 (95% +108 to +147), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-a/models/it08.json - search-access:200000: +183 (95% +166 to +200), above in 100.0% of the resamples
+186 seeds, 1000 resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-learned-g3:200000: +108 (95% +90 to +125), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-learned:200000: +130 (95% +111 to +150), above in 100.0% of the resamples
+search-learned:200000@learn/runs/mlp-b/models/it02.json - search-access:200000: +185 (95% +168 to +203), above in 100.0% of the resamples

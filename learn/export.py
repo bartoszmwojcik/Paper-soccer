@@ -28,7 +28,9 @@ import re
 import sys
 
 FORMAT = 1
+MLP_FORMAT = 2  # E34 (addendum N4): format 1 plus `layers`
 FEATURE_COUNT = 15
+NET_INPUTS = FEATURE_COUNT + 4  # the features, then the seal state one hot (N1)
 # the seal states, with the field of `Model` each one fills
 SETS = [("neither", "mdNeither"), ("own", "mdOwn"), ("attacked", "mdAttacked"), ("both", "mdBoth")]
 INT_MIN, INT_MAX = -(2**63), 2**63 - 1
@@ -86,10 +88,11 @@ def validate(data: object) -> dict:
     seeds, log_loss}; `BadModel` when it is not a model to release."""
     top = _object(data, "the model")
     fmt = _int(_field(top, "format", "the model"), "format")
-    if fmt != FORMAT:
-        raise BadModel(f"model format {fmt}, this script reads format {FORMAT}")
-    if "layers" in top:
-        raise BadModel("the model has hidden layers (MLP); only linear models can be released")
+    if fmt not in (FORMAT, MLP_FORMAT):
+        raise BadModel(f"model format {fmt}, this script reads formats {FORMAT} and {MLP_FORMAT}")
+    if fmt == FORMAT and "layers" in top:
+        raise BadModel("the model has hidden layers (MLP) but is format 1; an MLP is format 2")
+    layers = _layers(_field(top, "layers", "the model")) if fmt == MLP_FORMAT else None
     names = _field(top, "features", "the model")
     if not isinstance(names, list):
         raise BadModel("features is not a list")
@@ -116,10 +119,38 @@ def validate(data: object) -> dict:
     return {
         "features": names,
         "sets": out,
+        "layers": layers,
         "iteration": _int(tr.get("iteration", 0), "training.iteration"),
         "seeds": _string(tr.get("seeds", ""), "training.seeds"),
         "log_loss": None if loss is None else _double(loss, "training.log_loss"),
     }
+
+
+def _layers(raw: object) -> list:
+    """The layers of a format 2 model as [(rows, bias)], with the shapes the
+    engine requires (N4, N5): one or two hidden layers of 1-256 units, the
+    first taking 19 inputs, the last one output."""
+    if not isinstance(raw, list) or not 2 <= len(raw) <= 3:
+        raise BadModel("layers must hold one or two hidden layers and the output layer")
+    out, inputs = [], NET_INPUTS
+    for k, layer in enumerate(raw):
+        lo = _object(layer, f"layer {k}")
+        rows = _field(lo, "weights", f"layer {k}")
+        bias = _field(lo, "bias", f"layer {k}")
+        if not isinstance(rows, list) or not rows or not all(isinstance(r, list) for r in rows):
+            raise BadModel(f"layer {k}: weights is not a list of rows")
+        if not isinstance(bias, list) or len(bias) != len(rows):
+            raise BadModel(f"layer {k}: one bias per output expected")
+        if any(len(r) != inputs for r in rows):
+            raise BadModel(f"layer {k} takes {inputs} inputs, a row differs")
+        last = k == len(raw) - 1
+        if last and len(rows) != 1:
+            raise BadModel(f"the last layer has {len(rows)} outputs, expected 1")
+        if not last and len(rows) > 256:
+            raise BadModel(f"layer {k} has {len(rows)} units, at most 256")
+        out.append(([[_double(v, f"layer {k}.weights") for v in r] for r in rows], [_double(v, f"layer {k}.bias") for v in bias]))
+        inputs = len(rows)
+    return out
 
 
 def read_model(path: str) -> dict:
@@ -209,7 +240,16 @@ def render(model: dict, module: str = "Release") -> str:
             "Nothing" if loss is None else f"(Just {hs_double(loss)})",
         ]
     )
-    body = "\n    , ".join([*fields, "mdNet = Nothing", training])
+    if model.get("layers"):
+        layers = []
+        for rows, bias in model["layers"]:
+            w = hs_list([hs_double(v) for row in rows for v in row], 14, 5)
+            b = hs_list([hs_double(v) for v in bias], 14, 5)
+            layers.append(f"Layer\n            {len(rows[0])}\n            (VU.fromList\n              {w})\n            (VU.fromList\n              {b})")
+        net = "mdNet =\n        Just . Net $\n          [ " + "\n          , ".join(layers) + "\n          ]"
+    else:
+        net = "mdNet = Nothing"
+    body = "\n    , ".join([*fields, net, training])
     release = module == "Release"
     return f"""\
 {RELEASE if release else KEPT}\
@@ -223,7 +263,8 @@ module PaperSoccer.Learned.{module}
   , releaseFeatures
   ) where
 
-import PaperSoccer.Learned (Model (..), Training (..), WeightSet (..))
+{"import Data.Vector.Unboxed qualified as VU" + chr(10) if model.get("layers") else ""}\
+import PaperSoccer.Learned ({"Layer (..), " if model.get("layers") else ""}Model (..), {"Net (..), " if model.get("layers") else ""}Training (..), WeightSet (..))
 
 -- | The weights, with the training summary of the model file.
 releaseModel :: Model

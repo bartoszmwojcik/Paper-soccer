@@ -252,6 +252,8 @@ catalogue =
   , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
   , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament of 2026-11-30 (+243 Elo)."
   , CatalogueEntry "search-learned-g3" GroupPublic "The search with the learned evaluation of G3, up to 1 s per move: the best bot of the final tournament of the learned bots."
+  , CatalogueEntry "search-learned-mlp-g3:200000" GroupClassic "The search with an MLP evaluation at 200 000 nodes, started from G3's weights and trained by self-play (E34 variant b): final tournament Elo +405 by counts, +108 over G3; +272 on the 1 s clock, +105 over G3."
+  , CatalogueEntry "search-learned-mlp:200000" GroupClassic "The search with an MLP evaluation at 200 000 nodes, learned from zero by self-play (E34 variant a): final tournament Elo +403 by counts, +106 over G3; +283 on the 1 s clock, +116 over G3."
   , CatalogueEntry "search-learned-g3:200000" GroupClassic "The search with a learned evaluation at 200 000 nodes, trained once on self-play of the hand-made weights: final tournament Elo +285, above search-access:200000 (+229 there); control Elo +314."
   , CatalogueEntry "search-access:200000" GroupClassic "The search with the goal-access evaluation at 200 000 nodes: tournament Elo +243, the best of the 2026-11-30 tournament."
   , CatalogueEntry "ab-phase:4" GroupClassic "Alpha-beta, depth 4, the phase-aware evaluation and the guard: tournament Elo +181."

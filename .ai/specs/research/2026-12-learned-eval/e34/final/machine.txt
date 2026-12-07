@@ -1,0 +1,5 @@
+CPU(s):                                  192
+Model name:                              AMD EPYC 9655 96-Core Processor
+CPU(s) scaling MHz:                      64%
+cores used: 16
+c6e9dd542ddc6590dc2b2a3c12e2a605d8b99b71dd9aa71bd3471d00cf08de8a  bundle/bot-tune

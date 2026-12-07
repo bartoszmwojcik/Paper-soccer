@@ -1,0 +1,5 @@
+14:13:51Z pod orohdzr83n4onn: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-06T20:13:51Z, the pod's own switch 2026-12-06T20:28:51Z
+14:14:04Z SSH after 13 s
+14:14:07Z job job-ft.sh started
+18:24:44Z ERROR: the job failed with status 141, see ft-out/job.log
+18:24:50Z pod terminated after 15059 s; no pod of this block is left

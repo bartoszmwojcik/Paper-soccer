@@ -34,6 +34,8 @@ library
     PaperSoccer.Learned
     PaperSoccer.Learned.Release
     PaperSoccer.Learned.G3
+    PaperSoccer.Learned.Mlp
+    PaperSoccer.Learned.MlpG3
     PaperSoccer.SelfPlay
     PaperSoccer.Search
     PaperSoccer.Bot

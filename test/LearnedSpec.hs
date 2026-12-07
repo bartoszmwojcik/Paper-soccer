@@ -24,6 +24,8 @@ import PaperSoccer.Features
 import PaperSoccer.Ladder (catalogueLevel, parseLevel)
 import PaperSoccer.Learned
 import PaperSoccer.Learned.G3 qualified as G3
+import PaperSoccer.Learned.Mlp qualified as Mlp
+import PaperSoccer.Learned.MlpG3 qualified as MlpG3
 import PaperSoccer.Learned.Release (releaseFeatures, releaseModel)
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Search qualified as S
@@ -321,6 +323,16 @@ mlpTests =
     , testCase "an MLP file whose features differ is rejected (M3, negative)" $ do
         txt <- BL.readFile "test/fixtures/mlp-1x64.json"
         expectLeft "features differ" (decodeModel (BLC.pack (swap (BLC.unpack txt))))
+    , testCase "search-learned-mlp(-g3):N play the compiled models of the E34 final tournament (#165)" $ do
+        Mlp.releaseFeatures @?= featureNames
+        MlpG3.releaseFeatures @?= featureNames
+        readModel "learn/runs/mlp-a/models/it08.json" >>= (@?= Right Mlp.releaseModel)
+        readModel "learn/runs/mlp-b/models/it02.json" >>= (@?= Right MlpG3.releaseModel)
+        fmap levelAlgorithm (parseLevel "search-learned-mlp:200000")
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval Mlp.releaseModel})
+        fmap levelAlgorithm (catalogueLevel "search-learned-mlp-g3:200000")
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval MlpG3.releaseModel})
+        forM_ ["", "0", "x", "2000@model.json"] $ \n -> parseLevel ("search-learned-mlp:" <> n) @?= Nothing
     , testCase "search-learned:N@FILE with an MLP: the same legal complete move twice at a fixed budget (I4)" $ do
         Right l <- resolveLevel "search-learned:3000@test/fixtures/mlp-1x64.json"
         forM_ randomSamples $ \(s, ds) -> do
