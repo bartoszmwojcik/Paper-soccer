@@ -1,11 +1,12 @@
 # Paper Soccer vs Bot — product brief
 
-- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot)
-- Mode: own (2026-11-27); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; Owner: product owner (session user); Pass: full
+- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot); refreshed 2026-12-06 (admin view of games and statistics)
+- Mode: own (2026-11-27 and 2026-12-06, the latter on the running product, with its compatibility checks added); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; Owner: product owner (session user); Pass: full
 - Evidence basis:
   - There is no user research, usage data or benchmark from anyone other than the owner.
-  - Every claim is either the owner's decision (records D01–D29), a measurement of bots against bots (E34 only), or an untested belief.
-  - Two direct accounts, both from the owner and covering the owner's own wishes:
+  - Every claim is either the owner's decision (records D01–D37), a measurement of bots against bots (E34 only), an observation of the code or the running server, or an untested belief.
+  - Three direct accounts, all from the owner and covering the owner's own wishes:
+    - 2026-12-06: as the server's operator, the owner wants to know the traffic, how many games there are and their statistics. No recent situation was described.
     - 2026-12-01: as the bots' creator, the owner misses move replay whenever they analyse bot matches.
     - 2026-12-05: the owner wants to play a few games in a row, and reports that one person, not named, asked them for this. That request is second-hand and has no detail.
   - The owner believes paper soccer is fairly popular in Poland and that people would welcome a way to play it (A04). This is a belief about other people, not an observation.
@@ -13,7 +14,8 @@
   - The most consequential untested belief is that people other than the owner want to play paper soccer against a bot on the web (A01).
   - The 2026-12-01 refresh covered move replay only; the first 2026-12-05 refresh covers series of games only. Creator mode, the bot catalogue and the bot-strength work (E13–E33) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
   - The second 2026-12-05 refresh covers E34 only: the owner's decisions D23–D29 about an MLP bot, and the measured results of the learned-evaluation study (E29–E33) they rest on. Those results are measurements of bots against bots, not of players. Whether players want a stronger level 6 is untested (A08).
-- Coverage: 100 claims — 85 sourced (interview 5, data 4, document 72, product 4, benchmark 0), 0 synthetic, 15 assumed; 1 entry on the collection plan. Before the E34 refresh it was 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
+  - The 2026-12-06 refresh covers the admin view only: the owner's decisions D30–D37, and what `src/PaperSoccer/Server.hs`, `Api.hs`, `docs/api.md` and the running server on prodesk1 show about the games held in memory.
+- Coverage: 129 claims — 110 sourced (interview 7, data 4, document 91, product 8, benchmark 0), 0 synthetic, 19 assumed; 1 entry on the collection plan. Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
@@ -22,11 +24,44 @@
   - Move replay (D14–D16): ready for a feature spec. Signed by the owner (session user), 2026-12-01. See the Definition of Ready addendum (existing).
   - Series of games (D17–D22): ready for a feature spec. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — series of games.
   - E34, the MLP bot (D23–D29): ready for a spec addendum to `.ai/specs/2026-12-01-learned-eval-bot.md` and the backlog of E34. Promotion to level 6 waits for #154 and a passing result. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — E34.
-- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D29-failing-variant-experiment-group.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
+  - Admin view of games and statistics (D30–D37): ready for a feature spec. Shipping the anonymous browser id to the public server waits for Q16. Signed by the owner (session user), 2026-12-06. See the Definition of Ready addendum — admin view.
+- Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D37-unfinished-games-history-only.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`, `2026-12-06-owner-admin-traffic.md`; for the admin view, `src/PaperSoccer/Server.hs`, `src/PaperSoccer/Api.hs` (`GameRecord`), `docs/api.md` (Limits, Creator mode), `BACKWARD_COMPATIBILITY.md`, and the server process and `deploy.sh` on prodesk1, as read on 2026-12-06; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
 
 ## Decision summary
 
-**Current decision (2026-12-05): E34 — train an MLP evaluation for the bot, and what result makes it a public level.**
+**Current decision (2026-12-06): an admin view of the games on the server, with statistics.**
+
+The owner, as the server's operator, wants to know the traffic, how many games there are and their statistics (interview note 2026-12-06). Today the server keeps no list of games: a game is fetched only by its id, and nothing records when it was played or by whom. The owner decided:
+- **What the view shows (D30):**
+  - a list of the games, series and bot matches held in server memory, with the details that tell them apart;
+  - a review of any entry, like the replay of one's own finished game (D14–D16);
+  - statistics. These are games by kind and by bot level, results by how the game ended, average length in moves, and games started per hour and per day.
+  - To count traffic, the server starts recording each game's start time and last-move time.
+- **Saved to disk (D35, superseding D31):** the server had restarted that morning after a reboot, so a memory-only window could be under a day. Games are now written to disk, and the list and statistics survive deploys and reboots. Saved games are kept for three years (D36). A player's unfinished game is not restored after a restart; it stays in the admin's history as unfinished (D37, so D21 holds for players).
+- **Who the administrator is (D32, R18):** whoever presents the one secret token the server reads from a file at start. The token is given once per browser after `#admin=`. Without the flag that names the file, the admin endpoints do not exist. The admin's browser also sends the token when it starts a game, series or match, and that is how a game gets the admin mark (D34).
+- **Telling players apart (D33):** games started from the admin's browser are marked, so the owner's own play can be left out. Each browser gets an anonymous random id, so distinct players can be counted. No IP addresses are stored (N09).
+
+The scope is in Scope › Now; the steps are in Key flows › Admin view.
+
+**Cost and risk:**
+- A server change: new admin endpoints, and new fields on the stored game (times, browser id, admin mark).
+- Saving to disk (D35) is the largest part:
+  - saved games become persisted data, a protected surface. After the first release every format change needs a migration tested both ways (`BACKWARD_COMPATIBILITY.md`);
+  - the store must live outside `~/ps/src`, which `deploy.sh` replaces with `rsync --delete` on every deploy;
+  - a long-kept browser id is a pseudonymous online identifier, which may count as personal data under the GDPR. With three years of retention (D36), that makes Q16 weigh more.
+- An additive change to how `web/` starts games: it sends the browser id. This touches the protected wire format (`BACKWARD_COMPATIBILITY.md`).
+- A new CLI flag, which is also a protected surface.
+- Counts of players are approximate: one person on two devices, in a private window, or after clearing storage counts more than once (A10).
+
+**What could change this:**
+- Storing an id in the visitor's browser for counting may need a notice or consent under the rules on storing information on a user's device (Q16). That blocks only the browser id on the public server.
+- Whether unfinished games open in the review, and when a game counts as abandoned, are for the spec (Q15, Q17).
+
+**Next action:** a feature spec for the admin view (`om-spec-writing`). It proposes the storage format and answers to Q15 and Q17. The owner answers Q16 before the browser id goes live on the public server.
+
+**Side observation:** the public server at papersoccer.byst.re runs with `--creator` (process list on prodesk1, 2026-12-06). Every visitor therefore has creator mode, including bot matches whose moves may think up to 60 s each. This brief does not decide whether that is intended.
+
+**Earlier decision (2026-12-05): E34 — train an MLP evaluation for the bot, and what result makes it a public level.**
 
 The learned-evaluation study (E29–E33) ended with the self-play loop's champion `it24` level with `search-access`; three settings of the loop stopped in the same region. The G3 model, trained once on games of the E08 weights, is 57 Elo above `search-access` by node count (+15 to +99) and +34 (−11 to +81) on the clock, and 44 above `it24` by node count; on the clock G3 and `it24` were even. An MLP on the same features was parked as E34 (#132). The owner decided on 2026-12-05:
 - **Train two MLP variants and compare them (D25).** One learns from zero by self-play, as the study's spec decision D2 requires. The other starts from G3/E08 games or weights, then continues by self-play.
@@ -128,6 +163,7 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - The owner studies and tunes the bots; E34 is the owner's study of a learned MLP evaluation. `[DOCUMENT]` #132, D25
 - If the MLP passes, its users are players of the public levels, who would get a sixth, strongest level. `[DOCUMENT]` D24
 - Players want a level stronger than `search-access`. `[ASSUMPTION]` owner's belief, no material (A08)
+- The owner also runs the public server and wants to know its traffic, how many games are played and their statistics. They are the only administrator. `[INTERVIEW]` owner, 2026-12-06 (`research/interviews/2026-12-06-owner-admin-traffic.md`)
 - Decider for scope decisions: the product owner (session user)
 
 ## Problems, with evidence
@@ -145,6 +181,11 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - G3, the same features and linear form trained once on games of the E08 weights, is 57 Elo above `search-access` by node count (+15 to +99) and +34 on the clock (−11 to +81). It is 44 Elo above the loop's champion `it24` by node count (+3 to +89); on the 1 s clock the difference is +4 for `it24` (−52 to +61). `[DATA]` research README, "The differences, with their intervals" (47 seeds, 2026-12-04)
 - Both learned bots lose long games much more often than `search-access`: in games of 45 complete moves or more, G3 scored 52% and `it24` 48%, against 76% for `search-access`. In the endgame with both goals sealed the two models disagree on the parity weight, and such positions are about 0.4% of the training rows. `[DATA]` research README, "Games by length", "What the model learned"
 - On the 1 s clock a search move can take far longer than 1 s late in a game (up to 77 s for G3, 38 s for the public `search-access`). `[DATA]` research README, "On the 1 s clock"; #154
+- The owner does not know the server's traffic, how many games are played, or how they end, and wants to. How they check it today, and what a recent case looked like, was not described. `[INTERVIEW]` owner, 2026-12-06
+- The server has no list of games: a game, match or series is fetched only by its id. A stored game records its level, seat, seed, passes, resignation and series, but no time and nothing about who played it. `[PRODUCT]` `docs/api.md` (Endpoints), `src/PaperSoccer/Api.hs` `GameRecord`, read 2026-12-06
+- Games, matches and both kinds of series live in memory only, up to 1000 of each kind, the oldest dropped first. Every restart clears them, and `deploy.sh` restarts the server on each deploy. `[PRODUCT]` `docs/api.md` (Limits), `src/PaperSoccer/Server.hs` `maxGames`, `deploy.sh` on prodesk1, read 2026-12-06
+- The running server started on 2026-12-06 at 06:03 after a machine reboot; the deploy before it was on 2026-12-05 at 16:54. No history of earlier deploys or reboots is kept, and the server log records no requests. `deploy.sh` replaces `~/ps/src` with `rsync --delete` on every deploy. `[PRODUCT]` `~/ps/reboot.log`, `DEPLOYED`, `server.log` and the process list on prodesk1, 2026-12-06
+- The public server runs with `--creator`, so creator mode (catalogue bots, bot matches) is open to every visitor and cannot mark the administrator. `[PRODUCT]` server process on prodesk1, 2026-12-06
 
 ## Product and how it stands out
 
@@ -165,6 +206,9 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 - What must not get worse: the bitboard engine's agreement with the readable engine (R10). `[DOCUMENT]` D04
 - E34 outcome: an MLP bot that meets the bar in R17 becomes public level 6; otherwise the study records what the MLP learned and no public level changes. `[DOCUMENT]` D23, D24
 - E34 must not make the existing public levels worse: they stay as they are, and their ordering test stays green. `[DOCUMENT]` D24
+- Admin outcome (2026-12-06): the administrator can see, across restarts, how many games were started per hour and per day, how they split by kind, level and ending, and their average length in moves, and can open any of them for review. `[DOCUMENT]` D30, D35
+- The counts can leave out the owner's own games and count distinct browsers (D33). No target for traffic was set. `[DOCUMENT]` D33
+- The admin view must not change play for anyone else: no login, no new step before a game, and no slower answers. `[ASSUMPTION]` agent proposal, follows from D01 and N02
 
 ## Scope
 
@@ -188,6 +232,15 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
     - a final tournament against every bot by node count and on the 1 s clock, judged by R17 (D23);
     - if a variant passes, public level 6 (D24), after the hard limit per move on the clock (#154).
     - The research record gets the result either way.
+  - Added 2026-12-06, the admin view (D30–D33):
+    - a list of the games, series and bot matches in server memory, with the details that tell them apart;
+    - a review of each entry, like the replay of a finished game (D14–D16);
+    - statistics per D30;
+    - saving games to disk, so the list and statistics survive restarts (D35), kept for three years (D36); unfinished games are history only (D37);
+    - start and last-move times, an admin mark and an anonymous browser id on each new game;
+    - one admin token read from a file, with the endpoints absent without it, also sent with the admin's start requests to mark their games (D32, D34, R18).
+
+    See Key flows › Admin view.
 - **Later:**
   - ~~Tournaments of many games, scored per R08–R09 (D03).~~ Moved to Now on 2026-12-05 as series of games (D17).
   - Variety inside the bots themselves (a random choice among equal or nearly equal moves, or evaluation noise), if ever wanted: a measured study, not part of this scope (D22).
@@ -211,6 +264,9 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | G3 | `search-learned-g3:200000`: the linear learned model trained once on self-play games of the E08 weights (E31); the strongest bot by node count in E33 | owner | creator mode (classic group) |
 | MLP | a small neural network (one or two hidden layers) evaluating positions from the study's features (spec M4) | owner | developers |
 | By node count / on the clock | two ways bots are measured: each move searches a fixed number of positions (200 000), or thinks up to 1 s as the public levels do on the server | owner | developers |
+| Admin view | the list, per-game review and statistics of the games held in server memory, open only with the admin token (D30, D32) | owner | the administrator |
+| Admin token | the one secret string the server reads from a file at start; presenting it makes a browser the administrator's (R18) | owner | the administrator |
+| Browser id | an anonymous random id a browser keeps in `localStorage` and sends with the games it starts, used only to count distinct players (D33) | owner | the administrator |
 
 ## Key flows
 
@@ -251,6 +307,17 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - The player chooses best of 3 or best of 5 when starting a series, together with the board size and the bot (or, in `--creator`, the two bots). This is the agent's reading of "I imagine 2 options". `[ASSUMPTION]` agent reading of D19
   - After each game the result screen shows the series score and offers the next game; after the last game it shows the series winner. `[ASSUMPTION]` agent proposal
 
+### Admin view (D30–D35)
+
+- Decided steps:
+  - The server is started with a flag naming a file that holds the admin token (the flag's name is for the spec). Once per browser, the administrator opens the app with `#admin=<token>`. The page keeps the token in `localStorage` and removes it from the address bar. It sends the token in a header to the admin endpoints and with the requests that start a game, series or match; the server marks a game the admin's only when the token matches. `[DOCUMENT]` D32, D34, R18
+  - The admin view lists the games, series and bot matches the server has saved (D35), with the details that tell them apart. `[DOCUMENT]` D30
+  - Opening an entry shows it as the replay of a finished game does: the move list, step controls and auto-play (D14–D16). `[DOCUMENT]` D30
+  - The statistics show games by kind and level, results by ending, average length in moves, and games started per hour and per day since the last restart. They cover every saved game, not only the time since the last restart, can leave out games marked as the admin's, and count distinct browser ids. `[DOCUMENT]` D30, D33, D35
+- Proposed steps, for the spec to confirm:
+  - The list shows per entry: kind, start time and last move, board size, level or the two bots, who started, state and how it ended, number of moves, series and its score, and whether it is the admin's. It is newest first, can be filtered by kind and state, and has a switch to hide the admin's games. An unfinished game opens read-only at its current position, with replay up to it (Q15). A game whose last move is old counts as abandoned (Q17). `[ASSUMPTION]` agent proposal
+  - After a restart, a player's unfinished game or series is not restored; it appears in the admin's history as unfinished. Saved games older than three years are deleted automatically. `[DOCUMENT]` D36, D37
+
 ## Business rules
 
 | Id | Rule | Applies to | Source | Status | Review by | Required path to change | Owner | Supersedes |
@@ -272,6 +339,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | R15 | In a series, the first game's starting side is drawn at random, and the start alternates from game to game. The board size and the two opponents stay the same for the whole series. | series | `[DOCUMENT]` D19 | active | unknown | owner approves a superseding row | owner | none |
 | R16 | Each game of a series between two bots opens with a few random passes, chosen by the series' seed. A random pass never brings the ball too close to the mover's own goal, and when the mover can reach the opponent's goal, it scores. The number of passes and the distance are set by the spec (Q11). | series between two bots | `[DOCUMENT]` D22 | active | unknown | owner approves a superseding row | owner | none |
 | R17 | An E34 MLP variant becomes a public level only if it meets both conditions, both by node count (tournament of the full panel) and on the 1 s clock (series of the top bots): (1) it is first by Elo point estimate, with no other bot significantly above it; (2) its difference to G3 (`search-learned-g3:200000`) has a 95% interval, from resampling over seeds, that excludes zero. It also needs the hard limit per move on the clock (#154) first. | public levels, E34 | `[DOCUMENT]` D23, D24; G5 decision of 2026-12-05 (research README) | active | when E34's final tournament is planned | owner approves a superseding row | owner | none |
+| R18 | The admin endpoints exist only when the server is started with the admin token file, and answer only a request carrying exactly that token. Any other request is refused. A request that starts a game, series or match and carries exactly that token marks the new game as the admin's; any other token is ignored and the game starts unmarked. There is one token; replacing the file and restarting revokes the old one. | server, admin view | `[DOCUMENT]` D32, D34 (accepted agent recommendations) | active | with login (N02) | owner approves a superseding row | owner | none |
 
 ## Non-goals
 
@@ -285,6 +353,9 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N06 | Two humans playing each other, in a single game or a series | the owner chose series against a bot and between bots, not human against human | owner | proposal | when two-player play is raised | owner approves | `[DOCUMENT]` D17 (option (c) not chosen; recording it as a non-goal is the agent's proposal) | none |
 | N07 | A round robin of many bots in the browser | the owner clarified that a tournament means a series between the same two opponents; the round robin stays offline in `bot-tune tournament` | owner | proposal | unknown | owner approves | `[DOCUMENT]` D17 clarification (recording it as a non-goal is the agent's proposal) | none |
 | N08 | Path B in E34: policy/value networks with MCTS, or a network on the raw board alone | E34 keeps the learned evaluation inside the existing search (path A) on the study's hand-designed features; spec Q2 still allows a small raw part next to them | owner | active | if the MLP stage fails R17 | owner approves a superseding row | `[DOCUMENT]` spec `.ai/specs/2026-12-01-learned-eval-bot.md` D1 and Q2 (owner, 2026-12-01) | none |
+| N09 | Storing IP addresses or any other personal data to tell players apart | the anonymous browser id is enough to count players; an IP address is personal data under the GDPR | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D33 (option (d) not chosen) | none |
+| N10 | Keeping games or statistics across a server restart | the owner was content with what is in memory | owner | superseded by D35 (2026-12-06) | if traffic over a longer period is needed | owner approves a superseding row | `[DOCUMENT]` D31 | none |
+| N11 | Several administrators with their own tokens, or admin login | one administrator today; the agent proposed a single token and the owner did not object | owner | proposal | when a second administrator is needed | owner approves | `[DOCUMENT]` D32 (agent proposal, not separately confirmed) | none |
 
 ## Decisions
 
@@ -313,13 +384,21 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D21 | 2026-12-05 | A series lives in server memory and may be lost on a restart; no storage for now | the owner's answer to Q10; storage and login (N02) were the alternative | owner | active | when login (N02) is planned | owner approves a superseding row | `[DOCUMENT]` research/decisions/D21-series-in-memory.md | none |
 | D22 | 2026-12-05 | Games of a bot series open with seeded random passes, constrained per R16 | the agent offered four ways to vary the games (random opening; random choice among equal or nearly equal moves; evaluation noise) and recommended the random opening as cheap, proven in `bot-tune` and needing no bot change. The owner accepted it and added the constraint. | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D22-bot-series-random-opening.md | none |
 | D23 | 2026-12-05 | The MLP bot's success bar, by node count and on the 1 s clock: the best Elo of all bots and a lead over G3 whose interval excludes zero (R17) | the owner's own bar; measurement and strictness were the agent's recommendations, accepted. The agent's first proposal, beating `search-access` on the clock, was not taken | owner | active | when E34's final tournament is planned | owner approves a superseding row | `[DOCUMENT]` research/decisions/D23-mlp-success-bar.md | none |
-| D24 | 2026-12-05 | ~~A passing MLP bot becomes public level 6, above `search-access`; the five existing levels stay~~ superseded by D30 (2026-12-07) | the owner's choice over replacing level 5 or the catalogue only | owner | active | if level 6 is too slow on the server, or if a sixth level confuses players | owner approves a superseding row | `[DOCUMENT]` research/decisions/D24-mlp-public-level-6.md | none |
+| D24 | 2026-12-05 | ~~A passing MLP bot becomes public level 6, above `search-access`; the five existing levels stay~~ superseded by D38 (2026-12-07) | the owner's choice over replacing level 5 or the catalogue only | owner | active | if level 6 is too slow on the server, or if a sixth level confuses players | owner approves a superseding row | `[DOCUMENT]` research/decisions/D24-mlp-public-level-6.md | none |
 | D25 | 2026-12-05 | Train two MLP variants, from zero by self-play and bootstrapped from G3/E08 games or weights, and compare them | G3 suggests the training games matter; the owner chose to test both rather than pick one | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D25-mlp-two-training-variants.md | spec D2 (2026-12-01), for the bootstrapped variant only |
 | D26 | 2026-12-05 | E34 may use all remaining December pod-hours (19.35 h); each block is still approved before it starts | the owner's choice over 8 h or 12 h | owner | active | if other December work needs pod time | owner approves a superseding row | `[DOCUMENT]` research/decisions/D26-e34-pod-budget.md | none |
 | D27 | 2026-12-05 | Level 6 must also win at least 70% (14 of 20 at 20 000 nodes) against `search-access` in the CI ordering gate | the owner kept the bar of every search pair rather than lower it as issue #60 did | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D27-level-6-ci-gate-70.md | none |
 | D28 | 2026-12-05 | If both MLP variants pass, the one with the higher Elo on the 1 s clock becomes level 6; the other joins the classic group | accepted agent proposal; preferring the from-zero variant was the alternative | owner | active | if the two cannot be told apart on the clock | owner approves a superseding row | `[DOCUMENT]` research/decisions/D28-both-pass-higher-clock-elo.md | none |
 | D29 | 2026-12-05 | An MLP variant that fails R17 joins the catalogue's experiment group with its measured Elo | accepted agent proposal, as spec I3 did for `search-learned:N`; classic-if-strong and not catalogued were the alternatives | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D29-failing-variant-experiment-group.md | none |
-| D30 | 2026-12-07 | The MLP trained from zero (`search-learned-mlp`) replaces public level 5; the bootstrapped MLP joins the classic group; no level 6 | after E34's final tournament: both variants about 110 Elo above G3, level with each other; the owner's choice "in this case and after feedback from players" over a sixth level (D24) or none | owner | active | if players find level 5 too strong or too slow | owner approves a superseding row | `[DOCUMENT]` research/decisions/D30-mlp-replaces-level-5.md | D24 |
+| D30 | 2026-12-06 | An admin view: a list of the games, series and bot matches in memory, a review of each like a finished game's replay, and statistics (games by kind and level, results by ending, average length, games per hour and per day); the server records each game's start and last-move time | the owner wants to know traffic, game counts and statistics. The statistics set and the times were the agent's proposal, accepted ("1 ok") | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D30-admin-game-browser.md | none |
+| D31 | 2026-12-06 | The admin view and its statistics use only what is in server memory; nothing is saved to disk | the owner's answer; saving games was the alternative | owner | superseded by D35 (2026-12-06) | if traffic over a longer period is needed | owner approves a superseding row | `[DOCUMENT]` research/decisions/D31-admin-view-in-memory.md | none |
+| D32 | 2026-12-06 | The administrator is recognised by one secret token read from a file named by a server flag, given once per browser after `#admin=` (R18) | accepted agent recommendation; an SSH tunnel to 127.0.0.1, basic auth on the proxy and full login were the alternatives | owner | active | with login (N02) | owner approves a superseding row | `[DOCUMENT]` research/decisions/D32-admin-token.md | none |
+| D33 | 2026-12-06 | Games started from the admin's browser are marked; each browser sends an anonymous random id to count distinct players; no IP addresses | the owner chose option (c), the agent's recommendation, over nothing, the admin mark alone, and IP addresses | owner | active | when Q16 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D33-anonymous-player-id.md | none |
+| D34 | 2026-12-06 | A game gets the admin mark when the request that starts it carries the admin token; any other token is ignored (R18) | accepted agent recommendation; the server remembering browser ids that presented the token was the alternative, rejected because a copied id would carry the mark | owner | active | with login (N02) | owner approves a superseding row | `[DOCUMENT]` research/decisions/D34-admin-mark-via-token.md | none |
+| D35 | 2026-12-06 | Games are saved to disk so the admin view and statistics survive deploys and reboots | the owner's choice after learning that the server had restarted that morning after a reboot (A09); memory only (D31) was the alternative | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D35-save-games-to-disk.md | D31, N10 |
+| D36 | 2026-12-06 | Saved games are kept for three years, then deleted automatically | the owner's own value; 90 days, 1 year, no limit and deciding later were offered | owner | active | if Q16's answer requires a shorter period | owner approves a superseding row | `[DOCUMENT]` research/decisions/D36-retention-three-years.md | none |
+| D37 | 2026-12-06 | After a restart, a player's unfinished game or series is not restored; it stays in the admin's history as unfinished, and D21 holds for players | accepted agent recommendation; restoring it for the player was the alternative | owner | active | with login (N02) | owner approves a superseding row | `[DOCUMENT]` research/decisions/D37-unfinished-games-history-only.md | none |
+| D38 | 2026-12-07 | The MLP trained from zero (`search-learned-mlp`) replaces public level 5; the bootstrapped MLP joins the classic group; no level 6 | after E34's final tournament: both variants about 110 Elo above G3, level with each other; the owner's choice "in this case and after feedback from players" over a sixth level (D24) or none | owner | active | if players find level 5 too strong or too slow | owner approves a superseding row | `[DOCUMENT]` research/decisions/D38-mlp-replaces-level-5.md | D24 |
 
 ## Riskiest assumptions
 
@@ -333,6 +412,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | A06 | The MLP's leaf is cheap enough that its lead survives the 1 s clock `[ASSUMPTION]` no material; the linear leaf was measured (spec M2), an MLP leaf was not | high for level 6, which plays on the clock | none | a variant may pass by node count and fail on the clock, and R17 fails | measure the MLP leaf cost per 200 000 nodes against the linear `LearnedEval`, as spec M2, before training at scale | owner | before the first E34 pod block | untested |
 | A07 | A lead over G3 large enough for R17 can be shown with the games the budget allows `[ASSUMPTION]` no material; E33's 47 openings gave intervals of about ±40 Elo by node count and ±50–60 on the clock, and four seeded passes give only about 60 different openings, all already seen by the learned bots | medium | E33 interval widths; research README, "The final tournament", setup | a real but small lead shows as "not significant", and the bar fails | before E34's final tournament, size it from E33's interval widths and decide where the extra openings come from if about 60 are not enough | owner | when the final tournament is planned | untested |
 | A08 | Players want a level stronger than `search-access` `[ASSUMPTION]` owner's belief, no material | low for the study; matters for level 6 if public reach is the goal (Q05) | none | level 6 adds a public level nobody plays | see A01; watch whether anyone picks level 6 once it exists | owner | unknown | untested |
+| A09 | The time between deploys is long enough for the statistics to say something about traffic `[ASSUMPTION]` no material; deploys and machine reboots restart the server and clear memory (D31); the current run started after a reboot on 2026-12-06 at 06:03 | was medium; moot since D35 | none | the owner sees only a few hours or days at a time, and N10 is revisited | from now on, note each deploy and reboot date; after the view ships, note how many days each window covered | owner | — | closed: moot, superseded by D35 |
+| A10 | Distinct browser ids approximate distinct players well enough for the owner's purpose `[ASSUMPTION]` no material | low: the count is a rough trend, not a figure anyone relies on | none | the player count overstates people (several devices, private windows, cleared storage) | none needed beyond labelling the count "browsers", not "people" | owner | when the view ships | untested |
 
 ## Kill criteria
 
@@ -362,6 +443,11 @@ None. No synthetic walkthrough was run.
 | Q12 | If both MLP variants pass R17, which one becomes level 6? | — | owner | closed: settled by D28 |
 | Q13 | Where does an MLP variant that fails R17 go? | — | owner | closed: settled by D29 |
 | Q14 | Must level 6 also clear the CI ordering gate's 70% against `search-access`? | — | owner | closed: yes, settled by D27 |
+| Q15 | Does the admin view open a game that is still on, and how (a read-only snapshot with replay up to the current position, or not at all)? | no; the spec proposes and the owner approves | owner | open |
+| Q16 | Does storing the anonymous browser id in a visitor's `localStorage` for counting need a notice or consent? The rules on storing information on a user's device (ePrivacy, in Poland the electronic communications law) usually exempt only what is strictly necessary for the service the user asked for, and counting players may not be. This is a question for the owner, not legal advice. | yes for shipping the browser id on the public server; not for the rest of the view | owner (with advice if needed) | open; weighs more with D35, since a browser id kept on disk is a pseudonymous online identifier |
+| Q17 | After how long without a move does an unfinished game count as abandoned in the statistics? | no; the spec proposes a value | owner | open |
+| Q18 | How long are saved games kept, and are old ones deleted automatically? | — | owner | closed: three years, deleted automatically (D36) |
+| Q19 | After a restart, does a player's unfinished game or series come back, or does it only appear in the admin's history? | — | owner | closed: history only (D37) |
 
 ## Definition of Ready addendum (own)
 
@@ -427,7 +513,39 @@ None. No synthetic walkthrough was run.
 - **Ready for:** an E34 addendum to `.ai/specs/2026-12-01-learned-eval-bot.md`, then its backlog. Signed by the owner (session user), 2026-12-05.
 - **Not ready for:** promoting a bot to level 6 until a variant passes R17 and the 70% gate (D27), and #154 is done.
 
+## Definition of Ready addendum — admin view, 2026-12-06
+
+- **Support for the problem:** the owner's own wish, as the server's operator, to know traffic, game counts and statistics (interview note 2026-12-06). No recent situation was described. The view is for the owner alone, so no outside demand is needed for it.
+- **Affected screens:** a new admin view (list, review, statistics), reached only with the token. Every player's screens are unchanged, except that `web/` sends the browser id when it starts a game, a series or a match.
+- **Affected users:** the owner as administrator. Players notice nothing, unless Q16 requires a notice.
+- **What stays unchanged:** rules and both engines, the bots, play, move replay, series, and `--creator`.
+- **Impact on existing data:** nothing to migrate from today, since games so far live only in memory. From the release on, games are saved to disk (D35) with start and last-move times, an admin mark and a browser id. Saved games become persisted data: `BACKWARD_COMPATIBILITY.md` gains a row for their format. After the first release, a format change needs a migration tested both ways.
+- **Storage for the spec:**
+  - the format (for example one file per game or an append-only log) and whether a library is needed;
+  - writing without slowing a move (A02);
+  - surviving a crash in the middle of a write;
+  - a data directory outside `~/ps/src`, named by a flag;
+  - deleting games older than three years (D36).
+- **Compatibility surfaces touched:**
+  - the wire format gains the admin endpoints and a browser id sent with new games, series and matches. Both are additive. `docs/api.md`, `test/ApiSpec.hs` and `web/` change together;
+  - new CLI flags for the token file and the data directory, added to `README.md`, `app/Main.hs` and the protected flag list in `BACKWARD_COMPATIBILITY.md`;
+  - `deploy.sh` on prodesk1 needs to pass both flags, keep the token file readable only by its account and keep the data directory outside `~/ps/src`, and the reverse proxy must keep serving HTTPS. Both are outside the repository.
+- **Security for the spec (agent proposals):**
+  - The token travels only in a request header, never in a query string. HTTPS comes from the reverse proxy in front of papersoccer.byst.re, outside the repository; the server itself listens on 127.0.0.1 without TLS (`app/Main.hs`).
+  - It is compared in constant time.
+  - Removing `#admin=…` from the address bar does not remove a typed URL from browser history, autocomplete or synced history, and the token then sits in `localStorage` beside the app's preferences. The spec should say how the admin clears it (a "log out" in the view).
+  - The admin endpoints are not cached.
+  - The browser id must not be accepted as proof of being the administrator.
+- **Migration and rollback:** start the server without the flags, or revert the change. Saved files stay on disk until deleted.
+- **Decisions still open:**
+  - Q16 blocks only the browser id on the public server.
+  - Q15 and Q17 are for the spec to propose.
+  - N11 is a proposal.
+- **Ready for:** a feature spec of the admin view. Signed by the owner (session user), 2026-12-06.
+
 ## Collection plan
+
+The admin view (D30, D33, D35) may become the first observation of whether people other than the owner play (A01, A04): games not marked as the admin's, from several browser ids, finished without prompting. It counts behaviour, not reasons, so the interviews below still answer the question.
 
 ### Do players outside the team want to play paper soccer online against a bot?
 
