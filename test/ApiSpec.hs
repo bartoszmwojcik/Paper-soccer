@@ -52,7 +52,7 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
         map (str "id") (arr "sizes" v) @?= ["10x8", "8x8"]
         map (num "rank") (arr "levels" v) @?= [1 .. length (arr "levels" v)]
         str "first" (obj "defaults" v) @?= "human"
-    , testCase "config: the five public levels (E14, E26, 2026-12-05): ab2 and ab4 alpha-beta, ab-retreat4 alpha-beta with the retreat evaluation, search-access and search-learned-g3 searches with a time limit and their evaluations (R11, R11a, issue #60, P2)" $ do
+    , testCase "config: the five public levels (E14, E26, 2026-12-05): ab2 and ab4 alpha-beta, ab-retreat4 alpha-beta with the retreat evaluation, search-access and search-learned-mlp searches with a time limit and their evaluations (R11, R11a, issue #60, P2)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
         arr "levels" v
@@ -60,7 +60,7 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
               , object ["id" .= ("ab4" :: Text), "rank" .= (2 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int)]
               , object ["id" .= ("ab-retreat4" :: Text), "rank" .= (3 :: Int), "algorithm" .= ("alpha-beta" :: Text), "depth" .= (4 :: Int), "evaluation" .= ("retreat" :: Text)]
               , object ["id" .= ("search-access" :: Text), "rank" .= (4 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int), "evaluation" .= ("goal-access" :: Text)]
-              , object ["id" .= ("search-learned-g3" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int), "evaluation" .= ("learned" :: Text)]
+              , object ["id" .= ("search-learned-mlp" :: Text), "rank" .= (5 :: Int), "algorithm" .= ("search" :: Text), "timeMs" .= (1000 :: Int), "evaluation" .= ("learned" :: Text)]
               ]
     , testCase "a game against mcts, no longer a public level, is rejected (E14, negative)" $ do
         a <- getApp
@@ -70,11 +70,18 @@ baseTests = withResource setup (const (pure ())) $ \getApp ->
         a <- getApp
         (code, _) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("strong" :: Text)]))
         code @?= 400
-    , testCase "a game against search-learned-g3 starts and the bot answers with a complete move (R11a)" $ do
+    , testCase "search-learned-g3, level 5 until D30, still starts a game but is not listed (deprecated after v0.1.0)" $ do
         a <- getApp
-        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("search-learned-g3" :: Text), "first" .= ("bot" :: Text)]))
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("search-learned-g3" :: Text)]))
         code @?= 201
         str "level" g @?= "search-learned-g3"
+        (_, v) <- call a methodGet "/api/v1/config" Nothing
+        assertBool "listed" ("search-learned-g3" `notElem` map (str "id") (arr "levels" v))
+    , testCase "a game against search-learned-mlp starts and the bot answers with a complete move (R11a)" $ do
+        a <- getApp
+        (code, g) <- call a methodPost "/api/v1/games" (Just (object ["level" .= ("search-learned-mlp" :: Text), "first" .= ("bot" :: Text)]))
+        code @?= 201
+        str "level" g @?= "search-learned-mlp"
         assertBool "the bot moved" (not (null (arr "botMove" g)))
         str "turn" g @?= "human"
     , testCase "while the bot thinks in one game, another game answers at once (R11d)" $ do
@@ -249,7 +256,7 @@ creatorOffTests = withResource setupOff (const (pure ())) $ \getApp ->
     [ testCase "config lists the five public levels and no catalogue" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-mlp"]
         assertBool "no catalogue field" (not (KeyMap.member "catalogue" (asObject v)))
     , testCase "a catalogue-only id is rejected with 400 (C4, negative)" $ do
         a <- getApp
@@ -279,7 +286,7 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
     [ testCase "config lists the catalogue, in order, after the same five levels (S3)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing
-        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
+        map (str "id") (arr "levels" v) @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-mlp"]
         map (\e -> (str "id" e, str "group" e, str "description" e)) (arr "catalogue" v)
           @?= [(T.pack (ceId e), T.pack (groupName (ceGroup e)), T.pack (ceDescription e)) | e <- catalogue]
         -- the four groups, in order, each id once (E27, C1)
@@ -310,8 +317,9 @@ creatorTests = withResource setupCreator (const (pure ())) $ \getApp ->
         (_, v) <- call a methodGet "/api/v1/config" Nothing
         [str "group" e | e <- arr "catalogue" v, str "id" e == "master"] @?= ["rejected"]
         [str "group" e | e <- arr "catalogue" v, str "id" e == "search-access"] @?= ["public"]
-        [str "group" e | e <- arr "catalogue" v, str "id" e == "search-learned-g3"] @?= ["public"]
+        [str "group" e | e <- arr "catalogue" v, str "id" e == "search-learned-mlp"] @?= ["public"]
         [str "group" e | e <- arr "catalogue" v, str "id" e == "strong"] @?= ["rejected"]
+        [str "group" e | e <- arr "catalogue" v, str "id" e == "search-learned-g3:200000"] @?= ["classic"]
     , testCase "search-learned:200000 is an experiment with its Elo, and starts a game (E33, I3)" $ do
         a <- getApp
         (_, v) <- call a methodGet "/api/v1/config" Nothing

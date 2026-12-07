@@ -102,7 +102,7 @@ catalogueTests =
         map groupName [minBound .. maxBound] @?= ["public", "classic", "experiment", "rejected"]
         -- the groups come one after another, in that order
         map ceGroup catalogue @?= concatMap (\g -> replicate (length (inGroup g)) g) [minBound .. maxBound]
-        inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
+        inGroup GroupPublic @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-mlp"]
         inGroup GroupClassic @?= ["search-learned-mlp-g3:200000", "search-learned-mlp:200000", "search-learned-g3:200000", "search-access:200000", "ab-phase:4", "ab-access:4", "search:200000", "ab-trap:4", "ab-guard:4", "ab-progress:4", "ab-retreat:4"]
         inGroup GroupExperiment @?= ["search-phase:200000", "search-learned:200000"]
         inGroup GroupRejected
@@ -136,7 +136,7 @@ catalogueTests =
         fmap levelAlgorithm (catalogueLevel "ab-retreat:4") @?= fmap levelAlgorithm (levelById "ab-retreat4")
         -- the count twins are not public levels, so the server plays them by counts
         mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= Just 0) ["search-access:200000", "search:200000", "ab-progress:4", "ab-retreat:4", "search-phase:200000", "search-learned:200000", "search-learned-g3:200000", "search-learned-mlp:200000", "search-learned-mlp-g3:200000"]
-        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "search-learned-g3", "ab4", "ab-retreat4"]
+        mapM_ (\i -> fmap levelRank (catalogueLevel i) @?= fmap levelRank (levelById i)) ["search-access", "search-learned-mlp", "ab4", "ab-retreat4"]
         -- strong left the public list (2026-12-05): rank 0, played by its counts
         fmap levelRank (catalogueLevel "strong") @?= Just 0
         levelById "strong" @?= Nothing
@@ -158,7 +158,7 @@ catalogueTests =
 -- lose its reason.
 rejectedReasons :: [(String, String)]
 rejectedReasons =
-  [ ("strong", "superseded by search-access and search-learned-g3")
+  [ ("strong", "superseded by search-access and the learned level 5")
   , ("master", "superseded by search-access")
   , ("master:200000", "superseded by search-access")
   , ("mcts", "superseded by ab-retreat4 and strong")

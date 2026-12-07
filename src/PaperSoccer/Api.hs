@@ -74,7 +74,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), SearchEval (..), catalogue, chooseMove, defaultLevel, groupName, levelById, levels)
+import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), SearchEval (..), catalogue, chooseMove, defaultLevel, groupName, levels, newGameLevel)
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Series (seriesWinner, tally)
 
@@ -439,8 +439,8 @@ searchEval e = case e of
   PhaseEval _ -> ["evaluation" .= ("phase" :: Text)]
   TrapAware _ -> []
   OldEval -> []
-  -- the public level 5 @search-learned-g3@; in creator mode also
-  -- @search-learned:N@ and @search-learned-g3:N@
+  -- the public level 5 @search-learned-mlp@; in creator mode also
+  -- @search-learned:N@, @search-learned-g3:N@ and the MLPs
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
 
 -- | The Config object with creator mode off.
@@ -581,9 +581,9 @@ field k (Object o) = KeyMap.lookup (Key.fromText k) o
 field _ _ = Nothing
 
 -- | The NewGame body; every field is optional (@docs/api.md@). Only the
--- public levels are accepted.
+-- public levels are accepted, and the deprecated ones ('newGameLevel').
 parseNewGame :: Maybe Value -> Either ApiError NewGame
-parseNewGame = parseNewGameWith levelById
+parseNewGame = parseNewGameWith newGameLevel
 
 -- | 'parseNewGame' with the given level resolver: 'levelById' with creator
 -- mode off, @Ladder.catalogueLevel@ with it on (spec S3, C4).

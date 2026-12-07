@@ -217,7 +217,7 @@ levelTests =
     [ testCase "levels: the five public levels, depth-2 alpha-beta first, ordered by rank (R11, E14, E26, 2026-12-05)" $ do
         map levelAlgorithm (take 1 levels) @?= [AlphaBeta 2]
         assertBool "a deeper alpha-beta level" (any (\l -> case levelAlgorithm l of AlphaBeta d -> d > 2; _ -> False) levels)
-        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-g3"]
+        map levelId levels @?= ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-mlp"]
         -- mcts left the public list and stays in the catalogue (E14)
         levelById "mcts" @?= Nothing
         fmap levelAlgorithm (parseLevel "mcts") @?= Just (Mcts 3000)
@@ -229,10 +229,12 @@ levelTests =
         -- test budget with the goal-access evaluation at the leaves
         fmap levelAlgorithm (levelById "search-access")
           @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = AccessEval defaultAccess})
-        -- search-learned-g3 is level 5 (2026-12-05): the same search with the
-        -- learned evaluation of G3, the count twin search-learned-g3:200000
-        fmap levelAlgorithm (levelById "search-learned-g3") @?= fmap levelAlgorithm (parseLevel "search-learned-g3:200000")
-        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "search-learned-g3") @?= Just (Just 1000)
+        -- search-learned-mlp is level 5 since D30 (2026-12-07): the same search
+        -- with the MLP of E34 variant a, the count twin search-learned-mlp:200000;
+        -- G3 left the public list and stays in the classic group
+        fmap levelAlgorithm (levelById "search-learned-mlp") @?= fmap levelAlgorithm (parseLevel "search-learned-mlp:200000")
+        fmap (fmap scTimeMs . searchOf . levelAlgorithm) (levelById "search-learned-mlp") @?= Just (Just 1000)
+        levelById "search-learned-g3" @?= Nothing
         -- master left the public list and stays in the catalogue (E26)
         levelById "master" @?= Nothing
         fmap levelRank (parseLevel "master") @?= Just 0
@@ -284,30 +286,22 @@ seriesSeeds = [1 .. 20]
 -- with @search-access@ as the first argument of 'playGame', it wins 15 of
 -- 20 (14 needed). The gate is deterministic, but the margin is one game: a
 -- change to either bot re-measures the pair before it touches the bar.
--- Since 2026-12-05 the top pair is @search-access < search-learned-g3@. It
--- needs only "more than half" too: the owner promoted the learned bot to
--- level 5 knowing it is not 70% stronger (it won 12 of 20 here, 11 needed;
--- 59 of 94 against @search-access:200000@ in the final tournament, E33).
--- The pair is a fact of the owner's decision, not of D27's bar, which
--- still holds for a future level 6.
+-- From 2026-12-05 to D30 (2026-12-07) the top pair was
+-- @search-access < search-learned-g3@ with "more than half". Since D30 level 5
+-- is the MLP @search-learned-mlp@, and the pair keeps D27's 70%: it wins 14 of
+-- 20 here (14 needed, measured with @bot-tune match@ before the change), so
+-- the margin is again one game.
 requiredWins :: Level -> Level -> Int -> Int
 requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) of
   (AlphaBetaRetreat _, _) -> n `div` 2 + 1
-  (_, Search c) | isLearned c -> n `div` 2 + 1
   (_, Search _) -> (7 * n + 9) `div` 10
   _ -> n `div` 2 + 1
 
 marginNote :: Level -> Level -> String
 marginNote weak strong = case (levelAlgorithm weak, levelAlgorithm strong) of
   (AlphaBetaRetreat _, Search _) -> " (needs more than half, issue #60)"
-  (_, Search c) | isLearned c -> " (needs more than half, owner's decision of 2026-12-05)"
   (_, Search _) -> " (needs 70%)"
   _ -> ""
-
-isLearned :: SearchConfig -> Bool
-isLearned c = case scEval c of
-  LearnedEval _ -> True
-  _ -> False
 
 -- | 'playSeries', one thread per game (the suite runs with @-N@).
 playSeriesParallel :: Level -> Level -> Size -> [Int] -> IO (Int, Int)

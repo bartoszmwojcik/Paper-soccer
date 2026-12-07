@@ -17,6 +17,8 @@ module PaperSoccer.Bot
   , Algorithm (..)
   , levels
   , levelById
+  , deprecatedLevels
+  , newGameLevel
   , defaultLevel
   , SearchConfig (..)
   , SearchEval (..)
@@ -73,6 +75,7 @@ import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Eval qualified as E
 import PaperSoccer.Learned qualified as L
 import PaperSoccer.Learned.G3 qualified as G3
+import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.Search qualified as S
 import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
@@ -173,17 +176,19 @@ data Level = Level
 -- @master@ left the public list and stays in the catalogue
 -- ('masterLevel'). Since the owner's decision of 2026-12-05 @strong@ left
 -- the public list too ('strongLevel'): @search-access@ is level 4 and
--- level 5 is @search-learned-g3@, the search with the learned evaluation
--- of the sanity check G3 (spec @.ai/specs/2026-12-01-learned-eval-bot.md@),
--- the best bot of the final tournament of the learned bots (E33), with
--- @search-access@'s 1 s per move and test budget.
+-- level 5 was @search-learned-g3@. Since the owner's decision D30
+-- (2026-12-07) level 5 is @search-learned-mlp@: the search with the MLP
+-- evaluation trained from zero (E34 variant a, spec
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, E34 addendum), about 110 Elo
+-- above G3 by node count and on the 1 s clock, with @search-access@'s 1 s per
+-- move and test budget.
 levels :: [Level]
 levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "ab-retreat4" 3 (AlphaBetaRetreat 4)
   , Level "search-access" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess}))
-  , Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel}))
+  , Level "search-learned-mlp" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval Mlp.releaseModel}))
   ]
 
 -- | The former public level @strong@ (the search with the trap-aware
@@ -251,7 +256,7 @@ catalogue =
   , CatalogueEntry "ab4" GroupPublic "Alpha-beta, depth 4, the progress evaluation."
   , CatalogueEntry "ab-retreat4" GroupPublic "Alpha-beta, depth 4, the retreat evaluation and the no-concede guard; 2 s with a depth-2 fallback."
   , CatalogueEntry "search-access" GroupPublic "The search with the goal-access evaluation, up to 1 s per move: the best bot of the tournament of 2026-11-30 (+243 Elo)."
-  , CatalogueEntry "search-learned-g3" GroupPublic "The search with the learned evaluation of G3, up to 1 s per move: the best bot of the final tournament of the learned bots."
+  , CatalogueEntry "search-learned-mlp" GroupPublic "The search with an MLP evaluation trained from zero by self-play, up to 1 s per move: the best bot of the final tournament of the MLP bots (E34)."
   , CatalogueEntry "search-learned-mlp-g3:200000" GroupClassic "The search with an MLP evaluation at 200 000 nodes, started from G3's weights and trained by self-play (E34 variant b): final tournament Elo +405 by counts, +108 over G3; +272 on the 1 s clock, +105 over G3."
   , CatalogueEntry "search-learned-mlp:200000" GroupClassic "The search with an MLP evaluation at 200 000 nodes, learned from zero by self-play (E34 variant a): final tournament Elo +403 by counts, +106 over G3; +283 on the 1 s clock, +116 over G3."
   , CatalogueEntry "search-learned-g3:200000" GroupClassic "The search with a learned evaluation at 200 000 nodes, trained once on self-play of the hand-made weights: final tournament Elo +285, above search-access:200000 (+229 there); control Elo +314."
@@ -265,7 +270,7 @@ catalogue =
   , CatalogueEntry "ab-retreat:4" GroupClassic "Alpha-beta, depth 4, the retreat evaluation and the guard (ab-retreat4 by counts): not in the tournament."
   , CatalogueEntry "search-phase:200000" GroupExperiment "The search with the phase-aware evaluation at 200 000 nodes: even with strong, below its twin ab-phase:4."
   , CatalogueEntry "search-learned:200000" GroupExperiment "The search with a learned evaluation at 200 000 nodes, learned from zero by self-play: final tournament Elo +242, about even with search-access:200000 (+229 there); control Elo +272."
-  , CatalogueEntry "strong" GroupRejected "The search with the trap-aware evaluation, 200 000 nodes: the former public level 4, superseded by search-access and search-learned-g3."
+  , CatalogueEntry "strong" GroupRejected "The search with the trap-aware evaluation, 200 000 nodes: the former public level 4, superseded by search-access and the learned level 5."
   , CatalogueEntry "master" GroupRejected "The search with the endgame solver, 1 000 000 nodes: superseded by search-access as level 5, about 4.4 s per move."
   , CatalogueEntry "master:200000" GroupRejected "The search with the endgame solver at 200 000 nodes: superseded by search-access."
   , CatalogueEntry "mcts" GroupRejected "Monte Carlo tree search, 3000 iterations: the former public level 3, superseded by ab-retreat4 and strong."
@@ -322,6 +327,22 @@ provenMove S.Unknown = Nothing
 
 levelById :: String -> Maybe Level
 levelById i = lookup i [(levelId l, l) | l <- levels]
+
+-- | Public ids that left the list after the first release (v0.1.0) but are
+-- still accepted as a NewGame level for a deprecation period
+-- (@BACKWARD_COMPATIBILITY.md@): they play as before, and Config no longer
+-- lists them. @search-learned-g3@ was level 5 until D30 (2026-12-07).
+deprecatedLevels :: [Level]
+deprecatedLevels =
+  [ Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel}))
+  ]
+
+-- | The level of a NewGame body without creator mode: a public level, or a
+-- deprecated one ('deprecatedLevels').
+newGameLevel :: String -> Maybe Level
+newGameLevel i = case levelById i of
+  Just l -> Just l
+  Nothing -> lookup i [(levelId l, l) | l <- deprecatedLevels]
 
 defaultLevel :: Level
 defaultLevel = head' levels
