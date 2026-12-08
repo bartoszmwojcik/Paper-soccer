@@ -45,6 +45,8 @@ The game's creator gets a little extra: a **creator mode** with the full catalog
 
 The top level didn't stop at hand-written rules. **It was trained further**: it played thousands of games against itself and learned from them what a good position looks like. It beat every other bot in the final tournament. Think you can outsmart it? 😏
 
+Curious how it works? See [How the top bot works](#-how-the-top-bot-works).
+
 ## 🚀 Play it yourself
 
 The quickest way is the online version at **[papersoccer.byst.re](https://papersoccer.byst.re)**. To run your own copy:
@@ -87,6 +89,22 @@ cabal run paper-soccer-server -- --port 8080 --data-dir ~/ps-data --admin-token-
 Paper Soccer is free and open source under the [MIT licence](LICENSE).
 
 ## 🛠️ For developers
+
+### 🧠 How the top bot works
+
+Level 5 is a classic game-tree search whose position evaluation was learned from self-play instead of written by hand. The search borrows from chess engines: negamax with principal variation search, iterative deepening, a transposition table, late-move reductions and killer moves. A move is a whole turn (every pass, bounces included), and before searching, a root filter drops moves that let the opponent score at once or trap the bot with no way out. Each leaf is described by 15 features (progress towards the goal, mobility, line density around both goals, free space and its parity, …) plus one of four "seal states" that tell whether either goal is cut off. Its score is the sum of a linear model chosen by the seal state and a small 19 → 64 → 1 ReLU network: about 1,400 parameters in all, giving the logit of the side to move winning. The forward pass is hand-written in Haskell and makes a search node only about 13% dearer than a linear evaluation. In play the bot thinks for up to 1 s per move.
+
+**Training**
+
+- **From scratch:** zero linear weights and a zero output layer at the start; no human games, no games of other bots.
+- **Self-play loop:** each iteration plays 5,000 games of the current champion against itself (10,000 search nodes per move, 4 random opening moves for variety), fits a new model, and keeps it only if it wins at least 55% of a 100-game match against the champion.
+- **Scale:** the released model comes from the 9th iteration, after about 45,000 self-play games; each fit used the last three iterations, about 550,000 positions.
+- **Fitting:** cross-entropy against the game result; PyTorch on CPU in float64, Adam (learning rate 10⁻³, batch 1,024), 30 epochs, keeping the one with the lowest held-out loss; L2 regularisation. Deterministic: the same data gives the same model, byte for byte.
+- **Hardware and cost:** a rented 16-vCPU cloud machine, no GPU (a network this small doesn't need one). About 2 hours and $1 for the released model; about $5 for the whole experiment, including a second variant and the final tournament.
+- **Result:** in a final tournament of 10 bots (16,740 games) it finished about 110 Elo above the previous top level, the same search with a linear learned evaluation.
+- **More isn't always better:** training on to the 23rd iteration made the bot weaker (beating the latest champion doesn't mean beating older ones), so the 9th iteration was released. A second variant, started from the previous top level's weights instead of from scratch, ended up just as strong.
+
+### 📚 More
 
 Building, testing, the engines, the bots and the API are covered in [`AGENTS.md`](AGENTS.md), [`docs/engine.md`](docs/engine.md) and [`docs/api.md`](docs/api.md).
 
