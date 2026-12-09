@@ -924,10 +924,10 @@ stats now hideAdmin sums =
           [ "humanWon" .= count (== EHumanWon)
           , "botWon" .= count (== EBotWon)
           , "resign" .= count (== EResign)
-          , "stuck" .= count (== EStuck)
           , "unfinished" .= count (== EUnfinished)
           , "abandoned" .= count (== EAbandoned)
           ]
+    , "stuck" .= object ["human" .= stuckBy "human", "bot" .= stuckBy "bot"]
     , "averageMoves" .= object ["game" .= average games, "match" .= average matches]
     , "perHour" .= [object ["hour" .= T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:00Z" h), "games" .= startedIn h (addUTCTime 3600 h)] | h <- hours]
     , "perDay" .= [object ["day" .= T.pack (showGregorian d), "games" .= length (filter ((== d) . utctDay) starts)] | d <- days]
@@ -948,9 +948,16 @@ stats now hideAdmin sums =
       Abandoned -> EAbandoned
       Over -> case (resultField "kind" (resultOf s), resultField "winner" (resultOf s)) of
         (Just "resign", _) -> EResign
-        (Just "stuck", _) -> EStuck
         (_, Just "human") -> EHumanWon
         _ -> EBotWon
+    stuckBy side =
+      length
+        [ ()
+        | s <- games
+        , entryState now sums s == Over
+        , resultField "kind" (resultOf s) == Just "stuck"
+        , resultField "by" (resultOf s) == Just side
+        ]
     average xs = case [fromIntegral (suMoves s) :: Double | s <- xs, entryState now sums s == Over] of
       [] -> Nothing
       ms -> Just (sum ms / fromIntegral (length ms))
@@ -962,5 +969,5 @@ stats now hideAdmin sums =
       [] -> []
       ds -> [minimum ds .. utctDay now]
 
-data Ending = EHumanWon | EBotWon | EResign | EStuck | EUnfinished | EAbandoned
+data Ending = EHumanWon | EBotWon | EResign | EUnfinished | EAbandoned
   deriving (Eq, Show)

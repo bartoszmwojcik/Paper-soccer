@@ -108,7 +108,9 @@ pureTests =
         field "totals" v @?= object ["games" .= (6 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
         field "byKind" v @?= object ["single" .= (4 :: Int), "inSeries" .= (2 :: Int), "match" .= (1 :: Int)]
         field "byLevel" v @?= toJSONList [object ["level" .= ("ab2" :: Text), "games" .= (5 :: Int)], object ["level" .= ("ab4" :: Text), "games" .= (1 :: Int)]]
-        field "endings" v @?= object ["humanWon" .= (1 :: Int), "botWon" .= (0 :: Int), "resign" .= (1 :: Int), "stuck" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        -- g3 ended with the human stuck: a bot win, also counted under "stuck"
+        field "endings" v @?= object ["humanWon" .= (1 :: Int), "botWon" .= (1 :: Int), "resign" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        field "stuck" v @?= object ["human" .= (1 :: Int), "bot" .= (0 :: Int)]
         -- finished games: 10, 5 and 7 moves; the one match 30
         number (field "game" (field "averageMoves" v)) @?= 22 / 3
         number (field "match" (field "averageMoves" v)) @?= 30
@@ -123,9 +125,15 @@ pureTests =
         map (num "games") (arrOf "perDay" v) @?= [1, 0, 0, 6]
         let hidden = stats now True fixedSet
         field "totals" hidden @?= object ["games" .= (5 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
-        field "endings" hidden @?= object ["humanWon" .= (1 :: Int), "botWon" .= (0 :: Int), "resign" .= (0 :: Int), "stuck" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        field "endings" hidden @?= object ["humanWon" .= (1 :: Int), "botWon" .= (1 :: Int), "resign" .= (0 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
+        field "stuck" hidden @?= object ["human" .= (1 :: Int), "bot" .= (0 :: Int)]
         field "browsers" hidden @?= Number 1
         field "averageMoves" (stats now False Map.empty) @?= object ["game" .= Null, "match" .= Null]
+    , testCase "stats: a game the bot lost by getting stuck is a human win (R07)" $ do
+        let g = gameE "g7" t0 (Just (minutes 5 t0)) False Nothing "ab2" First 8 (stuck "bot" "human") Nothing
+            v = stats (minutes 30 t0) False (Map.fromList [(entryKey g, summarize True g)])
+        field "endings" v @?= object ["humanWon" .= (1 :: Int), "botWon" .= (0 :: Int), "resign" .= (0 :: Int), "unfinished" .= (0 :: Int), "abandoned" .= (0 :: Int)]
+        field "stuck" v @?= object ["human" .= (0 :: Int), "bot" .= (1 :: Int)]
     , testCase "the list: top-level entries only, newest first, filters, paging, series score (E38-S01)" $ do
         let now = minutes 30 t0
             list q = entryList now q fixedSet

@@ -454,7 +454,8 @@ function renderStats() {
       [st.totals.matchSeries, T.matchSeries, false], [st.browsers, S.browsers, false]], st.browsersNote) +
     barTable(st.byKindH, [[st.byKind.single, K.single], [st.byKind.inSeries, K.inSeries], [st.byKind.match, K.match]]) +
     barTable(st.byLevelH, (S.byLevel || []).map((l) => [l.level, l.games])) +
-    barTable(st.endingsH, ["humanWon", "botWon", "resign", "stuck", "unfinished", "abandoned"].map((k) => [st.endings[k], E[k]]), st.abandonedNote(S.abandonAfterMinutes ?? 60)) +
+    barTable(st.endingsH, ["humanWon", "botWon", "resign", "unfinished", "abandoned"].map((k) => [st.endings[k], E[k]]), st.abandonedNote(S.abandonAfterMinutes ?? 60)) +
+    barTable(st.stuckH, ["human", "bot"].map((k) => [st.stuck[k], (S.stuck || {})[k]]), st.stuckNote) +
     barTable(st.averageH, [[st.average.game, avg(M.game), false], [st.average.match, avg(M.match), false]]);
   columns("stats-hour", S.perHour || [], (r) => String(r.hour).slice(11, 16));
   columns("stats-day", S.perDay || [], (r) => String(r.day));
