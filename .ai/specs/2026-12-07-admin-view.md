@@ -128,7 +128,8 @@ The list item's fields, plus:
   "totals": {"games": 180, "series": 12, "matches": 30, "matchSeries": 2},
   "byKind": {"single": 150, "inSeries": 30, "match": 30},
   "byLevel": [{"level": "ab2", "games": 90}, {"level": "search-access", "games": 40}],
-  "endings": {"humanWon": 40, "botWon": 70, "resign": 20, "stuck": 10, "unfinished": 2, "abandoned": 38},
+  "endings": {"humanWon": 42, "botWon": 78, "resign": 20, "unfinished": 2, "abandoned": 38},
+  "stuck": {"human": 8, "bot": 2},
   "averageMoves": {"game": 21.4, "match": 48.0},
   "perHour": [{"hour": "2026-12-06T13:00Z", "games": 3}, …],
   "perDay": [{"day": "2026-12-01", "games": 12}, …],
@@ -139,7 +140,8 @@ The list item's fields, plus:
 - `totals.games` counts games against a bot (single and in series); `totals.matches` counts matches (single and in bot series).
 - `byKind`: `single` = games not in a series, `inSeries` = games in a series, `match` = all matches.
 - `byLevel`: games against a bot by level id, most games first, ties by id.
-- `endings`, over games against a bot: `humanWon` / `botWon` = finished by `goal` or `own-goal` with that winner; `resign`; `stuck` (either side); `unfinished` = state `on`; `abandoned` = state `abandoned`. They add up to `totals.games`.
+- `endings`, over games against a bot: `humanWon` / `botWon` = finished with that winner, by `goal`, `own-goal` or `stuck`; `resign`; `unfinished` = state `on`; `abandoned` = state `abandoned`. They add up to `totals.games`.
+- `stuck`: finished games against a bot that ended with that side stuck (R07), already counted in `endings` (`human` stuck = bot win, `bot` stuck = human win). Changed 2026-12-09: before, stuck games were a separate ending, so a human win by the bot getting stuck was not counted as a human win.
 - `averageMoves`: mean complete moves over **finished** games against a bot (`game`) and finished matches (`match`); `null` when there is none.
 - `perHour`: games and matches started in each of the last 48 whole UTC hours up to and including the current one, oldest first, zeros included. `perDay`: every UTC day from the first saved start to today, oldest first, zeros included.
 - `browsers`: distinct non-null browser ids among the counted games, series, matches and bot series. Entries without an id count in every other figure, not here. The view labels it "browsers", never "people" (A10).

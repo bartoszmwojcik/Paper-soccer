@@ -7,6 +7,9 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Fixed
+- Admin statistics: "player won" and "bot won" now count every finished game by its winner, stuck endings too. Before, a game the bot lost by getting stuck counted only as "stuck", so the player's win was missing. The `endings` object of the stats endpoint no longer has `stuck`; a new `stuck` object counts who got stuck (`human`, `bot`).
+
 ## [0.2.0] - 2026-12-07
 
 A stronger top level and an admin view of the games played.
