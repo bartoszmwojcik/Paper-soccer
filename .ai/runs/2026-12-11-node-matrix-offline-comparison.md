@@ -73,7 +73,7 @@ Find out, offline and without pod hours, whether a network on the node matrix (p
 
 ### Phase 3: Pre-registration
 
-- [ ] 3.1 Research note with the decision rule
+- [x] 3.1 Research note with the decision rule — 1f0b557
 
 ### Phase 4: The runs on prodesk1
 
