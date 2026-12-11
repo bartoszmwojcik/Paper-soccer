@@ -1,0 +1,4 @@
+iteration,candidate,champion,points,games,older,older_points,promoted
+0,it00,start,278,400,,,1
+1,it01,it00,207,400,start,316,0
+2,it02,it00,225,400,start,330,1
