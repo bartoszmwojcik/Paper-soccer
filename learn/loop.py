@@ -20,9 +20,10 @@ loop.log. Not in git: data/ (the self-play rows) and work/. Missing data is
 played again from the models and the seeds, which gives the same rows.
 
 One iteration i (L1, L2): the champion plays `games` self-play games, train.py
-fits the last `window` iterations, and the candidate plays the champion on 50
-fresh seeds, both colours, at the self-play budget. With 55% of the points or
-more it becomes the champion. Once a control match has put a champion below an
+fits the last `window` iterations, and the candidate plays the champion on
+`gate_seeds` fresh seeds, both colours, at the self-play budget. With
+`gate_percent` of the points or more it becomes the champion. In a run made
+before #199 (50 seeds, 55%, no gate_older key): once a control match has put a champion below an
 older one, the gates from then on also play the predecessor of the champion,
 and the candidate must not lose that match: beating B, which beats A, says
 nothing when A beats the candidate (the spec's self-play cycles).
@@ -33,7 +34,9 @@ the K champions before the current one, the latest first, "start" included,
 and the candidate needs --gate-older-percent, default 50, against each), and
 --gate-random R (R random moves in gate games). A run whose config lacks
 gate_older keeps the older champion after a cycle as above; one without
-gate_random plays its gates without random moves. gates.csv lists every older
+gate_random plays its gates without random moves. Since the decision of #199
+(X3) init writes the stricter gate: 200 seeds at 54%, two older champions at
+50%, 2 random moves. Runs made before keep 50 seeds at 55% in their config. gates.csv lists every older
 champion of a gate and its points, joined by ";".
 
 `replay` makes RUN a copy of SOURCE's settings with a gate of its own (given
@@ -121,8 +124,8 @@ DEFAULTS = {
     "window": 3,
     "l2": 10.0,
     "chunk": 25,  # small, so that 32 cores end an iteration together
-    "gate_seeds": 50,
-    "gate_percent": 55,
+    "gate_seeds": 200,  # #199 (G6): 50 and 55 before, still those of a run made then
+    "gate_percent": 54,
     "control_nodes": 200000,
     "panel": ["search-access:200000", "search:200000", "ab-guard:4"],
     "anchor": "ab-guard:4",
@@ -139,6 +142,8 @@ CHANGES = ["nodes", "games", "random"]  # what `set` may change between iteratio
 # today's gate: no older key, the older champion only after a cycle (cycle_seen)
 # and 50% against it; no random key, no random moves in gate games.
 GATE_KEYS = {"gate_older": None, "gate_older_percent": 50, "gate_random": 0}
+# what init writes since the #199 decision (G6, X3): the stricter gate
+NEW_GATE = {"gate_older": 2, "gate_older_percent": 50, "gate_random": 2}
 # older and older_points list every older champion of a gate and its points,
 # joined by ";": one or none in an old run, so its files read the same
 GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "older", "older_points", "promoted"]
@@ -885,7 +890,7 @@ def init(run: Path, start: str | None, changes: dict, bot_tune: str | None, mode
     if variant is not None:
         raise LoopError("--variant is for an MLP run (--model mlp)")
     start = start or "zero"
-    conf = dict(DEFAULTS, **{k: v for k, v in changes.items() if v is not None and k in DEFAULTS})
+    conf = dict(DEFAULTS, **NEW_GATE, **{k: v for k, v in changes.items() if v is not None and k in DEFAULTS})
     conf.update({k: v for k, v in changes.items() if v is not None and k in GATE_KEYS})
     check_settings(conf)
     (run / "models").mkdir(parents=True, exist_ok=True)
@@ -895,7 +900,7 @@ def init(run: Path, start: str | None, changes: dict, bot_tune: str | None, mode
 
 
 def init_mlp(run: Path, variant: str, changes: dict) -> None:
-    conf = dict(DEFAULTS, **MLP_DEFAULTS, model="mlp", variant=variant)
+    conf = dict(DEFAULTS, **NEW_GATE, **MLP_DEFAULTS, model="mlp", variant=variant)
     conf.update({k: v for k, v in changes.items() if v is not None})
     check_settings(conf)
     (run / "models").mkdir(parents=True, exist_ok=True)
@@ -920,9 +925,9 @@ def main(argv: list[str]) -> int:
     for k in ("nodes", "games", "random", "window", "chunk", "gate_seeds", "gate_percent", "control_nodes"):
         p.add_argument("--" + k.replace("_", "-"), type=int, help=f"default {DEFAULTS[k]}")
     p.add_argument("--l2", type=float, help=f"default {DEFAULTS['l2']:g}")
-    p.add_argument("--gate-older", type=int, help="the gate also plays up to this many older champions (#199); default: only the one before the champion, after a cycle")
+    p.add_argument("--gate-older", type=int, help=f"the gate also plays up to this many older champions (#199), default {NEW_GATE['gate_older']}")
     p.add_argument("--gate-older-percent", type=int, help=f"what the candidate needs against each older champion, default {GATE_KEYS['gate_older_percent']}")
-    p.add_argument("--gate-random", type=int, help=f"random moves in gate games (tournament --random), default {GATE_KEYS['gate_random']}")
+    p.add_argument("--gate-random", type=int, help=f"random moves in gate games (tournament --random), default {NEW_GATE['gate_random']}")
     p = sub.add_parser("run", parents=[common])
     p.add_argument("--iterations", type=int, default=ITERATIONS, help="at most this many now")
     p.add_argument("--hours", type=float, default=math.inf, help="the time budget, control matches included")

@@ -115,6 +115,15 @@ def make_rows(seeds, rng, weights, biases, per_game=20, states=(0, 1, 2, 3)):
     return out
 
 
+def old_gate(run):
+    """Make a run's config one from before #199: L2's gate, without the gate keys."""
+    conf = json.loads((run / "config.json").read_text())
+    conf.update(gate_seeds=50, gate_percent=55)
+    for k in loop.GATE_KEYS:
+        conf.pop(k, None)
+    (run / "config.json").write_text(json.dumps(conf, indent=2) + "\n")
+
+
 class Tmp(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -356,6 +365,8 @@ class WithLoop(Tmp):
         self.env = dict(os.environ, BOT_TUNE=str(self.d / "bot-tune"), FAKE=str(self.d), LEARN=str(HERE), NAMES=" ".join(NAMES), LOOP_RETRY="0.05", PYTHONDONTWRITEBYTECODE="1")
         self.script([60] * 40, [100 * i for i in range(40)])
         self.assertEqual(self.sh("init", self.run_dir, "--games", "50", "--chunk", "10")[0], 0)
+        old_gate(self.run_dir)
+
 
     def script(self, points, elo):
         (self.d / "points").write_text(json.dumps(points))
@@ -403,6 +414,7 @@ class LoopRun(WithLoop):
         self.sh("run", self.run_dir, "--iterations", 2)
         again = self.d / "again"
         self.sh("init", again, "--games", "50", "--chunk", "10")
+        old_gate(again)
         (self.d / "machines").write_text('[{"host": "local", "cores": 1}]')
         self.sh("run", again, "--iterations", 2, "--machines", self.d / "machines")
         for f in ("models/it00.json", "models/it01.json", "log.csv", "gates.csv", "control.csv"):
@@ -690,6 +702,7 @@ class MlpRun(WithLoop):
             self.assertFalse((self.d / "bad/config.json").exists())
 
     def test_a_run_of_each_variant_with_its_seeds(self):
+        self.script([1200] * 40, [100 * i for i in range(40)])  # every game won: the new gate's 400 a match
         for variant, train, gate in (("a", 1000000, 1500000), ("b", 2000000, 2500000)):
             with self.subTest(variant):
                 (self.d / "calls").write_text("")
@@ -813,6 +826,14 @@ class StrictGate(WithLoop):
         self.assertFalse(set(loop.GATE_KEYS) & set(conf))
         self.assertTrue(all("--random" not in c for c in self.calls("tournament")))
         self.assertEqual([r[2] for r in self.gate_rows(self.run_dir)], ["", ""])
+
+    def test_a_new_run_gets_the_stricter_gate(self):
+        """G6: the decision of #199 (X3) made it the default of init."""
+        for run, args in ((self.d / "lin", []), (self.d / "mlp", ["--model", "mlp", "--variant", "a"])):
+            self.assertEqual(self.sh("init", run, *args)[0], 0)
+            conf = json.loads((run / "config.json").read_text())
+            self.assertEqual({k: conf[k] for k in ("gate_seeds", "gate_percent", "gate_older", "gate_older_percent", "gate_random")},
+                             {"gate_seeds": 200, "gate_percent": 54, "gate_older": 2, "gate_older_percent": 50, "gate_random": 2})
 
     def test_bad_gate_settings(self):
         for bad in (["--gate-percent", "0"], ["--gate-percent", "101"], ["--gate-older", "-1"], ["--gate-older-percent", "0"], ["--gate-random", "-1"]):
