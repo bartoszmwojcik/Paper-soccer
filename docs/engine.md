@@ -481,6 +481,7 @@ The bots are deterministic at a fixed budget, so a replay gives the same games; 
 ## E29: the learned evaluation (epics E29–E34)
 
 > Spec: `.ai/specs/2026-12-01-learned-eval-bot.md`. The record: `.ai/specs/research/2026-12-learned-eval/`.
+> The 15 features, what they measure, their cost and what the models did with them: [`learned-features.md`](learned-features.md).
 
 Path A: the search of `strong` and `search-access` stays as it is, and only its leaf evaluation is learned. The model learns from self-play, starting from zero weights. The features, the level and self-play came with E29, training and the loop with E31. The run from zero weights (E32) reached about the level of `search-access` and stayed there. The final tournament (E33) measured its champion `it24` and the G3 model:
 
