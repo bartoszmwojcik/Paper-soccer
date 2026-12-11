@@ -10,6 +10,7 @@ learn/loop.sh.
     loop.sh train RUN I                 only the fit on the window ending at I
     loop.sh control RUN MODEL           only the control match, MODEL as it03
     loop.sh set RUN [--nodes N] [--games G] [--random R]   from the next iteration on
+    loop.sh replay RUN --from SOURCE [--last I] [gate options]   gates only (#199)
     loop.sh status RUN
 
 RUN is a directory, learn/runs/<name>. In git (T3): config.json (settings,
@@ -19,12 +20,33 @@ loop.log. Not in git: data/ (the self-play rows) and work/. Missing data is
 played again from the models and the seeds, which gives the same rows.
 
 One iteration i (L1, L2): the champion plays `games` self-play games, train.py
-fits the last `window` iterations, and the candidate plays the champion on 50
-fresh seeds, both colours, at the self-play budget. With 55% of the points or
-more it becomes the champion. Once a control match has put a champion below an
+fits the last `window` iterations, and the candidate plays the champion on
+`gate_seeds` fresh seeds, both colours, at the self-play budget. With
+`gate_percent` of the points or more it becomes the champion. In a run made
+before #199 (50 seeds, 55%, no gate_older key): once a control match has put a champion below an
 older one, the gates from then on also play the predecessor of the champion,
 and the candidate must not lose that match: beating B, which beats A, says
-nothing when A beats the candidate (the spec's self-play cycles). After every second new champion, and at the end
+nothing when A beats the candidate (the spec's self-play cycles).
+
+The gate is set at init (#199, the spec's L2 addendum): --gate-seeds and
+--gate-percent, --gate-older K (from the start of the run, the gate also plays
+the K champions before the current one, the latest first, "start" included,
+and the candidate needs --gate-older-percent, default 50, against each), and
+--gate-random R (R random moves in gate games). A run whose config lacks
+gate_older keeps the older champion after a cycle as above; one without
+gate_random plays its gates without random moves. Since the decision of #199
+(X3) init writes the stricter gate: 200 seeds at 54%, two older champions at
+50%, 2 random moves. Runs made before keep 50 seeds at 55% in their config. gates.csv lists every older
+champion of a gate and its points, joined by ";".
+
+`replay` makes RUN a copy of SOURCE's settings with a gate of its own (given
+the first time, with --from) and gates SOURCE's candidates in their order,
+copying their models: no self-play, no training, SOURCE untouched. Its
+champions follow SOURCE's only up to the first gate that decides otherwise;
+after that it ranks SOURCE's models. `control` on a replay takes any of its
+models, once each.
+
+After every second new champion, and at the end
 of `run` when the champion has no control match yet, the champion meets the
 panel at 200 000 nodes on the control seeds 3001-3030 (L3), and `bot-tune elo`
 puts it on the reference scale.
@@ -102,8 +124,8 @@ DEFAULTS = {
     "window": 3,
     "l2": 10.0,
     "chunk": 25,  # small, so that 32 cores end an iteration together
-    "gate_seeds": 50,
-    "gate_percent": 55,
+    "gate_seeds": 200,  # #199 (G6): 50 and 55 before, still those of a run made then
+    "gate_percent": 54,
     "control_nodes": 200000,
     "panel": ["search-access:200000", "search:200000", "ab-guard:4"],
     "anchor": "ab-guard:4",
@@ -116,6 +138,14 @@ MLP_SEEDS = {"a": (1000000, 1500000), "b": (2000000, 2500000)}  # first training
 MLP_START = {"a": "zero", "b": "g3"}  # mlp.py start
 MLP_DEFAULTS = {"random": 4, "panel": DEFAULTS["panel"] + ["search-learned-g3:200000", "ab-trap:4"]}
 CHANGES = ["nodes", "games", "random"]  # what `set` may change between iterations
+# #199, the gate's own keys, fixed at init. A run whose config lacks one keeps
+# today's gate: no older key, the older champion only after a cycle (cycle_seen)
+# and 50% against it; no random key, no random moves in gate games.
+GATE_KEYS = {"gate_older": None, "gate_older_percent": 50, "gate_random": 0}
+# what init writes since the #199 decision (G6, X3): the stricter gate
+NEW_GATE = {"gate_older": 2, "gate_older_percent": 50, "gate_random": 2}
+# older and older_points list every older champion of a gate and its points,
+# joined by ";": one or none in an old run, so its files read the same
 GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "older", "older_points", "promoted"]
 CONTROL_HEADER = ["iteration", "model", "points", "games", "elo", "elo_low", "elo_high", "gain"]
 
@@ -152,6 +182,11 @@ def seed_bases(conf: dict) -> tuple[int, int]:
 # Decisions ----------------------------------------------------------------------------
 
 
+def gate_rule(conf: dict) -> dict:
+    """The gate keys of a run's config, today's gate for those it lacks."""
+    return {k: conf.get(k, v) for k, v in GATE_KEYS.items()}
+
+
 def promoted(points: float, games: int, percent: float) -> bool:
     """L2: the candidate needs `percent` of the points, exactly that is enough."""
     return 100 * points >= percent * games
@@ -177,7 +212,9 @@ def control_due(gates: list[dict], controls: list[dict]) -> bool:
 def cycle_seen(controls: list[dict], before: int) -> bool:
     """Whether a control match of an iteration before this one put a champion
     below an older one."""
-    elos = [float(c["elo"]) for c in controls if int(c["iteration"]) < before]
+    # in iteration order: a replay may play its control matches in any order
+    ordered = sorted(controls, key=lambda c: int(c["iteration"]))
+    elos = [float(c["elo"]) for c in ordered if int(c["iteration"]) < before]
     return any(b < max(elos[:k]) for k, b in enumerate(elos) if k)
 
 
@@ -322,6 +359,7 @@ class Loop:
         if self.conf.get("model", "linear") not in ("linear", "mlp") or (self.mlp and self.conf.get("variant") not in MLP_SEEDS):
             raise LoopError(f"{run}/config.json: model {self.conf.get('model')!r}, variant {self.conf.get('variant')!r}")
         self.train_first, self.gate_first = seed_bases(self.conf)
+        self.source = replay_source(self.conf)
         self.bot_tune = find_bot_tune(bot_tune)
         self.machines = read_machines(machines)
         self.cores = next(m.cores for m in self.machines if m.local)
@@ -360,10 +398,17 @@ class Loop:
         won = [g["candidate"] for g in self.gates()[:before] if g["promoted"] == "1"]
         return won[-1] if won else "start"
 
-    def older_champion(self, i: int) -> str | None:
-        """The champion before the current one of iteration i's gate."""
+    def older_champions(self, i: int) -> list[str]:
+        """The champions before the current one of iteration i's gate, the
+        latest first, that the gate also plays: at most `gate_older` of them
+        from the start of a run that has the key, else (today's gate) the one
+        before the current champion once a control match saw a cycle."""
         won = ["start"] + [g["candidate"] for g in self.gates()[:i] if g["promoted"] == "1"]
-        return won[-2] if len(won) > 1 else None
+        before = won[-2::-1]
+        n = gate_rule(self.conf)["gate_older"]
+        if n is None:
+            return before[:1] if cycle_seen(self.controls(), i) else []
+        return before[:n]
 
     def model(self, name: str) -> Path:
         return self.run / "models" / f"{name}.json"
@@ -494,6 +539,14 @@ class Loop:
         name = name_of(i)
         if self.model(name).exists():
             return name
+        if self.source:  # a replay: the candidate is the source run's model
+            made = self.source / "models" / f"{name}.json"
+            if not made.exists():
+                raise LoopError(f"{self.source} has no model {name}")
+            tmp = self.model(name).with_suffix(".tmp")
+            tmp.write_bytes(made.read_bytes())
+            os.replace(tmp, self.model(name))
+            return name
         data = [str(f) for j in range(max(0, i - self.conf["window"] + 1), i + 1) for f in self.selfplay(j)]
         if self.mlp:  # T6: every fit starts from the start model
             cmd = [os.environ.get("MLP_PYTHON") or sys.executable, str(HERE / "train_mlp.py"), "--iteration", str(i), "--out", str(self.model(name)), "--log", str(self.run / "log.csv")]
@@ -507,14 +560,15 @@ class Loop:
         self.say(f"{name}: trained: {text.strip()}")
         return name
 
-    def tournament(self, out: str, first: int, seeds: int, levels: list[str]) -> None:
-        """levels[0] against each of the others, both colours, resumable."""
+    def tournament(self, out: str, first: int, seeds: int, levels: list[str], random: int = 0) -> None:
+        """levels[0] against each of the others, both colours, resumable;
+        `random` complete random moves after the seeded opening."""
         stem = Path(out).parent.name + "-" + Path(out).stem
         # bot-tune inherits the lock, so one left over from a killed loop keeps it
         # until it ends, and two never write the same file
         with open(self.work / (stem + ".lock"), "w") as lock:
             self.wait_for(lock, out)
-            self.play_match(out, stem, first, seeds, levels, lock.fileno())
+            self.play_match(out, stem, first, seeds, levels, lock.fileno(), random)
 
     def wait_for(self, lock, out: str) -> None:
         for k in range(LEFTOVER_S):
@@ -526,9 +580,11 @@ class Loop:
                 time.sleep(1)
         raise LoopError(f"{out}: another bot-tune is still playing it after {LEFTOVER_S} s")
 
-    def play_match(self, out: str, stem: str, first: int, seeds: int, levels: list[str], lock: int) -> None:
+    def play_match(self, out: str, stem: str, first: int, seeds: int, levels: list[str], lock: int, random: int = 0) -> None:
         mend(self.run / out)
-        cmd = [self.bot_tune, "tournament", out, "--first", str(first), "--seeds", str(seeds), "--with", levels[0], *levels]
+        cmd = [self.bot_tune, "tournament", out, "--first", str(first), "--seeds", str(seeds)]
+        cmd += ["--random", str(random)] if random else []  # none: the command of an old run
+        cmd += ["--with", levels[0], *levels]
         log = self.work / (stem + ".log")
         status, _ = self.procs.run([*cmd, "+RTS", f"-N{self.cores}", "-A64m"], log=log, cwd=self.run, env=ENV, pass_fds=(lock,))
         if status:
@@ -536,25 +592,30 @@ class Loop:
 
     # L2
     def gate(self, i: int, candidate: str) -> None:
+        """L2, and #199: the candidate needs gate_percent against the champion
+        and gate_older_percent against each older champion it plays."""
         champion = self.champion()
+        rule = gate_rule(self.conf)
         seeds = gate_seeds(i, self.conf["gate_seeds"], self.gate_first)
-        older = self.older_champion(i) if cycle_seen(self.controls(), i) else None
-        a, b, *c = (self.level(n, self.at(i)["nodes"]) for n in (candidate, champion, older) if n)
+        older = self.older_champions(i)
+        a, b, *c = (self.level(n, self.at(i)["nodes"]) for n in (candidate, champion, *older))
         out = f"gates/{name_of(i)}.csv"
-        self.tournament(out, seeds[0], len(seeds), [a, b, *c])
+        self.tournament(out, seeds[0], len(seeds), [a, b, *c], rule["gate_random"])
         points, games = points_of(self.run / out, a, b)
-        back, back_games = points_of(self.run / out, a, c[0]) if c else (0.0, games)
-        if not games == back_games == 2 * len(seeds):
-            raise LoopError(f"{out}: {games} and {back_games} games instead of {2 * len(seeds)}")
-        won = promoted(points, games, self.conf["gate_percent"]) and (not c or 2 * back >= games)
-        add_row(self.run / "gates.csv", GATES_HEADER, [i, candidate, champion, f"{points:g}", games, older or "", f"{back:g}" if c else "", int(won)])
-        also = f" and {back:g}/{games} against the older {older}" if c else ""
+        back = [points_of(self.run / out, a, o) for o in c]
+        if any(n != 2 * len(seeds) for n in [games, *(n for _, n in back)]):
+            raise LoopError(f"{out}: {games} and {[n for _, n in back]} games instead of {2 * len(seeds)}")
+        won = promoted(points, games, self.conf["gate_percent"]) and all(promoted(p, n, rule["gate_older_percent"]) for p, n in back)
+        add_row(self.run / "gates.csv", GATES_HEADER, [i, candidate, champion, f"{points:g}", games, ";".join(older), ";".join(f"{p:g}" for p, _ in back), int(won)])
+        also = "".join(f"{' and' if k == 0 else ','} {p:g}/{n} against the older {o}" for k, (o, (p, n)) in enumerate(zip(older, back)))
         self.say(f"{name_of(i)}: gate {points:g}/{games} against {champion}{also}: {'the new champion' if won else champion + ' stays'}")
 
     # L3
     def control(self, name: str) -> dict:
         i = iteration_of(name)
         self.check_control(name)
+        if self.source:
+            self.train(i)  # the model from the source, when the replay lacks it
         controls = self.controls()
         c = self.conf
         me = self.level(name, c["control_nodes"])
@@ -657,12 +718,22 @@ class Loop:
 
     def check_control(self, name: str) -> None:
         i, controls = iteration_of(name), self.controls()
+        if self.source and i < len(self.gates()):
+            return self.check_replay_control(name, controls)
         if not self.model(name).exists():
             raise LoopError(f"there is no model {name}")
         if controls and i <= int(controls[-1]["iteration"]):
             raise LoopError(f"{name} is not newer than {controls[-1]['model']}, the last control match")
         if self.gated() and not any(int(g["iteration"]) == i and g["promoted"] == "1" for g in self.gates()):
             raise LoopError(f"{name} did not become the champion")
+
+    def check_replay_control(self, name: str, controls: list[dict]) -> None:
+        """A replay compares the source's models it gated, champions or not,
+        in any order, once each."""
+        if any(c["model"] == name for c in controls):
+            raise LoopError(f"{name} has its control match")
+        if not (self.model(name).exists() or (self.source / "models" / f"{name}.json").exists()):
+            raise LoopError(f"there is no model {name}")
 
     def repair(self) -> None:
         """The tables may name a model or a match that a cut-off copy from a pod
@@ -672,24 +743,27 @@ class Loop:
             if not self.model(g["candidate"]).exists():
                 self.say(f"{g['candidate']}: the model is missing, training it again")
                 self.train(i)
-            levels = [self.level(g[k], self.at(i)["nodes"]) for k in ("candidate", "champion", "older") if g[k]]
+            names = [g["candidate"], g["champion"], *(g["older"].split(";") if g["older"] else [])]
+            levels = [self.level(n, self.at(i)["nodes"]) for n in names]
             first = gate_seeds(i, self.conf["gate_seeds"], self.gate_first)[0]
-            total = float(g["points"]) + float(g["older_points"] or 0)
+            total = float(g["points"]) + sum(float(p) for p in g["older_points"].split(";") if p)
             row = {"points": f"{total:g}", "games": str(int(g["games"]) * (len(levels) - 1))}
             out = f"gates/{name_of(i)}.csv"
-            self.repair_match(out, first, self.conf["gate_seeds"], levels, row)
-            points = points_of(self.run / out, levels[0], levels[1])[0]
-            if f"{points:g}" != g["points"]:
-                raise LoopError(f"{out}: {points:g} points against {g['champion']}, but its table says {g['points']}")
+            self.repair_match(out, first, self.conf["gate_seeds"], levels, row, gate_rule(self.conf)["gate_random"])
+            back = g["older_points"].split(";") if g["older_points"] else []
+            for name, level, said in zip(names[1:], levels[1:], [g["points"], *back]):
+                points = points_of(self.run / out, levels[0], level)[0]
+                if f"{points:g}" != said:
+                    raise LoopError(f"{out}: {points:g} points against {name}, but its table says {said}")
         for c in self.controls():
             me = self.level(c["model"], self.conf["control_nodes"])
             self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
 
-    def repair_match(self, out: str, first: int, seeds: int, levels: list[str], row: dict) -> None:
+    def repair_match(self, out: str, first: int, seeds: int, levels: list[str], row: dict, random: int = 0) -> None:
         mend(self.run / out)
         if points_of(self.run / out, levels[0])[1] != int(row["games"]):
             self.say(f"{out}: games are missing, playing them again")
-            self.tournament(out, first, seeds, levels)
+            self.tournament(out, first, seeds, levels, random)
         points, games = points_of(self.run / out, levels[0])
         if (f"{points:g}", str(games)) != (row["points"], row["games"]):
             raise LoopError(f"{out}: {points:g}/{games}, but its table says {row['points']}/{row['games']}")
@@ -717,6 +791,22 @@ class Loop:
             made.append({"from": i, **new})
         write_atomic(self.run / "config.json", json.dumps(self.conf, indent=2) + "\n")
         self.say(f"{name}: from here on {', '.join(f'{k} {v}' for k, v in new.items())}")
+
+    def replay(self, last: int | None) -> None:
+        """Stage 1 of #199: this run's gate on the source run's candidates, in
+        their order, up to iteration `last` (default: the source's last). The
+        champions differ from the source's once one gate decides otherwise, and
+        from then on the replay only ranks the source's models."""
+        if not self.source:
+            raise LoopError(f"{self.run} is not a replay (loop.sh replay RUN --from SOURCE)")
+        made = len(read_csv(self.source / "gates.csv", GATES_HEADER))
+        end = made if last is None else last + 1
+        if not 0 < end <= made:
+            raise LoopError(f"{self.source} has the candidates it00-{name_of(made - 1)}")
+        self.repair()
+        for i in range(len(self.gates()), end):
+            self.gate(i, self.train(i))
+        self.say(f"replayed to {name_of(len(self.gates()) - 1)}: the champion is {self.champion()}")
 
     def status(self) -> None:
         gates, controls = self.gates(), self.controls()
@@ -751,10 +841,40 @@ def find_bot_tune(given: str | None) -> str:
     return os.path.abspath(path)
 
 
+def replay_source(conf: dict) -> Path | None:
+    """The run a replay takes its candidates from: a path from the root of the
+    repository, or an absolute one."""
+    return ROOT / conf["replay_of"] if conf.get("replay_of") else None
+
+
+def init_replay(run: Path, source: Path, changes: dict) -> None:
+    """A replay run: the source's settings and start model, this run's gate."""
+    if (run / "config.json").exists():
+        raise LoopError(f"{run} already exists")
+    source = source.resolve()
+    conf = json.loads((source / "config.json").read_text())
+    if conf.get("replay_of"):
+        raise LoopError(f"{source} is a replay itself")
+    if run.resolve() == source:
+        raise LoopError("a replay goes into a run directory of its own")
+    conf.update({k: v for k, v in changes.items() if v is not None})
+    conf["replay_of"] = os.path.relpath(source, ROOT) if source.is_relative_to(ROOT) else str(source)
+    check_settings(conf)
+    (run / "models").mkdir(parents=True, exist_ok=True)
+    write_atomic(run / "models" / "start.json", (source / "models" / "start.json").read_text())
+    write_atomic(run / "config.json", json.dumps(conf, indent=2) + "\n")
+    print(f"{run}: ready, a replay of the gates of {conf['replay_of']}")
+
+
 def check_settings(conf: dict) -> None:
     whole = ["nodes", "games", "window", "chunk", "gate_seeds", "control_nodes"]
     if min(conf[k] for k in whole) < 1 or conf["random"] < 0 or not (0 < conf["l2"] < math.inf):
         raise LoopError("every setting must be positive")
+    rule = gate_rule(conf)
+    if not all(0 < p <= 100 for p in (conf["gate_percent"], rule["gate_older_percent"])):
+        raise LoopError("a gate's percent is more than 0 and at most 100")
+    if rule["gate_random"] < 0 or (rule["gate_older"] is not None and rule["gate_older"] < 0):
+        raise LoopError("--gate-older and --gate-random are 0 or more")
     train_first, gate_first = seed_bases(conf)
     training_seeds(0, conf["games"], train_first)
     gate_seeds(0, conf["gate_seeds"], gate_first)
@@ -770,7 +890,8 @@ def init(run: Path, start: str | None, changes: dict, bot_tune: str | None, mode
     if variant is not None:
         raise LoopError("--variant is for an MLP run (--model mlp)")
     start = start or "zero"
-    conf = dict(DEFAULTS, **{k: v for k, v in changes.items() if v is not None})
+    conf = dict(DEFAULTS, **NEW_GATE, **{k: v for k, v in changes.items() if v is not None and k in DEFAULTS})
+    conf.update({k: v for k, v in changes.items() if v is not None and k in GATE_KEYS})
     check_settings(conf)
     (run / "models").mkdir(parents=True, exist_ok=True)
     subprocess.run([find_bot_tune(bot_tune), "model", str(run / "models" / "start.json"), "--weights", start], check=True, stdout=subprocess.DEVNULL)
@@ -779,7 +900,7 @@ def init(run: Path, start: str | None, changes: dict, bot_tune: str | None, mode
 
 
 def init_mlp(run: Path, variant: str, changes: dict) -> None:
-    conf = dict(DEFAULTS, **MLP_DEFAULTS, model="mlp", variant=variant)
+    conf = dict(DEFAULTS, **NEW_GATE, **MLP_DEFAULTS, model="mlp", variant=variant)
     conf.update({k: v for k, v in changes.items() if v is not None})
     check_settings(conf)
     (run / "models").mkdir(parents=True, exist_ok=True)
@@ -801,9 +922,12 @@ def main(argv: list[str]) -> int:
     p.add_argument("--start", choices=["zero", "e08"], help="default zero; e08 only for the sanity check G3")
     p.add_argument("--model", choices=["linear", "mlp"], default="linear", help="mlp: an E34 run, with --variant")
     p.add_argument("--variant", choices=sorted(MLP_SEEDS), help="a: from zero, b: from G3's weights (E34 V1-V3)")
-    for k in ("nodes", "games", "random", "window", "chunk", "gate_seeds", "control_nodes"):
+    for k in ("nodes", "games", "random", "window", "chunk", "gate_seeds", "gate_percent", "control_nodes"):
         p.add_argument("--" + k.replace("_", "-"), type=int, help=f"default {DEFAULTS[k]}")
     p.add_argument("--l2", type=float, help=f"default {DEFAULTS['l2']:g}")
+    p.add_argument("--gate-older", type=int, help=f"the gate also plays up to this many older champions (#199), default {NEW_GATE['gate_older']}")
+    p.add_argument("--gate-older-percent", type=int, help=f"what the candidate needs against each older champion, default {GATE_KEYS['gate_older_percent']}")
+    p.add_argument("--gate-random", type=int, help=f"random moves in gate games (tournament --random), default {NEW_GATE['gate_random']}")
     p = sub.add_parser("run", parents=[common])
     p.add_argument("--iterations", type=int, default=ITERATIONS, help="at most this many now")
     p.add_argument("--hours", type=float, default=math.inf, help="the time budget, control matches included")
@@ -814,6 +938,11 @@ def main(argv: list[str]) -> int:
     p.add_argument("iteration", type=int)
     p = sub.add_parser("control", parents=[common])
     p.add_argument("model")
+    p = sub.add_parser("replay", parents=[common], help="gates only, on another run's models (#199 stage 1)")
+    p.add_argument("--from", dest="source", type=Path, help="the run whose candidates are gated (the first time only)")
+    p.add_argument("--last", type=int, help="the last iteration to gate, default the source's last")
+    for k in ("gate_seeds", "gate_percent", "gate_older", "gate_older_percent", "gate_random"):
+        p.add_argument("--" + k.replace("_", "-"), type=int)
     p = sub.add_parser("set", parents=[common])
     for k in CHANGES:
         p.add_argument("--" + k, type=int)
@@ -829,11 +958,17 @@ def main(argv: list[str]) -> int:
         signal.signal(signal.SIGHUP, stop)
     try:
         if o.cmd == "init":
-            init(o.run, o.start, {k: getattr(o, k) for k in DEFAULTS if hasattr(o, k)}, o.bot_tune, o.model, o.variant)
+            init(o.run, o.start, {k: getattr(o, k) for k in [*DEFAULTS, *GATE_KEYS] if hasattr(o, k)}, o.bot_tune, o.model, o.variant)
             return 0
+        if o.cmd == "replay" and o.source is not None and not o.check:
+            init_replay(o.run, o.source, {k: getattr(o, k) for k in ("gate_seeds", "gate_percent", *GATE_KEYS)})
+        elif o.cmd == "replay" and any(getattr(o, k) is not None for k in ("gate_seeds", "gate_percent", *GATE_KEYS)):
+            raise LoopError("the gate of a replay is set the first time, with --from")
         if not (o.run / "config.json").exists():
-            raise LoopError(f"{o.run} is not a run; make one with: loop.sh init {o.run}")
+            raise LoopError(f"{o.run} is not a run; make one with: loop.sh {'replay RUN --from SOURCE' if o.cmd == 'replay' else 'init'} {o.run}")
         loop = Loop(o.run, o.bot_tune, o.machines, o.work)
+        if loop.source and o.cmd in ("run", "selfplay", "train", "set"):
+            raise LoopError(f"{o.run} is a replay of {loop.conf['replay_of']}: it plays gates (replay) and control matches only")
         if o.cmd == "status":
             loop.status()
             return 0
@@ -853,6 +988,8 @@ def main(argv: list[str]) -> int:
                 loop.check_control(o.model)
             elif o.cmd == "set":
                 loop.change({k: getattr(o, k) for k in CHANGES}, check=True)
+            elif o.cmd == "replay" and not loop.source:
+                raise LoopError(f"{o.run} is not a replay")
             return 0
         lock = open(loop.run / ".lock", "w")
         try:
@@ -873,6 +1010,8 @@ def main(argv: list[str]) -> int:
             loop.control(o.model)
         elif o.cmd == "set":
             loop.change({k: getattr(o, k) for k in CHANGES})
+        elif o.cmd == "replay":
+            loop.replay(o.last)
         return 0
     except LoopError as e:
         if loop and o.cmd != "status" and not o.check:

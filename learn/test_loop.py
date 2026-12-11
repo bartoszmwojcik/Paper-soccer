@@ -77,11 +77,13 @@ elif a[0] == "tournament":
     done = {tuple(l.split(",")[:3]) for l in lines[1:]}
     points = (json.loads((fake / "points").read_text()) + [50] * 99)[i] if first >= 500000 else 10
     k = 0
-    for o in others:
+    for j, o in enumerate(others):
+        kk = 0  # a list of points: those against each opponent
         for sd in range(first, first + n):
             for x, y in ((me, o), (o, me)):
-                w = me if k < points else o
+                w = me if (kk < points[j] if isinstance(points, list) else k < points) else o
                 k += 1
+                kk += 1
                 if (x, y, str(sd)) not in done: lines.append(f"{x},{y},{sd},{x},{w},40,1 2,1 2")
     out.write_text("\n".join(lines) + "\n")
 elif a[0] == "elo":
@@ -111,6 +113,15 @@ def make_rows(seeds, rng, weights, biases, per_game=20, states=(0, 1, 2, 3)):
             p = 1 / (1 + np.exp(-(biases[s] + float(np.dot(weights, x)))))
             out.append([int(sd), ply, 1, s, *map(int, x), int(rng.random() < p)])
     return out
+
+
+def old_gate(run):
+    """Make a run's config one from before #199: L2's gate, without the gate keys."""
+    conf = json.loads((run / "config.json").read_text())
+    conf.update(gate_seeds=50, gate_percent=55)
+    for k in loop.GATE_KEYS:
+        conf.pop(k, None)
+    (run / "config.json").write_text(json.dumps(conf, indent=2) + "\n")
 
 
 class Tmp(unittest.TestCase):
@@ -313,11 +324,28 @@ class Rules(unittest.TestCase):
 
     def test_a_cycle_is_a_champion_below_an_older_one(self):
         seen = lambda elos, before=99: loop.cycle_seen(self.controls(elos), before)
+        self.assertTrue(loop.cycle_seen(list(reversed(self.controls([0, 30, 20]))), 99))  # in iteration order
+        self.assertFalse(loop.cycle_seen(list(reversed(self.controls([0, 10, 20]))), 99))
         self.assertFalse(seen([]) or seen([50]) or seen([0, 10, 20]))
         self.assertTrue(seen([0, 30, 20]))
         self.assertTrue(seen([0, 30, 20, 90]))  # it stays on
         self.assertFalse(seen([0, 30, 20], 2))  # known only after that control
         self.assertTrue(seen([0, 30, 20], 3))
+
+    def test_a_config_without_the_gate_keys_keeps_todays_gate(self):
+        """#199: linear, mlp-a and mlp-b replay and resume unchanged."""
+        today = {"gate_older": None, "gate_older_percent": 50, "gate_random": 0}
+        self.assertEqual(loop.gate_rule(dict(loop.DEFAULTS)), today)
+        for run in ("linear", "mlp-a", "mlp-b"):
+            conf = json.loads((HERE / "runs" / run / "config.json").read_text())
+            self.assertEqual(loop.gate_rule(conf), today, run)
+            self.assertEqual((conf["gate_seeds"], conf["gate_percent"]), (50, 55), run)
+
+    def test_the_new_gate_passes_at_54_and_50(self):
+        self.assertTrue(loop.promoted(216, 400, 54))
+        self.assertFalse(loop.promoted(215.5, 400, 54))
+        self.assertTrue(loop.promoted(200, 400, 50))
+        self.assertFalse(loop.promoted(199.5, 400, 50))
 
     def test_control_after_every_second_champion(self):
         gates = lambda s: [{"iteration": str(i), "promoted": c} for i, c in enumerate(s)]
@@ -337,6 +365,8 @@ class WithLoop(Tmp):
         self.env = dict(os.environ, BOT_TUNE=str(self.d / "bot-tune"), FAKE=str(self.d), LEARN=str(HERE), NAMES=" ".join(NAMES), LOOP_RETRY="0.05", PYTHONDONTWRITEBYTECODE="1")
         self.script([60] * 40, [100 * i for i in range(40)])
         self.assertEqual(self.sh("init", self.run_dir, "--games", "50", "--chunk", "10")[0], 0)
+        old_gate(self.run_dir)
+
 
     def script(self, points, elo):
         (self.d / "points").write_text(json.dumps(points))
@@ -384,6 +414,7 @@ class LoopRun(WithLoop):
         self.sh("run", self.run_dir, "--iterations", 2)
         again = self.d / "again"
         self.sh("init", again, "--games", "50", "--chunk", "10")
+        old_gate(again)
         (self.d / "machines").write_text('[{"host": "local", "cores": 1}]')
         self.sh("run", again, "--iterations", 2, "--machines", self.d / "machines")
         for f in ("models/it00.json", "models/it01.json", "log.csv", "gates.csv", "control.csv"):
@@ -671,6 +702,7 @@ class MlpRun(WithLoop):
             self.assertFalse((self.d / "bad/config.json").exists())
 
     def test_a_run_of_each_variant_with_its_seeds(self):
+        self.script([1200] * 40, [100 * i for i in range(40)])  # every game won: the new gate's 400 a match
         for variant, train, gate in (("a", 1000000, 1500000), ("b", 2000000, 2500000)):
             with self.subTest(variant):
                 (self.d / "calls").write_text("")
@@ -738,6 +770,116 @@ status=0
 mkdir -p "$out"; cp -r "$pod/out/." "$out"
 exit $status
 '''
+
+
+STRICT = ["--gate-seeds", "200", "--gate-percent", "54", "--gate-older", "2", "--gate-older-percent", "50", "--gate-random", "2"]
+
+
+class StrictGate(WithLoop):
+    """#199: 400 games against the champion (54%) and against each of up to
+    two older champions (50%), with random moves. The fake gives a candidate
+    its points in order: the first 400 games are against the champion, the
+    next 400 against the latest older one, and so on."""
+
+    def gate_rows(self, run):
+        with open(run / "gates.csv") as f:
+            return [(r["champion"], r["points"], r["older"], r["older_points"], r["promoted"]) for r in csv.DictReader(f)]
+
+    def test_init_and_the_gates(self):
+        run = self.d / "strict"
+        self.assertEqual(self.sh("init", run, "--games", "50", "--chunk", "10", *STRICT)[0], 0)
+        conf = json.loads((run / "config.json").read_text())
+        self.assertEqual({k: conf[k] for k in ("gate_seeds", "gate_percent", "gate_older", "gate_older_percent", "gate_random")},
+                         {"gate_seeds": 200, "gate_percent": 54, "gate_older": 2, "gate_older_percent": 50, "gate_random": 2})
+        self.script([216, [216, 200], [216, 200, 199], [216, 200, 200], [400, 400, 400], [215, 400, 400]], [0] * 40)
+        status, out = self.sh("run", run, "--iterations", 6)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.gate_rows(run), [
+            ("start", "216", "", "", "1"),                    # 54% is enough, no older one yet
+            ("it00", "216", "start", "200", "1"),             # from the start of the run, no cycle needed
+            ("it01", "216", "it00;start", "200;199", "0"),    # below 50% against one older champion
+            ("it01", "216", "it00;start", "200;200", "1"),
+            ("it03", "400", "it01;it00", "400;400", "1"),     # at most two, the latest first
+            ("it04", "215", "it03;it01", "400;400", "0"),     # below 54% against the champion
+        ])
+        self.assertIn("gate 216/400 against it01 and 200/400 against the older it00, 199/400 against the older start: it01 stays", out)
+        gate = self.calls("tournament gates/it04.csv")[0]
+        self.assertEqual(gate[2:10], ["--first", "504000", "--seeds", "200", "--random", "2", "--with", "search-learned:10000@models/it04.json"])
+        self.assertEqual([Path(x).name for x in gate[11:]], ["it03.json", "it01.json", "it00.json"])
+        for c in self.calls("tournament control/"):
+            self.assertNotIn("--random", c)
+        # a gate file that a cut-off copy lost is played again, all of it
+        (run / "gates/it04.csv").unlink()
+        status, out = self.sh("run", run, "--iterations", 0)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(len((run / "gates/it04.csv").read_text().splitlines()), 1 + 3 * 400)
+        self.assertIn("--random 2", " ".join(self.calls("tournament gates/it04.csv")[-1]))
+        # the points against each older champion are checked, not only their sum
+        g = run / "gates.csv"
+        g.write_text(g.read_text().replace(",it03;it01,400;400,", ",it03;it01,399;401,"))
+        status, out = self.sh("run", run, "--iterations", 0)
+        self.assertEqual((status, "400 points against it03, but its table says 399" in out), (1, True), out)
+
+    def test_an_old_run_has_no_random_moves_and_one_older_champion(self):
+        self.assertEqual(self.sh("run", self.run_dir, "--iterations", 2)[0], 0)
+        conf = json.loads((self.run_dir / "config.json").read_text())
+        self.assertFalse(set(loop.GATE_KEYS) & set(conf))
+        self.assertTrue(all("--random" not in c for c in self.calls("tournament")))
+        self.assertEqual([r[2] for r in self.gate_rows(self.run_dir)], ["", ""])
+
+    def test_a_new_run_gets_the_stricter_gate(self):
+        """G6: the decision of #199 (X3) made it the default of init."""
+        for run, args in ((self.d / "lin", []), (self.d / "mlp", ["--model", "mlp", "--variant", "a"])):
+            self.assertEqual(self.sh("init", run, *args)[0], 0)
+            conf = json.loads((run / "config.json").read_text())
+            self.assertEqual({k: conf[k] for k in ("gate_seeds", "gate_percent", "gate_older", "gate_older_percent", "gate_random")},
+                             {"gate_seeds": 200, "gate_percent": 54, "gate_older": 2, "gate_older_percent": 50, "gate_random": 2})
+
+    def test_bad_gate_settings(self):
+        for bad in (["--gate-percent", "0"], ["--gate-percent", "101"], ["--gate-older", "-1"], ["--gate-older-percent", "0"], ["--gate-random", "-1"]):
+            status, out = self.sh("init", self.d / "bad", *bad)
+            self.assertEqual(status, 1, (bad, out))
+            self.assertFalse((self.d / "bad" / "config.json").exists())
+
+    def test_a_replay_gates_the_models_of_another_run(self):
+        self.assertEqual(self.sh("run", self.run_dir, "--iterations", 5)[0], 0)
+        before = {f: f.read_bytes() for f in self.run_dir.rglob("*") if f.is_file() and "work" not in f.parts}
+        selfplay = len(self.calls("selfplay"))
+        dst = self.d / "replay"
+        self.script([216, [216, 200], [216, 200, 199], [216, 200, 200], [400, 400, 400]], [0] * 40)
+        status, out = self.sh("replay", dst, "--from", self.run_dir, "--last", 2, *STRICT)
+        self.assertEqual(status, 0, out)
+        conf = json.loads((dst / "config.json").read_text())
+        self.assertEqual((conf["replay_of"], conf["gate_older"], conf["games"]), (str(self.run_dir), 2, 50))
+        self.assertEqual(len(self.gate_rows(dst)), 3)
+        status, out = self.sh("replay", dst)  # on to the source's last candidate
+        self.assertEqual(status, 0, out)
+        self.assertIn("replayed to it04: the champion is it04", out)
+        self.assertEqual([r[:3] + r[4:] for r in self.gate_rows(dst)],
+                         [("start", "216", "", "1"), ("it00", "216", "start", "1"), ("it01", "216", "it00;start", "0"), ("it01", "216", "it00;start", "1"), ("it03", "400", "it01;it00", "1")])
+        for i in range(5):
+            name = f"models/it{i:02d}.json"
+            self.assertEqual((dst / name).read_bytes(), (self.run_dir / name).read_bytes())
+        self.assertEqual(len(self.calls("selfplay")), selfplay)  # nothing is played or trained again
+        after = {f: f.read_bytes() for f in self.run_dir.rglob("*") if f.is_file() and "work" not in f.parts}
+        self.assertEqual(after, before)  # the source is not touched
+        # control matches: any model the replay gated, once each
+        self.assertEqual(self.sh("control", dst, "it02")[0], 0)  # never a champion here
+        self.assertEqual(self.sh("control", dst, "it01")[0], 0)  # older than the last control
+        status, out = self.sh("control", dst, "it02")
+        self.assertEqual((status, "has its control match" in out), (1, True), out)
+        (dst / "models/it03.json").unlink()
+        self.assertEqual(self.sh("control", dst, "it03", "--check")[0], 0)
+        self.assertFalse((dst / "models/it03.json").exists())  # a check writes nothing
+        for cmd in (["run"], ["selfplay", "0"], ["train", "0"], ["set", "--nodes", "5"]):
+            status, out = self.sh(cmd[0], dst, *cmd[1:])
+            self.assertEqual((status, "is a replay" in out), (1, True), (cmd, out))
+        status, out = self.sh("replay", dst, "--gate-percent", "60")
+        self.assertEqual((status, "set the first time" in out), (1, True), out)
+        status, out = self.sh("replay", self.run_dir)
+        self.assertEqual((status, "is not a replay" in out), (1, True), out)
+        status, out = self.sh("replay", self.d / "again", "--from", dst)
+        self.assertEqual((status, "is a replay itself" in out), (1, True), out)
 
 
 class Pod(WithLoop):

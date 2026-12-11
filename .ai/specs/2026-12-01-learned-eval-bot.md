@@ -81,7 +81,7 @@ The project gets a bot that **learns its evaluation by playing itself** and then
 ### The loop, the gates and the control matches (L)
 
 - L1. One iteration: self-play with the current champion, train, then a gate.
-- L2. Gate: candidate against champion, 50 fresh seeds × 2 colours, at the self-play budget, with `bot-tune tournament`. The candidate becomes champion at 55% or more. Otherwise the champion stays, and the next iteration adds data.
+- L2. Gate: candidate against champion, 50 fresh seeds × 2 colours, at the self-play budget, with `bot-tune tournament`. The candidate becomes champion at 55% or more. Otherwise the champion stays, and the next iteration adds data. *Amended by the #199 addendum (G1–G6): the gate is set per run, and a run without the new keys keeps this gate.*
 - L3. Control match, after every second accepted champion and at the end of every pod block:
   - the champion at 200 000 nodes against `search-access:200000`, `search:200000` and `ab-guard:4`;
   - seeds 3001–3030, both colours;
@@ -359,3 +359,48 @@ Answered by the owner on 2026-12-05 and 2026-12-06: OQ1–OQ4 as proposed. The m
 | E34-S03 (#164) | V2, blocks B1 and B2 |
 | E34-S04 (#165) | J1–J4, block FT, `tournament --random` |
 | E34-S05 (#166) | level 6 only after a pass and the gate of OQ4 |
+
+## 📝 #199 addendum: a stricter gate (2026-12-11)
+
+Issue #199 (owner, 2026-12-11). This addendum amends **L2** and adds an experiment. Everything else above holds. No release follows from it, and level 5 stays `it08` of `mlp-a`.
+
+### Why
+
+L2's gate is 100 games against the champion alone, at 55%. A candidate exactly as strong as the champion still passes about 18% of the time, and the record shows lucky passes:
+
+- `mlp-a`: `it16` passed 57/100 against `it10`, yet its control match gave +298 [257, 350], against +412 [359, 467] for `it08`.
+- `it18` beat `it16` 60–40 but lost to `it10` 46–54.
+- `linear`: `it11` came out below `it05`.
+
+Gate games also had no random moves. They started from the 4 seeded opening passes alone, about 60 different openings, so more seeds would repeat games.
+
+### The gate (G)
+
+- G1. **The gate is set at `init` and fixed for the run.** The config keys are `gate_seeds`, `gate_percent`, `gate_older`, `gate_older_percent` and `gate_random`. The options are `--gate-seeds`, `--gate-percent`, `--gate-older`, `--gate-older-percent` and `--gate-random`.
+- G2. **Against the champion:** `gate_seeds` seeds, both colours, at least `gate_percent` of the points.
+- G3. **Against older champions:** from the start of the run, the gate also plays the `gate_older` champions before the current one, the latest first. `start` counts as one while it is among them. The candidate needs at least `gate_older_percent` (default 50) against **each** of them, on the same seeds.
+- G4. **Random moves:** gate games play `gate_random` random complete moves after the seeded opening (`bot-tune tournament --random`, as in J1). Control matches keep none.
+- G5. **Old runs keep L2 unchanged.** A config without `gate_older` keeps today's rule: the older champion plays only once a control match has seen a cycle (`cycle_seen`), and the candidate needs 50% against it. A config without `gate_random` plays no random moves. So `linear`, `mlp-a` and `mlp-b` replay and resume unchanged. `gates.csv` keeps its header. Its `older` and `older_points` columns list every older champion and its points, joined by `;`, and an old file holds one or none.
+- G6. **The defaults stay L2's** (50 seeds, 55%, the older champion after a cycle, no random moves) until the decision below makes the new gate the default.
+  - **Decided 2026-12-11:** X3 held (stage 2's `it03` at +364; `it05` at +355, inside `it03`'s interval), so `init` now writes the gate under test. Runs made before keep their config. Record: research README, "#199: a stricter gate".
+
+The gate under test is `--gate-seeds 200 --gate-percent 54 --gate-older 2 --gate-older-percent 50 --gate-random 2`. That means 400 games against the champion at 54%, and 400 against each of up to two older champions at 50%.
+
+### The experiment (X)
+
+- X1. **Stage 1, on prodesk1, no pod hours.** `learn/loop.sh replay learn/runs/mlp-a-strict --from learn/runs/mlp-a` plus the gate above.
+  - The replay applies the new gate to `mlp-a`'s candidates `it00`–`it22` in order, at 10 000 nodes on variant (a)'s gate seeds.
+  - It copies the models, plays no self-play and leaves `mlp-a`'s files untouched.
+  - It control-matches `it10` (it never had one), and the replay's last champion when that is neither `it08` nor `it16`.
+  - The champion sequence follows the new gate faithfully only up to the first gate decision that differs from `mlp-a`. After that, the candidates were trained on another champion's data, and stage 1 only ranks the existing models.
+- X2. **Stage 2, one pod run of about 2.5 h,** only after the owner approves it.
+  - Variant (a) on `mlp-a`'s training seeds, with the new gate: `loop.sh init … --model mlp --variant a` plus the gate options. The hours go in `learn/runpod-hours.csv`.
+  - At about 12.5 min per iteration, that is about 12 iterations.
+  - It must reproduce `mlp-a`'s `it00` self-play data and model byte for byte, because the champion, `start`, and the seeds are the same. This is checked, not assumed. A difference is recorded, and the comparison then rests on control matches only.
+- X3. **The decision rule, fixed in advance.** The new gate becomes the default (G6) if both of these hold:
+  - stage 2's best champion scores at least **+359** Elo in its control match (the lower end of `it08`'s interval; 5-bot panel, 200 000 nodes, seeds 3001–3030);
+  - no later champion in that run falls below the interval of an earlier one.
+
+  Otherwise L2's values stay the defaults. A run that stops promoting is an acceptable outcome, because the loop control-matches its last champion at the end.
+
+**Non-goals:** a release or a change to level 5; changes to self-play opponents, labels, features, the network or the fit; SPRT or another adaptive gate; a second pod run.
