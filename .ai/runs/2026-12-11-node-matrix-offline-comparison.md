@@ -61,9 +61,9 @@ Find out, offline and without pod hours, whether a network on the node matrix (p
 
 ### Phase 1: The replay tool (Haskell)
 
-- [ ] 1.1 nodeMatrix and NodeMatrix with tests
-- [ ] 1.2 bot-tune matrixrows with tests
-- [ ] 1.3 bot-tune matrixcost
+- [x] 1.1 nodeMatrix and NodeMatrix with tests — 6df566b, 34923b1
+- [x] 1.2 bot-tune matrixrows with tests — 6df566b, 34923b1
+- [x] 1.3 bot-tune matrixcost — b8009bf
 
 ### Phase 2: The comparison script (Python)
 
