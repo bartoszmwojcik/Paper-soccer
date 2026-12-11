@@ -14,6 +14,8 @@
 -- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
 -- > bot-tune model OUT.json [--weights zero|e08]
 -- > bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]
+-- > bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
+-- > bot-tune matrixcost [--seeds N]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -33,6 +35,16 @@
 -- (every 8th complete move of @--seeds@ games of @search:2000@ against
 -- itself), and each evaluation alone per call; the models of @--model@
 -- (default zero weights) against @accessEval@ and the trap-aware one.
+-- @matrixrows@ replays the games of @selfplay@ with the same arguments and
+-- writes each row with the node matrix after it (the ball's index and the
+-- 99 values, from the side to move's view, "PaperSoccer.NodeMatrix"): the
+-- offline comparison of
+-- @.ai/specs/research/2026-12-11-node-matrix-offline-comparison/@. Its
+-- leading columns are exactly the rows of @selfplay@. @matrixcost@ times,
+-- per call on one core, today's leaf (the features and the E34 MLP) against
+-- the leaf a matrix model would need (the node matrix, the two goal-access
+-- searches and a dense first layer of 64 or 128 units), over the positions
+-- of @leafcost@.
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -65,8 +77,14 @@ import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels, searchOptions)
 import PaperSoccer.Bot (trapCheck, trapRootCap)
 import PaperSoccer.Eval (fittedWeights, handWeights, weightList)
-import PaperSoccer.Learned (readModel, weightsModel, writeModel, zeroModel)
-import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, resolveLevel, runSelfPlay, selfPlayConfig, selfPlayGame)
+import PaperSoccer.Features (featureVector)
+import PaperSoccer.Learned (Layer, mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
+import PaperSoccer.Learned qualified as L
+import PaperSoccer.Learned.Mlp qualified as Mlp
+import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
+import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, matrixConfig, matrixGame, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame)
+import Data.Vector.Unboxed qualified as VU
+import System.Random.SplitMix (mkSMGen, nextDouble)
 import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
@@ -145,6 +163,8 @@ usage =
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
     , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
+    , "       bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the node matrix after each)"
+    , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -310,6 +330,22 @@ run "selfplay" o = case (oRest o, oModel o) of
     printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (selfRandom o) =<< getNumCapabilities
   ([_], Nothing) -> die' ("selfplay needs --model FILE\n" <> usage)
   _ -> die' usage
+run "matrixrows" o = case (oRest o, oModel o) of
+  ([out], Just file) -> do
+    m <- readModel file >>= either die' pure
+    let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+        nodes = maybe 2000 id (oNodes o)
+        lvl = learnedLevel ("search-learned:" <> show nodes <> "@" <> file) nodes m
+        say l = putStrLn l >> hFlush stdout
+    unless (null (filter isControlSeed seeds)) $
+      die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
+    t0 <- getMonotonicTime
+    (games, rows) <- runMatrixRows (oSize o) (matrixConfig nodes m (selfRandom o) (oSize o)) (matrixGame lvl (selfRandom o) (oSize o)) out seeds say
+    t1 <- getMonotonicTime
+    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (selfRandom o) =<< getNumCapabilities
+  ([_], Nothing) -> die' ("matrixrows needs --model FILE\n" <> usage)
+  _ -> die' usage
+run "matrixcost" o = matrixCost (oSize o) (oSeeds o)
 run "model" o = case oRest o of
   [out] -> do
     let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel
@@ -330,10 +366,7 @@ run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 -- calling thread over the same positions, and each evaluation alone.
 leafCost :: Size -> Int -> Int -> [(String, SearchEval)] -> IO ()
 leafCost s seeds nodes evals = do
-  let base = maybe (error "search:2000") id (parseLevel "search:2000")
-      games = [grPasses (playGameRecord base base s sd) | sd <- [1 .. seeds]]
-      ps = [p | g <- games, Right p0 <- [B.replay s []], (k, p) <- zip [0 :: Int ..] (starts p0 g), k `mod` 8 == 0, B.ending p == Nothing]
-      starts p0 g = [p | (_, p, _) <- moveStarts p0 [] g]
+  let ps = leafPositions s seeds
   _ <- X.evaluate (sum (map B.segmentCount ps))
   printf "%d positions (every 8th complete move of %d games of search:2000, %s); search at %d nodes, one core\n" (length ps) seeds (sizeName s) nodes
   hFlush stdout
@@ -353,6 +386,75 @@ leafCost s seeds nodes evals = do
     (reps, dt, _) <- loop (0 :: Int) tA 0
     printf "%-34s %8.1f ms per search (%d nodes avg, %.2f us per node, %.2f s per %d nodes), %6.2f us per evaluation\n" name ((t1 - t0) * 1000 / fromIntegral (max 1 (length ps))) (sum ns `div` max 1 (length ns)) ((t1 - t0) * 1e6 / fromIntegral (max 1 (sum ns))) ((t1 - t0) * fromIntegral nodes / fromIntegral (max 1 (sum ns))) nodes (dt * 1e6 / fromIntegral (reps * length ps))
     hFlush stdout
+
+-- | The positions of @leafcost@ and @matrixcost@: every 8th complete move
+-- of @seeds@ games of @search:2000@ against itself, games not over.
+leafPositions :: Size -> Int -> [B.Position]
+leafPositions s seeds = [p | g <- games, Right p0 <- [B.replay s []], (k, p) <- zip [0 :: Int ..] (starts p0 g), k `mod` 8 == 0, B.ending p == Nothing]
+  where
+    base = maybe (error "search:2000") id (parseLevel "search:2000")
+    games = [grPasses (playGameRecord base base s sd) | sd <- [1 .. seeds]]
+    starts p0 g = [p | (_, p, _) <- moveStarts p0 [] g]
+
+-- | The leaf cost of a node-matrix model (brief
+-- @.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md@): per
+-- call on one core, today's leaf against the inputs of models B and C and a
+-- dense first layer over them. Model C's first layer takes the 99 matrix
+-- values, the 99 bounce flags, the ball one hot (99), k and d for both
+-- goals and the seal state one hot: 305 inputs, with random weights. A
+-- plain dense product, the way 'L.netOutput' computes today's first layer;
+-- the one-hot and flag inputs leave room for a sparser one.
+matrixCost :: Size -> Int -> IO ()
+matrixCost s seeds = do
+  let ps = leafPositions s seeds
+      n = matrixPoints s
+      inputs = 3 * n + 4 + 4
+      own p = attacks (other (B.toMove p))
+      att p = attacks (B.toMove p)
+      access p = let (ko, dO) = B.goalAccess 3 p (own p); (ka, dA) = B.goalAccess 3 p (att p) in [ko, ka, maybe 0 (min 20) dO, maybe 0 (min 20) dA]
+      sealOne [ko, ka, _, _] = fromEnum (ko == 0) + 2 * fromEnum (ka == 0)
+      sealOne _ = 0
+      matrixInput p =
+        let m = orientedMatrix p
+            b = orientedBall p
+            acc = access p
+         in VU.fromListN inputs (map fromIntegral m <> [if v < 8 then 1 else 0 | v <- m] <> [if i == b then 1 else 0 | i <- [0 .. n - 1]] <> map fromIntegral acc <> [if i == sealOne acc then 1 else 0 | i <- [0 .. 3 :: Int]])
+      layer h k = either error id (mkLayer (chunk k (take (h * k) (randoms (fromIntegral h)))) (replicate h 0.01))
+      forward h l1 l2 p = let x = matrixInput p in netDot l2 0 (VU.generate h (\i -> max 0 (netDot l1 i x)))
+      calls =
+        [ ("today: featureVector (15 features)", \p -> sum (snd (featureVector p)))
+        , ("today: E34 MLP leaf (it08, 19-64-1)", modelScore Mlp.releaseModel)
+        , ("dropped by B/C: reachableEnds + freeSpace", \p -> length (B.reachableEnds p) + B.freeSpace p)
+        , ("node matrix + ball (oriented)", \p -> sum (orientedMatrix p) + orientedBall p)
+        , ("two goalAccess searches (k, d)", sum . access)
+        ]
+          <> [ ("B/C leaf: inputs + " <> show inputs <> "-" <> show h <> "-1 dense", \p -> round (1000 * forward h l1 l2 p))
+             | h <- [64, 128]
+             , let l1 = layer h inputs
+                   l2 = layer 1 h
+             ]
+  _ <- X.evaluate (sum (map B.segmentCount ps))
+  printf "%d positions (every 8th complete move of %d games of search:2000, %s), one core\n" (length ps) seeds (sizeName s)
+  forM_ calls $ \(name, f) -> do
+    let once r = sum [f p `mod` (7 + r `mod` 2) | p <- ps]
+        loop r tA acc = do
+          v <- X.evaluate (once r)
+          t <- getMonotonicTime
+          if t - tA > 2 then pure (r + 1, t - tA, acc + v) else loop (r + 1) tA (acc + v)
+    tA <- getMonotonicTime
+    (reps, dt, _) <- loop (0 :: Int) tA 0
+    printf "%-48s %7.2f us per call\n" (name :: String) (dt * 1e6 / fromIntegral (reps * length ps))
+    hFlush stdout
+  where
+    chunk k xs = case splitAt k xs of
+      (a, []) -> [a]
+      (a, rest) -> a : chunk k rest
+    randoms :: Word -> [Double]
+    randoms sd = go (mkSMGen (fromIntegral sd))
+      where
+        go g = let (d, g') = nextDouble g in (d - 0.5) * 0.1 : go g'
+    netDot :: Layer -> Int -> VU.Vector Double -> Double
+    netDot l i x = L.layerDot l i x
 
 -- | 'parMapIO' forces only to weak head normal form; this forces every
 -- mined case (each one's proof) on the worker thread.

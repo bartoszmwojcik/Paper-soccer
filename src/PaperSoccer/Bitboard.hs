@@ -41,6 +41,8 @@ module PaperSoccer.Bitboard
   , goalAccess
     -- * Space (E29, spec @.ai/specs/2026-12-01-learned-eval-bot.md@, F1)
   , freeSpace
+    -- * The node matrix (research note @.ai/specs/research/2026-12-11-node-degree-matrix@)
+  , nodeMatrix
     -- * Playing
   , pass
   , passAs
@@ -645,3 +647,23 @@ freeSpace p
     -- i + o is reached when bit i + o of 'field' is set
     count e o = popBB (andBB e (orBB field (shiftBB field (negate o))))
     popBB (BB lo hi) = popCount lo + popCount hi
+
+-- The node matrix -------------------------------------------------------------------
+
+-- | The node matrix (research note
+-- @.ai/specs/research/2026-12-11-node-degree-matrix/README.md@): for every
+-- field point, row by row from @y = 0@ and from @x = 0@ within a row, the
+-- directions the geometry allows that no drawn segment uses yet (0-8). On
+-- the empty 10x8 board a corner has 1, a side point 3, a goal post 6 and
+-- the middle of a goal line 8. Offline research only; no level reads it.
+nodeMatrix :: Position -> [Int]
+nodeMatrix p =
+  [ popCount (g .&. complement (usedMaskAt p i g))
+  | y <- [0 .. sizeLength s]
+  , x <- [0 .. sizeWidth s]
+  , let i = indexOf t (x, y)
+        g = tGeom t ! i
+  ]
+  where
+    t = pTables p
+    s = tSize t

@@ -28,6 +28,7 @@ module PaperSoccer.SelfPlay
   , SelfPlayGame (..)
   , moveCap
   , selfPlayGame
+  , selfPlayTrace
   , csvHeader
   , renderRow
   , parseRow
@@ -36,6 +37,11 @@ module PaperSoccer.SelfPlay
   , selfPlayConfig
   , runSelfPlay
   , readRows
+    -- * Matrix rows (offline node-matrix comparison)
+  , matrixHeader
+  , matrixGame
+  , matrixConfig
+  , runMatrixRows
   ) where
 
 import Codec.Compression.GZip qualified as GZ
@@ -57,6 +63,7 @@ import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEva
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
+import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
 import System.Random.SplitMix (mkSMGen, nextInt)
@@ -149,7 +156,12 @@ data SelfPlayGame = SelfPlayGame
 -- complete moves after the opening. Pure and seeded: the same arguments
 -- give the same game.
 selfPlayGame :: Level -> Int -> Size -> Int -> SelfPlayGame
-selfPlayGame lvl r s seed =
+selfPlayGame lvl r s seed = fst (selfPlayTrace lvl r s seed)
+
+-- | 'selfPlayGame' and the position behind each of its rows, in row order
+-- (empty unless 'Kept'). The offline node-matrix comparison reads them.
+selfPlayTrace :: Level -> Int -> Size -> Int -> (SelfPlayGame, [B.Position])
+selfPlayTrace lvl r s seed =
   let (final, n, starts) = play (mkSMGen (fromIntegral seed)) (opening seed (4 :: Int) (B.newGame s)) 0 []
       win = winner <$> B.ending final
       result side = case win of
@@ -157,13 +169,14 @@ selfPlayGame lvl r s seed =
         Just w -> if w == side then 1 else 0
       rows =
         [ Row seed k (sideNo side) (sealIndex st) xs (result side)
-        | (k, side, (st, xs)) <- reverse starts
+        | (k, side, (st, xs), _) <- reverse starts
         ]
       status
         | n <= 1 && isJust win = Degenerate
         | null rows = NoRows
         | otherwise = Kept
-   in SelfPlayGame seed n win status (if status == Kept then rows else [])
+      kept = status == Kept
+   in (SelfPlayGame seed n win status (if kept then rows else []), if kept then [p | (_, _, _, p) <- reverse starts] else [])
   where
     sideNo First = 1
     sideNo Second = 2
@@ -176,7 +189,7 @@ selfPlayGame lvl r s seed =
              in play g' (snd (ms !! (i `mod` length ms))) (n + 1) acc
       | otherwise = case chooseMove lvl (seed * 1000 + n) p of
           Nothing -> (p, n, acc)
-          Just m -> play g (foldl (flip B.passUnchecked) p m) (n + 1) ((n, B.toMove p, featureVector p) : acc)
+          Just m -> play g (foldl (flip B.passUnchecked) p m) (n + 1) ((n, B.toMove p, featureVector p, p) : acc)
     -- the opening of 'playGameRecord'
     opening _ 0 p = p
     opening sd k p = case B.legalPasses p of
@@ -246,9 +259,14 @@ selfPlayConfig nodes m r s =
 -- configuration. Returns (games played now, rows written
 -- now).
 runSelfPlay :: String -> (Int -> SelfPlayGame) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
-runSelfPlay config game out seeds say = do
+runSelfPlay = runRowsWith csvHeader (\g -> (g, concatMap ((<> "\n") . renderRow) (spRows g)))
+
+-- | 'runSelfPlay' over any row format: the CSV header, and per seed the game
+-- (for the index and the log) and the text of its rows.
+runRowsWith :: String -> (a -> (SelfPlayGame, String)) -> String -> (Int -> a) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
+runRowsWith header rowsOf config game out seeds say = do
   let idx = indexPath out
-      base = BL.length (member (csvHeader <> "\n"))
+      base = BL.length (member (header <> "\n"))
   outExists <- doesFileExist out
   idxExists <- doesFileExist idx
   when (outExists && not idxExists) $ X.throwIO (userError (out <> ": exists without its index " <> idx <> "; remove it or restore the index"))
@@ -274,24 +292,24 @@ runSelfPlay config game out seeds say = do
         let end = if null entries then fromIntegral base else maximum (map snd entries)
         -- no game yet: the data header may be missing or cut short
         if null entries && size < fromIntegral base
-          then BL.writeFile out (member (csvHeader <> "\n"))
+          then BL.writeFile out (member (header <> "\n"))
           else do
             when (size < end) $ X.throwIO (userError (out <> ": shorter than its index says (" <> show size <> " < " <> show end <> " bytes)"))
             withFile out ReadWriteMode (\h -> hSetFileSize h end)
             -- read strictly: a lazy read would keep the file open (and
             -- locked) while the games are appended
             hdr <- takeWhile (/= '\n') . BLC.unpack . BL.take 4096 . GZ.decompress . BL.fromStrict <$> BS.readFile out
-            unless (hdr == csvHeader) $ X.throwIO (userError (out <> ": the header differs from this build's features"))
+            unless (hdr == header) $ X.throwIO (userError (out <> ": the header differs from this build's features"))
         pure (Set.fromList (map fst entries))
       else do
         replaceFile idx headerLines
-        BL.writeFile out (member (csvHeader <> "\n"))
+        BL.writeFile out (member (header <> "\n"))
         pure Set.empty
   let todo = filter (`Set.notMember` done) seeds
   say (show (length seeds) <> " games in plan, " <> show (length seeds - length todo) <> " already done, " <> show (length todo) <> " to play")
   counts <- newMVar (0 :: Int, 0 :: Int)
-  orderedPar todo (force . game) $ \g -> do
-    let bytes = if null (spRows g) then BL.empty else member (concatMap ((<> "\n") . renderRow) (spRows g))
+  orderedPar todo (force . rowsOf . game) $ \(g, rowsTxt) -> do
+    let bytes = if null rowsTxt then BL.empty else member rowsTxt
     BL.appendFile out bytes
     end <- getFileSize out
     appendFile idx (renderIndex g end <> "\n")
@@ -304,7 +322,8 @@ runSelfPlay config game out seeds say = do
     -- through a temporary file and a rename, so a kill or a full disk never
     -- leaves a good index damaged
     replaceFile f t = writeFile (f <> ".tmp") t >> renameFile (f <> ".tmp") f
-    force g = sum (map (sum . rowFeatures) (spRows g)) `seq` g
+    -- the rows are worked out on the worker thread, not by the writer
+    force (g, txt) = length txt `seq` (g, txt)
     statusNote Kept = ""
     statusNote Degenerate = " (degenerate opening, dropped)"
     statusNote NoRows = " (over during the random moves)"
@@ -349,3 +368,31 @@ readRows f = do
       | h == csvHeader -> maybe (Left (f <> ": malformed row")) Right (mapM parseRow rest)
       | otherwise -> Left (f <> ": unexpected header")
     [] -> Left (f <> ": empty")
+
+-- Matrix rows --------------------------------------------------------------------------
+
+-- | The CSV header of @bot-tune matrixrows@: the columns of 'csvHeader',
+-- then the ball's index in the oriented matrix and the 99 matrix values
+-- (on 10x8; @m0@ is @(0, 0)@ after the rotation, row-major), all for the
+-- side to move ("PaperSoccer.NodeMatrix").
+matrixHeader :: Size -> String
+matrixHeader s = csvHeader <> ",ball," <> intercalate "," ["m" <> show i | i <- [0 .. matrixPoints s - 1]]
+
+-- | The game of 'selfPlayGame' and its rows in the format of 'matrixHeader':
+-- the leading columns are exactly the rows of 'selfPlayGame'.
+matrixGame :: Level -> Int -> Size -> Int -> (SelfPlayGame, String)
+matrixGame lvl r s seed = (g, concat (zipWith line (spRows g) ps))
+  where
+    (g, ps) = selfPlayTrace lvl r s seed
+    line row p = renderRow row <> "," <> intercalate "," (map show (orientedBall p : orientedMatrix p)) <> "\n"
+
+-- | The configuration line of a matrix rows file: that of 'selfPlayConfig'
+-- under another name, so a matrix file and a self-play file never resume
+-- each other.
+matrixConfig :: Int -> Model -> Int -> Size -> String
+matrixConfig nodes m r s = "matrix" <> selfPlayConfig nodes m r s
+
+-- | 'runSelfPlay' for matrix rows: resumable the same way, one gzip member
+-- per game, an index next to the file.
+runMatrixRows :: Size -> String -> (Int -> (SelfPlayGame, String)) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
+runMatrixRows s = runRowsWith (matrixHeader s) id

@@ -31,6 +31,7 @@ library
     PaperSoccer.Engine
     PaperSoccer.Eval
     PaperSoccer.Features
+    PaperSoccer.NodeMatrix
     PaperSoccer.Learned
     PaperSoccer.Learned.Release
     PaperSoccer.Learned.G3
@@ -83,6 +84,8 @@ executable bot-tune
   build-depends:
       paper-soccer
     , filepath
+    , splitmix
+    , vector
 
 test-suite paper-soccer-test
   import:           shared
