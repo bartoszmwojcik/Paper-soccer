@@ -15,6 +15,7 @@ import CatalogueSpec qualified
 import CandidatesSpec qualified
 import AccessSpec qualified
 import LearnedSpec qualified
+import NodeMatrixSpec qualified
 import TournamentSpec qualified
 import TournamentEloSpec qualified
 import Test.Tasty
@@ -37,6 +38,7 @@ main =
       , CandidatesSpec.tests
       , AccessSpec.tests
       , LearnedSpec.tests
+      , NodeMatrixSpec.tests
       , TournamentSpec.tests
       , TournamentEloSpec.tests
       , SeriesSpec.tests

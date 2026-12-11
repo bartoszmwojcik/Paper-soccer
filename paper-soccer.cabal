@@ -105,6 +105,7 @@ test-suite paper-soccer-test
     CandidatesSpec
     AccessSpec
     LearnedSpec
+    NodeMatrixSpec
     TournamentSpec
     TournamentEloSpec
     ApiSpec
@@ -121,6 +122,7 @@ test-suite paper-soccer-test
     , directory
     , filepath
     , bytestring
+    , zlib
     , text
     , http-types
     , wai
