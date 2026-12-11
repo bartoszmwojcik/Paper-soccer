@@ -58,16 +58,16 @@ network or the fit; no SPRT; no second pod run.
 
 ### Phase 1: the configurable gate
 
-- [ ] 1.1 Gate keys, init options, gate(), play_match --random, gates.csv lists, repair
-- [ ] 1.2 Tests in learn/test_loop.py
+- [x] 1.1 Gate keys, init options, gate(), play_match --random, gates.csv lists, repair — 77b3bf9
+- [x] 1.2 Tests in learn/test_loop.py — 77b3bf9
 
 ### Phase 2: stage 1 tooling
 
-- [ ] 2.1 `loop.sh replay` and control on a replay run, with tests
+- [x] 2.1 `loop.sh replay` and control on a replay run, with tests — 77b3bf9
 
 ### Phase 3: docs
 
-- [ ] 3.1 Spec addendum amending L2
+- [x] 3.1 Spec addendum amending L2 — eec7443
 
 ### Phase 4: experiments
 
