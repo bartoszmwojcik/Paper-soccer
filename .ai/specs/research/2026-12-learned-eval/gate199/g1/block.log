@@ -1,0 +1,6 @@
+11:27:56Z pod z03gouhd5h8wjm: cpu3c-16-32, 16 vCPU, 32 GB, $0.48/h, EU-RO-1; ends by 2026-12-11T13:57:55Z, the pod's own switch 2026-12-11T14:12:55Z
+11:28:02Z SSH after 7 s
+11:28:12Z job job-loop.sh started
+13:45:31Z job finished
+13:45:37Z pod terminated after 8262 s; no pod of this block is left
+the results are in /home/claude-admin/learn-gate199/learn/runs/mlp-a-gate

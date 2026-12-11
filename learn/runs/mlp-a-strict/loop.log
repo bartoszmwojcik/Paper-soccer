@@ -1,3 +1,12 @@
 2026-12-11T10:42:36Z it00: gate 278/400 against start: the new champion
 2026-12-11T10:52:35Z it01: gate 207/400 against it00 and 316/400 against the older start: it00 stays
 2026-12-11T11:07:46Z it02: gate 225/400 against it00 and 330/400 against the older start: the new champion
+2026-12-11T11:30:53Z it03: gate 204/400 against it02 and 244/400 against the older it00, 313/400 against the older start: it02 stays
+2026-12-11T11:51:28Z it04: gate 218/400 against it02 and 250/400 against the older it00, 336/400 against the older start: the new champion
+2026-12-11T12:12:14Z it05: gate 205/400 against it04 and 211/400 against the older it02, 242/400 against the older it00: it04 stays
+2026-12-11T12:33:32Z it06: gate 214/400 against it04 and 219/400 against the older it02, 229/400 against the older it00: it04 stays
+2026-12-11T13:07:53Z it07: gate 214/400 against it04 and 207/400 against the older it02, 243/400 against the older it00: it04 stays
+2026-12-11T13:43:43Z it08: gate 199/400 against it04 and 216/400 against the older it02, 242/400 against the older it00: it04 stays
+2026-12-11T14:00:53Z it09: gate 189/400 against it04 and 198/400 against the older it02, 237/400 against the older it00: it04 stays
+2026-12-11T14:18:58Z it10: gate 212/400 against it04 and 204/400 against the older it02, 216/400 against the older it00: it04 stays
+2026-12-11T14:59:00Z it11: gate 199/400 against it04 and 174/400 against the older it02, 239/400 against the older it00: it04 stays
