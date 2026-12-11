@@ -709,4 +709,3 @@ What the numbers do and do not say:
 - **Stage 1 is the stronger evidence for the gate itself.** On the same 23 models, the new gate picked one as strong as `it08` and kept it, and it refused the two weaker champions that L2 let in.
 - **One run of each kind.** One block, one replay. The intervals overlap, so a gate that only differs by luck cannot be ruled out. The non-goals of #199 (no SPRT, no second pod run) leave it there.
 - **Both MLP runs flatten within a few iterations,** with either gate: (a) at `it04`–`it08`, stage 2 at `it03`–`it05`. A stricter gate keeps the plateau from turning into a fall. It does not lift the plateau. The features, the network and the labels set that ([`docs/learned-features.md`](../../../../docs/learned-features.md) once #201 lands).
-
