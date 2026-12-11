@@ -67,9 +67,9 @@ Find out, offline and without pod hours, whether a network on the node matrix (p
 
 ### Phase 2: The comparison script (Python)
 
-- [ ] 2.1 Loading, fidelity check, deduplication, split
-- [ ] 2.2 Fits, scoring and bootstrap
-- [ ] 2.3 Tests for matrix_compare
+- [x] 2.1 Loading, fidelity check, deduplication, split — dfcea72
+- [x] 2.2 Fits, scoring and bootstrap — dfcea72
+- [x] 2.3 Tests for matrix_compare — dfcea72
 
 ### Phase 3: Pre-registration
 
