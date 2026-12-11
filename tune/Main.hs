@@ -78,10 +78,9 @@ import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEva
 import PaperSoccer.Bot (trapCheck, trapRootCap)
 import PaperSoccer.Eval (fittedWeights, handWeights, weightList)
 import PaperSoccer.Features (featureVector)
-import PaperSoccer.Learned (Layer, mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
-import PaperSoccer.Learned qualified as L
+import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
-import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
+import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
 import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, matrixConfig, matrixGame, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame)
 import Data.Vector.Unboxed qualified as VU
 import System.Random.SplitMix (mkSMGen, nextDouble)
@@ -407,30 +406,22 @@ leafPositions s seeds = [p | g <- games, Right p0 <- [B.replay s []], (k, p) <- 
 matrixCost :: Size -> Int -> IO ()
 matrixCost s seeds = do
   let ps = leafPositions s seeds
-      n = matrixPoints s
-      inputs = 3 * n + 4 + 4
+      layer h k = either error id (mkLayer (chunk k (take (h * k) (randoms (fromIntegral (h + k))))) (replicate h 0.01))
       own p = attacks (other (B.toMove p))
       att p = attacks (B.toMove p)
-      access p = let (ko, dO) = B.goalAccess 3 p (own p); (ka, dA) = B.goalAccess 3 p (att p) in [ko, ka, maybe 0 (min 20) dO, maybe 0 (min 20) dA]
-      sealOne [ko, ka, _, _] = fromEnum (ko == 0) + 2 * fromEnum (ka == 0)
-      sealOne _ = 0
-      matrixInput p =
-        let m = orientedMatrix p
-            b = orientedBall p
-            acc = access p
-         in VU.fromListN inputs (map fromIntegral m <> [if v < 8 then 1 else 0 | v <- m] <> [if i == b then 1 else 0 | i <- [0 .. n - 1]] <> map fromIntegral acc <> [if i == sealOne acc then 1 else 0 | i <- [0 .. 3 :: Int]])
-      layer h k = either error id (mkLayer (chunk k (take (h * k) (randoms (fromIntegral h)))) (replicate h 0.01))
-      forward h l1 l2 p = let x = matrixInput p in netDot l2 0 (VU.generate h (\i -> max 0 (netDot l1 i x)))
       calls =
         [ ("today: featureVector (15 features)", \p -> sum (snd (featureVector p)))
         , ("today: E34 MLP leaf (it08, 19-64-1)", modelScore Mlp.releaseModel)
         , ("dropped by B/C: reachableEnds + freeSpace", \p -> length (B.reachableEnds p) + B.freeSpace p)
         , ("node matrix + ball (oriented)", \p -> sum (orientedMatrix p) + orientedBall p)
-        , ("two goalAccess searches (k, d)", sum . access)
+        , ("two goalAccess searches (k, d)", \p -> fst (B.goalAccess 3 p (own p)) + fst (B.goalAccess 3 p (att p)))
+        , ("C inputs (matrix, flags, ball, k, d, seal)", \p -> VU.length (matrixInputs True p))
         ]
-          <> [ ("B/C leaf: inputs + " <> show inputs <> "-" <> show h <> "-1 dense", \p -> round (1000 * forward h l1 l2 p))
-             | h <- [64, 128]
-             , let l1 = layer h inputs
+          <> [ (name <> " leaf: inputs + " <> show k <> "-" <> show h <> "-1 dense", \p -> round (1000 * denseLeaf l1 l2 (matrixInputs withD p)))
+             | (name, withD) <- [("B", False), ("C", True)]
+             , h <- [64, 128]
+             , let k = matrixInputCount s withD
+                   l1 = layer h k
                    l2 = layer 1 h
              ]
   _ <- X.evaluate (sum (map B.segmentCount ps))
@@ -453,8 +444,6 @@ matrixCost s seeds = do
     randoms sd = go (mkSMGen (fromIntegral sd))
       where
         go g = let (d, g') = nextDouble g in (d - 0.5) * 0.1 : go g'
-    netDot :: Layer -> Int -> VU.Vector Double -> Double
-    netDot l i x = L.layerDot l i x
 
 -- | 'parMapIO' forces only to weak head normal form; this forces every
 -- mined case (each one's proof) on the worker thread.
