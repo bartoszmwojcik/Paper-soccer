@@ -54,6 +54,8 @@ network or the fit; no SPRT; no second pod run.
 
 ## Progress
 
+PR: #200
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the configurable gate
@@ -71,5 +73,5 @@ network or the fit; no SPRT; no second pod run.
 
 ### Phase 4: experiments
 
-- [ ] 4.1 Stage 1 on prodesk1: replay mlp-a it00–it22, control it10 and the last champion; research record
-- [ ] 4.2 Stage 2 pod run (owner approval), byte-for-byte it00 check, control curve and decision
+- [x] 4.1 Stage 1 on prodesk1: replay mlp-a it00–it22, control it10 and the last champion; research record — fada230
+- [x] 4.2 Stage 2 pod run (owner approval), byte-for-byte it00 check, control curve and decision — a30d0c8, fada230
