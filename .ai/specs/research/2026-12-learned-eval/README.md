@@ -16,6 +16,7 @@ Spec: `.ai/specs/2026-12-01-learned-eval-bot.md` (backlog epics E29–E34, #127�
 | the sanity check (E31) | [G3](#the-sanity-check-g3-e31-s03-139-2026-12-02) |
 | every iteration and the control Elo curve (E32) | [the linear loop](#the-linear-loop-from-zero-weights-e32-s01-140-2026-12-03) |
 | the final tournament and the answer to Q1 (E33) | [final tournament](#the-final-tournament-e33-s01-141-2026-12-04) |
+| a stricter gate: `mlp-a` replayed, one run from zero, the decision (#199) | [#199](#199-a-stricter-gate-spec-addendum-g1g6-x1x3-2026-12-11) |
 
 ## Measurement on prodesk1 (E30-S01, 2026-12-01)
 
@@ -639,3 +640,73 @@ Everything is in [`e34/final/`](e34/final/): the scripts (`plan.sh`, `chunks.sh`
 - **Starting from G3 did not help in the end.** The variant from zero reached the same strength. Measured by control matches it was even ahead, and it got there from no knowledge at all, as D2 asked.
 - **Both learned within a few iterations:** (a) reached its best at iteration 8 (about 45 000 games), (b) at iteration 2. Later iterations did not improve the control matches: the gate's 100 games let in candidates that beat the last champion but not an older one, as in E32.
 - **Pod hours:** A1 2.09, B1 2.19, A2 2.15, FT 4.18. E34 used 10.61 of its 19.35 h. The ledger stands at 21.26 of 30 h.
+
+## #199: a stricter gate (spec addendum G1–G6, X1–X3, 2026-12-11)
+
+**Result: the stricter gate kept every candidate that fell back out of the champion's seat. Its run from zero met the decision rule fixed in advance, so it is now the default gate of `loop.sh init` (G6). Level 5 stays `it08` of `mlp-a`.**
+
+The gate under test: 400 games against the champion (200 seeds, both colours) at 54%, and 400 against each of up to two older champions at 50%, with 2 random moves (`--gate-seeds 200 --gate-percent 54 --gate-older 2 --gate-older-percent 50 --gate-random 2`). L2's gate was 100 games against the champion alone, at 55%, without random moves.
+
+### Stage 1: `mlp-a`'s candidates under the new gate (prodesk1, no pod hours)
+
+`learn/loop.sh replay learn/runs/mlp-a-strict --from learn/runs/mlp-a` gated `mlp-a`'s models `it00`–`it22` in order: 10 000 nodes, variant (a)'s gate seeds, 3 cores. The run is [`learn/runs/mlp-a-strict/`](../../../../learn/runs/mlp-a-strict/). It took about 8 h of wall time, longer than planned because the machine was shared and the replay had to be resumed twice.
+
+| iteration | 0 | 1 | 2 | 3 | 4 | 5–22 |
+|---|---|---|---|---|---|---|
+| points against the champion (of 400) | 278 | 207 | 225 | 204 | 218 | 179–214 |
+| new champion | `it00` | | `it02` | | `it04` | none |
+| `mlp-a`'s champion after this gate | `it00` | `it01` | `it01` | `it01` | `it01` | `it06`, `it08`, `it10`, `it16` |
+
+- **Faithful only up to `it01`.** `mlp-a` promoted `it01` (59/100). The new gate did not: 207/400, 51.8%. From `it02` on, the replay's candidates were trained on `mlp-a`'s champions' data, not on the replay's. From there the stage only ranks `mlp-a`'s models (X1).
+- **The ranking.** `it04` became champion and no later model passed it. `it08`, the released level 5, scored 199/400 against it, `it10` 212, `it16` 192, and `it18` 179. None of the 18 candidates after `it04` reached 54% against it; the best scored 214/400.
+
+The control matches (seeds 3001–3030, both colours, the V5 panel, 60 games per opponent; games won):
+
+| model | `search-access` | `strong` | `ab-guard:4` | G3 | `ab-trap:4` | Elo | 95% interval |
+|---|---|---|---|---|---|---|---|
+| `it04` (the replay's champion) | 47 | 53 | 52 | 41 | 48 | **+413** | +354 to +490 |
+| `it10` (never control-matched in `mlp-a`) | 47 | 43 | 53 | 41 | 39 | +337 | +271 to +418 |
+| `it08` (`mlp-a`, level 5) | 48 | 50 | 55 | 39 | 45 | +412 | +359 to +467 |
+| `it16` (`mlp-a`) | 42 | 38 | 53 | 35 | 36 | +298 | +257 to +350 |
+
+- **The stricter gate keeps a model as strong as `it08`, and keeps out the two that fell back.** `it04` and `it08` are level (+413 and +412). `it10` (+337) and `it16` (+298) are the champions that the 100-game gate let in after `it08`, and both are lower. The new gate refused both.
+- **`it10` never had a control match in `mlp-a`.** It sits between `it08` and `it16`, so the fall began with the first champion after `it08`.
+
+### Stage 2: one run from zero with the new gate (block G1)
+
+Approved by the owner on 2026-12-11. Variant (a) on `mlp-a`'s training seeds, `learn/runs/mlp-a-gate/`, on `cpu3c-16-32` (EU-RO-1) from 11:28 to 13:46 UTC: **2.30 h**, about $1.10. The pod was terminated and the account shows no pod left. The ledger stands at **23.56 h of 30 h**. Log: [`gate199/g1/`](gate199/g1/).
+
+**`it00` is checked, not assumed (X2):** the model `it00.json`, all 200 self-play chunks of `data/it00` and its line in `log.csv` are byte for byte the same as `mlp-a`'s. Gate and control results of the two runs can therefore be compared from the same start.
+
+| iteration | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| points against the champion (of 400) | 278 | 207 | 212 | 241 | 201 | 219 | 183 | 189 | 215 | 198 | 173 | 183 |
+| new champion | `it00` | | | `it03` | | `it05` | | | | | | |
+| held-out log-loss | 0.644 | 0.635 | 0.631 | 0.624 | 0.627 | 0.628 | 0.629 | 0.626 | 0.622 | 0.622 | 0.626 | 0.628 |
+
+Every gate also played the two champions before the current one; all promoted candidates scored 50% or more against each (`gates.csv`).
+
+| champion | `search-access` | `strong` | `ab-guard:4` | G3 | `ab-trap:4` | Elo | 95% interval |
+|---|---|---|---|---|---|---|---|
+| `it03` | 46 | 48 | 53 | 37 | 41 | **+364** | +303 to +436 |
+| `it05` | 43 | 48 | 53 | 36 | 42 | +355 | +295 to +423 |
+
+- **It ran 12 iterations in 2.35 h,** as planned: about 11 min per iteration, the gate's 1 200 games included.
+- **The run stopped promoting after `it05`.** Six candidates in a row did not reach 54% against `it05`. The block then ended by its time budget, after the final control match.
+- **The curve did not fall back.** `it05` is inside `it03`'s interval, unlike `mlp-a`'s `it16` against `it08`.
+
+### The decision (X3, fixed in advance)
+
+| condition | result |
+|---|---|
+| the best champion of stage 2 at least +359 in its control match | ✅ `it03`, +364 |
+| no later champion below the interval of an earlier one | ✅ `it05` +355, inside `it03`'s +303 to +436 |
+
+**Both hold, so the new gate is the default** of `loop.sh init` from this PR on (G6): 200 seeds at 54%, two older champions at 50%, 2 random moves. Runs made before keep their gate: `linear`, `mlp-a` and `mlp-b` have no gate keys and resume unchanged.
+
+What the numbers do and do not say:
+- **The rule is met narrowly.** +364 against a bar of +359, with intervals of about ±65. Stage 2's champions are not stronger than `mlp-a`'s `it08` (+412). In that respect stage 2 shows only that the new gate does not let the curve fall, not that it learns faster.
+- **Stage 1 is the stronger evidence for the gate itself.** On the same 23 models, the new gate picked one as strong as `it08` and kept it, and it refused the two weaker champions that L2 let in.
+- **One run of each kind.** One block, one replay. The intervals overlap, so a gate that only differs by luck cannot be ruled out. The non-goals of #199 (no SPRT, no second pod run) leave it there.
+- **Both MLP runs flatten within a few iterations,** with either gate: (a) at `it04`–`it08`, stage 2 at `it03`–`it05`. A stricter gate keeps the plateau from turning into a fall. It does not lift the plateau. The features, the network and the labels set that ([`docs/learned-features.md`](../../../../docs/learned-features.md) once #201 lands).
+

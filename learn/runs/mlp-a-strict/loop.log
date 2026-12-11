@@ -10,3 +10,19 @@
 2026-12-11T14:00:53Z it09: gate 189/400 against it04 and 198/400 against the older it02, 237/400 against the older it00: it04 stays
 2026-12-11T14:18:58Z it10: gate 212/400 against it04 and 204/400 against the older it02, 216/400 against the older it00: it04 stays
 2026-12-11T14:59:00Z it11: gate 199/400 against it04 and 174/400 against the older it02, 239/400 against the older it00: it04 stays
+2026-12-11T16:12:03Z it12: gate 188/400 against it04 and 198/400 against the older it02, 240/400 against the older it00: it04 stays
+2026-12-11T16:28:53Z it13: gate 194/400 against it04 and 219/400 against the older it02, 231/400 against the older it00: it04 stays
+2026-12-11T16:44:28Z it14: gate 186/400 against it04 and 213/400 against the older it02, 229/400 against the older it00: it04 stays
+2026-12-11T17:00:23Z it15: gate 198/400 against it04 and 198/400 against the older it02, 244/400 against the older it00: it04 stays
+2026-12-11T17:16:17Z it16: gate 192/400 against it04 and 201/400 against the older it02, 231/400 against the older it00: it04 stays
+2026-12-11T17:33:51Z it17: gate 192/400 against it04 and 191/400 against the older it02, 228/400 against the older it00: it04 stays
+2026-12-11T17:50:08Z it18: gate 179/400 against it04 and 210/400 against the older it02, 210/400 against the older it00: it04 stays
+2026-12-11T18:05:24Z it19: gate 195/400 against it04 and 179/400 against the older it02, 243/400 against the older it00: it04 stays
+2026-12-11T18:20:58Z it20: gate 188/400 against it04 and 194/400 against the older it02, 234/400 against the older it00: it04 stays
+2026-12-11T18:37:48Z it21: gate 207/400 against it04 and 208/400 against the older it02, 240/400 against the older it00: it04 stays
+2026-12-11T18:53:06Z it22: gate 188/400 against it04 and 189/400 against the older it02, 221/400 against the older it00: it04 stays
+2026-12-11T18:53:06Z replayed to it22: the champion is it04
+2026-12-11T18:53:24Z it10: control match against search-access:200000, search:200000, ab-guard:4, search-learned-g3:200000, ab-trap:4
+2026-12-11T19:44:16Z it10: control 47/60 against search-access:200000, 43/60 against search:200000, 53/60 against ab-guard:4, 41/60 against search-learned-g3:200000, 39/60 against ab-trap:4; Elo +337 (+271 to +418), a gain; 3052 s
+2026-12-11T19:44:17Z it04: control match against search-access:200000, search:200000, ab-guard:4, search-learned-g3:200000, ab-trap:4
+2026-12-11T20:41:06Z it04: control 47/60 against search-access:200000, 53/60 against search:200000, 52/60 against ab-guard:4, 41/60 against search-learned-g3:200000, 48/60 against ab-trap:4; Elo +413 (+354 to +490), no gain; 3409 s

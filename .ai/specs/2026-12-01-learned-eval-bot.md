@@ -382,6 +382,7 @@ Gate games also had no random moves. They started from the 4 seeded opening pass
 - G4. **Random moves:** gate games play `gate_random` random complete moves after the seeded opening (`bot-tune tournament --random`, as in J1). Control matches keep none.
 - G5. **Old runs keep L2 unchanged.** A config without `gate_older` keeps today's rule: the older champion plays only once a control match has seen a cycle (`cycle_seen`), and the candidate needs 50% against it. A config without `gate_random` plays no random moves. So `linear`, `mlp-a` and `mlp-b` replay and resume unchanged. `gates.csv` keeps its header. Its `older` and `older_points` columns list every older champion and its points, joined by `;`, and an old file holds one or none.
 - G6. **The defaults stay L2's** (50 seeds, 55%, the older champion after a cycle, no random moves) until the decision below makes the new gate the default.
+  - **Decided 2026-12-11:** X3 held (stage 2's `it03` at +364; `it05` at +355, inside `it03`'s interval), so `init` now writes the gate under test. Runs made before keep their config. Record: research README, "#199: a stricter gate".
 
 The gate under test is `--gate-seeds 200 --gate-percent 54 --gate-older 2 --gate-older-percent 50 --gate-random 2`. That means 400 games against the champion at 54%, and 400 against each of up to two older champions at 50%.
 
