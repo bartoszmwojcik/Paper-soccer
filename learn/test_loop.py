@@ -315,6 +315,8 @@ class Rules(unittest.TestCase):
 
     def test_a_cycle_is_a_champion_below_an_older_one(self):
         seen = lambda elos, before=99: loop.cycle_seen(self.controls(elos), before)
+        self.assertTrue(loop.cycle_seen(list(reversed(self.controls([0, 30, 20]))), 99))  # in iteration order
+        self.assertFalse(loop.cycle_seen(list(reversed(self.controls([0, 10, 20]))), 99))
         self.assertFalse(seen([]) or seen([50]) or seen([0, 10, 20]))
         self.assertTrue(seen([0, 30, 20]))
         self.assertTrue(seen([0, 30, 20, 90]))  # it stays on
@@ -799,6 +801,11 @@ class StrictGate(WithLoop):
         self.assertEqual(status, 0, out)
         self.assertEqual(len((run / "gates/it04.csv").read_text().splitlines()), 1 + 3 * 400)
         self.assertIn("--random 2", " ".join(self.calls("tournament gates/it04.csv")[-1]))
+        # the points against each older champion are checked, not only their sum
+        g = run / "gates.csv"
+        g.write_text(g.read_text().replace(",it03;it01,400;400,", ",it03;it01,399;401,"))
+        status, out = self.sh("run", run, "--iterations", 0)
+        self.assertEqual((status, "400 points against it03, but its table says 399" in out), (1, True), out)
 
     def test_an_old_run_has_no_random_moves_and_one_older_champion(self):
         self.assertEqual(self.sh("run", self.run_dir, "--iterations", 2)[0], 0)
@@ -840,6 +847,9 @@ class StrictGate(WithLoop):
         self.assertEqual(self.sh("control", dst, "it01")[0], 0)  # older than the last control
         status, out = self.sh("control", dst, "it02")
         self.assertEqual((status, "has its control match" in out), (1, True), out)
+        (dst / "models/it03.json").unlink()
+        self.assertEqual(self.sh("control", dst, "it03", "--check")[0], 0)
+        self.assertFalse((dst / "models/it03.json").exists())  # a check writes nothing
         for cmd in (["run"], ["selfplay", "0"], ["train", "0"], ["set", "--nodes", "5"]):
             status, out = self.sh(cmd[0], dst, *cmd[1:])
             self.assertEqual((status, "is a replay" in out), (1, True), (cmd, out))

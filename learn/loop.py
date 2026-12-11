@@ -207,7 +207,9 @@ def control_due(gates: list[dict], controls: list[dict]) -> bool:
 def cycle_seen(controls: list[dict], before: int) -> bool:
     """Whether a control match of an iteration before this one put a champion
     below an older one."""
-    elos = [float(c["elo"]) for c in controls if int(c["iteration"]) < before]
+    # in iteration order: a replay may play its control matches in any order
+    ordered = sorted(controls, key=lambda c: int(c["iteration"]))
+    elos = [float(c["elo"]) for c in ordered if int(c["iteration"]) < before]
     return any(b < max(elos[:k]) for k, b in enumerate(elos) if k)
 
 
@@ -607,6 +609,8 @@ class Loop:
     def control(self, name: str) -> dict:
         i = iteration_of(name)
         self.check_control(name)
+        if self.source:
+            self.train(i)  # the model from the source, when the replay lacks it
         controls = self.controls()
         c = self.conf
         me = self.level(name, c["control_nodes"])
@@ -709,18 +713,22 @@ class Loop:
 
     def check_control(self, name: str) -> None:
         i, controls = iteration_of(name), self.controls()
-        if self.source and not self.model(name).exists() and i <= len(self.gates()) - 1:
-            self.train(i)  # a replay compares the source's models, gated or not
+        if self.source and i < len(self.gates()):
+            return self.check_replay_control(name, controls)
         if not self.model(name).exists():
             raise LoopError(f"there is no model {name}")
-        if self.source:
-            if any(c["model"] == name for c in controls):
-                raise LoopError(f"{name} has its control match")
-            return
         if controls and i <= int(controls[-1]["iteration"]):
             raise LoopError(f"{name} is not newer than {controls[-1]['model']}, the last control match")
         if self.gated() and not any(int(g["iteration"]) == i and g["promoted"] == "1" for g in self.gates()):
             raise LoopError(f"{name} did not become the champion")
+
+    def check_replay_control(self, name: str, controls: list[dict]) -> None:
+        """A replay compares the source's models it gated, champions or not,
+        in any order, once each."""
+        if any(c["model"] == name for c in controls):
+            raise LoopError(f"{name} has its control match")
+        if not (self.model(name).exists() or (self.source / "models" / f"{name}.json").exists()):
+            raise LoopError(f"there is no model {name}")
 
     def repair(self) -> None:
         """The tables may name a model or a match that a cut-off copy from a pod
@@ -737,9 +745,11 @@ class Loop:
             row = {"points": f"{total:g}", "games": str(int(g["games"]) * (len(levels) - 1))}
             out = f"gates/{name_of(i)}.csv"
             self.repair_match(out, first, self.conf["gate_seeds"], levels, row, gate_rule(self.conf)["gate_random"])
-            points = points_of(self.run / out, levels[0], levels[1])[0]
-            if f"{points:g}" != g["points"]:
-                raise LoopError(f"{out}: {points:g} points against {g['champion']}, but its table says {g['points']}")
+            back = g["older_points"].split(";") if g["older_points"] else []
+            for name, level, said in zip(names[1:], levels[1:], [g["points"], *back]):
+                points = points_of(self.run / out, levels[0], level)[0]
+                if f"{points:g}" != said:
+                    raise LoopError(f"{out}: {points:g} points against {name}, but its table says {said}")
         for c in self.controls():
             me = self.level(c["model"], self.conf["control_nodes"])
             self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
@@ -791,7 +801,7 @@ class Loop:
         self.repair()
         for i in range(len(self.gates()), end):
             self.gate(i, self.train(i))
-        self.say(f"replayed to {name_of(end - 1)}: the champion is {self.champion()}")
+        self.say(f"replayed to {name_of(len(self.gates()) - 1)}: the champion is {self.champion()}")
 
     def status(self) -> None:
         gates, controls = self.gates(), self.controls()
@@ -950,7 +960,7 @@ def main(argv: list[str]) -> int:
         elif o.cmd == "replay" and any(getattr(o, k) is not None for k in ("gate_seeds", "gate_percent", *GATE_KEYS)):
             raise LoopError("the gate of a replay is set the first time, with --from")
         if not (o.run / "config.json").exists():
-            raise LoopError(f"{o.run} is not a run; make one with: loop.sh init {o.run}")
+            raise LoopError(f"{o.run} is not a run; make one with: loop.sh {'replay RUN --from SOURCE' if o.cmd == 'replay' else 'init'} {o.run}")
         loop = Loop(o.run, o.bot_tune, o.machines, o.work)
         if loop.source and o.cmd in ("run", "selfplay", "train", "set"):
             raise LoopError(f"{o.run} is a replay of {loop.conf['replay_of']}: it plays gates (replay) and control matches only")
