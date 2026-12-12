@@ -75,6 +75,18 @@ class Rows(unittest.TestCase):
         np.testing.assert_allclose(mf.features(d, "N")[2], [1, 2, 3, 4, 3 / 5, 4 / 8])
         np.testing.assert_allclose(d["y"], [1, 0, 1, 1])
 
+    def test_cache_keeps_exactly_the_given_seeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "a.csv.gz"
+            # seeds 1 and 2 are identical on these columns; keep both anyway
+            write(p, [row(2, 0), row(1, 0), row(3, 0)])
+            info = mf.save_cache(str(Path(tmp) / "c.npz"), [str(p)], np.array([1, 2]))
+            d = mf.load_cache(str(Path(tmp) / "c.npz"))
+            self.assertEqual(d["seed"].tolist(), [1, 2])
+            self.assertEqual(info["duplicates_dropped"], 1)
+            with self.assertRaises(ValueError):
+                mf.save_cache(str(Path(tmp) / "c.npz"), [str(p)], np.array([1, 9]))
+
     def test_read_rows_refuses_a_matrix_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "a.csv.gz"

@@ -3,7 +3,7 @@
 .ai/specs/research/2026-12-12-move-distance-features/README.md).
 
     python3 learn/move_features.py fidelity REPLAYED.csv.gz SAVED_DIR
-    python3 learn/move_features.py cache OUT.npz REPLAYED.csv.gz [...]
+    python3 learn/move_features.py cache OUT.npz REPLAYED.csv.gz [...] [--keep-seeds FILE]
     python3 learn/move_features.py linear CACHE.npz SET OUT.npz
     python3 learn/move_features.py hand CACHE.npz OUT.npz
     python3 learn/move_features.py fit CACHE.npz SET HIDDEN OUT.npz [--epochs 30]
@@ -119,10 +119,24 @@ def read_rows(paths: list[str]) -> np.ndarray:
     return np.concatenate(blocks)
 
 
-def save_cache(out: str, paths: list[str]) -> dict:
+def save_cache(out: str, paths: list[str], keep: np.ndarray | None = None) -> dict:
+    """The rows parsed once. Without `keep`, identical games are dropped as
+    in #204 (matrix_compare.dedupe). With `keep`, exactly the games of those
+    seeds are kept, every one of which must be present: #204's games. The six
+    features cannot tell apart games #204's matrix rows could (mirror images,
+    for one), so a dedupe on these columns drops more games than #204's."""
     rows = read_rows(paths)
     n0 = len(np.unique(rows[:, 0]))
-    rows, dropped = mc.dedupe(rows)
+    if keep is None:
+        rows, dropped = mc.dedupe(rows)
+    else:
+        keep = np.unique(keep)
+        missing = np.setdiff1d(keep, rows[:, 0])
+        if len(missing):
+            raise ValueError(f"{len(missing)} seeds to keep are not in the files, e.g. {missing[:3].tolist()}")
+        rows = rows[np.isin(rows[:, 0], keep)]
+        rows = rows[np.argsort(rows[:, 0], kind="stable")]
+        dropped = n0 - len(keep)
     np.savez_compressed(
         out,
         seed=rows[:, 0].astype(np.int64),
@@ -288,6 +302,7 @@ def main(argv: list[str]) -> int:
     c = sub.add_parser("cache")
     c.add_argument("out")
     c.add_argument("files", nargs="+")
+    c.add_argument("--keep-seeds", help="a file of seeds, one per line (gzip if it ends in .gz): keep exactly these games")
     li = sub.add_parser("linear")
     li.add_argument("cache")
     li.add_argument("set", choices=sorted(SETS))
@@ -318,7 +333,12 @@ def main(argv: list[str]) -> int:
             say(json.dumps(res, indent=1))
             return 0 if res["mismatches"] == 0 else 1
         if o.cmd == "cache":
-            say(json.dumps(save_cache(o.out, o.files)))
+            keep = None
+            if o.keep_seeds:
+                opener = gzip.open if o.keep_seeds.endswith(".gz") else open
+                with opener(o.keep_seeds, "rt") as f:
+                    keep = np.array([int(l) for l in f if l.strip()], dtype=np.int64)
+            say(json.dumps(save_cache(o.out, o.files, keep)))
         elif o.cmd == "linear":
             z, _ = fit_linear(load_cache(o.cache), o.set)
             np.savez(o.out, name=f"linear-{o.set}", z=z, epoch=-1)
