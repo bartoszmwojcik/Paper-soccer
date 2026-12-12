@@ -61,6 +61,7 @@ import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.Learned.MlpG3 qualified as MlpG3
 import PaperSoccer.Learned.Release (releaseModel)
+import PaperSoccer.MoveFeatures (handMovesWeights)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
@@ -418,6 +419,8 @@ parseLevel str = case break (== ':') str of
   ("search-old", ':' : d) | Just n <- readMaybe d -> Just (search n OldEval)
   ("search-phase", ':' : d) | Just n <- readMaybe d -> Just (search n (PhaseEval defaultPhase))
   ("search-access", ':' : d) | Just n <- readMaybe d -> Just (search n (AccessEval defaultAccess))
+  -- #206: the hand-made weights on the six move-distance features (research only)
+  ("search-moves", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (MovesEval handMovesWeights))
   ("search-learned", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval releaseModel))
   ("search-learned-g3", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval G3.releaseModel))
   ("search-learned-mlp", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval Mlp.releaseModel))

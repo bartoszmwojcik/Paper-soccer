@@ -64,6 +64,7 @@ module PaperSoccer.Bot
   , AccessConfig (..)
   , defaultAccess
   , accessEval
+  , movesEval
   , accessMoves
     -- * The learned evaluation (E29, @search-learned:N@)
   , learnedEval
@@ -76,6 +77,7 @@ import PaperSoccer.Eval qualified as E
 import PaperSoccer.Learned qualified as L
 import PaperSoccer.Learned.G3 qualified as G3
 import PaperSoccer.Learned.Mlp qualified as Mlp
+import PaperSoccer.MoveFeatures qualified as MF
 import PaperSoccer.Search qualified as S
 import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
@@ -156,6 +158,10 @@ data SearchEval
     -- the release model, @search-learned-g3:N@ with the one of the sanity check
     -- G3, @search-learned:N@FILE@ in @bot-tune@
     LearnedEval L.Model
+  | -- | the linear evaluation on the six features of issue #206
+    -- ('movesEval', "PaperSoccer.MoveFeatures"): @search-moves:N@ with the
+    -- hand-made weights, @search-moves:N\@FILE@ in @bot-tune@. Research only.
+    MovesEval MF.MovesWeights
   deriving (Eq, Show)
 
 data Level = Level
@@ -749,6 +755,7 @@ searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate, S.soFir
       PhaseEval cfg -> phaseAware cfg
       AccessEval cfg -> accessEval cfg
       LearnedEval m -> learnedEval m
+      MovesEval w -> movesEval w
 
 -- | Under a time limit, the node budget is only a ceiling.
 timedNodeCeiling :: Int
@@ -1155,6 +1162,16 @@ chooseAccess cfg depth g p = case accessMoves cfg sealed0 p of
 -- @.ai/specs/2026-12-01-learned-eval-bot.md@, M1, M2, I1): a game over is
 -- +-'winScore'; otherwise the model's score for the side to move
 -- ('L.modelScore', within +-100 000), negated for the other player.
+-- | The evaluation of @search-moves@ (#206) from one player's view: a
+-- finished game is +-'winScore', otherwise 'MF.movesScore' for the side to
+-- move, negated for the other player.
+movesEval :: MF.MovesWeights -> Player -> B.Position -> Int
+movesEval w pl p = case B.ending p of
+  Just e
+    | winner e == pl -> winScore
+    | otherwise -> negate winScore
+  Nothing -> let v = MF.movesScore w p in if pl == B.toMove p then v else negate v
+
 learnedEval :: L.Model -> Player -> B.Position -> Int
 learnedEval m pl p = case B.ending p of
   Just e
