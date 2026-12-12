@@ -1,0 +1,36 @@
+# Notifies the repository owner when the Cezar agent needs attention.
+# Cezar comments with the owner's own GitHub account, and GitHub does not
+# notify people about their own comments. This workflow posts a comment as
+# github-actions[bot] that mentions the owner, which does trigger a
+# notification (GitHub Mobile push and/or e-mail).
+name: Notify owner
+
+on:
+  issues:
+    types: [labeled]
+  pull_request_target:
+    types: [labeled]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  notify:
+    if: contains(fromJSON('["question","blocked"]'), github.event.label.name)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Mention the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+          LABEL: ${{ github.event.label.name }}
+        run: |
+          case "$LABEL" in
+            question) msg="Cezar has a question here. Answer in a comment, then add the \`run-for-it\` label again." ;;
+            blocked)  msg="Cezar is blocked here. See the last comment for what went wrong and what is left." ;;
+          esac
+          gh issue comment "$NUMBER" --repo "$REPO" --body "@$OWNER $msg"
