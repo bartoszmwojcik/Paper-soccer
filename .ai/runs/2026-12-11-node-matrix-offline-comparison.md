@@ -88,4 +88,4 @@ PR: #204
 
 - [x] 5.1 bot-tune playouts, early_positions.py, phase table and decision rule before the playouts — ec3ed4b
 - [x] 5.2 Tests for playouts and early_positions — 3ca9cb7
-- [ ] 5.3 Playouts on prodesk1 and results in the research note
+- [x] 5.3 Playouts on prodesk1 and results in the research note — c55d513
