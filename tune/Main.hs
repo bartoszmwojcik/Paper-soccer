@@ -16,6 +16,7 @@
 -- > bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]
 -- > bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune matrixcost [--seeds N]
+-- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -44,7 +45,14 @@
 -- per call on one core, today's leaf (the features and the E34 MLP) against
 -- the leaf a matrix model would need (the node matrix, the two goal-access
 -- searches and a dense first layer of 64 or 128 units), over the positions
--- of @leafcost@.
+-- of @leafcost@. @playouts@ asks whether an early position decides the game
+-- (the same note): each line @seed,k,group@ of @--positions@ names the
+-- position before the k-th searched move of that self-play game (replayed
+-- with the model, @--nodes@ and @--random@), and @--seeds M@ (default 10)
+-- playouts follow per arm ('PaperSoccer.SelfPlay.playout': the level's
+-- first move, or one fixed random first move that does not lose at once),
+-- each move random with probability @--eps@ (default 0.1). One CSV line per
+-- playout, appended per position; positions already in OUT are skipped.
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -81,7 +89,9 @@ import PaperSoccer.Features (featureVector)
 import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
-import PaperSoccer.SelfPlay (isControlSeed, learnedLevel, matrixConfig, matrixGame, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame)
+import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, playout, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame, selfPlayTrace)
+import Data.List (intercalate)
+import System.Directory (doesFileExist)
 import Data.Vector.Unboxed qualified as VU
 import System.Random.SplitMix (mkSMGen, nextDouble)
 import Control.Concurrent (getNumCapabilities)
@@ -117,6 +127,10 @@ data Opts = Opts
   -- ^ @--nodes N@: @selfplay@ (default 2000), @leafcost@ (default 200 000)
   , oRandom :: Maybe Int
   -- ^ @--random R@: @selfplay@ (default 2, Q6), @tournament@ (default 0, E34 J1)
+  , oEps :: Double
+  -- ^ @playouts --eps E@ (default 0.1)
+  , oPositions :: Maybe FilePath
+  -- ^ @playouts --positions FILE@
   , oWeights :: String
   -- ^ @model --weights zero|e08@ (default zero)
   , oRest :: [String]
@@ -127,7 +141,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing "zero" [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing "zero" [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -141,6 +155,8 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--model" : v : r) = go o {oModel = Just v, oModels = oModels o <> [v]} r
     go o ("--nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oNodes = Just n} r
     go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = Just n} r
+    go o ("--eps" : v : r) | Just e <- readMaybe v, e >= 0, e <= 1 = go o {oEps = e} r
+    go o ("--positions" : v : r) = go o {oPositions = Just v} r
     go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
@@ -164,6 +180,7 @@ usage =
     , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
     , "       bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the node matrix after each)"
     , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
+    , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]   (noisy playouts of self-play positions, two first-move arms)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -345,6 +362,33 @@ run "matrixrows" o = case (oRest o, oModel o) of
   ([_], Nothing) -> die' ("matrixrows needs --model FILE\n" <> usage)
   _ -> die' usage
 run "matrixcost" o = matrixCost (oSize o) (oSeeds o)
+run "playouts" o = case (oRest o, oModel o, oPositions o) of
+  ([out], Just file, Just posFile) -> do
+    m <- readModel file >>= either die' pure
+    let nodes = maybe 2000 id (oNodes o)
+        r = selfRandom o
+        lvl = learnedLevel ("search-learned:" <> show nodes <> "@" <> file) nodes m
+        n = oSeeds o
+        parse l = case splitComma l of
+          [a, b, c] | Just sd <- readMaybe a, Just k <- readMaybe b -> Just (sd, k, c)
+          _ -> Nothing
+    poss <- mapM (\l -> maybe (die' (posFile <> ": expected seed,k,group, got " <> l)) pure (parse l)) . filter (not . null) . lines =<< readFile posFile
+    have <- doesFileExist out
+    done <- if have then map (take 2 . splitComma) . drop 1 . lines <$> (readFile out >>= \t -> length t `seq` pure t) else pure []
+    unless have $ writeFile out "seed,k,group,arm,playout,result,moves\n"
+    let todo = [x | x@(sd, k, _) <- poss, [show sd, show k] `notElem` done]
+    printf "%d positions, %d to play, %d playouts per arm, eps %.2f\n" (length poss) (length todo) n (oEps o)
+    hFlush stdout
+    forM_ (zip [1 :: Int ..] todo) $ \(j, (sd, k, grp)) -> do
+      let (g, ps) = selfPlayTrace lvl r (oSize o) sd
+      unless (k >= 0 && k < length ps) $ die' ("seed " <> show sd <> ": no row " <> show k <> " (" <> show (length (spRows g)) <> " rows)")
+      let p = ps !! k
+          jobs = [(arm, i) | arm <- [BotFirst, RandomFirst], i <- [0 .. n - 1]]
+      res <- parMapIO (\(arm, i) -> let (v, mv) = playout lvl (oEps o) arm (sd * 1000 + k) (sd * 100000 + k * 1000 + i) p in v `seq` (arm, i, v, mv)) jobs
+      appendFile out (concat [intercalate "," [show sd, show k, grp, show arm, show i, show v, show mv] <> "\n" | (arm, i, v, mv) <- res])
+      printf "%d/%d seed %d k %d (%s): bot first %.2f, random first %.2f\n" j (length todo) sd k grp (mean [v | (BotFirst, _, v, _) <- res]) (mean [v | (RandomFirst, _, v, _) <- res])
+      hFlush stdout
+  _ -> die' ("playouts needs OUT.csv, --model FILE and --positions FILE\n" <> usage)
 run "model" o = case oRest o of
   [out] -> do
     let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel
@@ -640,3 +684,12 @@ traceMatch a b o = do
   printf "no goal sealed: %d games, %s won %d\n" (length unsealed) (levelId a) (count True unsealed)
   printf "losses under 30 moves: %s %d, %s %d\n" (levelId a) (short False) (levelId b) (short True)
   hFlush stdout
+
+splitComma :: String -> [String]
+splitComma str = case break (== ',') str of
+  (h, []) -> [h]
+  (h, _ : t) -> h : splitComma t
+
+mean :: [Double] -> Double
+mean [] = 0
+mean xs = sum xs / fromIntegral (length xs)
