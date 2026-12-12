@@ -32,6 +32,7 @@ module PaperSoccer.Learned
   , netInputCount
   , mkLayer
   , layerRows
+  , layerDot
   , modelLogit
   , leafCap
   , zeroModel
@@ -206,6 +207,12 @@ dot (Layer n w b) i h = loop 0 (VU.unsafeIndex b i)
       | j >= n = acc
       | otherwise = loop (j + 1) (acc + VU.unsafeIndex w (base + j) * VU.unsafeIndex h j)
 {-# INLINE dot #-}
+
+-- | 'dot' for code outside this module: output i of a layer on an input
+-- vector (@bot-tune matrixcost@ times a first layer with it).
+layerDot :: Layer -> Int -> VU.Vector Double -> Double
+layerDot = dot
+{-# INLINE layerDot #-}
 
 -- The file ---------------------------------------------------------------------------
 

@@ -1,0 +1,11 @@
+279 positions (every 8th complete move of 40 games of search:2000, 10x8), one core
+today: featureVector (15 features)                 13.90 us per call
+today: E34 MLP leaf (it08, 19-64-1)                17.55 us per call
+dropped by B/C: reachableEnds + freeSpace           4.87 us per call
+node matrix + ball (oriented)                      12.62 us per call
+two goalAccess searches (k, d)                      5.09 us per call
+C inputs (matrix, flags, ball, k, d, seal)         19.44 us per call
+B leaf: inputs + 303-64-1 dense                    59.64 us per call
+B leaf: inputs + 303-128-1 dense                  101.01 us per call
+C leaf: inputs + 305-64-1 dense                    60.27 us per call
+C leaf: inputs + 305-128-1 dense                  101.36 us per call
