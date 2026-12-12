@@ -85,7 +85,8 @@ The dense layer is a plain product, as today's forward pass computes it. One-hot
 On prodesk1 as `claude-admin`, in `~/node-matrix` (a torch venv from the cached wheels in `~/.cache/ps-learn`):
 
 ```
-./replay.sh                                   # bot-tune matrixrows, it06..it08, 3 cores
+./replay.sh                                   # bot-tune matrixrows, it06..it08, 3 cores (copy in this folder)
+./compare.sh                                  # everything below, after the replay (copy in this folder)
 python3 learn/matrix_compare.py fidelity data/itNN.csv.gz ~/learn-e34/learn/runs/mlp-a/data/itNN
 python3 learn/matrix_compare.py cache cache.npz data/it06.csv.gz data/it07.csv.gz data/it08.csv.gz
 python3 learn/matrix_compare.py linear cache.npz pred-linear.npz
@@ -96,4 +97,81 @@ bot-tune matrixcost --seeds 40 +RTS -N1
 
 ## Results
 
-Pending: added after the runs.
+Run on 2026-12-11/12 on prodesk1 (`claude-admin`, no pod). Raw outputs in this folder: `fidelity.csv`, `report.json`, `validation-curves.csv`, `matrixcost.txt`.
+
+**In short: neither B nor C holds. Under the decision rule, the node matrix as an input of this network stops here.**
+
+### Replay and fidelity
+
+- 15 000 games in 3 h 17 min on 3 cores (`bot-tune` at 6df566b).
+- Every replayed row equals the saved row: 186 855, 184 591 and 186 303 rows for iterations 6, 7 and 8, no mismatch (`fidelity.csv`). That is the 557 749 rows `it08` was trained on (`learn/runs/mlp-a/log.csv`).
+- 85 of 13 816 games were exact duplicates and were dropped. That leaves 554 665 rows: 10 964 games to fit, 1 367 for validation, 1 400 for test.
+
+### Stage 1: the gate passes
+
+| model | validation | test |
+|---|---|---|
+| linear (train.py) | 0.63700 | 0.64079 |
+| A64 (today's MLP) | 0.62746 | 0.63230 |
+
+- `LL(linear) − LL(A64)` on the test games: **+0.00849**, 95% interval **+0.00582 to +0.01112**. The interval lies above zero, so held-out log-loss does separate a linear model from the MLP at this scale. The control-match fallback is not needed.
+- Margin `δ` = 0.00849 / 3 = **0.00283**.
+
+### Stage 2: B and C do not hold
+
+| model | hidden | epoch kept | validation | test |
+|---|---|---|---|---|
+| A | 64 | 30 | 0.62746 | 0.63230 |
+| A | **128** | 30 | 0.62671 | 0.63209 |
+| B | 64 | 1 | 0.63212 | 0.64059 |
+| B | **128** | 1 | 0.63178 | 0.64072 |
+| C | 64 | 2 | 0.63136 | 0.63854 |
+| C | **128** | 1 | 0.63105 | 0.63921 |
+
+Each model's entry (bold) is the size with the lower validation loss.
+
+| difference (test, per row) | estimate | 95% interval | holds (upper ≤ 0.00283)? |
+|---|---|---|---|
+| **B128 − A128** | +0.00864 | +0.00504 to +0.01228 | **no** |
+| **C128 − A128** | +0.00713 | +0.00347 to +0.01073 | **no** |
+| B64 − A64 | +0.00829 | +0.00495 to +0.01168 | (reported only) |
+| B128 − A128 | +0.00864 | +0.00499 to +0.01221 | (reported only) |
+| C64 − A64 | +0.00624 | +0.00192 to +0.01079 | (reported only) |
+| C128 − A128 | +0.00713 | +0.00331 to +0.01066 | (reported only) |
+
+- B is about as good as the linear model on the 15 features: the whole linear-to-MLP gap is lost.
+- C does a little better than B: `d` adds something the matrix does not give.
+- The intervals lie wholly above zero: B and C are reliably worse than A, not merely not proven equal.
+
+### What the curves show (not part of the verdict)
+
+`validation-curves.csv`, validation log-loss by epoch:
+
+- After one epoch, B and C are slightly **ahead** of A (0.6318 and 0.6311 against 0.6325 at 128 units).
+- From the second epoch their validation loss rises, and by epoch 30 it is 0.683. A keeps improving to epoch 30.
+- The likely reading (inference, not tested here): with about 300 inputs and 11 000 games, the network learns the games themselves, not the positions, and the shared settings (no dropout, weight decay 1e-4) do not stop it. The early lead is too small to beat the margin anyway. Its upper bound would be about A's level, not better.
+- A test with more regularisation, or far more games, is a different experiment. It would need its own decision rule written before its results.
+
+### Leaf cost
+
+`bot-tune matrixcost --seeds 40`, one core, idle machine, 279 positions (`matrixcost.txt`):
+
+| per call | µs |
+|---|---|
+| today: `featureVector` | 13.9 |
+| today: the it08 MLP leaf (19-64-1) | 17.6 |
+| dropped by B/C: `reachableEnds` + `freeSpace` | 4.9 |
+| node matrix + ball | 12.6 |
+| two `goalAccess` searches | 5.1 |
+| C's 305 inputs, all built | 19.4 |
+| B / C leaf, 64 units | 59.6 / 60.3 |
+| B / C leaf, 128 units | 101.0 / 101.4 |
+
+- With today's plain dense product, a matrix leaf costs 3.4 times today's at 64 units and 5.8 times at 128. The inputs alone (19 µs) cost more than today's whole leaf.
+- Faster versions are possible: a bitboard node matrix; a first layer from lookup tables per point and value; updates of only the two entries a pass changes. None was built, because the accuracy test already fails.
+
+### Verdict
+
+- By the rule written above, **neither B nor C holds**. Under the shared fit settings, the matrix inputs predict results worse than the 15 features, by more than the linear-to-MLP gap.
+- The idea of replacing the 15 features with the node matrix stops here. No spec and no pod hours follow from this run.
+- Within this test (off-policy, game-result labels), the 11 non-goal-access features are not just noise. Dropping them for the matrix loses as much as dropping the network.
