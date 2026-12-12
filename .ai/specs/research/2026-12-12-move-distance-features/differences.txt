@@ -1,0 +1,14 @@
+## search-moves:200000 (hand weights)
+47 seeds, 1000 resamples
+search-moves:200000 - search-moves:200000@games/linear-N.txt: -31 (95% -87 to +21), above in 13.0% of the resamples
+search-moves:200000 - search-access:200000: -44 (95% -92 to +9), above in 4.6% of the resamples
+search-moves:200000 - search-learned-g3:200000: -126 (95% -176 to -80), above in 0.0% of the resamples
+search-moves:200000 - strong: +35 (95% -4 to +79), above in 96.2% of the resamples
+search-moves:200000 - search-learned:200000@learn/runs/mlp-a/models/it08.json: -250 (95% -295 to -209), above in 0.0% of the resamples
+
+## search-moves:200000@games/linear-N.txt (fitted)
+47 seeds, 1000 resamples
+search-moves:200000@games/linear-N.txt - search-access:200000: -13 (95% -55 to +33), above in 29.5% of the resamples
+search-moves:200000@games/linear-N.txt - search-learned-g3:200000: -95 (95% -140 to -51), above in 0.0% of the resamples
+search-moves:200000@games/linear-N.txt - strong: +66 (95% +30 to +107), above in 99.8% of the resamples
+search-moves:200000@games/linear-N.txt - search-learned:200000@learn/runs/mlp-a/models/it08.json: -219 (95% -253 to -185), above in 0.0% of the resamples
