@@ -1,0 +1,51 @@
+{
+ "early": {
+  "positions": 100,
+  "playouts_per_arm": 24,
+  "mean_win_rate_bot_first": 0.54125,
+  "tau": 0.15846156654540744,
+  "tau_interval": [
+   0.11742797080261522,
+   0.18807775332988555
+  ],
+  "noise_sd_one_position": 0.10206207261596575,
+  "first_move_value": 0.06166666666666667,
+  "first_move_interval": [
+   0.01416666666666667,
+   0.10458333333333332
+  ],
+  "a128_correlation": 0.4622117270112835,
+  "a128_correlation_interval": [
+   0.17615736245658245,
+   0.6304230308597266
+  ],
+  "a128_mean_abs_prediction": 0.020009979154431035
+ },
+ "late": {
+  "positions": 50,
+  "playouts_per_arm": 24,
+  "mean_win_rate_bot_first": 0.575,
+  "tau": 0.3567028863458734,
+  "tau_interval": [
+   0.30957129044848736,
+   0.39015763885605276
+  ],
+  "noise_sd_one_position": 0.10206207261596575,
+  "first_move_value": 0.27166666666666667,
+  "first_move_interval": [
+   0.1691666666666667,
+   0.37418749999999984
+  ],
+  "a128_correlation": 0.5816380542939571,
+  "a128_correlation_interval": [
+   0.3255008375887261,
+   0.7584989578296394
+  ],
+  "a128_mean_abs_prediction": 0.18583021091416088
+ },
+ "verdict": {
+  "control_detects_spread": true,
+  "early_positions": "decided",
+  "early_first_move": "inconclusive"
+ }
+}

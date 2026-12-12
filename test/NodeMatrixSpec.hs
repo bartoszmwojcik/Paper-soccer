@@ -13,8 +13,10 @@ import Data.Bits (popCount)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.List (intercalate)
+import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
+import PaperSoccer.Bot (completeMoves)
 import PaperSoccer.Learned (zeroModel)
 import PaperSoccer.NodeMatrix
 import PaperSoccer.SelfPlay
@@ -106,6 +108,29 @@ tests =
           -- the self-play configuration may not resume a matrix file
           r <- tryAny (runSelfPlay scfg (selfPlayGame lvl 2 Size10x8) mf seeds (const (pure ())))
           either (const (pure ())) (const (assertFailure "a matrix file was resumed as self-play")) r
+    , testCase "playouts: seeded, results for the side to move, the noise is the only difference between seeds" $ do
+        let (_, ps) = selfPlayTrace lvl 2 Size10x8 100000
+            p = ps !! 3
+            one arm eps sd = playout lvl eps arm 7 sd p
+        forM_ [BotFirst, RandomFirst] $ \arm -> forM_ [1, 2, 3] $ \sd -> do
+          let (v, n) = one arm 0.1 sd
+          one arm 0.1 sd @?= (v, n)
+          assertBool "a result of 0, 0.5 or 1" (v `elem` [0, 0.5, 1])
+          assertBool "at least one move" (n >= 1)
+        -- without noise the seed changes nothing
+        one BotFirst 0 1 @?= one BotFirst 0 2
+        one RandomFirst 0 1 @?= one RandomFirst 0 2
+        -- with noise, playouts differ
+        assertBool "noise makes playouts differ" (length (Set.fromList [one BotFirst 0.3 sd | sd <- [1 .. 12]]) > 1)
+    , testProperty "safeMoves: no move that loses at once while another exists" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let p = bb s ds
+              loses q = maybe False ((/= B.toMove p) . winner) (B.ending q)
+              ms = completeMoves p
+           in B.ending p == Nothing && length ms <= 400 QC.==>
+                if all (loses . snd) ms
+                  then length (safeMoves p) === length ms
+                  else QC.property (not (any (loses . snd) (safeMoves p)))
     ]
   where
     lvl = learnedLevel "z" 200 zeroModel
