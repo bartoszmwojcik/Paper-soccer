@@ -77,7 +77,7 @@ Find out, offline and without pod hours, whether a network on the node matrix (p
 
 ### Phase 4: The runs on prodesk1
 
-- [ ] 4.1 Replay and fidelity check
-- [ ] 4.2 Stage 1 calibration
-- [ ] 4.3 Stage 2 comparison and leaf cost
-- [ ] 4.4 Results in the research note
+- [x] 4.1 Replay and fidelity check — 877db00 (fidelity.csv)
+- [x] 4.2 Stage 1 calibration — 877db00
+- [x] 4.3 Stage 2 comparison and leaf cost — 877db00
+- [x] 4.4 Results in the research note — 877db00
