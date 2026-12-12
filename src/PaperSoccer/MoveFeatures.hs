@@ -7,7 +7,8 @@
 -- Per goal (the own one and the one attacked):
 --
 -- * @k5@: edge-disjoint paths to the goal, capped at 5 (today's @k@ is
---   capped at 3; the empty board has 9);
+--   capped at 3; the empty 10x8 board has 7: the seven passes into a goal
+--   are the cut);
 -- * @m@: the distance in moves ('B.goalMoves'), capped at 20, 0 when sealed;
 -- * @r@: the relative distance @m / d@, @d@ the distance in passes
 --   ('B.goalAccess'). It lies in [0, 1): near 1 every pass of the shortest

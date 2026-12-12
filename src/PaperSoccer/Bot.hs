@@ -1158,10 +1158,6 @@ chooseAccess cfg depth g p = case accessMoves cfg sealed0 p of
 
 -- The learned evaluation (E29) ---------------------------------------------------------
 
--- | The learned evaluation from one player's view (spec
--- @.ai/specs/2026-12-01-learned-eval-bot.md@, M1, M2, I1): a game over is
--- +-'winScore'; otherwise the model's score for the side to move
--- ('L.modelScore', within +-100 000), negated for the other player.
 -- | The evaluation of @search-moves@ (#206) from one player's view: a
 -- finished game is +-'winScore', otherwise 'MF.movesScore' for the side to
 -- move, negated for the other player.
@@ -1172,6 +1168,10 @@ movesEval w pl p = case B.ending p of
     | otherwise -> negate winScore
   Nothing -> let v = MF.movesScore w p in if pl == B.toMove p then v else negate v
 
+-- | The learned evaluation from one player's view (spec
+-- @.ai/specs/2026-12-01-learned-eval-bot.md@, M1, M2, I1): a game over is
+-- +-'winScore'; otherwise the model's score for the side to move
+-- ('L.modelScore', within +-100 000), negated for the other player.
 learnedEval :: L.Model -> Player -> B.Position -> Int
 learnedEval m pl p = case B.ending p of
   Just e

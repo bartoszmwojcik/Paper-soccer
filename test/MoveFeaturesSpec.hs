@@ -14,13 +14,15 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), chooseMove)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), chooseMove, movesEval)
 import PaperSoccer.Features (SealState (..), featureVector)
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned (zeroModel)
 import PaperSoccer.MoveFeatures
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.SelfPlay
+import System.Directory (getTemporaryDirectory, removeFile)
+import System.FilePath ((</>))
 import Test.QuickCheck qualified as QC
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -75,7 +77,7 @@ tests =
         parseMovesWeights render @?= Right handMovesWeights
         assertBool "a missing state" (isLeft (parseMovesWeights (unlines (init (lines render)))))
         assertBool "a short line" (isLeft (parseMovesWeights "neither 0 1 2\n"))
-    , testCase "search-moves:N plays legal moves; its score turns with the side to move" $ do
+    , testCase "search-moves:N parses to the hand weights and plays a move" $ do
         lv <- maybe (assertFailure "search-moves:300 does not parse") pure (parseLevel "search-moves:300")
         let p = bb Size10x8 [N, E]
         assertBool "a move" (isJust (chooseMove lv 0 p))
@@ -83,9 +85,41 @@ tests =
           Search c -> scEval c @?= MovesEval handMovesWeights
           _ -> assertFailure "not a search level"
         movesScore handMovesWeights (B.newGame Size10x8) @?= 0
-    , testCase "search-moves:N@FILE reads the weights; a bad file is refused" $ do
+    , testProperty "movesEval: the side to move gets movesScore, the other player its negation; a finished game is +-winScore" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let p = bb s ds
+              me = B.toMove p
+           in case B.ending p of
+                Nothing ->
+                  movesEval handMovesWeights me p === movesScore handMovesWeights p
+                    QC..&&. movesEval handMovesWeights (other me) p === negate (movesScore handMovesWeights p)
+                Just e ->
+                  movesEval handMovesWeights (winner e) p === negate (movesEval handMovesWeights (other (winner e)) p)
+                    QC..&&. QC.property (movesEval handMovesWeights (winner e) p > 100000)
+    , testCase "search-moves:N@FILE reads the weights file; a missing or malformed file is refused" $ do
         r <- resolveLevel "search-moves:200@/nonexistent/weights.txt"
         assertBool "a missing file is refused" (isLeft r)
+        tmp <- getTemporaryDirectory
+        let file = tmp </> "paper-soccer-movefeatures-weights.txt"
+            ws = MovesWeights [(0.5, [1, 2, 3, 4, 5, 6]), (1, replicate 6 0), (-1, replicate 6 0.25), (0, replicate 6 0)]
+            MovesWeights rows = ws
+        writeFile file (unlines [unwords (n : map show (b : w)) | (n, (b, w)) <- zip ["neither", "own", "attacked", "both"] rows])
+        ok <- resolveLevel ("search-moves:200@" <> file)
+        case ok of
+          Right lv -> case levelAlgorithm lv of
+            Search c -> do
+              scEval c @?= MovesEval ws
+              scNodes c @?= 200
+            _ -> assertFailure "not a search level"
+          Left e -> assertFailure e
+        writeFile file "neither 0 1\n"
+        bad <- resolveLevel ("search-moves:200@" <> file)
+        assertBool "a malformed file is refused" (isLeft bad)
+        removeFile file
+    , testProperty "freePoints agrees with a flood fill on the readable engine's graph" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let (r, b) = both s ds
+           in B.freePoints b === refFreePoints r
     , testCase "move rows: the leading columns are the rows of selfplay, then the seven move columns" $
         forM_ [100000 .. 100002] $ \sd -> do
           let (g, txt) = moveGame lvl 2 Size10x8 sd
@@ -128,6 +162,23 @@ refMoves pos g
                    in if maybe True (c' <) (Map.lookup w bm) then (Set.insert (c', w) q, Map.insert w c' bm) else (q, bm)
                 (q', b') = foldl relax (rest, best) (Map.findWithDefault [] v gr)
              in go q' b'
+
+-- | The reference of 'B.freePoints': the field points reachable from the
+-- ball over the goal-access graph (goal points neither counted nor passed
+-- through), counted when no segment touches them (and not a side point).
+refFreePoints :: R.Position -> Int
+refFreePoints pos
+  | R.ending pos /= Nothing = 0
+  | otherwise = length [v | v <- Set.toList (go (Set.singleton (R.ball pos)) [R.ball pos]), goalOf s v == Nothing, not (R.isOccupied pos v)]
+  where
+    gr = refGraph pos
+    s = R.size pos
+    go seen [] = seen
+    go seen (v : rest)
+      | goalOf s v /= Nothing = go seen rest
+      | otherwise =
+          let new = [w | w <- Map.findWithDefault [] v gr, not (Set.member w seen)]
+           in go (foldr Set.insert seen new) (new <> rest)
 
 splitComma :: String -> [String]
 splitComma str = case break (== ',') str of

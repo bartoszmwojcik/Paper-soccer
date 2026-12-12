@@ -171,7 +171,7 @@ Weights of the **`neither`** set (both goals open, over 90% of positions), on ea
 - the opponent's options after my move, beyond summary counts;
 - `mobility` taken where it varies, for example for the opponent after my move.
 
-**Tested since (#206):** the distance to each goal in *moves* (free points to stop on, bounces free), moves over passes, and `k` capped at 5. Alone they come close to the 15 but do not replace them; added to the 15 they gain about half the linear-to-MLP gap offline, most clearly in the first moves. See `.ai/specs/research/2026-12-12-move-distance-features/README.md`.
+**Tested since (#206):** the distance to each goal in *moves* (free points to stop on, bounces free), moves over passes, and `k` capped at 5. Alone they come close to the 15 but do not replace them; added to the 15 they gain about half the linear-to-MLP gap offline (with a hint, untested, of a gain in the first moves). See `.ai/specs/research/2026-12-12-move-distance-features/README.md`.
 
 ---
 

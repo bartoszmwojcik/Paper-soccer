@@ -192,7 +192,7 @@ Test log-loss by the searched move's place in the game (`out/phases.csv`; report
 | 30–44 | 14 495 | 0.5932 | 0.5948 | 0.5803 | 0.5806 | 0.5732 |
 | 45 or later | 3 721 | 0.3137 | 0.3235 | 0.2744 | 0.2968 | 0.2687 |
 
-- **At the first five searched moves the six features see something the 15 do not**: 0.684 against 0.691, where #205 found every model at a coin's level. It is the first phase in which any model of these notes moves clearly away from 0.693.
+- **At the first five searched moves the networks with the six features score lower**: 0.684 (`N128`) and 0.683 (`AN128`) against 0.691 (`A128`), where #205 found every model near a coin. This is a hint, not a finding: the table was not planned, has no intervals, and the linear models show nothing (`linear-N` 0.6946, `linear-A` 0.6945). Whether the early gain is real needs its own test (a bootstrap over games of the phase difference, or the playouts of #205).
 - In the middle game N and A are level.
 - At the very end (45 moves or later) N is worse: the 15 have the reply features (`few_replies` …), which matter when the ball is near a goal.
 - AN takes the better of the two almost everywhere.
@@ -210,9 +210,9 @@ Test log-loss by the searched move's place in the game (`out/phases.csv`; report
 
 - Elo **+166** (+117 to +220), between `strong` (+131) and `search-access` (+210).
 - **Verdict 4: level with `search-access`.** The interval reaches +9; it lies 44 points lower, and in 95% of the resamples it is below.
-- So six features with weights guessed in advance play about as well as the hand-made goal-access evaluation that took the 2026-11-30 tournament, and better than `strong`, a nine-feature evaluation fitted by hand.
+- So six features with weights guessed in advance play about as well as the hand-made goal-access evaluation that took the 2026-11-30 tournament, and level with `strong`, a nine-feature evaluation fitted by hand (+35, −4 to +79: ahead in 96% of the resamples, but the interval reaches zero).
 - The scale of its weights is far off (log-loss 0.687), but a search needs only the order of positions.
-- Time per move: 641 ms against 696 for `search-access` and 668 for G3 (same machine, same series). The six features are not more expensive at the leaf.
+- Time per move: 641 ms against 696 for `search-access` and 668 for G3 (same machine, same series). The six features are not more expensive at the leaf (measured on the six alone; the 21 of `AN` would add the six to today's leaf, see below).
 
 ### The fitted bot
 
@@ -249,13 +249,13 @@ By the rule written before the results:
 **What it means for the owner's proposal.**
 
 - **"Use following features only": not supported.** The six alone do not replace the 15, neither offline (narrowly) nor in play (the fitted linear bot is 95 Elo below G3). The 15 keep something the six lack, most visibly at the end of a game (the reply features).
-- **The six features are real information.** Added to the 15 they gain about half the linear-to-MLP gap, the same in the linear and the MLP models, and they are the first inputs in these notes to lift the first moves above a coin (0.683 against 0.691).
-- **The direct bot is a fair hand-made evaluation**: level with `search-access`, better than `strong`.
+- **The six features are real information.** Added to the 15 they gain about half the linear-to-MLP gap, the same in the linear and the MLP models. A hint, not tested: in the networks they may lift the first moves above a coin (0.683 against 0.691, no interval, none in the linear models).
+- **The direct bot is a fair hand-made evaluation**: level with `search-access` and with `strong` (ahead of `strong` by 35, but the interval reaches zero).
 
 **The next step, and the money.** The step the rule points to is an MLP on all 21 features (`AN`) trained from zero by self-play, as `mlp-a` was, and measured against `it08` in a control match.
 
 - **Code first, no pod:** a model format that names its feature list (today the engine refuses any list but the 15, M3), `featureVector` with the six added (one `goalAccess 5` per goal gives both today's `k` as `min 3 k5` and `d`, plus one `goalMoves` per goal), the loop's config. A spec, as before.
-- **Pod hours,** by the record of `mlp-a`: block A1 (2.09 h) took it from zero to `it05`, A2 (2.15 h) on to `it08`; a gate run took 2.30 h. Allow **about 5–6 h** for the 21-feature loop and its gate, at $0.48 per hour on `cpu3c-16-32`: **about $2.50–3.00**. The leaf is about as fast as today's (the match times above), so the hours should not grow.
+- **Pod hours,** by the record of `mlp-a`: block A1 (2.09 h) took it from zero to `it05`, A2 (2.15 h) on to `it08`; a gate run took 2.30 h. Allow **about 5–6 h** for the 21-feature loop and its gate, at $0.48 per hour on `cpu3c-16-32`: **about $2.50–3.00**. The six alone cost about what today's leaf costs (the match times above); the 21 add one `goalMoves` per goal and a cap of 5 instead of 3 to today's leaf, so allow some more time per game. Not measured; `bot-tune leafcost` would tell before any pod.
 - **The account today:** balance **$3.78** (read-only check, 2026-12-12; no pod running). The December ledger stands at 23.56 of 30 hours, so 6.4 hours are left this month.
-- **Recommendation: add $5.** That covers the run (about $3) with a margin, and keeps the account above zero if a block runs long. More is not needed for this step: the December hour cap (6.4 h) binds before the money. A second run on the six features alone is not recommended by these results.
+- **What to add.** Strictly, nothing: the $3.78 on the account covers the 6.4 h left under the December cap (about $3.07), and the run fits in them, with about $0.70 to spare. **Recommendation: add $5** anyway, so that a block that runs long, a rerun, or the leaf being slower than assumed does not stop the run at the hard limit, and January starts with money on the account. A second run on the six features alone is not recommended by these results.
 - **For later** (the owner's "mixed approach"): labels from position values during training instead of game results alone; #205 pointed the same way. Not tested here.
