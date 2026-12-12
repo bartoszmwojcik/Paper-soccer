@@ -219,7 +219,7 @@ Added after the results, to connect them to the hypothesis. It changes nothing i
 
 ## Follow-up: are early positions decided?
 
-Added on 2026-12-12 after a question from the owner. If every model is as uncertain as a coin early in the game, does that mean early moves change almost nothing, as long as they do not lose at once? This section was committed **before** the playouts below were run; its results follow it.
+Added on 2026-12-12 after a question from the owner. If every model is as uncertain as a coin early in the game, does that mean early moves change almost nothing, as long as they do not lose at once? This section was committed **before** the playouts were run (ec3ed4b); **Results of the playouts** was added after them.
 
 ### What the replayed data already shows
 
@@ -277,3 +277,38 @@ Measure what an early position is worth without any model: play it out many time
   - **matters** when its lower bound is above 0.05.
   - **inconclusive** otherwise.
 - All of this holds for it06 at 10 000 nodes against itself, under the 0.1 noise. A stronger player, or a different noise, might give a different answer.
+
+### Results of the playouts
+
+Run on 2026-12-12 on prodesk1 (`claude-admin`, 3 cores, about 70 minutes, no pod): 150 positions × 2 arms × 24 playouts, 7 200 games. Raw outputs in `early/`: `positions.txt`, `playouts.csv`, `report.json`, `phases.json`, and the run script.
+
+| | early (k 0–19) | late (k 30–44, control) |
+|---|---|---|
+| positions | 100 | 50 |
+| mean win rate of the side to move (BotFirst) | 0.541 | 0.575 |
+| **tau**: spread of the true win rates | **0.158** (0.117 to 0.188) | 0.357 (0.310 to 0.390) |
+| playout noise for a 50/50 position (24 games) | ±0.102 | ±0.102 |
+| positions at ≤ 30% or ≥ 70% (observed) | 27% | 82% |
+| **first-move value**: BotFirst − RandomFirst | **+0.062** (+0.014 to +0.105) | +0.272 (+0.169 to +0.374) |
+| A128's prediction against the win rate: correlation | 0.46 (0.18 to 0.63) | 0.58 (0.33 to 0.76) |
+| A128's mean distance from 50% | 0.020 | 0.186 |
+
+**Verdict by the rule:**
+
+- **Control: passes.** Late positions spread widely, so the method can see a spread.
+- **Early positions: decided.** Tau's lower bound, 0.117, is above 0.10.
+- **Early first move: inconclusive.** Its interval lies above zero but reaches below +0.05.
+
+**What it means for the question:**
+
+- **The answer is no: early positions are not all alike.** Under the same bot with a little noise, a typical early position is worth 50% ± 16 points, and about a quarter of them are already at 30/70 or beyond. That is a real spread, half the size of the late one, not coin noise.
+- **Early moves do change something.** The bot's own first move is worth about 6 points of win probability over a random safe move, and the interval excludes zero. Whether that is "a lot" is open: the rule's bar of 5 points sits inside the interval. Late in the game the same comparison gives 27 points, so an early move matters roughly a fifth as much as a late one.
+- **So the coin-like log-loss early is a model limit, not a property of the game.**
+  - A128 points in the right direction (correlation 0.46), but its predictions are far too timid: it moves 2 points from 50% where the real spread is 16.
+  - An evaluation that knew each early position's true worth would score about 0.635 on these playouts, against about 0.692 for today's models. That figure is an estimate: the spread was shrunk to tau before computing it.
+  - The early half of the game therefore holds learnable signal that today's features, the matrix and the training leave almost unused.
+- **Caveats.**
+  - "Worth" here is under noisy self-play (one random safe move in ten). The original games have no noise: after the 4 random moves they are a fixed function of the position. Their outcomes are therefore exactly as decided as the deterministic bot makes them, and the noisy version measures how robust a position's edge is.
+  - A stronger player might widen or narrow the spread.
+  - The random first move is one fixed safe move per position, not an average over all of them.
+- **A possible next step** (not decided here): the early signal exists but is weak and drowned in noisy result labels. That points again at the brief's out-of-scope alternative: training on search scores or on playout values instead of game results. It would be its own experiment, with its own rule.
