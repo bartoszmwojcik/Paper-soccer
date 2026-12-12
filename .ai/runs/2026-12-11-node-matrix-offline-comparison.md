@@ -83,3 +83,9 @@ PR: #204
 - [x] 4.2 Stage 1 calibration — 877db00
 - [x] 4.3 Stage 2 comparison and leaf cost — 877db00
 - [x] 4.4 Results in the research note — 877db00
+
+### Phase 5: Follow-up — are early positions decided? (owner's question, 2026-12-12)
+
+- [x] 5.1 bot-tune playouts, early_positions.py, phase table and decision rule before the playouts — ec3ed4b
+- [x] 5.2 Tests for playouts and early_positions — 3ca9cb7
+- [ ] 5.3 Playouts on prodesk1 and results in the research note
