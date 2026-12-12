@@ -414,7 +414,7 @@ matrixCost s seeds = do
         , ("today: E34 MLP leaf (it08, 19-64-1)", modelScore Mlp.releaseModel)
         , ("dropped by B/C: reachableEnds + freeSpace", \p -> length (B.reachableEnds p) + B.freeSpace p)
         , ("node matrix + ball (oriented)", \p -> sum (orientedMatrix p) + orientedBall p)
-        , ("two goalAccess searches (k, d)", \p -> fst (B.goalAccess 3 p (own p)) + fst (B.goalAccess 3 p (att p)))
+        , ("two goalAccess searches (k, d)", \p -> let both g = let (k, d) = B.goalAccess 3 p g in k + maybe 0 id d in both (own p) + both (att p))
         , ("C inputs (matrix, flags, ball, k, d, seal)", \p -> VU.length (matrixInputs True p))
         ]
           <> [ (name <> " leaf: inputs + " <> show k <> "-" <> show h <> "-1 dense", \p -> round (1000 * denseLeaf l1 l2 (matrixInputs withD p)))

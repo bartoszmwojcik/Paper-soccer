@@ -15,7 +15,8 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Bot` | complete-move generation, alpha-beta and MCTS levels, the search levels and `chooseMoveTimed` (R11); the offline retreat experiment (E10, E11); the bot catalogue (E13) |
 | `PaperSoccer.Features` | the feature vector of the learned evaluation, one per position for the side to move, and its seal state (E29) |
 | `PaperSoccer.Learned` | the learned model: four linear weight sets by seal state, an optional MLP added to them (E34), the leaf score, the JSON model file (E29) |
-| `PaperSoccer.SelfPlay` | self-play games of a model, the training rows, the seed ranges and the resumable gzip CSV writer of `bot-tune selfplay` (E29) |
+| `PaperSoccer.SelfPlay` | self-play games of a model, the training rows, the seed ranges and the resumable gzip CSV writer of `bot-tune selfplay` (E29); the same games with the node matrix after each row (`bot-tune matrixrows`, #204) |
+| `PaperSoccer.NodeMatrix` | offline research only (#204): the node matrix of #202 from the side to move's view, and the inputs and dense leaf of a matrix model for `bot-tune matrixcost`; no level reads it |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Series` | series of games (E05): the series rule (R13–R15) and the seeded random opening of a bot series (R16) |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |

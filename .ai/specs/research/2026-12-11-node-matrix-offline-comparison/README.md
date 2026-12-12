@@ -167,6 +167,7 @@ Each model's entry (bold) is the size with the lower validation loss.
 | B / C leaf, 64 units | 59.6 / 60.3 |
 | B / C leaf, 128 units | 101.0 / 101.4 |
 
+- A rerun after the review made the goal-access row force `d` as well as `k` (the table's run may have left `d` unevaluated) gave 5.18 µs, the same within noise. The other rows did not change materially.
 - With today's plain dense product, a matrix leaf costs 3.4 times today's at 64 units and 5.8 times at 128. The inputs alone (19 µs) cost more than today's whole leaf.
 - Faster versions are possible: a bitboard node matrix; a first layer from lookup tables per point and value; updates of only the two entries a pass changes. None was built, because the accuracy test already fails.
 

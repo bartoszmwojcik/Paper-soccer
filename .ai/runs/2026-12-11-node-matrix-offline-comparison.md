@@ -4,7 +4,7 @@
 - Brief: `.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md` (#203)
 - Background: `.ai/specs/research/2026-12-11-node-degree-matrix/README.md` (#202), `docs/learned-features.md` (#201)
 - Branch: `feat/node-matrix-offline-comparison`
-- Engine: om-auto-create-pr (steps: 12, --loop: no)
+- Engine: om-auto-create-pr (steps: 11, --loop: no)
 
 ## Goal
 
