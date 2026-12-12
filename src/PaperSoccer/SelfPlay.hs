@@ -42,6 +42,10 @@ module PaperSoccer.SelfPlay
   , matrixGame
   , matrixConfig
   , runMatrixRows
+    -- * Playouts (are early positions decided? #204)
+  , Arm (..)
+  , safeMoves
+  , playout
   ) where
 
 import Codec.Compression.GZip qualified as GZ
@@ -59,14 +63,14 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), chooseMove, completeMoves)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves)
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
 import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
-import System.Random.SplitMix (mkSMGen, nextInt)
+import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextInt)
 import Text.Read (readMaybe)
 
 -- Seeds ----------------------------------------------------------------------------------
@@ -396,3 +400,59 @@ matrixConfig nodes m r s = "matrix" <> selfPlayConfig nodes m r s
 -- per game, an index next to the file.
 runMatrixRows :: Size -> String -> (Int -> (SelfPlayGame, String)) -> FilePath -> [Int] -> (String -> IO ()) -> IO (Int, Int)
 runMatrixRows s = runRowsWith (matrixHeader s) id
+
+-- Playouts -----------------------------------------------------------------------------
+
+-- | The first complete move of a playout: the level's own, or one random
+-- complete move that does not lose at once, fixed per position.
+data Arm = BotFirst | RandomFirst
+  deriving (Eq, Show, Read)
+
+-- | The complete moves that do not end the game in the mover's loss (all of
+-- them when every move loses).
+safeMoves :: B.Position -> [(Move, B.Position)]
+safeMoves p = case filter safe ms of
+  [] -> ms
+  xs -> xs
+  where
+    ms = completeMoves p
+    me = B.toMove p
+    safe (_, q) = maybe True ((== me) . winner) (B.ending q)
+
+-- | One playout of a position whose game is not over, for the offline
+-- question of the research note
+-- @.ai/specs/research/2026-12-11-node-matrix-offline-comparison/@: does the
+-- early position decide the game? The first complete move is the arm's
+-- (the random one is drawn from @fixed@, the same for every playout of a
+-- position). After it both sides play the level's move, except that each
+-- complete move is, with probability @eps@, a uniformly random one from
+-- 'safeMoves', drawn from @seed@: the search ignores its seed, so this noise
+-- is what makes two playouts differ. Returns the result for the side to
+-- move at the position (1, 0, or 0.5 when cut off after 'moveCap' complete
+-- moves) and the complete moves played.
+playout :: Level -> Double -> Arm -> Int -> Int -> B.Position -> (Double, Int)
+playout lvl eps arm fixed seed p0 = go (mkSMGen (fromIntegral seed)) first 1
+  where
+    me = B.toMove p0
+    first = case arm of
+      BotFirst -> maybe p0 (apply p0) (chooseMove lvl 0 p0)
+      RandomFirst -> pick (fst (nextInt (mkSMGen (fromIntegral fixed)))) (safeMoves p0)
+    apply p m = foldl (flip B.passUnchecked) p m
+    pick i ms = case ms of
+      [] -> p0
+      _ -> snd (ms !! (i `mod` length ms))
+    go :: SMGen -> B.Position -> Int -> (Double, Int)
+    go g p !n = case B.ending p of
+      Just e -> (if winner e == me then 1 else 0, n)
+      Nothing
+        | n >= moveCap -> (0.5, n)
+        | otherwise ->
+            let (u, g1) = nextDouble g
+                (i, g2) = nextInt g1
+             in if u < eps
+                  then case safeMoves p of
+                    [] -> (0.5, n)
+                    ms -> go g2 (snd (ms !! (i `mod` length ms))) (n + 1)
+                  else case chooseMove lvl 0 p of
+                    Nothing -> (0.5, n)
+                    Just m -> go g2 (apply p m) (n + 1)
