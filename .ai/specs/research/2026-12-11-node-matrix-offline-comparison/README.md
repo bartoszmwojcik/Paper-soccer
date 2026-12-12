@@ -176,3 +176,43 @@ Each model's entry (bold) is the size with the lower validation loss.
 - By the rule written above, **neither B nor C holds**. Under the shared fit settings, the matrix inputs predict results worse than the 15 features, by more than the linear-to-MLP gap.
 - The idea of replacing the 15 features with the node matrix stops here. No spec and no pod hours follow from this run.
 - Within this test (off-policy, game-result labels), the 11 non-goal-access features are not just noise. Dropping them for the matrix loses as much as dropping the network.
+
+### Reading the numbers
+
+Added after the results, to connect them to the hypothesis. It changes nothing in the verdict.
+
+**What log-loss measures.**
+
+- Each model gives, for every test position, the probability that the side to move wins. Log-loss is the average penalty for being confidently wrong; lower is better.
+- A model that always says 50% scores 0.693. A perfect one would score 0.
+- All the models here score 0.63–0.64. A mid-game position leaves the result very uncertain, so every difference is small in absolute terms. The question is only whether it is real.
+
+**Why calibrate.** The linear model and today's MLP are known to be about 110 Elo apart in real play. If log-loss could not see that gap, it could not judge the matrix either.
+
+| | log-loss | gain over "knows nothing" (0.693) |
+|---|---|---|
+| linear | 0.6408 | 0.052 |
+| MLP (A64) | 0.6323 | 0.061 |
+| difference | 0.0085 (95%: 0.0058 to 0.0111) | the MLP extracts about 16% more |
+
+- The interval stays well away from zero: log-loss does see the 110-Elo gap, so the ruler works.
+- It gives a rough exchange rate: about 0.0085 log-loss for about 110 Elo. It comes from one pair of models, so it is an order of magnitude, not a formula.
+- The margin, a third of the gap (0.0028), is then very roughly 35 Elo.
+
+**Against the hypothesis.** If the 11 non-goal-access features were noise, model B (matrix + `k`) would score about as well as A: a difference near 0, under 0.0028.
+
+| | worse than A by | in linear-to-MLP gaps | rough Elo equivalent |
+|---|---|---|---|
+| margin allowed | 0.0028 | ⅓ | about 35 |
+| C (matrix + k + d) | 0.0071 (0.0035 to 0.0107) | about 0.85 | about 90 |
+| B (matrix + k) | 0.0086 (0.0050 to 0.0123) | about 1.0 | about 110 |
+
+- Replacing the 11 features with the matrix costs about as much as dropping the network and going back to the linear model.
+- Even the optimistic end of each interval is above the bar.
+- So, within this test, those features carry information the matrix does not give. The likely source is the reply features (`few_replies` and the others): they depend on which segments are drawn, and one matrix fits many drawings (#202). This last point is an inference; the run does not test it.
+
+**Caveats.**
+
+- The Elo column is a rough conversion, not a measurement.
+- B and C overfit after the first epoch, so a better-regularised matrix model might do somewhat better. But even at their best epoch, their validation loss (about 0.6318) trails A's (0.6267) by about 0.005, more than the margin.
+- The test is off-policy: every game was chosen by the 15-feature bot.
