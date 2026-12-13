@@ -18,6 +18,7 @@ module PaperSoccer.Tournament
   , playTimedR
   , playClockedR
   , randomOpening
+  , playFinalR
     -- * The CSV rows
   , Row (..)
   , csvHeader
@@ -128,9 +129,22 @@ randomOpening r s seed = random r (mkSMGen (fromIntegral seed)) (opening seed (4
 
 -- | The game of 'playTimed', with the way a bot chooses its move given.
 playWith :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Int -> Level -> Level -> Size -> Int -> IO TimedGame
-playWith choose r a b s seed = do
+playWith choose r a b s seed = fst <$> playWithFinal choose r a b s seed
+
+-- | 'playTimedR' and the position the game ended in (E47, #240: where the
+-- ball was when a game of a tournament file ended, @bot-tune endings@). The
+-- same game: a row of a file replays to it from its levels and seed.
+playFinalR :: Int -> Level -> Level -> Size -> Int -> IO (TimedGame, B.Position)
+playFinalR = playWithFinal (\l sd p -> X.evaluate (forceMove (chooseMove l sd p)))
+  where
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
+
+playWithFinal :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Int -> Level -> Level -> Size -> Int -> IO (TimedGame, B.Position)
+playWithFinal choose r a b s seed = do
   (final, n, ta, tb) <- play start 0 [] []
-  pure (TimedGame (fmap ((== aSeat) . winner) (B.ending final)) n (reverse ta) (reverse tb))
+  pure (TimedGame (fmap ((== aSeat) . winner) (B.ending final)) n (reverse ta) (reverse tb), final)
   where
     aSeat = if even seed then First else Second
     start = randomOpening r s seed
