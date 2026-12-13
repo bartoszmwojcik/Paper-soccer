@@ -53,7 +53,7 @@ ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  models/it08.js
 28312bf40382d744097498fdf0a1b1f5302c895921227b1fb31640b028e39439  it08-probes-won.csv
 ```
 
-**B = 8 of 60** (8 wins, no game cut off): 4 in each seat. About 290 Elo below `it08` by the logistic formula, as the placement expected (9).
+**B = 8 of 60** (8 wins, no game cut off): 4 in each seat. About 325 Elo below `it08` by the logistic formula; the placement expected about 300 (9 points).
 
 The games `ab-retreat:4` won:
 

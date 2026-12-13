@@ -522,7 +522,7 @@ Path A: the search of `strong` and `search-access` stays as it is, and only its 
   1. the champion plays 5 000 self-play games at 10 000 nodes (G2);
   2. `train.py` fits a candidate;
   3. the gate: 50 fresh seeds, both colours, and 55% of the points makes the candidate the champion;
-  4. after every second new champion, and at the end of `run`, a control match at 200 000 nodes on seeds 3001–3030 puts the champion on the Elo scale of the tournament. `search:200000` is `strong` by another name, so its games count as `strong`'s there.
+  4. after every second new champion, and at the end of `run`, a control match at 200 000 nodes on seeds 3001–3030 puts the champion on the Elo scale of the tournament. `search:200000` is `strong` by another name, so its games count as `strong`'s there. The config's `probes` (E47, #240; `ab-retreat:4` for runs made since) also play the champion on the same seeds and settings, into `control/NAME-probes.csv`, which the Elo fit never reads: `probes.csv` has each probe's score, and `control/NAME-probes-won.csv` the games it won with their length and where the ball was at the end (`bot-tune endings` replays them). A run without the key plays none. `it08`'s reference: `ab-retreat:4` scores 8 of 60 (`.ai/specs/research/2026-12-13-ab-retreat-probe/`).
 
   Once a control match has put a champion below an older one, the gates also play the champion's predecessor, and a candidate that scores below 50% against it is not promoted. `set learn/runs/NAME --nodes N` (or `--games`, `--random`) changes the settings from the next iteration on; `config.json` keeps the change with its iteration.
 
