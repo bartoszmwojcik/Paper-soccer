@@ -116,6 +116,101 @@ python3 learn/a_more.py fit cache-bots.npz 64 pred-<chosen>+bots-64.npz --iterat
 python3 learn/a_more.py report cache-bots.npz pred-*.npz --early <#205 early/> --ranking <E43 folder> NAME=score-NAME.csv ... --json report.json
 ```
 
-## Results
+## Results: S01
+
+Run on 2026-12-13/14 through `offload` on hp-g6 (a home machine; prodesk1 was busy), 3 cores, 1.9 hours for the cache, the six fits and the 300 × 6 static child scores (`s01.sh`). The report ran on prodesk1, one core, 20 seconds. No pod: `learn/runpod-hours.csv` gains no rows. Raw outputs in `s01/`: `report.json` (`a_more.py report`), `validation-curves.csv`, `cache.log`, the six models (`*.json`, format 2) and their static scores of E43's children (`score-*.csv`).
+
+```
+b5579b37d1ef6094d84ef7b1e8deedf1cb4089515a1e2d28adcf52abe74ee081  bot-tune (built from 3d60e86)
+feead31bb460245cfd3032b3deb3f1d74a12c8eddf5e4e809f645623cee97116  base-cache.npz (#204's out/cache.npz)
+b24b4d76b1473e11c1ea4f9486d74e6ca5a1cc76df16a9235c81151c5fa7053b  it06.json
+980c9364f2d282774203f14a4349328998b3657e2c80ce2a5d85a7db163d484d  positions.txt (E43's)
+bb4904215770c2e550f74f6e2993c394d8753612fb04beafd8a119fd7d913b60  base-64.json
+d230e76de0bf0f6168653feaaa47b7378135df2d49c4835e145822b1d8d06c26  more3-22-64.json
+0893664ce1e1d78ed8376488a3a35ff335c74376bf10443a7570905bfa36a65c  more6-22-64.json
+0133bb9c52ba5e53e69aa5cda77224c7a9b4c70aa9586095c8ae71fcc276719d  base-128.json
+b1bf5bee2d2289a5220239f364fcf009d0155aaa383d7dbf2d72d7e197036d67  more3-22-128.json
+2f9281fe9e40aec61f785ea9ad44c7f83d8dfe7ab26f5ae803bd3c98cf387e54  more6-22-128.json
+```
+
+### The data
+
+- Every saved row of the 13 816 − 85 games of iterations 6–8 equals #204's cache: 554 665 rows (186 391, 183 878, 184 396).
+- The other iterations: 8 165 games dropped as identical to an earlier one (a BASE game or a lower seed), about 9% of each iteration. Train rows: `base` 442 150, `more6-22` 2 948 274 (6.7 times), `more3-22` 3 493 400 (7.9 times). Validation 55 904 rows (1 367 games), test 56 611 rows (1 400 games), the same for every fit.
+- **The base check passes.** `base/64` and `base/128` give test log-loss 0.63230 and 0.63209, #204's A64 and A128 to five decimals, and #205's early correlation and mean distance for A128 again (0.462 and 0.020).
+
+### The rule's measures (64 units)
+
+| model | train rows | epoch kept | validation | test | early test (k 0–19) |
+|---|---|---|---|---|---|
+| `base/64` | 442 150 | 30 | 0.62746 | 0.63230 | 0.69226 |
+| **`more3-22/64`** | 3 493 400 | 17 | **0.62610** | 0.63129 | 0.69213 |
+| `more6-22/64` | 2 948 274 | 28 | 0.62621 | 0.63134 | 0.69219 |
+
+| difference against `base/64` (test, per row) | estimate | 95% interval |
+|---|---|---|
+| **`more3-22/64`, all test rows** | **−0.00101** | **−0.00182 to −0.00022** |
+| `more3-22/64`, early rows | −0.00013 | −0.00062 to +0.00038 |
+| `more6-22/64`, all test rows | −0.00096 | −0.00197 to −0.00002 |
+| `more6-22/64`, early rows | −0.00007 | −0.00078 to +0.00063 |
+
+- The A-more fit is `more3-22/64`, the lower validation loss of the two (0.62610 against 0.62621).
+- Its test difference has an interval wholly below 0, and its point estimate (−0.00101) is above −δ = −0.00283, about a third of the bar.
+- Its early difference has an interval that contains 0.
+
+**Verdict by the rule: better, small (rule 2); early: no change.** Seven to eight times the games make A predict the held-out games of `it08`'s window reliably better, but by about a third of #204's margin: very roughly 10–15 Elo by #204's exchange rate, too little to propose control matches on this alone. The whole gain is in the middle and late game; on the first 20 searched moves A-more is as close to a coin as before.
+
+### Reported only
+
+**128 units.** The same picture: `more3-22/128` −0.00097 (−0.00192 to −0.00005), `more6-22/128` −0.00101 (−0.00196 to −0.00014) against `base/128`; early −0.00012 and +0.00003, intervals across 0.
+
+**Where the gain is** (test log-loss by searched move k, `report.json` → `phases`):
+
+| k | rows | `base/64` | `more3-22/64` | `more6-22/64` |
+|---|---|---|---|---|
+| 0–4 | 6 621 | 0.6915 | 0.6926 | 0.6918 |
+| 5–9 | 6 523 | 0.6933 | 0.6929 | 0.6933 |
+| 10–19 | 12 949 | 0.6921 | 0.6915 | 0.6918 |
+| 20–29 | 12 302 | 0.6735 | 0.6729 | 0.6733 |
+| 30–44 | 14 495 | 0.5808 | 0.5785 | 0.5786 |
+| 45 or later | 3 721 | 0.2762 | 0.2725 | 0.2714 |
+
+**#205's playout positions** (the model's probability against the BotFirst win rate; 100 early, 50 late positions):
+
+| model | early correlation | early mean distance from 50% | late correlation | late mean distance |
+|---|---|---|---|---|
+| `base/64` | 0.51 (0.24 to 0.67) | 0.018 | 0.58 | 0.185 |
+| `more3-22/64` | **0.12** (−0.11 to 0.32) | 0.011 | 0.58 | 0.179 |
+| `more6-22/64` | 0.34 (0.11 to 0.54) | 0.015 | 0.59 | 0.182 |
+| `base/128` (#205's A128) | 0.46 (0.18 to 0.63) | 0.020 | 0.58 | 0.186 |
+| `more3-22/128` | 0.30 (0.12 to 0.46) | 0.014 | 0.59 | 0.180 |
+| `more6-22/128` | 0.36 (0.13 to 0.53) | 0.015 | 0.60 | 0.183 |
+
+- Early, every A-more fit tracks the playouts' win rates **less** than its base, and moves **less** far from 50%. `more3-22/64`, the rule's A-more, drops from 0.51 to 0.12. The late positions do not change.
+- A likely reading (not tested): the extra games come from other champions, whose early positions are worth other amounts under their play. Averaged over them, the early signal of `it08`'s window (which #205's playouts measure, with it06) is diluted. Older, weaker champions (iterations 3–5) dilute it most. This fits the early log-loss table: no gain at k 0–9, a little at 10–19.
+
+**E43's ranking tau** (static scores of the 6 children of 50 early positions, mean tau-b against one half of the playouts; ceiling 0.238, 0.152 to 0.323):
+
+| model | tau | 95% interval | ratio to the ceiling |
+|---|---|---|---|
+| `it08` (E43) | 0.043 | −0.043 to 0.128 | 0.18 |
+| `base/64` | 0.021 | −0.059 to 0.095 | 0.09 |
+| `more3-22/64` | −0.022 | −0.098 to 0.056 | −0.09 |
+| `more6-22/64` | 0.014 | −0.082 to 0.109 | 0.06 |
+| `base/128` | 0.019 | −0.064 to 0.104 | 0.08 |
+| `more3-22/128` | 0.019 | −0.064 to 0.112 | 0.08 |
+| `more6-22/128` | 0.047 | −0.042 to 0.133 | 0.20 |
+
+- No model orders early children better than chance; all intervals contain 0, and none comes near the ceiling. More data does not close E43's ranking gap.
+
+**The epochs.** `more3-22/64` kept epoch 17 and `more6-22/64` epoch 28 (`validation-curves.csv`): with 8 times the rows per epoch, the validation loss bottoms out earlier. After one epoch `more3-22/64` is at 0.6286; `base/64` needs 14 epochs to get there and ends at 0.6275 after 30.
+
+### What S01 means
+
+- More of the same self-play is a real but small lever: about a third of #204's bar, so a gain worth perhaps 10–15 Elo, all of it after the opening.
+- It does not help where step 0 and E43 found the weakness, the early game: early log-loss, the playouts' early win rates and the early move ranking stay at chance, and the early correlation even gets worse.
+- So the early weakness is not a lack of games of the same kind. Results of 0/1 self-play games carry too little early signal, however many games there are; other targets (E45) or other labels (E40–E42) are the levers there.
+
+## Results: S02
 
 Not yet run.
