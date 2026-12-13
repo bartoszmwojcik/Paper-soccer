@@ -282,3 +282,24 @@ Added on 2026-12-13 after a question from the owner: is the ball's position avai
 3. Reported only: `LL(NB) − LL(N)`, what the ball's place adds to the six.
 
 If NB holds, an 8-feature set (the six, `progress`, `centre`) is a candidate next to the 21 for the self-play run: fewer inputs, and two flood fills fewer at the leaf (no `reachableEnds`, no `freeSpace`). If it does not, the 21 stay the recommendation. Either way no pod is needed for this test, and the pod estimate above does not change.
+
+### Results of the follow-up
+
+Run on 2026-12-13 on prodesk1 (`followup.sh` through `offload`, local, 2 cores, 6 minutes, no pod). Raw output: `out/report-followup.json`.
+
+| model | epoch kept | validation | test |
+|---|---|---|---|
+| `linear-NB` | — | 0.63764 | 0.64125 |
+| `NB64` | 30 | 0.62932 | 0.63247 |
+| **`NB128`** | 30 | 0.62924 | 0.63246 |
+
+| | difference (test, per row) | 95% interval | by the rule |
+|---|---|---|---|
+| 1. `NB128 − A128` | +0.00037 | −0.00193 to +0.00274 | **holds** (upper end ≤ 0.00283) |
+| 2. `linear-NB − linear-A` | +0.00046 | −0.00187 to +0.00263 | **holds** |
+| 3. `NB128 − N128` (reported) | −0.00034 | −0.00075 to +0.00006 | — |
+
+- **With the ball's place, eight features hold against the 15**, by a narrow margin (0.0001–0.0002 inside the bar), for the network and the linear model.
+- The ball's place itself adds little (−0.0003, the interval just reaching zero). The six missed the bar narrowly, and this small step is enough to cross it. Read it as "about as good as the 15", not "better".
+- **Consequence for the next step:** an 8-feature set is a candidate next to the 21. It drops the reply features and both flood fills (`reachableEnds`, `freeSpace`) from the leaf. The 21 still predict better (they add, the 8 only hold). Which to train by self-play is the owner's choice; the pod estimate above holds for either.
+- **The owner's correction (2026-12-13):** the relative distance was meant as `m / n`, `n` the free points left on the field (63 on the empty 10×8 board, one fewer per move), not `m / d`. Every `r` above is `m / d`. The test of `m / n` with the ball's place is proposed as its own issue.
