@@ -5,15 +5,16 @@
     python3 learn/move_features.py fidelity REPLAYED.csv.gz SAVED_DIR
     python3 learn/move_features.py cache OUT.npz REPLAYED.csv.gz [...] [--keep-seeds FILE]
     python3 learn/move_features.py linear CACHE.npz SET OUT.npz
-    python3 learn/move_features.py hand CACHE.npz OUT.npz
+    python3 learn/move_features.py hand CACHE.npz OUT.npz [--set N|NQ]
     python3 learn/move_features.py fit CACHE.npz SET HIDDEN OUT.npz [--epochs 30]
-    python3 learn/move_features.py weights CACHE.npz OUT.txt
+    python3 learn/move_features.py weights CACHE.npz OUT.txt [--set N|NQ]
     python3 learn/move_features.py report CACHE.npz PRED.npz [...] [--boot 2000] [--json OUT.json]
 
 The rows are those of `bot-tune moverows`: the columns of a self-play file
 (seed, ply, side, seal, the 15 features, result), then k5_own, k5_attacked,
 m_own, m_attacked, dp_own, dp_attacked (the distances in moves and passes,
-uncapped, 0 when sealed) and free_points.
+uncapped, 0 when sealed), free_points and free_field (#209: the free points
+of the whole field, n of q = m / n).
 
 The feature SETs:
     A: today's 15 features;
@@ -21,18 +22,25 @@ The feature SETs:
        20), r_own, r_attacked (r = m / dp, 0 when sealed);
     AN: both, 21 columns;
     NB: N with progress and centre, the ball's place (8 columns).
+  #209 (research note .ai/specs/research/2026-12-13-relative-distance-m-over-n/):
+    NQ: k5_own, k5_attacked, m_own, m_attacked (capped at 20), q_own,
+        q_attacked (q = m / n, n = free_field, m uncapped; 0 when sealed or
+        n = 0), progress, centre (8 columns);
+    NQR: NQ with n = free_points, the free points the ball can reach;
+    AQ: A with k5, m and q (21 columns).
 
 - fidelity, cache, the split, the bootstrap: those of matrix_compare.py (#204),
   so the split and the test games are the same as there.
 - linear: train.py's model (one logistic regression per seal state, L2 10)
   on a set; `linear CACHE A` is #204's linear model.
 - hand: the logit of the hand-made weights of `search-moves` (Haskell
-  MoveFeatures.handMovesWeights, repeated here as HAND).
+  MoveFeatures.handMovesWeights, repeated here as HAND); with --set NQ those
+  of `search-moveq` (handMoveQWeights, HAND_Q), named hand-NQ.
 - fit: matrix_compare.fit_net's model A (linear part and a one-hidden-layer
   network on the set's columns, the seal state one hot, the same settings),
   on the set's columns. For set A it is #204's A64 / A128.
-- weights: the linear model on set N, as a weights file for
-  `bot-tune ... search-moves:N@FILE`.
+- weights: the linear model on set N (or NQ), as a weights file for
+  `bot-tune ... search-moves:N@FILE` (or `search-moveq:N@FILE`).
 - report: test log-loss per model, the paired differences with 95% intervals
   over test games, and the verdict of the research note's decision rule.
 
@@ -61,15 +69,28 @@ import train
 FEATURES = mc.FEATURES
 NF = len(FEATURES)
 LEADING = mc.LEADING
-MOVE_COLS = ["k5_own", "k5_attacked", "m_own", "m_attacked", "dp_own", "dp_attacked", "free_points"]
+MOVE_COLS = ["k5_own", "k5_attacked", "m_own", "m_attacked", "dp_own", "dp_attacked", "free_points", "free_field"]
 N_NAMES = ["k5_own", "k5_attacked", "m_own", "m_attacked", "r_own", "r_attacked"]
-SETS = {"A": "15 features", "N": "the six of #206", "AN": "15 + 6", "NB": "the six + progress, centre (the ball)"}
+NQ_NAMES = ["k5_own", "k5_attacked", "m_own", "m_attacked", "q_own", "q_attacked", "progress", "centre"]
+SETS = {
+    "A": "15 features",
+    "N": "the six of #206",
+    "AN": "15 + 6",
+    "NB": "the six + progress, centre (the ball)",
+    "NQ": "k5, m, q = m / n (n the free points of the field), progress, centre (#209)",
+    "NQR": "NQ with n the free points the ball can reach (#209)",
+    "AQ": "15 + k5, m, q (#209)",
+}
+COL_FREE_POINTS, COL_FREE_FIELD = MOVE_COLS.index("free_points"), MOVE_COLS.index("free_field")
 BALL_COLS = [FEATURES.index("progress"), FEATURES.index("centre")]
 MOVES_CAP = 20
 SEALS = ["neither", "own", "attacked", "both"]
 # MoveFeatures.handMovesWeights: (bias, weights on N_NAMES) per seal state
 _OPEN = [-0.3, 0.3, 0.25, -0.25, 1.0, -1.0]
 HAND = [(0.0, _OPEN), (4.0, _OPEN), (-4.0, _OPEN), (-2.0, _OPEN)]
+# MoveFeatures.handMoveQWeights: the same on NQ_NAMES
+_OPEN_Q = [-0.3, 0.3, 0.25, -0.25, 3.0, -3.0, 0.05, 0.05]
+HAND_Q = [(0.0, _OPEN_Q), (4.0, _OPEN_Q), (-4.0, _OPEN_Q), (-2.0, _OPEN_Q)]
 
 
 def header() -> list[str]:
@@ -169,6 +190,17 @@ def n_features(mv: np.ndarray) -> np.ndarray:
     return np.concatenate([k, np.minimum(m, MOVES_CAP), r], axis=1)
 
 
+def q_features(mv: np.ndarray, n_col: int = COL_FREE_FIELD) -> np.ndarray:
+    """k5, m and q = m / n of #209, as in MoveFeatures.moveQFeatures: m
+    capped at 20, q from the uncapped m, 0 when the goal is sealed (m is 0
+    there) or n is 0. n is the column n_col: free_field (the whole field) or
+    free_points (the points the ball can reach)."""
+    mv = mv.astype(np.float64)
+    k, m, n = mv[:, 0:2], mv[:, 2:4], mv[:, n_col : n_col + 1]
+    q = np.divide(m, n, out=np.zeros_like(m), where=n > 0)
+    return np.concatenate([k, np.minimum(m, MOVES_CAP), q], axis=1)
+
+
 def features(d: dict, name: str) -> np.ndarray:
     if name == "A":
         return d["x"].astype(np.float64)
@@ -178,6 +210,11 @@ def features(d: dict, name: str) -> np.ndarray:
         return np.concatenate([d["x"].astype(np.float64), n_features(d["mv"])], axis=1)
     if name == "NB":
         return np.concatenate([n_features(d["mv"]), d["x"][:, BALL_COLS].astype(np.float64)], axis=1)
+    if name in ("NQ", "NQR"):
+        n_col = COL_FREE_FIELD if name == "NQ" else COL_FREE_POINTS
+        return np.concatenate([q_features(d["mv"], n_col), d["x"][:, BALL_COLS].astype(np.float64)], axis=1)
+    if name == "AQ":
+        return np.concatenate([d["x"].astype(np.float64), q_features(d["mv"])], axis=1)
     raise ValueError(f"unknown feature set {name}")
 
 
@@ -202,18 +239,22 @@ def fit_linear(d: dict, name: str) -> tuple[np.ndarray, list]:
     return z, ws
 
 
-def hand_logits(d: dict) -> np.ndarray:
-    x, seal = n_features(d["mv"]), d["seal"]
+def hand_logits(d: dict, name: str = "N") -> np.ndarray:
+    x, seal = features(d, name), d["seal"]
+    hand = {"N": HAND, "NQ": HAND_Q}[name]
     z = np.zeros(len(seal))
-    for s, (b, w) in enumerate(HAND):
+    for s, (b, w) in enumerate(hand):
         here = seal == s
         z[here] = b + x[here] @ np.array(w)
     return z
 
 
-def render_weights(ws: list) -> str:
-    """A weights file for MoveFeatures.parseMovesWeights."""
-    lines = ["# search-moves weights: STATE bias " + " ".join(N_NAMES)]
+def render_weights(ws: list, name: str = "N") -> str:
+    """A weights file for MoveFeatures.parseMovesWeights (set N or NQ)."""
+    level, names = {"N": ("search-moves", N_NAMES), "NQ": ("search-moveq", NQ_NAMES)}[name]
+    if any(len(w) != len(names) for _, w in ws):
+        raise ValueError(f"set {name} has {len(names)} weights per state")
+    lines = [f"# {level} weights: STATE bias " + " ".join(names)]
     for name, (b, w) in zip(SEALS, ws):
         lines.append(" ".join([name, repr(float(b)), *(repr(float(v)) for v in w)]))
     return "\n".join(lines) + "\n"
@@ -301,10 +342,54 @@ def report(d: dict, preds: dict[str, dict], boot: int) -> dict:
             c = cmp("linear-A", "linear-NB", 42)
             c["holds"] = None if margin is None else bool(c["high"] <= margin)
             out["followup"]["linear-NB-linear-A"] = c
+    if any(best_of(out, s, preds) for s in ("NQ", "NQR", "AQ")) or any(f"linear-{s}" in preds for s in ("NQ", "NQR", "AQ")):
+        out["q"] = q_report(out, preds, cmp, margin)
     holds = [v.get("holds") for k, v in verdict.items() if k.startswith("N") or k.startswith("linear-N")]
     adds = [v.get("adds") for k, v in verdict.items() if k.startswith("AN")]
     out["promising"] = bool(any(h for h in holds if h is not None) or any(adds))
     return out
+
+
+def q_report(out: dict, preds: dict, cmp, margin: float | None) -> dict:
+    """The decision rule of #209 (research note
+    .ai/specs/research/2026-12-13-relative-distance-m-over-n/): NQ and NQR
+    hold against A (MLP, linear), AQ adds to A, and, reported, NQ against
+    NB (#206's m / d with the ball's place) and NQR, AQ against AN."""
+    best = {s: best_of(out, s, preds) for s in ("A", "N", "AN", "NB", "NQ", "NQR", "AQ")}
+    res: dict = {"chosen": best, "verdicts": {}, "reported": {}}
+    v, r = res["verdicts"], res["reported"]
+
+    def holds(a: str, b: str, i: int) -> None:
+        c = cmp(a, b, i)
+        c["holds"] = None if margin is None else bool(c["high"] <= margin)
+        v[f"{b}-{a}"] = c
+
+    for i, s in enumerate(("NQ", "NQR")):
+        if best["A"] and best[s]:
+            holds(best["A"], best[s], 50 + 2 * i)
+        if f"linear-{s}" in preds and "linear-A" in preds:
+            holds("linear-A", f"linear-{s}", 51 + 2 * i)
+    if best["A"] and best["AQ"]:
+        c = cmp(best["A"], best["AQ"], 54)
+        c["adds"] = bool(c["high"] < 0)
+        v[f"{best['AQ']}-{best['A']}"] = c
+    for i, (a, b) in enumerate(
+        [
+            (best["NB"], best["NQ"]),
+            ("linear-NB", "linear-NQ"),
+            (best["NQ"], best["NQR"]),
+            (best["AN"], best["AQ"]),
+            ("linear-A", "linear-AQ"),
+            ("linear-NQ", "hand-NQ"),
+        ]
+    ):
+        if a in preds and b in preds:
+            r[f"{b}-{a}"] = cmp(a, b, 60 + i)
+    nq = [c.get("holds") for k, c in v.items() if k.split("-")[0] in ("NQ64", "NQ128") or k.startswith("linear-NQ-")]
+    res["nq_holds"] = bool(any(h for h in nq if h))
+    res["aq_adds"] = bool(any(c.get("adds") for c in v.values()))
+    res["matches"] = res["nq_holds"] or res["aq_adds"]
+    return res
 
 
 # Command line -----------------------------------------------------------------------------
@@ -327,6 +412,7 @@ def main(argv: list[str]) -> int:
     h = sub.add_parser("hand")
     h.add_argument("cache")
     h.add_argument("out")
+    h.add_argument("--set", default="N", choices=["N", "NQ"])
     fi = sub.add_parser("fit")
     fi.add_argument("cache")
     fi.add_argument("set", choices=sorted(SETS))
@@ -336,6 +422,7 @@ def main(argv: list[str]) -> int:
     w = sub.add_parser("weights")
     w.add_argument("cache")
     w.add_argument("out")
+    w.add_argument("--set", default="N", choices=["N", "NQ"])
     r = sub.add_parser("report")
     r.add_argument("cache")
     r.add_argument("preds", nargs="+")
@@ -360,13 +447,14 @@ def main(argv: list[str]) -> int:
             z, _ = fit_linear(load_cache(o.cache), o.set)
             np.savez(o.out, name=f"linear-{o.set}", z=z, epoch=-1)
         elif o.cmd == "hand":
-            np.savez(o.out, name="hand", z=hand_logits(load_cache(o.cache)), epoch=-1)
+            name = "hand" if o.set == "N" else f"hand-{o.set}"
+            np.savez(o.out, name=name, z=hand_logits(load_cache(o.cache), o.set), epoch=-1)
         elif o.cmd == "fit":
             res = fit_set(load_cache(o.cache), o.set, o.hidden, o.epochs, say)
             np.savez(o.out, name=f"{o.set}{o.hidden}", z=res["z"], epoch=res["epoch"], curve=res["curve"])
         elif o.cmd == "weights":
-            _, ws = fit_linear(load_cache(o.cache), "N")
-            train.replace_file(o.out, render_weights(ws))
+            _, ws = fit_linear(load_cache(o.cache), o.set)
+            train.replace_file(o.out, render_weights(ws, o.set))
         else:
             d = load_cache(o.cache)
             preds = {}
