@@ -105,7 +105,18 @@ Written before any fit or match. `δ` = 0.00283, the margin of #206's calibratio
 
 ## Reproducing
 
-On prodesk1 as `claude-admin`, in `~/move-q`, with `bot-tune` built at the commit that adds this note's code. The scripts are in this folder: `replay.sh` (through `offload`, then fetched), `chain.sh` (fidelity, cache, fits, report, weights), `matches.sh` (through `offload`).
+On prodesk1 as `claude-admin`, in `~/move-q`, with `bot-tune` built at 192ec73 (the engine commit of this branch; the binary is named `bot-tune-192ec73`), `learn/` of this branch and the torch venv of `~/move-features`. The scripts are in this folder:
+
+```
+offload --cpu 6 --mem 3G --est 2h -- ./replay.sh      # bot-tune moverows, it06..it08
+./chain.sh                                             # fidelity, #206 columns, cache, fits, report, weights (local: torch)
+cp out/linear-NQ.txt games/
+offload --cpu 6 --mem 3G --est 2h -- ./matches.sh     # both bots against the panel
+bot-tune elo ref/round1.csv ref/round2.csv ref/counts-learned.csv ref/counts-g3.csv ref/counts-old-a.csv ref/counts-old-b.csv ref/hand206.csv ref/fitted206.csv games/hand-q.csv games/fitted-q.csv --anchor ab-guard:4
+python3 ref/diff.py BOT OTHER ... -- FILES ...         # .ai/specs/research/2026-12-learned-eval/final/diff.py
+```
+
+`ref/hand206.csv` and `ref/fitted206.csv` are #206's `games/hand.csv` and `games/fitted.csv`.
 
 ## Results
 
@@ -162,3 +173,57 @@ Reported only:
 - **AQ adds to the 15** as much as AN did (−0.0042), but **not more than AN** (−0.00004): with the 15 present, `q` and `r` carry the same information.
 - **The hand weights on NQ are badly calibrated** (0.732, worse than a coin): the `q` weights of ±3 are on the right side (the fit gives +4.1 and −4.2) but `progress` and the state biases are off in scale. A search needs only the order; see the matches.
 - **The fitted signs** (`out/linear-NQ.txt`, both goals open): `k5_own` −0.27, `k5_attacked` +0.19, `m_own` −0.12, `m_attacked` −0.01, `q_own` **+4.09**, `q_attacked` **−4.16**, `progress` −0.006, `centre` +0.04. The hand-made guesses for `q` had the right sign. `m_own` turns negative once `q_own` carries the distance (in #206's `linear-N` `m_own` was positive), and `progress` is near zero: `q` and `m` already say where the ball is.
+
+### The direct bot
+
+`search-moveq:200000`, the hand weights on NQ, 376 counted games (`games/hand-q.csv`, `elo.md`, `differences.txt`):
+
+| against | won, of 94 | expected by the fit | Elo difference | 95% interval |
+|---|---|---|---|---|
+| `search-access:200000` | 28 | 38 | −66 | −115 to −17 |
+| `strong` | 42 | 49 | +12 | −29 to +53 |
+| `search-learned-g3:200000` (G3) | 41 | 30 | −135 | −183 to −94 |
+| it08 (level 5's MLP) | 22 | 17 | −259 | −306 to −217 |
+
+- Elo **+149** (+101 to +202), level with `strong` (+137) and with #206's `search-moves:200000` (−17, −70 to +36).
+- **Verdict 6: worse than `search-access`**, by 66 (−115 to −17). #206's hand bot on N was level with it (−44, −92 to +9); the two hand bots are not separable from each other.
+- It won more often than the fit expects against the learned bots (41 against 30 with G3, 22 against 17 with it08) and less often against `search-access` (28 against 38). The fit spreads this over one number; the bot is not simply weaker everywhere.
+
+### The fitted bot
+
+`search-moveq:200000@games/linear-NQ.txt`, the weights of `linear-NQ` fitted on the train rows, 376 counted games (`games/fitted-q.csv`):
+
+| against | won, of 94 | expected by the fit | Elo difference | 95% interval |
+|---|---|---|---|---|
+| `search-access:200000` | 48 | 46 | −8 | −41 to +25 |
+| `strong` | 53 | 56 | +69 | +36 to +101 |
+| `search-learned-g3:200000` (G3) | 35 | 37 | −78 | −118 to −41 |
+| it08 (level 5's MLP) | 25 | 22 | −201 | −237 to −170 |
+
+- Elo **+207** (+169 to +244), level with `search-access` and #206's fitted bot on N (+10, −36 to +54); 58 above the hand weights on NQ (+10 to +106).
+- **Verdict 7: worse than G3**, by 78 (−118 to −41). #206's fitted bot on N was worse by 95 (−140 to −51).
+- So the better linear fit offline (`linear-NQ` 0.0023 below `linear-NB` and 0.0019 below `linear-A` on the point estimate) does not show in play: the fitted bot on NQ stands where the one on N stood. The reading of #206 holds again: log-loss over all positions is not the order of close moves that a search needs.
+
+The times per move are not reported: the six series ran side by side on one machine, so they say nothing about the leaf.
+
+### Verdict
+
+By the rule written before the results:
+
+| | verdict |
+|---|---|
+| 1. NQ holds (MLP) | no, narrowly (upper end 0.00290 against 0.00283) |
+| 2. NQ holds (linear) | **yes** (−0.0019, −0.0041 to +0.0005) |
+| 3. AQ adds | **yes** (−0.0042, −0.0053 to −0.0031) |
+| 4. the reading, `m / n` against `m / d` (MLP) | **level** (+0.0003, −0.0006 to +0.0013); better in the linear model |
+| 6. direct bot vs `search-access` | worse (−66, −115 to −17) |
+| 7. fitted bot vs G3 | worse (−78, −118 to −41) |
+| 8. against #206's bots (reported) | level: hand −17 (−70 to +36), fitted +10 (−36 to +54) |
+
+**Which reading of the relative distance is better.** Neither, where it matters. The network predicts as well with `m / n` as with `m / d`, and the bots on either play alike. `m / n` helps the linear model offline, but through the clock in `n` rather than through the room on the board: in these games `n` is the move count (`n + ply` is 60 or 61 per game). The variant with the reachable points (NQR) is the same as the whole-field count. Read the owner's idea as sound but not new information: once the ball's place and `m` are known, dividing `m` by the room or by the passes changes little.
+
+**The next step, by the rule.**
+
+- **The 8 features:** NQ, by the letter of the rule (it holds for the linear model and the reading is not worse). In substance NQ and NB are interchangeable: NB held for both models in #206's follow-up, NQ missed the network's bar by 0.00007, and in play they are level. If one is chosen, NB is the safer of the two: its `r = m / d` does not depend on the opening being the same, while NQ's `q` leans on `n` being a clock.
+- **The 21 features:** AN stays. `AQ − AN` is level (−0.00004, −0.00049 to +0.00043), and AN is the one measured in play.
+- **The self-play run** is unchanged: an MLP on the 21 (AN), or on 8 (NB or NQ) if the owner prefers fewer inputs, from zero, about 5–6 pod-hours, about $3 (#206's estimate). No pod was used here, and this note does not need one. The choice and the money are the owner's.
