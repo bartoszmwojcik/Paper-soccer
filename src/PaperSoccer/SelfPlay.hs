@@ -64,6 +64,12 @@ module PaperSoccer.SelfPlay
   , scoreHeader
   , armScoreHeader
   , renderScore
+    -- * Positions of other bots' games (#234)
+  , Replayed (..)
+  , replayTournament
+  , checkReplay
+  , botRowsHeader
+  , botRows
   ) where
 
 import Codec.Compression.GZip qualified as GZ
@@ -88,6 +94,7 @@ import PaperSoccer.Learned
 import PaperSoccer.MoveFeatures (MoveSet (..), moveRow, moveRowNames, parseMovesWeights)
 import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
 import PaperSoccer.Search qualified as S
+import PaperSoccer.Tournament qualified as T
 import Text.Printf (printf)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
@@ -668,3 +675,81 @@ renderScore label side s =
     , show (ssNodes s)
     , show (ssDepth s)
     ]
+
+-- Positions of other bots' games (#234) -------------------------------------------------
+
+-- | A tournament game played again from its levels and seed
+-- (@.ai/specs/research/2026-12-13-a-more/@, E44-S02).
+data Replayed = Replayed
+  { rpWinner :: !(Maybe Bool)
+  -- ^ @Just True@ when the first level (column @a@) won, 'Nothing' when cut off
+  , rpMoves :: !Int
+  -- ^ complete moves after the opening, as the @moves@ column
+  , rpPositions :: ![(Int, B.Position)]
+  -- ^ every position where a bot made a complete move, with the move's
+  -- number from 0, in order
+  }
+
+-- | The game of 'PaperSoccer.Tournament.playTimedR' with the same arguments,
+-- without the clock: the same opening ('T.randomOpening'), seats, bot seeds
+-- and cut-off, so the same winner and length (the bots play by their
+-- counts). Pure.
+replayTournament :: Int -> Level -> Level -> Size -> Int -> Replayed
+replayTournament r a b s seed = go (T.randomOpening r s seed) 0 []
+  where
+    aSeat = if even seed then First else Second
+    go p !n acc
+      | isJust (B.ending p) || n > 300 = done p n acc
+      | otherwise =
+          let isA = (B.toMove p == First) == even seed
+           in case chooseMove (if isA then a else b) (seed * 1000 + n) p of
+                Nothing -> done p n acc
+                Just m -> go (foldl (flip B.passUnchecked) p m) (n + 1) ((n, p) : acc)
+    done p n acc = Replayed (fmap ((== aSeat) . winner) (B.ending p)) n (reverse acc)
+
+-- | The stored row against its replay: the winner and the length must be the
+-- same, else the reason (the run stops on it).
+checkReplay :: T.Row -> Replayed -> Either String ()
+checkReplay row g
+  | won /= T.rowWinner row || rpMoves g /= T.rowMoves row =
+      Left
+        ( T.rowA row <> " vs " <> T.rowB row <> " seed " <> show (T.rowSeed row) <> ": stored "
+            <> T.rowWinner row <> " in " <> show (T.rowMoves row) <> " moves, replayed "
+            <> won <> " in " <> show (rpMoves g) <> " moves"
+        )
+  | otherwise = Right ()
+  where
+    won = maybe "none" (\aw -> if aw then T.rowA row else T.rowB row) (rpWinner g)
+
+-- | The CSV header of @bot-tune botrows@: the game (@a@, @b@, @seed@ as in
+-- its tournament file), the complete move's number, the side to move (1
+-- first, 2 second), the level id that moves, the seal state and the 15
+-- features as in 'csvHeader', then the label: the search score of
+-- 'scorePosition' (@score@, @p@, @forced@), and the game's result for the
+-- side to move, kept for reference only (never a label between bots of
+-- unequal strength).
+botRowsHeader :: String
+botRowsHeader = intercalate "," (["a", "b", "seed", "ply", "side", "mover", "seal"] <> featureNames <> ["score", "p", "forced", "result"])
+
+-- | The rows of one replayed tournament game, each position labelled by the
+-- search of model @m@ at @nodes@ ('scorePosition'). A game decided in its
+-- first move (a degenerate opening) gives no rows, as in self-play (S1).
+botRows :: Model -> Int -> T.Row -> Replayed -> [String]
+botRows m nodes row g
+  | rpMoves g <= 1 && isJust (rpWinner g) = []
+  | otherwise = map line (rpPositions g)
+  where
+    aSeat = if even (T.rowSeed row) then First else Second
+    line (n, p) =
+      let me = B.toMove p
+          (st, xs) = featureVector p
+          s = scorePosition m nodes p
+          res = case rpWinner g of
+            Nothing -> "0.5"
+            Just aw -> if aw == (me == aSeat) then "1" else "0"
+       in intercalate
+            ","
+            ( [T.rowA row, T.rowB row, show (T.rowSeed row), show n, if me == First then "1" else "2", if me == aSeat then T.rowA row else T.rowB row, show (sealIndex st)]
+                <> map show xs
+                <> [show (ssScore s), if ssForced s then (if ssProb s == 1 then "1" else "0") else printf "%.6f" (ssProb s), if ssForced s then "1" else "0", res]
+            )

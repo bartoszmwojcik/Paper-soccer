@@ -424,6 +424,9 @@ def ranking_verdict(out: dict) -> dict:
     c = out["ceiling"]
     lo = out["ceiling_interval"][0]
     sc = out["scorers"]
+    if not {"static", "200k"} <= set(sc):
+        # other scorers only (E44's models, #233): the measures, no verdict
+        return {"result": "not applicable (the rule needs static and 200k)"}
     if c < MIN_CEILING or lo <= 0:
         return {"result": "inconclusive", "e46": "not started", "why": f"ceiling {c:.3f} (interval from {lo:.3f}): the playouts cannot order the children"}
     rs = sc["static"]["tau"] / c
