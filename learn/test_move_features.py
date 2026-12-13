@@ -72,6 +72,7 @@ class Rows(unittest.TestCase):
         self.assertEqual(mf.features(d, "A").shape, (4, 15))
         self.assertEqual(mf.features(d, "N").shape, (4, 6))
         self.assertEqual(mf.features(d, "AN").shape, (4, 21))
+        np.testing.assert_allclose(mf.features(d, "NB")[0], [5, 5, 4, 4, 4 / 6, 4 / 6, 0, -1])
         np.testing.assert_allclose(mf.features(d, "N")[2], [1, 2, 3, 4, 3 / 5, 4 / 8])
         np.testing.assert_allclose(d["y"], [1, 0, 1, 1])
 
@@ -138,6 +139,14 @@ class Report(unittest.TestCase):
         self.assertTrue(out["primary"]["linear-N-linear-A"]["holds"])
         self.assertTrue(out["primary"]["AN64-A64"]["adds"])
         self.assertTrue(out["promising"])
+        self.assertNotIn("followup", out)
+        preds["NB64"] = {"z": 1.0 * good, "epoch": 3}
+        preds["linear-NB"] = {"z": 0.2 * good, "epoch": -1}
+        out = mf.report(d, preds, 200)
+        self.assertEqual(out["chosen"]["N"], "N64")
+        self.assertTrue(out["followup"]["NB64-A64"]["holds"])
+        self.assertIn("NB64-N64", out["followup"])
+        self.assertTrue(out["followup"]["linear-NB-linear-A"]["holds"])
 
     def test_worse_n_does_not_hold(self):
         d, y = self.data()

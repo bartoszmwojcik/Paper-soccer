@@ -19,7 +19,8 @@ The feature SETs:
     A: today's 15 features;
     N: the six of #206: k5_own, k5_attacked, m_own, m_attacked (capped at
        20), r_own, r_attacked (r = m / dp, 0 when sealed);
-    AN: both, 21 columns.
+    AN: both, 21 columns;
+    NB: N with progress and centre, the ball's place (8 columns).
 
 - fidelity, cache, the split, the bootstrap: those of matrix_compare.py (#204),
   so the split and the test games are the same as there.
@@ -62,7 +63,8 @@ NF = len(FEATURES)
 LEADING = mc.LEADING
 MOVE_COLS = ["k5_own", "k5_attacked", "m_own", "m_attacked", "dp_own", "dp_attacked", "free_points"]
 N_NAMES = ["k5_own", "k5_attacked", "m_own", "m_attacked", "r_own", "r_attacked"]
-SETS = {"A": "15 features", "N": "the six of #206", "AN": "15 + 6"}
+SETS = {"A": "15 features", "N": "the six of #206", "AN": "15 + 6", "NB": "the six + progress, centre (the ball)"}
+BALL_COLS = [FEATURES.index("progress"), FEATURES.index("centre")]
 MOVES_CAP = 20
 SEALS = ["neither", "own", "attacked", "both"]
 # MoveFeatures.handMovesWeights: (bias, weights on N_NAMES) per seal state
@@ -174,6 +176,8 @@ def features(d: dict, name: str) -> np.ndarray:
         return n_features(d["mv"])
     if name == "AN":
         return np.concatenate([d["x"].astype(np.float64), n_features(d["mv"])], axis=1)
+    if name == "NB":
+        return np.concatenate([n_features(d["mv"]), d["x"][:, BALL_COLS].astype(np.float64)], axis=1)
     raise ValueError(f"unknown feature set {name}")
 
 
@@ -237,6 +241,7 @@ def fit_set(d: dict, name: str, hidden: int, epochs: int = mc.EPOCHS, say=print)
 
 
 def best_of(out: dict, prefix: str, preds: dict) -> str | None:
+    # exact prefix: "N" must not pick "NB64"
     sizes = [k for k in preds if k.startswith(prefix) and k[len(prefix) :].isdigit()]
     if not sizes:
         return None
@@ -284,6 +289,18 @@ def report(d: dict, preds: dict[str, dict], boot: int) -> dict:
         if a in preds and b in preds:
             extra[f"{b}-{a}"] = cmp(a, b, 30 + i)
     out["reported"] = extra
+    # the follow-up (research note, "Follow-up: the ball's position"): NB against A
+    if chosen.get("A") and best_of(out, "NB", preds):
+        nb = best_of(out, "NB", preds)
+        c = cmp(chosen["A"], nb, 40)
+        c["holds"] = None if margin is None else bool(c["high"] <= margin)
+        out["followup"] = {f"{nb}-{chosen['A']}": c}
+        if chosen.get("N"):
+            out["followup"][f"{nb}-{chosen['N']}"] = cmp(chosen["N"], nb, 41)
+        if "linear-A" in preds and "linear-NB" in preds:
+            c = cmp("linear-A", "linear-NB", 42)
+            c["holds"] = None if margin is None else bool(c["high"] <= margin)
+            out["followup"]["linear-NB-linear-A"] = c
     holds = [v.get("holds") for k, v in verdict.items() if k.startswith("N") or k.startswith("linear-N")]
     adds = [v.get("adds") for k, v in verdict.items() if k.startswith("AN")]
     out["promising"] = bool(any(h for h in holds if h is not None) or any(adds))
