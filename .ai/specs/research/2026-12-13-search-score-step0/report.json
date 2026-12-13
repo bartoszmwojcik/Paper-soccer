@@ -1,0 +1,102 @@
+{
+ "baseline": {
+  "early": {
+   "a128_correlation": 0.4622117270112835,
+   "a128_mean_abs_prediction": 0.020009979154431035
+  },
+  "late": {
+   "a128_correlation": 0.5816380542939571,
+   "a128_mean_abs_prediction": 0.18583021091416088
+  }
+ },
+ "depths": [
+  {
+   "nodes": 200000,
+   "early": {
+    "positions": 100,
+    "forced": 7,
+    "correlation": 0.6493716897904908,
+    "correlation_interval": [
+     0.440548487446684,
+     0.7686728216656079
+    ],
+    "mean_abs_prediction": 0.04648483999999999,
+    "mean_abs_interval": [
+     0.02275744274999999,
+     0.07211309174999993
+    ],
+    "correlation_without_forced": 0.08392220953436913,
+    "mean_abs_without_forced": 0.012349290322580635,
+    "mean_nodes": 77638.39,
+    "a128_correlation_without_forced": 0.026191669445761376,
+    "a128_mean_abs_without_forced": 0.014094986447179672
+   },
+   "late": {
+    "positions": 50,
+    "forced": 16,
+    "correlation": 0.8571012724454447,
+    "correlation_interval": [
+     0.7476984844661789,
+     0.9266477696928125
+    ],
+    "mean_abs_prediction": 0.27536237999999996,
+    "mean_abs_interval": [
+     0.22238565049999998,
+     0.32753028049999994
+    ],
+    "correlation_without_forced": 0.6649937743036364,
+    "mean_abs_without_forced": 0.1696505588235294,
+    "mean_nodes": 73469.4,
+    "a128_correlation_without_forced": 0.5352302914008327,
+    "a128_mean_abs_without_forced": 0.16766572619246767
+   },
+   "passes": true
+  },
+  {
+   "nodes": 1000000,
+   "early": {
+    "positions": 100,
+    "forced": 7,
+    "correlation": 0.652424662143879,
+    "correlation_interval": [
+     0.4399251732990165,
+     0.76842970521599
+    ],
+    "mean_abs_prediction": 0.04588711999999999,
+    "mean_abs_interval": [
+     0.023585844499999998,
+     0.07159527724999995
+    ],
+    "correlation_without_forced": 0.11822669048802184,
+    "mean_abs_without_forced": 0.01170658064516128,
+    "mean_nodes": 450458.65,
+    "a128_correlation_without_forced": 0.026191669445761376,
+    "a128_mean_abs_without_forced": 0.014094986447179672
+   },
+   "late": {
+    "positions": 50,
+    "forced": 16,
+    "correlation": 0.8581204608255879,
+    "correlation_interval": [
+     0.7508618139951502,
+     0.9260370831428836
+    ],
+    "mean_abs_prediction": 0.2778458,
+    "mean_abs_interval": [
+     0.22469762550000003,
+     0.3304702419999999
+    ],
+    "correlation_without_forced": 0.6683584600492524,
+    "mean_abs_without_forced": 0.17330264705882353,
+    "mean_nodes": 292476.32,
+    "a128_correlation_without_forced": 0.5352302914008327,
+    "a128_mean_abs_without_forced": 0.16766572619246767
+   },
+   "passes": true
+  }
+ ],
+ "verdict": {
+  "chosen_nodes": 200000,
+  "stage1": "pass"
+ }
+}

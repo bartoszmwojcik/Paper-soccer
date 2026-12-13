@@ -51,6 +51,11 @@ module PaperSoccer.SelfPlay
   , Arm (..)
   , safeMoves
   , playout
+    -- * Search scores (step 0 of search-score labels, #217)
+  , SearchScore (..)
+  , scorePosition
+  , scoreHeader
+  , renderScore
   ) where
 
 import Codec.Compression.GZip qualified as GZ
@@ -68,12 +73,14 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves, searchOptions)
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
 import PaperSoccer.MoveFeatures (MoveSet (..), moveRow, moveRowNames, parseMovesWeights)
 import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
+import PaperSoccer.Search qualified as S
+import Text.Printf (printf)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
 import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextInt)
@@ -505,3 +512,73 @@ playout lvl eps arm fixed seed p0 = go (mkSMGen (fromIntegral seed)) first 1
                   else case chooseMove lvl 0 p of
                     Nothing -> (0.5, n)
                     Just m -> go g2 (apply p m) (n + 1)
+
+-- Search scores (#217) -------------------------------------------------------------------
+
+-- | What a deeper search makes of one position, for step 0 of the
+-- search-score labels (brief @.ai/specs/briefs/2026-12-13-search-score-labels.md@).
+data SearchScore = SearchScore
+  { ssScore :: !Int
+  -- ^ the root score for the side to move (the model's logit times 1000 at
+  -- the leaves; beyond @winScore - 10000@ a forced result)
+  , ssProb :: !Double
+  -- ^ @sigmoid(score / 1000)@, exactly 1 or 0 when forced
+  , ssForced :: !Bool
+  -- ^ a proven win or loss for the side to move
+  , ssNodes :: !Int
+  -- ^ nodes searched up to the end of the last finished iteration (the
+  -- iteration cut off by the budget is not counted)
+  , ssDepth :: !Int
+  -- ^ the depth of the last finished iteration
+  }
+  deriving (Eq, Show)
+
+-- | The search of a learned level (@search-learned:N@ with model @m@ at
+-- @n@ nodes, the options of 'chooseMove') on one position, from the side to
+-- move's view. Pure: every call starts with an empty transposition table and
+-- no killers, so the score does not depend on what was searched before.
+-- When the side to move has a single complete move the search does not look
+-- at it (it plays it at once); its score is then that of the position after
+-- it. A position whose game is over is forced.
+scorePosition :: Model -> Int -> B.Position -> SearchScore
+scorePosition m n p = case B.ending p of
+  Just e -> forced (winner e == me) 0 0
+  Nothing -> case S.genMoves (S.moves p) of
+    [(_, q)] -> case B.ending q of
+      Just e -> forced (winner e == me) 0 0
+      Nothing -> let s = scorePosition m n q in if B.toMove q == me then s else flipScore s
+    _ -> case S.bestAtBudget (searchOptions cfg n) p of
+      Nothing -> forced False 0 0
+      Just it -> fromScore (S.itScore it) (S.itNodes it) (S.itDepth it)
+  where
+    me = B.toMove p
+    cfg = SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m}
+    forced w = SearchScore (if w then S.winScore else negate S.winScore) (if w then 1 else 0) True
+    flipScore s = fromScore (negate (ssScore s)) (ssNodes s) (ssDepth s)
+
+fromScore :: Int -> Int -> Int -> SearchScore
+fromScore v nodes depth
+  | v > S.winScore - 10000 = SearchScore v 1 True nodes depth
+  | v < 10000 - S.winScore = SearchScore v 0 True nodes depth
+  | otherwise = SearchScore v (1 / (1 + exp (negate (fromIntegral v / 1000)))) False nodes depth
+
+-- | The CSV header of @bot-tune score@: the position (as in its positions
+-- file), the side to move (1 first, 2 second) and the 'SearchScore'.
+scoreHeader :: String
+scoreHeader = "seed,k,group,side,score,p,forced,nodes,depth"
+
+-- | One row of @bot-tune score@: the position's label (the leading columns),
+-- the side to move and its score. The probability has 6 decimals, exactly
+-- @1@ or @0@ when forced.
+renderScore :: String -> Player -> SearchScore -> String
+renderScore label side s =
+  intercalate
+    ","
+    [ label
+    , if side == First then "1" else "2"
+    , show (ssScore s)
+    , if ssForced s then (if ssProb s == 1 then "1" else "0") else printf "%.6f" (ssProb s)
+    , if ssForced s then "1" else "0"
+    , show (ssNodes s)
+    , show (ssDepth s)
+    ]

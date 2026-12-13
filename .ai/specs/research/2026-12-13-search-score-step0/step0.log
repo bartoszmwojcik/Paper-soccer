@@ -1,0 +1,16 @@
+offload: job 'step0.sh': cpu 3, mem 2.0G, est 20m (--est)
+offload: decision: prodesk1 busy (free cpu 0.0/4, psi 44%) -> hp-g6 (free cpu 6.8, mem 7.9G)
+offload: uploaded 25M in 2s, starting 20261213-165511-step0-sh on hp-g6
+150 positions from 150 games; scoring at 200000 nodes on 3 cores
+150 rows in 60.6 s; wrote score-200k.csv
+150 positions from 150 games; scoring at 1000000 nodes on 3 cores
+150 rows in 230.7 s; wrote score-1m.csv
+e3c63ad32945b76bc2be040609eef8b4d63d0ead4f7f61f8c20c87a31fdc82c2  bot-tune
+b24b4d76b1473e11c1ea4f9486d74e6ca5a1cc76df16a9235c81151c5fa7053b  it06.json
+ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  it08.json
+b86416e674459f5ed0bbbf94720fe968e853f5f8919e50940d4e3937c191c089  positions.txt
+24229368c750de127882f129d067db8d58b068321258bab962d899a2bdf58c67  score-200k.csv
+6962f451eaec201e49423a619c7e6843f6edbac6ee1faf08a07950a53d796a63  score-1m.csv
+offload: 2 new/changed files back in 1s, in /tmp/e39-step0
+offload: finished on hp-g6 in 12m, exit 0; results in /tmp/e39-step0
+exit 0
