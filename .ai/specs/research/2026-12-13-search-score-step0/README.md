@@ -139,6 +139,39 @@ Facts these steps rely on:
 - **Measure:** test log-loss overall and by phase (`early_positions.py phases`), the #205 early correlation and mean distance, and step 1's ranking tau, against A trained on the `it08` window.
 - **Cost:** fits only, hours of CPU on prodesk1 or through `offload`. Then control matches only if the offline numbers move.
 
+#### Games of other bots, and `ab-retreat` as a control bot
+
+The owner asked whether games of other bots should be added, and proposed `ab-retreat` as a control bot.
+
+**Other bots' games as training data: their positions yes, their results with care.**
+
+- **Gain:** positions the self-play never reaches, from other styles. `ab-retreat` "wins by filling its own half early" (`docs/engine.md`); the learned bots never play that way, so `it08` has never been trained on such positions. Mixed data sources are standard: AlphaGo started from human games, and Stockfish trains on Leela's games.
+- **Risk:** a game result between unequal players says more about *who* played than about the position.
+  - `it08` is about +400 Elo in the E34 tournament and `ab-guard:4` is 0, so `it08` wins almost every such game from any position.
+  - A model trained on those results would learn "the learned bot's side wins", not what the position is worth.
+- **Safe use:** take the **positions** from other bots' games, but give them labels that do not depend on the opponent. Two options:
+  - play them out learned bot against learned bot (the playout-result labels this note names as the alternative);
+  - score them with the teacher (`bot-tune score`).
+- Results of games between bots of about equal strength are usable as they are.
+- **Where the games are:**
+  - The tournament files (`.ai/specs/research/2026-11-30-bot-tournament/`, E33, E34) store each game's seed and result, not its moves. But every game replays exactly from its levels and seed: `check.csv`'s replay test checks this.
+  - So positions cost a replay at the game's original speed. The depth-4 alpha-beta bots are slow late in a game: `ab-retreat:4` took up to 20 s per move.
+  - New `ab-retreat` games against the learned bot can be played the same way, at about the cost of a control match.
+- **Human games:** the server has saved 239 games (`~/ps/data/entries`). That is far too few for training, but a useful test set: positions people actually reach.
+- **Order:** this is a variant of step 2, after the free 150 000 self-play games. Run first "A-more" on self-play only, then "A-more plus other bots' positions" with relabelled targets, so each change is measured on its own.
+
+**`ab-retreat` as a control bot: worth adding, as a style probe, reported apart.**
+
+- **For:** a style the rest of the panel does not have. Today's panel is `ab-guard:4`, `ab-trap:4`, `search:200000`, `search-access:200000` and `search-learned-g3:200000`: no bot fills its own half early. A new model with a blind spot for that plan would lose unexpectedly to `ab-retreat` while the 5-bot Elo looks fine. Detecting that is what a control bot is for (spec L3: "the control matches on a fixed panel catch this").
+- **Against, as an Elo anchor:**
+  - It was not in the tournament. Placed from its matches, it sits roughly with `search:200000` (+107) and below `ab-phase:4` (+181): `strong` won 23 of 40 against it, and `ab-phase:4` won 85 of 100.
+  - That is about 300 Elo below `it08`, so a 60-game control match would show only a handful of its wins. It would add little precision to the Elo estimate.
+  - It is also slow late in a game (up to 20 s per move at depth 4).
+- **Recommendation:**
+  - Add `ab-retreat:4` as a sixth opponent in control matches, on the same seeds (3001–3030), but **report it apart**: its score, and the games it won with their length and where the ball was. Keep the 5-bot Elo as before, so it stays comparable with `it08`'s +403 and every earlier control curve.
+  - Promote it to the Elo panel only by a separate decision, after it has been placed in a tournament fit.
+  - Either way, its own games give the style positions for the data variant above.
+
 ### 3. Extra targets: can a feature also be a target?
 
 **Yes, but not the same feature at the same moment.** A feature is already an input, so predicting its current value is trivial: the network would copy it. Its **future** value is a real target. The owner's rule of thumb, "minimise the access to my own goal, always keep an access to the opponent's goal", becomes a pair of targets:
