@@ -167,8 +167,8 @@ Reported only:
 | `linear-AQ − linear-A` | −0.00411 | −0.00620 to −0.00194 |
 | `hand-NQ − linear-NQ` | +0.0929 | +0.0857 to +0.0998 |
 
-- **In the network the two readings are level.** `NQ128` and `NB128` are within 0.0003 of each other, and both sit next to `N128` (#206's six without the ball). NQ misses the bar by 0.00007; NB met it by 0.00009. Neither reading is shown better than the other.
-- **In the linear model `m / n` helps**: `linear-NQ` is the first linear model on 8 features to beat `linear-A` on the point estimate (−0.0019), and it beats `linear-NB` by 0.0023 with the whole interval below zero. The likely reason is the clock: `n` is the move count, so `q = m / n` gives the linear model a product of distance and game phase it cannot form itself. The network can form such products from its other inputs, and there the gain is gone.
+- **In the network the two readings are level.** `NQ128` and `NB128` are 0.00032 apart, and both sit next to `N128` (#206's six without the ball). NQ misses the bar by 0.00007; NB met it by 0.00009. Neither reading is shown better than the other.
+- **In the linear model `m / n` helps**: `linear-NQ` is the first linear model on 8 features to beat `linear-A` on the point estimate (−0.0019), and it beats `linear-NB` by 0.0023 with the whole interval below zero. The likely reason is the clock: `n` is the move count, so `q = m / n` gives the linear model a product of distance and game phase it cannot form itself. In the network the gain is gone: NB has no clock input at all and is level with NQ, so for the network the clock adds nothing measurable (not tested further).
 - **The reachable count (NQR) is the same as the whole-field count** (+0.00004): when the ball still has room, almost every free point is reachable.
 - **AQ adds to the 15** as much as AN did (−0.0042), but **not more than AN** (−0.00004): with the 15 present, `q` and `r` carry the same information.
 - **The hand weights on NQ are badly calibrated** (0.732, worse than a coin): the `q` weights of ±3 are on the right side (the fit gives +4.1 and −4.2) but `progress` and the state biases are off in scale. A search needs only the order; see the matches.
@@ -202,7 +202,7 @@ Reported only:
 
 - Elo **+207** (+169 to +244), level with `search-access` and #206's fitted bot on N (+10, −36 to +54); 58 above the hand weights on NQ (+10 to +106).
 - **Verdict 7: worse than G3**, by 78 (−118 to −41). #206's fitted bot on N was worse by 95 (−140 to −51).
-- So the better linear fit offline (`linear-NQ` 0.0023 below `linear-NB` and 0.0019 below `linear-A` on the point estimate) does not show in play: the fitted bot on NQ stands where the one on N stood. The reading of #206 holds again: log-loss over all positions is not the order of close moves that a search needs.
+- So the better linear fit offline does not show in play: `linear-NQ` is 0.0026 below `linear-N` (the weights of #206's fitted bot) and 0.0019 below `linear-A` on the point estimate, yet the fitted bot on NQ stands where the one on N stood (+10) and below G3 as that one did. The reading of #206 holds again: log-loss over all positions is not the order of close moves that a search needs.
 
 The times per move are not reported: the six series ran side by side on one machine, so they say nothing about the leaf.
 
@@ -220,10 +220,10 @@ By the rule written before the results:
 | 7. fitted bot vs G3 | worse (−78, −118 to −41) |
 | 8. against #206's bots (reported) | level: hand −17 (−70 to +36), fitted +10 (−36 to +54) |
 
-**Which reading of the relative distance is better.** Neither, where it matters. The network predicts as well with `m / n` as with `m / d`, and the bots on either play alike. `m / n` helps the linear model offline, but through the clock in `n` rather than through the room on the board: in these games `n` is the move count (`n + ply` is 60 or 61 per game). The variant with the reachable points (NQR) is the same as the whole-field count. Read the owner's idea as sound but not new information: once the ball's place and `m` are known, dividing `m` by the room or by the passes changes little.
+**Which reading of the relative distance is better.** Neither, where it matters. The network predicts as well with `m / n` as with `m / d`. In play the NQ bots stand where #206's bots on N (`m / d`, no ball) stood; no bot on NB was played. `m / n` helps the linear model offline, but through the clock in `n` rather than through the room on the board: in these games `n` is the move count (`n + ply` is 60 or 61 per game). The variant with the reachable points (NQR) is the same as the whole-field count. Read the owner's idea as sound but not new information: once the ball's place and `m` are known, dividing `m` by the room or by the passes changes little.
 
 **The next step, by the rule.**
 
-- **The 8 features:** NQ, by the letter of the rule (it holds for the linear model and the reading is not worse). In substance NQ and NB are interchangeable: NB held for both models in #206's follow-up, NQ missed the network's bar by 0.00007, and in play they are level. If one is chosen, NB is the safer of the two: its `r = m / d` does not depend on the opening being the same, while NQ's `q` leans on `n` being a clock.
+- **The 8 features:** NQ, by the letter of the rule (it holds for the linear model and the reading is not worse). In substance NQ and NB are interchangeable: NB held for both models in #206's follow-up, NQ missed the network's bar by 0.00007. (Bots on NB were not played; the NQ bots are level with #206's on N.) This departs from the rule's letter and is a recommendation only: if one is chosen, NB is the safer of the two, its `r = m / d` does not depend on the opening being the same, while NQ's `q` leans on `n` being a clock.
 - **The 21 features:** AN stays. `AQ − AN` is level (−0.00004, −0.00049 to +0.00043), and AN is the one measured in play.
 - **The self-play run** is unchanged: an MLP on the 21 (AN), or on 8 (NB or NQ) if the owner prefers fewer inputs, from zero, about 5–6 pod-hours, about $3 (#206's estimate). No pod was used here, and this note does not need one. The choice and the money are the owner's.

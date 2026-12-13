@@ -81,7 +81,12 @@ moveFeatureNames = ["k5_own", "k5_attacked", "m_own", "m_attacked", "r_own", "r_
 
 -- | The seal state and the six features of a position, for the side to move.
 moveFeatures :: B.Position -> (SealState, [Double])
-moveFeatures p = (state, [fromIntegral kOwn, fromIntegral kAtt, mOf own, mOf att, rOf own, rOf att])
+moveFeatures p = let (state, _, _, xs) = sixFeatures p in (state, xs)
+
+-- | The seal state, the access of the own and of the attacked goal, and the
+-- six features: one 'moveAccess' per goal, shared by N and NQ.
+sixFeatures :: B.Position -> (SealState, MoveAccess, MoveAccess, [Double])
+sixFeatures p = (state, own, att, [fromIntegral kOwn, fromIntegral kAtt, mOf own, mOf att, rOf own, rOf att])
   where
     me = B.toMove p
     own = moveAccess p (attacks (other me))
@@ -109,10 +114,7 @@ moveQFeatureNames = ["k5_own", "k5_attacked", "m_own", "m_attacked", "q_own", "q
 moveQFeatures :: B.Position -> (SealState, [Double])
 moveQFeatures p = (state, take 4 xs <> [qOf own, qOf att, fromIntegral prog, fromIntegral cen])
   where
-    (state, xs) = moveFeatures p
-    me = B.toMove p
-    own = moveAccess p (attacks (other me))
-    att = moveAccess p (attacks me)
+    (state, own, att, xs) = sixFeatures p
     n = B.freeFieldPoints p
     qOf a = case maMoves a of
       Just m | n > 0 -> fromIntegral m / fromIntegral n
@@ -212,7 +214,7 @@ handMovesWeights =
 -- * @q@: a goal many moves away for the room left on the field is far in
 --   the game that remains: safe for the own goal (+3), out of reach for the
 --   attacked one (-3). On the empty board @q@ is about 0.06, so a step of
---   0.05 weighs about as much as half a move of @m@;
+--   0.05 weighs a little more than half a move of @m@;
 -- * @progress@ (-10 to 10): the ball nearer the attacked goal helps (+0.05
 --   per unit, as from the own goal line to the attacked one is 1.0);
 -- * @centre@ (-4 to 0): the middle is a little better (+0.05 per column).

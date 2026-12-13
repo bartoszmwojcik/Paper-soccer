@@ -171,8 +171,9 @@ testsQ =
         forM_ [100000 .. 100009] $ \sd -> do
           let (g, ps) = selfPlayTrace lvl 2 Size10x8 sd
               cs = [B.freeFieldPoints p + rowPly r | (r, p) <- zip (spRows g) ps]
-          assertBool "rows" (not (null cs))
-          assertBool (show cs) (all (== head cs) cs && head cs >= 60 && head cs <= 63)
+          case cs of
+            [] -> assertFailure "no rows"
+            c : _ -> assertBool (show cs) (all (== c) cs && c >= 60 && c <= 63)
     , testProperty "NQ: k5 and m as N; q = m / n from the row (uncapped m), 0 when sealed; the ball's place is features 1-2 of the 15" $
         QC.forAll randomPositionGen $ \(s, ds) ->
           let p = bb s ds
