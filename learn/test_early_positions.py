@@ -98,5 +98,55 @@ class Report(unittest.TestCase):
         self.assertTrue(r["verdict"]["early_positions"].startswith("inconclusive"))
 
 
+class Teacher(unittest.TestCase):
+    BASE = {"early": {"a128_correlation": 0.46, "a128_mean_abs_prediction": 0.02}, "late": {"a128_correlation": 0.58, "a128_mean_abs_prediction": 0.19}}
+
+    def scores(self, rows, p, forced=()):
+        keys = sorted({(int(r["seed"]), int(r["k"]), r["group"]) for r in rows})
+        return [{"seed": str(s), "k": str(k), "group": g, "p": str(x), "forced": "1" if i in forced else "0", "nodes": "1000"} for i, ((s, k, g), x) in enumerate(zip(keys, p))]
+
+    def setUp(self):
+        rng = np.random.default_rng(5)
+        self.truth = np.clip(rng.normal(0.55, 0.16, 100), 0.02, 0.98)
+        self.rows = playouts(rng, self.truth, self.truth, "early", 24) + playouts(rng, [0.5] * 20, [0.5] * 20, "late", 24, first_seed=1080000)
+
+    def test_a_sharp_teacher_passes_and_the_cheapest_is_chosen(self):
+        sharp = list(self.truth) + [0.5] * 20
+        r = ep.teacher(self.rows, self.BASE, [(1000000, self.scores(self.rows, sharp)), (200000, self.scores(self.rows, sharp))], boot=200)
+        self.assertEqual([d["nodes"] for d in r["depths"]], [200000, 1000000])
+        self.assertTrue(all(d["passes"] for d in r["depths"]))
+        self.assertEqual(r["verdict"], {"chosen_nodes": 200000, "stage1": "pass"})
+        self.assertGreater(r["depths"][0]["early"]["correlation"], 0.46)
+
+    def test_a_coin_teacher_stops_and_only_the_deeper_one_can_pass(self):
+        coin = list(0.5 + 0.01 * (self.truth - 0.5)) + [0.5] * 20
+        r = ep.teacher(self.rows, self.BASE, [(200000, self.scores(self.rows, coin))], boot=200)
+        self.assertFalse(r["depths"][0]["passes"])
+        self.assertEqual(r["verdict"], {"chosen_nodes": None, "stage1": "stop"})
+        sharp = list(self.truth) + [0.5] * 20
+        r = ep.teacher(self.rows, self.BASE, [(200000, self.scores(self.rows, coin)), (1000000, self.scores(self.rows, sharp))], boot=200)
+        self.assertEqual(r["verdict"], {"chosen_nodes": 1000000, "stage1": "pass"})
+
+    def test_sharp_but_uncorrelated_does_not_pass(self):
+        rng = np.random.default_rng(6)
+        noise = list(rng.uniform(0.05, 0.95, 100)) + [0.5] * 20
+        r = ep.teacher(self.rows, self.BASE, [(200000, self.scores(self.rows, noise))], boot=200)
+        self.assertGreater(r["depths"][0]["early"]["mean_abs_prediction"], 0.02)
+        self.assertFalse(r["depths"][0]["passes"])
+
+    def test_forced_rows_are_counted_and_reported_apart(self):
+        sharp = list(self.truth) + [0.5] * 20
+        sharp[0], sharp[1] = 1.0, 0.0
+        r = ep.teacher(self.rows, self.BASE, [(200000, self.scores(self.rows, sharp, forced={0, 1}))], boot=100)
+        e = r["depths"][0]["early"]
+        self.assertEqual(e["forced"], 2)
+        self.assertNotEqual(e["correlation"], e["correlation_without_forced"])
+
+    def test_a_missing_position_is_refused(self):
+        s = self.scores(self.rows, [0.5] * 120)[1:]
+        with self.assertRaises(ValueError):
+            ep.teacher(self.rows, self.BASE, [(200000, s)], boot=10)
+
+
 if __name__ == "__main__":
     unittest.main()

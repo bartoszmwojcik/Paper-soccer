@@ -7,6 +7,7 @@ section "Follow-up: are early positions decided?").
     python3 learn/early_positions.py phases CACHE.npz PRED.npz [...]
     python3 learn/early_positions.py sample CACHE.npz PRED-A128.npz OUT.txt OUT.npz [--early 100] [--late 50]
     python3 learn/early_positions.py report PLAYOUTS.csv SAMPLE.npz [--boot 2000] [--json OUT.json]
+    python3 learn/early_positions.py teacher PLAYOUTS.csv BASELINE.json NODES=SCORES.csv [...] [--boot 2000] [--json OUT.json]
 
 - phases: test log-loss of each model (and of a coin) by the move's place in
   the game, counted from the start and from the end.
@@ -21,6 +22,13 @@ section "Follow-up: are early positions decided?").
   across positions once the binomial noise of the playouts is taken out),
   the mean value of the bot's first move over the random one, and how well
   A128 tracks the win rates. 95% intervals by a bootstrap over positions.
+- teacher: step 0 of the search-score labels (#218, research note
+  .ai/specs/research/2026-12-13-search-score-step0/README.md): per node
+  count and group, how well `sigmoid(score / 1000)` of `bot-tune score`
+  tracks the playouts' win rate (BotFirst arm): the correlation and the
+  mean distance from 50%, against A128's in BASELINE (the `report` JSON of
+  #205). A depth passes when, on the early group, both are above A128's;
+  the cheapest passing depth is chosen, none passing means stop.
 
 numpy only. Tests: learn/test_early_positions.py.
 """
@@ -161,6 +169,80 @@ def report(rows: list[dict], meta: dict, boot: int) -> dict:
     return out
 
 
+def corr(a: np.ndarray, b: np.ndarray) -> float | None:
+    return float(np.corrcoef(a, b)[0, 1]) if len(a) > 1 and np.std(a) > 0 and np.std(b) > 0 else None
+
+
+def win_rates(rows: list[dict]) -> dict[tuple[int, int], tuple[str, float]]:
+    """Per position (seed, k): its group and the BotFirst win rate of the
+    side to move, over the same number of playouts for every position."""
+    by: dict[tuple[int, int], dict] = {}
+    for r in rows:
+        if r["arm"] == "BotFirst":
+            by.setdefault((int(r["seed"]), int(r["k"])), {"group": r["group"], "w": []})["w"].append(float(r["result"]))
+    if not by:
+        raise ValueError("no BotFirst playouts")
+    n = min(len(v["w"]) for v in by.values())
+    return {key: (v["group"], float(np.mean(v["w"][:n]))) for key, v in by.items()}
+
+
+def teacher(rows: list[dict], baseline: dict, scores: list[tuple[int, list[dict]]], boot: int) -> dict:
+    """The statistics and the verdict of step 0 (the rule of the research
+    note): per node count and group, the correlation of the teacher's
+    probability with the win rate and its mean distance from 50%, with
+    95% bootstrap intervals over positions, and the same without the forced
+    rows (reported only)."""
+    wr = win_rates(rows)
+    out: dict = {"baseline": {g: {"a128_correlation": baseline[g]["a128_correlation"], "a128_mean_abs_prediction": baseline[g]["a128_mean_abs_prediction"]} for g in GROUPS if g in baseline}}
+    depths = []
+    for di, (nodes, srows) in enumerate(sorted(scores, key=lambda x: x[0])):
+        pred = {}
+        for r in srows:
+            key = (int(r["seed"]), int(r["k"]))
+            if key in pred:
+                raise ValueError(f"{nodes} nodes: position {key} scored twice")
+            pred[key] = (float(r["p"]), r["forced"] == "1", int(r["nodes"]), r["group"])
+        missing = sorted(set(wr) - set(pred))
+        if missing:
+            raise ValueError(f"{nodes} nodes: {len(missing)} positions not scored, e.g. {missing[0]}")
+        res: dict = {"nodes": nodes}
+        for gi, group in enumerate(GROUPS):
+            keys = sorted(k for k, (g, _) in wr.items() if g == group)
+            if not keys:
+                continue
+            for k in keys:
+                if pred[k][3] != group:
+                    raise ValueError(f"{nodes} nodes: position {k} is {pred[k][3]} in the scores, {group} in the playouts")
+            w = np.array([wr[k][1] for k in keys])
+            p = np.array([pred[k][0] for k in keys])
+            forced = np.array([pred[k][1] for k in keys])
+            open_ = ~forced
+            res[group] = {
+                "positions": len(keys),
+                "forced": int(forced.sum()),
+                "correlation": corr(p, w),
+                "correlation_interval": interval(lambda a, b: corr(a, b) or 0.0, [p, w], boot, 40 + 10 * di + gi),
+                "mean_abs_prediction": float(np.mean(np.abs(p - 0.5))),
+                "mean_abs_interval": interval(lambda a: float(np.mean(np.abs(a - 0.5))), [p], boot, 45 + 10 * di + gi),
+                "correlation_without_forced": corr(p[open_], w[open_]),
+                "mean_abs_without_forced": float(np.mean(np.abs(p[open_] - 0.5))) if open_.any() else None,
+                "mean_nodes": float(np.mean([pred[k][2] for k in keys])),
+            }
+        e, b = res.get("early"), out["baseline"].get("early")
+        res["passes"] = bool(
+            e is not None
+            and b is not None
+            and e["correlation"] is not None
+            and e["correlation"] > b["a128_correlation"]
+            and e["mean_abs_prediction"] > b["a128_mean_abs_prediction"]
+        )
+        depths.append(res)
+    out["depths"] = depths
+    passing = [d["nodes"] for d in depths if d["passes"]]
+    out["verdict"] = {"chosen_nodes": min(passing) if passing else None, "stage1": "pass" if passing else "stop"}
+    return out
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Are early positions decided?")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -179,6 +261,12 @@ def main(argv: list[str]) -> int:
     r.add_argument("sample")
     r.add_argument("--boot", type=int, default=2000)
     r.add_argument("--json")
+    t = sub.add_parser("teacher")
+    t.add_argument("playouts")
+    t.add_argument("baseline")
+    t.add_argument("scores", nargs="+", help="NODES=SCORES.csv, the output of bot-tune score")
+    t.add_argument("--boot", type=int, default=2000)
+    t.add_argument("--json")
     o = ap.parse_args(argv)
     try:
         if o.cmd == "phases":
@@ -197,6 +285,23 @@ def main(argv: list[str]) -> int:
                 f.write("".join(f"{sd},{k},{g}\n" for sd, k, g, _ in got))
             np.savez(o.out_npz, seed=[g[0] for g in got], k=[g[1] for g in got], group=[g[2] for g in got], p=[g[3] for g in got])
             print(f"{len(got)} positions")
+        elif o.cmd == "teacher":
+            with open(o.playouts, newline="") as f:
+                rows = list(csv.DictReader(f))
+            with open(o.baseline) as f:
+                baseline = json.load(f)
+            scores = []
+            for spec in o.scores:
+                nodes, sep, path = spec.partition("=")
+                if not sep or not nodes.isdigit():
+                    raise ValueError(f"expected NODES=SCORES.csv, got {spec}")
+                with open(path, newline="") as f:
+                    scores.append((int(nodes), list(csv.DictReader(f))))
+            res = teacher(rows, baseline, scores, o.boot)
+            text = json.dumps(res, indent=1)
+            if o.json:
+                train.replace_file(o.json, text + "\n")
+            print(text)
         else:
             with open(o.playouts, newline="") as f:
                 rows = list(csv.DictReader(f))
