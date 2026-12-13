@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of learn/export.py (E31, I2). Not part of CI (the spec's Q3 keeps CI
-to Haskell and web); run it after changing export.py:
+"""Tests of learn/export.py (E31, I2). CI runs it (the `learn` job); run it
+after changing export.py:
 
     python3 learn/test_export.py
 
