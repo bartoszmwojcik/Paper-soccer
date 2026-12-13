@@ -8,6 +8,7 @@ section "Follow-up: are early positions decided?").
     python3 learn/early_positions.py sample CACHE.npz PRED-A128.npz OUT.txt OUT.npz [--early 100] [--late 50]
     python3 learn/early_positions.py report PLAYOUTS.csv SAMPLE.npz [--boot 2000] [--json OUT.json]
     python3 learn/early_positions.py teacher PLAYOUTS.csv BASELINE.json NODES=SCORES.csv [...] [--boot 2000] [--json OUT.json]
+    python3 learn/early_positions.py ranking PLAYOUTS.csv NAME=SCORES.csv [...] [--splits 200] [--boot 2000] [--json OUT.json]
 
 - phases: test log-loss of each model (and of a coin) by the move's place in
   the game, counted from the start and from the end.
@@ -29,6 +30,15 @@ section "Follow-up: are early positions decided?").
   mean distance from 50%, against A128's in BASELINE (the `report` JSON of
   #205). A depth passes when, on the early group, both are above A128's;
   the cheapest passing depth is chosen, none passing means stop.
+- ranking: step 1 of the search-score follow-up (#232, research note
+  .ai/specs/research/2026-12-13-move-ranking/README.md): per position, Kendall's
+  tau-b between the scores of its children (`bot-tune score --arms N`) and
+  their win rates over the playouts of `bot-tune playouts --arms N`, averaged
+  over positions, against the split-half noise ceiling (the same tau between
+  two random halves of each child's playouts). The rule's measure compares
+  like with like: a scorer against one half, the ceiling half against half.
+  The verdict: no ranking gap, a gap the search closes, a gap in both, or
+  inconclusive.
 
 numpy only. Tests: learn/test_early_positions.py.
 """
@@ -249,6 +259,165 @@ def teacher(rows: list[dict], baseline: dict, scores: list[tuple[int, list[dict]
     return out
 
 
+# Ranking (#232) ----------------------------------------------------------------
+
+CLOSE = 0.75  # a scorer within this fraction of the ceiling ranks "close to" it
+CLOSES = 0.25  # the deep search closes a gap when it gains this much of the ceiling
+MIN_CEILING = 0.10  # below this (or an interval reaching 0) the set cannot order children
+
+
+def kendall_tau_b(x, y) -> float:
+    """Kendall's tau-b of two equally long sequences; 0 when either is
+    constant (no order to agree with)."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    i, j = np.triu_indices(len(x), 1)
+    dx = np.sign(x[i] - x[j])
+    dy = np.sign(y[i] - y[j])
+    nx = np.count_nonzero(dx)
+    ny = np.count_nonzero(dy)
+    if nx == 0 or ny == 0:
+        return 0.0
+    return float(np.sum(dx * dy) / np.sqrt(nx * ny))
+
+
+def arm_playouts(rows: list[dict]) -> dict[tuple[int, int], dict]:
+    """Per position (seed, k): its group and, per arm, the results of its
+    playouts in playout order."""
+    by: dict[tuple[int, int], dict] = {}
+    for r in rows:
+        key = (int(r["seed"]), int(r["k"]))
+        v = by.setdefault(key, {"group": r["group"], "arms": {}})
+        v["arms"].setdefault(r["arm"], []).append((int(r["playout"]), float(r["result"])))
+    for key, v in by.items():
+        arms = v["arms"]
+        ns = {len(a) for a in arms.values()}
+        if len(arms) < 3 or len(ns) != 1:
+            raise ValueError(f"position {key}: needs at least 3 arms with the same number of playouts, got {({a: len(x) for a, x in arms.items()})}")
+        v["arms"] = {a: np.array([res for _, res in sorted(x)]) for a, x in arms.items()}
+    return by
+
+
+def ranking(rows: list[dict], scores: list[tuple[str, list[dict]]], splits: int, boot: int, seed: int = 20261213) -> dict:
+    """The statistics and the verdict of step 1 (the rule of the research note
+    .ai/specs/research/2026-12-13-move-ranking/README.md)."""
+    by = arm_playouts(rows)
+    arms_of = {key: sorted(v["arms"]) for key, v in by.items()}
+    # positions whose children all have the same win rate give no order: dropped
+    keys = sorted(k for k, v in by.items() if len({float(x.mean()) for x in v["arms"].values()}) > 1)
+    dropped = sorted(set(by) - set(keys))
+    sc: dict[str, dict] = {}
+    for name, srows in scores:
+        d: dict = {}
+        for r in srows:
+            key = (int(r["seed"]), int(r["k"]))
+            if (key, r["arm"]) in d:
+                raise ValueError(f"{name}: child {key} {r['arm']} scored twice")
+            d[(key, r["arm"])] = (int(r["score"]), r["forced"] == "1")
+        for key in keys:
+            for a in arms_of[key]:
+                if (key, a) not in d:
+                    raise ValueError(f"{name}: child {key} {a} not scored")
+        sc[name] = d
+    rng = np.random.default_rng(seed)
+    per: dict = {"ceiling": [], "ceiling_full": []}
+    for name in sc:
+        per[name] = []
+        per[name + "_full"] = []
+    for key in keys:
+        arms = arms_of[key]
+        res = np.stack([by[key]["arms"][a] for a in arms])
+        n = res.shape[1]
+        half = n // 2
+        full = res.mean(axis=1)
+        hh = []
+        sh: dict[str, list[float]] = {name: [] for name in sc}
+        for _ in range(splits):
+            perm = np.argsort(rng.random(res.shape), axis=1)
+            a = np.take_along_axis(res, perm[:, :half], axis=1).mean(axis=1)
+            b = np.take_along_axis(res, perm[:, half : 2 * half], axis=1).mean(axis=1)
+            hh.append(kendall_tau_b(a, b))
+            for name, d in sc.items():
+                s = [d[(key, arm)][0] for arm in arms]
+                sh[name].append((kendall_tau_b(s, a) + kendall_tau_b(s, b)) / 2)
+        per["ceiling"].append(float(np.mean(hh)))
+        for name, d in sc.items():
+            s = [d[(key, arm)][0] for arm in arms]
+            per[name].append(float(np.mean(sh[name])))
+            per[name + "_full"].append(kendall_tau_b(s, full))
+    arr = {k: np.array(v) for k, v in per.items()}
+    c = float(arr["ceiling"].mean()) if keys else 0.0
+
+    def ci(x, s):
+        return interval(lambda a: float(a.mean()), [x], boot, s) if len(x) else (0.0, 0.0)
+
+    out: dict = {
+        "positions": len(keys),
+        "dropped_all_equal": [list(k) for k in dropped],
+        "children_per_position": sorted({len(a) for a in arms_of.values()}),
+        "playouts_per_child": sorted({len(x) for v in by.values() for x in v["arms"].values()}),
+        "splits": splits,
+        "ceiling": c,
+        "ceiling_interval": ci(arr["ceiling"], 60),
+        "scorers": {},
+    }
+    if keys:
+        # reported only: the ceiling against all the playouts, from the split-half
+        # tau via r = sin(pi tau / 2) and Spearman-Brown (bivariate normal)
+        r = np.sin(np.pi * max(c, 0.0) / 2)
+        rel = 2 * r / (1 + r)
+        out["ceiling_full_estimate"] = float(2 / np.pi * np.arcsin(np.sqrt(rel)))
+        out["ceiling_vs_half_estimate"] = float(2 / np.pi * np.arcsin(np.sqrt(r)))
+    for i, name in enumerate(sc):
+        t = float(arr[name].mean()) if keys else 0.0
+        diff = arr[name] - arr["ceiling"]
+        ratio_boot = interval(lambda a, b: float(a.mean() / b.mean()) if b.mean() > 0 else 0.0, [arr[name], arr["ceiling"]], boot, 70 + i) if keys else (0.0, 0.0)
+        forced_children = sum(1 for key in keys for a in arms_of[key] if sc[name][(key, a)][1])
+        bot_best = sum(1 for key in keys if max(arms_of[key], key=lambda a: (sc[name][(key, a)][0], a == "BotFirst")) == "BotFirst")
+        out["scorers"][name] = {
+            "tau": t,
+            "tau_interval": ci(arr[name], 61 + i),
+            "ratio_to_ceiling": t / c if c > 0 else None,
+            "ratio_interval": ratio_boot,
+            "minus_ceiling_interval": ci(diff, 80 + i),
+            "tau_full": float(arr[name + "_full"].mean()) if keys else 0.0,
+            "tau_full_interval": ci(arr[name + "_full"], 90 + i),
+            "forced_children": forced_children,
+            "positions_bot_move_ranked_first": bot_best,
+        }
+    # reported only: how the bot's own move does against the random ones
+    if keys:
+        bot = np.array([by[k]["arms"]["BotFirst"].mean() for k in keys])
+        rnd = np.array([np.mean([by[k]["arms"][a].mean() for a in arms_of[k] if a != "BotFirst"]) for k in keys])
+        best = sum(1 for k in keys if by[k]["arms"]["BotFirst"].mean() >= max(by[k]["arms"][a].mean() for a in arms_of[k]))
+        out["bot_move"] = {
+            "mean_win_rate": float(bot.mean()),
+            "mean_random_win_rate": float(rnd.mean()),
+            "value_over_random": float((bot - rnd).mean()),
+            "value_interval": ci(bot - rnd, 99),
+            "positions_best_by_playouts": best,
+        }
+    out["verdict"] = ranking_verdict(out)
+    return out
+
+
+def ranking_verdict(out: dict) -> dict:
+    """The rule (point estimates; intervals reported only): see the module
+    constants and the research note."""
+    c = out["ceiling"]
+    lo = out["ceiling_interval"][0]
+    sc = out["scorers"]
+    if c < MIN_CEILING or lo <= 0:
+        return {"result": "inconclusive", "e46": "not started", "why": f"ceiling {c:.3f} (interval from {lo:.3f}): the playouts cannot order the children"}
+    rs = sc["static"]["tau"] / c
+    rd = sc["200k"]["tau"] / c
+    if rs >= CLOSE:
+        return {"result": "no ranking gap", "e46": "not started", "static_ratio": rs, "deep_ratio": rd}
+    if rd >= CLOSE or rd - rs >= CLOSES:
+        return {"result": "ranking gap, the search closes it", "e46": "may start", "static_ratio": rs, "deep_ratio": rd}
+    return {"result": "ranking gap in both", "e46": "not started", "static_ratio": rs, "deep_ratio": rd}
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Are early positions decided?")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -274,6 +443,12 @@ def main(argv: list[str]) -> int:
     t.add_argument("--boot", type=int, default=2000)
     t.add_argument("--sample", help="#205's SAMPLE.npz: A128 without the forced positions too")
     t.add_argument("--json")
+    g = sub.add_parser("ranking")
+    g.add_argument("playouts")
+    g.add_argument("scores", nargs="+", help="NAME=SCORES.csv, the output of bot-tune score --arms N; the rule needs static= and 200k=")
+    g.add_argument("--splits", type=int, default=200)
+    g.add_argument("--boot", type=int, default=2000)
+    g.add_argument("--json")
     o = ap.parse_args(argv)
     try:
         if o.cmd == "phases":
@@ -292,6 +467,23 @@ def main(argv: list[str]) -> int:
                 f.write("".join(f"{sd},{k},{g}\n" for sd, k, g, _ in got))
             np.savez(o.out_npz, seed=[g[0] for g in got], k=[g[1] for g in got], group=[g[2] for g in got], p=[g[3] for g in got])
             print(f"{len(got)} positions")
+        elif o.cmd == "ranking":
+            with open(o.playouts, newline="") as f:
+                rows = list(csv.DictReader(f))
+            scores = []
+            for spec in o.scores:
+                name, sep, path = spec.partition("=")
+                if not sep or not name:
+                    raise ValueError(f"expected NAME=SCORES.csv, got {spec}")
+                with open(path, newline="") as f:
+                    scores.append((name, list(csv.DictReader(f))))
+            if not {"static", "200k"} <= {n for n, _ in scores}:
+                raise ValueError("the rule needs static=SCORES.csv and 200k=SCORES.csv")
+            res = ranking(rows, scores, o.splits, o.boot)
+            text = json.dumps(res, indent=1)
+            if o.json:
+                train.replace_file(o.json, text + "\n")
+            print(text)
         elif o.cmd == "teacher":
             with open(o.playouts, newline="") as f:
                 rows = list(csv.DictReader(f))

@@ -17,8 +17,8 @@
 -- > bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune matrixcost [--seeds N]
 -- > bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
--- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]
--- > bot-tune score OUT.csv --model FILE --nodes N --positions FILE --replay-model FILE --replay-nodes N [--random R]
+-- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]
+-- > bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -76,6 +76,14 @@
 -- positions or their order. Every line is checked and every game replayed
 -- before any search, and OUT is written whole at the end (through a
 -- temporary file), so a failed run leaves no partial file.
+-- @--arms N@ (#231, step 1 of the search-score follow-up): @playouts@ plays
+-- the bot's first move and N - 1 random safe ones per position
+-- ('PaperSoccer.SelfPlay.armChildren'; arms @BotFirst@, @RandomFirst@,
+-- @Random2@, …), and @score@ scores each of those children instead of the
+-- position, from the position's mover's view. Without it both write what
+-- they wrote before. @score --static@ is the model's leaf evaluation with
+-- no search. A resumed @playouts@ file whose arms are not this run's stops
+-- before anything is written.
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -114,7 +122,7 @@ import PaperSoccer.Features (featureVector)
 import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
-import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playout, renderScore, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, scoreHeader, scorePosition, selfPlayConfig, selfPlayGame, selfPlayTrace)
+import PaperSoccer.SelfPlay (SelfPlayGame (..), armChildren, armName, armScoreHeader, armsOf, isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playoutFrom, renderScore, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, scoreChild, scoreHeader, scorePosition, selfPlayConfig, selfPlayGame, selfPlayTrace, staticScore)
 import Data.List (intercalate)
 import System.Directory (doesFileExist, renameFile)
 import Data.Vector.Unboxed qualified as VU
@@ -162,6 +170,11 @@ data Opts = Opts
   -- ^ @score --replay-nodes N@
   , oWeights :: String
   -- ^ @model --weights zero|e08@ (default zero)
+  , oArms :: Maybe Int
+  -- ^ @playouts --arms N@, @score --arms N@ (#231): the bot's first move and
+  -- N - 1 random ones per position
+  , oStatic :: Bool
+  -- ^ @score --static@: the model's leaf evaluation, no search
   , oRest :: [String]
   }
 
@@ -170,7 +183,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -189,6 +202,10 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--replay-model" : v : r) = go o {oReplayModel = Just v} r
     go o ("--replay-nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oReplayNodes = Just n} r
     go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
+    go o ("--arms" : v : r) = case readMaybe v of
+      Just n | n >= 2, n <= 64 -> go o {oArms = Just n} r
+      _ -> Left ("--arms needs a whole number of arms from 2 to 64 (the bot's move and N - 1 random ones), got " <> show v)
+    go o ("--static" : r) = go o {oStatic = True} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -212,8 +229,8 @@ usage =
     , "       bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the node matrix after each)"
     , "       bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the move-distance features of #206 after each)"
     , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
-    , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]   (noisy playouts of self-play positions, two first-move arms)"
-    , "       bot-tune score OUT.csv --model FILE --nodes N --positions FILE --replay-model FILE --replay-nodes N [--random R]   (the root score of each position of a playouts file at N nodes: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position)"
+    , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]   (noisy playouts of self-play positions, two first-move arms, or the bot's move and N - 1 random ones)"
+    , "       bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]   (the root score of each position of a playouts file at N nodes, or the model's static evaluation: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position; with --arms one row per child of playouts --arms N, seed,k,group,arm,side,..., from the position's mover's view)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -417,27 +434,39 @@ run "playouts" o = case (oRest o, oModel o, oPositions o) of
         r = selfRandom o
         lvl = learnedLevel ("search-learned:" <> show nodes <> "@" <> file) nodes m
         n = oSeeds o
+        nArms = fromMaybe 2 (oArms o)
+        arms = armsOf nArms
         parse l = case splitComma l of
           [a, b, c] | Just sd <- readMaybe a, Just k <- readMaybe b -> Just (sd, k, c)
           _ -> Nothing
     poss <- mapM (\l -> maybe (die' (posFile <> ": expected seed,k,group, got " <> l)) pure (parse l)) . filter (not . null) . lines =<< readFile posFile
     have <- doesFileExist out
-    done <- if have then map (take 2 . splitComma) . drop 1 . lines <$> (readFile out >>= \t -> length t `seq` pure t) else pure []
+    old <- if have then map splitComma . drop 1 . lines <$> (readFile out >>= \t -> length t `seq` pure t) else pure []
+    -- a resumed file must hold exactly this run's arms, checked before writing
+    let armsIn = Map.fromListWith Set.union [((a, b), Set.singleton arm) | a : b : _ : arm : _ <- old]
+        planned = Set.fromList (map armName arms)
+    forM_ (Map.toList armsIn) $ \((a, b), got) -> do
+      case Set.toList (Set.difference got planned) of
+        x : _ -> die' (out <> ": seed " <> a <> " k " <> b <> " has the unknown arm " <> show x <> " (this run plays " <> intercalate ", " (map armName arms) <> ")")
+        [] -> pure ()
+      unless (got == planned) $ die' (out <> ": seed " <> a <> " k " <> b <> " was played with the arms " <> intercalate ", " (Set.toList got) <> ", not this run's " <> intercalate ", " (map armName arms))
+    let done = map (take 2) old
     unless have $ writeFile out "seed,k,group,arm,playout,result,moves\n"
     let todo = [x | x@(sd, k, _) <- poss, [show sd, show k] `notElem` done]
-    printf "%d positions, %d to play, %d playouts per arm, eps %.2f\n" (length poss) (length todo) n (oEps o)
+    printf "%d positions, %d to play, %d playouts per arm, %d arms, eps %.2f\n" (length poss) (length todo) n nArms (oEps o)
     hFlush stdout
     forM_ (zip [1 :: Int ..] todo) $ \(j, (sd, k, grp)) -> do
       let (g, ps) = selfPlayTrace lvl r (oSize o) sd
       unless (k >= 0 && k < length ps) $ die' ("seed " <> show sd <> ": no row " <> show k <> " (" <> show (length (spRows g)) <> " rows)")
       let p = ps !! k
-          jobs = [(arm, i) | arm <- [BotFirst, RandomFirst], i <- [0 .. n - 1]]
-      res <- parMapIO (\(arm, i) -> let (v, mv) = playout lvl (oEps o) arm (sd * 1000 + k) (sd * 100000 + k * 1000 + i) p in v `seq` (arm, i, v, mv)) jobs
-      appendFile out (concat [intercalate "," [show sd, show k, grp, show arm, show i, show v, show mv] <> "\n" | (arm, i, v, mv) <- res])
-      printf "%d/%d seed %d k %d (%s): bot first %.2f, random first %.2f\n" j (length todo) sd k grp (mean [v | (BotFirst, _, v, _) <- res]) (mean [v | (RandomFirst, _, v, _) <- res])
+          kids = armChildren lvl nArms (sd * 1000 + k) p
+          jobs = [(arm, c, i) | (arm, c) <- kids, i <- [0 .. n - 1]]
+      res <- parMapIO (\(arm, c, i) -> let (v, mv) = playoutFrom lvl (oEps o) (B.toMove p) c (sd * 100000 + k * 1000 + i) in v `seq` (arm, i, v, mv)) jobs
+      appendFile out (concat [intercalate "," [show sd, show k, grp, armName arm, show i, show v, show mv] <> "\n" | (arm, i, v, mv) <- res])
+      printf "%d/%d seed %d k %d (%s): %s\n" j (length todo) sd k grp (intercalate ", " [printf "%s %.2f" (armName a) (mean [v | (a', _, v, _) <- res, a' == a]) :: String | a <- arms])
       hFlush stdout
   _ -> die' ("playouts needs OUT.csv, --model FILE and --positions FILE\n" <> usage)
-run "score" o = case (oRest o, oModel o, oPositions o, oReplayModel o, oNodes o, oReplayNodes o) of
+run "score" o = case (oRest o, oModel o, oPositions o, oReplayModel o, budget, oReplayNodes o) of
   ([out], Just file, Just posFile, Just rfile, Just nodes, Just rnodes) -> do
     m <- readModel file >>= either (\e -> die' (file <> ": " <> e)) pure
     rm <- readModel rfile >>= either (\e -> die' (rfile <> ": " <> e)) pure
@@ -454,23 +483,38 @@ run "score" o = case (oRest o, oModel o, oPositions o, oReplayModel o, oNodes o,
     replays <- parMapIO (\sd -> let (_, ps) = selfPlayTrace lvl r (oSize o) sd in length ps `seq` (sd, ps)) seeds
     let games = Map.fromList replays
     targets <- mapM (\(sd, k, grp) -> case drop k (Map.findWithDefault [] sd games) of
-                      p : _ -> pure (show sd <> "," <> show k <> "," <> grp, p)
+                      p : _ -> pure (sd, k, show sd <> "," <> show k <> "," <> grp, p)
                       [] -> die' (posFile <> ": seed " <> show sd <> " has no row " <> show k <> " (" <> show (length (Map.findWithDefault [] sd games)) <> " rows, replayed with " <> rfile <> " at " <> show rnodes <> " nodes, " <> show r <> " random moves)")) poss
-    printf "%d positions from %d games; scoring at %d nodes on %d cores\n" (length targets) (length seeds) nodes =<< getNumCapabilities
+    let what = maybe "the static evaluation" (\n -> show n <> " nodes") nodes
+    (header, jobs) <- case oArms o of
+      Nothing -> pure (scoreHeader, [(label, B.toMove p, p) | (_, _, label, p) <- targets])
+      Just nArms -> do
+        -- the children of playouts --arms N (the same bot moves and seeds)
+        kids <- parMapIO (\(sd, k, label, p) -> let cs = armChildren lvl nArms (sd * 1000 + k) p in sum (map (B.segmentCount . snd) cs) `seq` [(label <> "," <> armName a, B.toMove p, c) | (a, c) <- cs]) targets
+        pure (armScoreHeader, concat kids)
+    printf "%d positions from %d games, %d rows; scoring with %s on %d cores\n" (length targets) (length seeds) (length jobs) what =<< getNumCapabilities
     hFlush stdout
     t0 <- getMonotonicTime
-    rows <- parMapIO (\(label, p) -> let row = renderScore label (B.toMove p) (scorePosition m nodes p) in length row `seq` row) targets
+    let one (label, me, q) = case oArms o of
+          Nothing -> renderScore label me (maybe (staticScore m me q) (\n -> scorePosition m n q) nodes)
+          Just _ -> renderScore label me (scoreChild m nodes me q)
+    rows <- parMapIO (\j -> let row = one j in length row `seq` row) jobs
     t1 <- getMonotonicTime
     let tmp = out <> ".tmp"
-    writeFile tmp (unlines (scoreHeader : rows))
+    writeFile tmp (unlines (header : rows))
     renameFile tmp out
     printf "%d rows in %.1f s; wrote %s\n" (length rows) (t1 - t0) out
   ([_], Nothing, _, _, _, _) -> die' ("score needs --model FILE\n" <> usage)
   ([_], _, Nothing, _, _, _) -> die' ("score needs --positions FILE\n" <> usage)
   ([_], _, _, Nothing, _, _) -> die' ("score needs --replay-model FILE (the model that played the games)\n" <> usage)
-  ([_], _, _, _, Nothing, _) -> die' ("score needs --nodes N (the search's node budget)\n" <> usage)
+  ([_], _, _, _, Nothing, _) -> die' ("score needs either --nodes N (the search's node budget) or --static (the model's evaluation, no search), not both\n" <> usage)
   ([_], _, _, _, _, Nothing) -> die' ("score needs --replay-nodes N (the node budget the games were played at)\n" <> usage)
   _ -> die' ("score needs one OUT.csv\n" <> usage)
+  where
+    budget = case (oNodes o, oStatic o) of
+      (Just n, False) -> Just (Just n)
+      (Nothing, True) -> Just Nothing
+      _ -> Nothing
 run "model" o = case oRest o of
   [out] -> do
     let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel

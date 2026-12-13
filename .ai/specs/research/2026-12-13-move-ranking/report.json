@@ -1,0 +1,105 @@
+{
+ "positions": 50,
+ "dropped_all_equal": [],
+ "children_per_position": [
+  6
+ ],
+ "playouts_per_child": [
+  48
+ ],
+ "splits": 200,
+ "ceiling": 0.23820951238927665,
+ "ceiling_interval": [
+  0.15207754002747237,
+  0.3226704850074711
+ ],
+ "scorers": {
+  "static": {
+   "tau": 0.04308755880142298,
+   "tau_interval": [
+    -0.04250350297726617,
+    0.1277825801521971
+   ],
+   "ratio_to_ceiling": 0.18088093279419615,
+   "ratio_interval": [
+    -0.19453568348271397,
+    0.5203379118633891
+   ],
+   "minus_ceiling_interval": [
+    -0.3025960841775694,
+    -0.08992126330294514
+   ],
+   "tau_full": 0.04287361395950809,
+   "tau_full_interval": [
+    -0.058027425681973104,
+    0.14197543298431126
+   ],
+   "forced_children": 0,
+   "positions_bot_move_ranked_first": 13
+  },
+  "10k": {
+   "tau": 0.011681001333746706,
+   "tau_interval": [
+    -0.08713698810556911,
+    0.10708278071313063
+   ],
+   "ratio_to_ceiling": 0.04903667035201296,
+   "ratio_interval": [
+    -0.4049180037597662,
+    0.44863768973144247
+   ],
+   "minus_ceiling_interval": [
+    -0.33574527939544596,
+    -0.11872225951993812
+   ],
+   "tau_full": 0.016283158744767975,
+   "tau_full_interval": [
+    -0.1102527684867403,
+    0.14157216030488026
+   ],
+   "forced_children": 12,
+   "positions_bot_move_ranked_first": 13
+  },
+  "200k": {
+   "tau": 0.09463904708348485,
+   "tau_interval": [
+    0.008223227369456762,
+    0.1798522177693386
+   ],
+   "ratio_to_ceiling": 0.3972933160151381,
+   "ratio_interval": [
+    0.03340622651627642,
+    0.8048771830000983
+   ],
+   "minus_ceiling_interval": [
+    -0.2549941280378314,
+    -0.03965643026399185
+   ],
+   "tau_full": 0.14023853685988405,
+   "tau_full_interval": [
+    0.02824349803821129,
+    0.2518538420318871
+   ],
+   "forced_children": 16,
+   "positions_bot_move_ranked_first": 15
+  }
+ },
+ "ceiling_full_estimate": 0.5225193060218422,
+ "ceiling_vs_half_estimate": 0.41331219679931425,
+ "bot_move": {
+  "mean_win_rate": 0.50875,
+  "mean_random_win_rate": 0.511,
+  "value_over_random": -0.0022500000000000007,
+  "value_interval": [
+   -0.042004166666666676,
+   0.03617916666666659
+  ],
+  "positions_best_by_playouts": 11
+ },
+ "verdict": {
+  "result": "ranking gap in both",
+  "e46": "not started",
+  "static_ratio": 0.18088093279419615,
+  "deep_ratio": 0.3972933160151381
+ }
+}

@@ -152,5 +152,77 @@ class Teacher(unittest.TestCase):
             ep.teacher(self.rows, self.BASE, [(200000, s)], boot=10)
 
 
+
+def arm_rows(rng, truths, n, first_seed=1080000, group="early"):
+    """Playout rows of `bot-tune playouts --arms N`: truths[i] are the true
+    win rates of position i's children, BotFirst first."""
+    names = ["BotFirst", "RandomFirst"] + [f"Random{j}" for j in range(2, 64)]
+    rows = []
+    for i, ps in enumerate(truths):
+        for a, p in zip(names, ps):
+            for j in range(n):
+                rows.append({"seed": str(first_seed + i), "k": "2", "group": group, "arm": a, "playout": str(j), "result": str(float(rng.random() < p))})
+    return rows
+
+
+def score_rows(values, first_seed=1080000):
+    names = ["BotFirst", "RandomFirst"] + [f"Random{j}" for j in range(2, 64)]
+    return [
+        {"seed": str(first_seed + i), "k": "2", "group": "early", "arm": a, "side": "1", "score": str(int(v)), "forced": "0"}
+        for i, vs in enumerate(values)
+        for a, v in zip(names, vs)
+    ]
+
+
+class Ranking(unittest.TestCase):
+    def test_kendall_tau_b(self):
+        self.assertEqual(ep.kendall_tau_b([1, 2, 3], [10, 20, 30]), 1.0)
+        self.assertEqual(ep.kendall_tau_b([1, 2, 3], [30, 20, 10]), -1.0)
+        self.assertEqual(ep.kendall_tau_b([1, 1, 1], [1, 2, 3]), 0.0)
+        # one tie on each side: tau-b = (C - D) / sqrt((n0 - n1)(n0 - n2))
+        self.assertAlmostEqual(ep.kendall_tau_b([1, 2, 2, 3], [1, 2, 3, 3]), 4 / 5)
+
+    def setUp(self):
+        rng = np.random.default_rng(5)
+        self.truths = [list(rng.uniform(0.1, 0.9, 6)) for _ in range(40)]
+        self.rows = arm_rows(rng, self.truths, 48)
+
+    def test_a_perfect_scorer_beats_the_ceiling_and_a_random_one_sits_at_zero(self):
+        rng = np.random.default_rng(6)
+        perfect = [[1000 * p for p in t] for t in self.truths]
+        noise = [list(rng.integers(-500, 500, 6)) for _ in self.truths]
+        res = ep.ranking(self.rows, [("static", score_rows(noise)), ("200k", score_rows(perfect))], splits=20, boot=100)
+        self.assertEqual(res["positions"], 40)
+        c = res["ceiling"]
+        self.assertGreater(c, 0.3)
+        self.assertGreater(res["scorers"]["200k"]["tau"], c)
+        self.assertLess(abs(res["scorers"]["static"]["tau"]), 0.15)
+        self.assertEqual(res["verdict"]["result"], "ranking gap, the search closes it")
+        self.assertEqual(res["verdict"]["e46"], "may start")
+
+    def test_no_gap_when_the_static_scorer_is_already_perfect(self):
+        perfect = [[1000 * p for p in t] for t in self.truths]
+        res = ep.ranking(self.rows, [("static", score_rows(perfect)), ("200k", score_rows(perfect))], splits=20, boot=100)
+        self.assertEqual(res["verdict"]["result"], "no ranking gap")
+        self.assertEqual(res["verdict"]["e46"], "not started")
+
+    def test_children_that_play_alike_are_inconclusive(self):
+        rng = np.random.default_rng(7)
+        rows = arm_rows(rng, [[0.5] * 6 for _ in range(40)], 48)
+        flat = [[0, 1, 2, 3, 4, 5] for _ in range(40)]
+        res = ep.ranking(rows, [("static", score_rows(flat)), ("200k", score_rows(flat))], splits=20, boot=100)
+        self.assertEqual(res["verdict"]["result"], "inconclusive")
+
+    def test_same_inputs_same_report(self):
+        perfect = [[1000 * p for p in t] for t in self.truths]
+        a = ep.ranking(self.rows, [("static", score_rows(perfect)), ("200k", score_rows(perfect))], splits=10, boot=50)
+        b = ep.ranking(list(reversed(self.rows)), [("static", score_rows(perfect)), ("200k", score_rows(perfect))], splits=10, boot=50)
+        self.assertEqual(a, b)
+
+    def test_a_missing_child_score_is_an_error(self):
+        perfect = [[1000 * p for p in t] for t in self.truths]
+        with self.assertRaises(ValueError):
+            ep.ranking(self.rows, [("static", score_rows(perfect)[1:]), ("200k", score_rows(perfect))], splits=5, boot=10)
+
 if __name__ == "__main__":
     unittest.main()

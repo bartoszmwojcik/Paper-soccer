@@ -16,12 +16,13 @@ import Data.List (intercalate)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (completeMoves)
+import PaperSoccer.Bot (Level, chooseMove, completeMoves)
 import PaperSoccer.Learned (zeroModel)
 import PaperSoccer.NodeMatrix
 import PaperSoccer.SelfPlay
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removePathForcibly)
 import System.FilePath ((</>))
+import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextInt)
 import Test.QuickCheck qualified as QC
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -122,6 +123,38 @@ tests =
         one RandomFirst 0 1 @?= one RandomFirst 0 2
         -- with noise, playouts differ
         assertBool "noise makes playouts differ" (length (Set.fromList [one BotFirst 0.3 sd | sd <- [1 .. 12]]) > 1)
+    , testCase "playouts --arms (#231): without it, the two arms are #205's to the playout" $ do
+        forM_ [(100000, 3), (100000, 0), (100001, 1)] $ \(sd, k) -> do
+          let (_, ps) = selfPlayTrace lvl 2 Size10x8 sd
+              p = ps !! k
+              kids = armChildren lvl 2 (sd * 1000 + k) p
+          map fst kids @?= [BotFirst, RandomFirst]
+          map (armName . fst) kids @?= ["BotFirst", "RandomFirst"]
+          forM_ kids $ \(arm, c) -> forM_ [1, 2, 3] $ \i -> do
+            let seed = sd * 100000 + k * 1000 + i
+                ref = playout205 lvl 0.1 arm (sd * 1000 + k) seed p
+            playout lvl 0.1 arm (sd * 1000 + k) seed p @?= ref
+            playoutFrom lvl 0.1 (B.toMove p) c seed @?= ref
+    , testCase "armChildren: seeded, a prefix of more arms, random arms distinct and safe" $ do
+        let (_, ps) = selfPlayTrace lvl 2 Size10x8 100000
+        forM_ [0, 2, 3] $ \k -> do
+          let p = ps !! k
+              six = armChildren lvl 6 (100000 * 1000 + k) p
+              hashes = map (B.hash . snd)
+              safe = map (B.hash . snd) (safeMoves p)
+          map fst six @?= armsOf 6
+          map armName (armsOf 6) @?= ["BotFirst", "RandomFirst", "Random2", "Random3", "Random4", "Random5"]
+          hashes six @?= hashes (armChildren lvl 6 (100000 * 1000 + k) p)
+          take 3 (hashes six) @?= hashes (armChildren lvl 3 (100000 * 1000 + k) p)
+          hashes six @?= take 6 (hashes (armChildren lvl 9 (100000 * 1000 + k) p))
+          take 1 (hashes six) @?= take 1 (hashes (armChildren lvl 2 (100000 * 1000 + k) p))
+          assertBool "random children are safe moves" (all (`elem` safe) (drop 1 (hashes six)))
+          assertBool "six different children" (length safe < 6 || Set.size (Set.fromList (hashes six)) == 6)
+          assertBool "another fixed seed draws other children" (hashes six /= hashes (armChildren lvl 6 (100000 * 1000 + k + 500) p))
+        mapM_ (\a -> readArm (armName a) @?= Just a) (armsOf 10)
+        readArm "Random1" @?= Nothing
+        readArm "Random02" @?= Nothing
+        readArm "Bot" @?= Nothing
     , testProperty "safeMoves: no move that loses at once while another exists" $
         QC.forAll randomPositionGen $ \(s, ds) ->
           let p = bb s ds
@@ -136,6 +169,35 @@ tests =
     lvl = learnedLevel "z" 200 zeroModel
     scfg = selfPlayConfig 200 zeroModel 2 Size10x8
     mcfg = matrixConfig 200 zeroModel 2 Size10x8
+
+-- | 'playout' as #205 ran it (before #231), the reference for the two-arm
+-- output: the first move computed inside every playout.
+playout205 :: Level -> Double -> Arm -> Int -> Int -> B.Position -> (Double, Int)
+playout205 lvl eps arm fixed seed p0 = go (mkSMGen (fromIntegral seed)) first 1
+  where
+    me = B.toMove p0
+    first = case arm of
+      BotFirst -> maybe p0 (apply p0) (chooseMove lvl 0 p0)
+      _ -> pick (fst (nextInt (mkSMGen (fromIntegral fixed)))) (safeMoves p0)
+    apply p m = foldl (flip B.passUnchecked) p m
+    pick i ms = case ms of
+      [] -> p0
+      _ -> snd (ms !! (i `mod` length ms))
+    go :: SMGen -> B.Position -> Int -> (Double, Int)
+    go g p n = case B.ending p of
+      Just e -> (if winner e == me then 1 else 0, n)
+      Nothing
+        | n >= moveCap -> (0.5, n)
+        | otherwise ->
+            let (u, g1) = nextDouble g
+                (i, g2) = nextInt g1
+             in if u < eps
+                  then case safeMoves p of
+                    [] -> (0.5, n)
+                    ms -> go g2 (snd (ms !! (i `mod` length ms))) (n + 1)
+                  else case chooseMove lvl 0 p of
+                    Nothing -> (0.5, n)
+                    Just m -> go g2 (apply p m) (n + 1)
 
 fieldPoints :: Size -> [Point]
 fieldPoints s = [(x, y) | y <- [0 .. sizeLength s], x <- [0 .. sizeWidth s]]
