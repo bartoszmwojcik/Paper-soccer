@@ -18,6 +18,7 @@
 -- > bot-tune matrixcost [--seeds N]
 -- > bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]
+-- > bot-tune score OUT.csv --model FILE --nodes N --positions FILE --replay-model FILE --replay-nodes N [--random R]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -63,6 +64,18 @@
 -- first move, or one fixed random first move that does not lose at once),
 -- each move random with probability @--eps@ (default 0.1). One CSV line per
 -- playout, appended per position; positions already in OUT are skipped.
+-- @score@ is the teacher of the search-score labels (#217, brief
+-- @.ai/specs/briefs/2026-12-13-search-score-labels.md@): each line of
+-- @--positions@ (the format of @playouts@; the games replayed with
+-- @--replay-model@ at @--replay-nodes@ and @--random@) gets one row with
+-- the root score of the search of @--model@ at @--nodes@, from the side to
+-- move's view, @sigmoid(score / 1000)@ (exactly 1 or 0 for a forced win or
+-- loss), whether it is forced, and the nodes searched
+-- ('PaperSoccer.SelfPlay.scorePosition'). Each position is searched with an
+-- empty transposition table, so a row does not depend on the other
+-- positions or their order. Every line is checked and every game replayed
+-- before any search, and OUT is written whole at the end (through a
+-- temporary file), so a failed run leaves no partial file.
 --
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
@@ -86,7 +99,9 @@
 module Main (main) where
 
 import Control.Exception qualified as X
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.List (nubBy)
 import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
@@ -99,9 +114,9 @@ import PaperSoccer.Features (featureVector)
 import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
-import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playout, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame, selfPlayTrace)
+import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playout, renderScore, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, scoreHeader, scorePosition, selfPlayConfig, selfPlayGame, selfPlayTrace)
 import Data.List (intercalate)
-import System.Directory (doesFileExist)
+import System.Directory (doesFileExist, renameFile)
 import Data.Vector.Unboxed qualified as VU
 import System.Random.SplitMix (mkSMGen, nextDouble)
 import Control.Concurrent (getNumCapabilities)
@@ -141,6 +156,10 @@ data Opts = Opts
   -- ^ @playouts --eps E@ (default 0.1)
   , oPositions :: Maybe FilePath
   -- ^ @playouts --positions FILE@
+  , oReplayModel :: Maybe FilePath
+  -- ^ @score --replay-model FILE@: the model that played the games
+  , oReplayNodes :: Maybe Int
+  -- ^ @score --replay-nodes N@
   , oWeights :: String
   -- ^ @model --weights zero|e08@ (default zero)
   , oRest :: [String]
@@ -151,7 +170,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing "zero" [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -167,6 +186,8 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--random" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oRandom = Just n} r
     go o ("--eps" : v : r) | Just e <- readMaybe v, e >= 0, e <= 1 = go o {oEps = e} r
     go o ("--positions" : v : r) = go o {oPositions = Just v} r
+    go o ("--replay-model" : v : r) = go o {oReplayModel = Just v} r
+    go o ("--replay-nodes" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oReplayNodes = Just n} r
     go o ("--weights" : v : r) | v `elem` ["zero", "e08"] = go o {oWeights = v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
@@ -192,6 +213,7 @@ usage =
     , "       bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the move-distance features of #206 after each)"
     , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
     , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]   (noisy playouts of self-play positions, two first-move arms)"
+    , "       bot-tune score OUT.csv --model FILE --nodes N --positions FILE --replay-model FILE --replay-nodes N [--random R]   (the root score of each position of a playouts file at N nodes: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -415,6 +437,40 @@ run "playouts" o = case (oRest o, oModel o, oPositions o) of
       printf "%d/%d seed %d k %d (%s): bot first %.2f, random first %.2f\n" j (length todo) sd k grp (mean [v | (BotFirst, _, v, _) <- res]) (mean [v | (RandomFirst, _, v, _) <- res])
       hFlush stdout
   _ -> die' ("playouts needs OUT.csv, --model FILE and --positions FILE\n" <> usage)
+run "score" o = case (oRest o, oModel o, oPositions o, oReplayModel o, oNodes o, oReplayNodes o) of
+  ([out], Just file, Just posFile, Just rfile, Just nodes, Just rnodes) -> do
+    m <- readModel file >>= either (\e -> die' (file <> ": " <> e)) pure
+    rm <- readModel rfile >>= either (\e -> die' (rfile <> ": " <> e)) pure
+    let r = selfRandom o
+        lvl = learnedLevel ("search-learned:" <> show rnodes <> "@" <> rfile) rnodes rm
+        parse l = case splitComma l of
+          [a, b, c] | Just sd <- readMaybe a, Just k <- readMaybe b, k >= 0, not (null c) -> Just (sd, k, c)
+          _ -> Nothing
+    txt <- readFile posFile
+    poss <- mapM (\(i, l) -> maybe (die' (posFile <> ":" <> show i <> ": expected seed,k,group, got " <> show l)) pure (parse l)) [(i, l) | (i, l) <- zip [1 :: Int ..] (lines txt), not (null l)]
+    when (null poss) $ die' (posFile <> ": no positions")
+    -- every game once, before any search
+    let seeds = Set.toList (Set.fromList [sd | (sd, _, _) <- poss])
+    replays <- parMapIO (\sd -> let (_, ps) = selfPlayTrace lvl r (oSize o) sd in length ps `seq` (sd, ps)) seeds
+    let games = Map.fromList replays
+    targets <- mapM (\(sd, k, grp) -> case drop k (Map.findWithDefault [] sd games) of
+                      p : _ -> pure (show sd <> "," <> show k <> "," <> grp, p)
+                      [] -> die' (posFile <> ": seed " <> show sd <> " has no row " <> show k <> " (" <> show (length (Map.findWithDefault [] sd games)) <> " rows, replayed with " <> rfile <> " at " <> show rnodes <> " nodes, " <> show r <> " random moves)")) poss
+    printf "%d positions from %d games; scoring at %d nodes on %d cores\n" (length targets) (length seeds) nodes =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    rows <- parMapIO (\(label, p) -> let row = renderScore label (B.toMove p) (scorePosition m nodes p) in length row `seq` row) targets
+    t1 <- getMonotonicTime
+    let tmp = out <> ".tmp"
+    writeFile tmp (unlines (scoreHeader : rows))
+    renameFile tmp out
+    printf "%d rows in %.1f s; wrote %s\n" (length rows) (t1 - t0) out
+  ([_], Nothing, _, _, _, _) -> die' ("score needs --model FILE\n" <> usage)
+  ([_], _, Nothing, _, _, _) -> die' ("score needs --positions FILE\n" <> usage)
+  ([_], _, _, Nothing, _, _) -> die' ("score needs --replay-model FILE (the model that played the games)\n" <> usage)
+  ([_], _, _, _, Nothing, _) -> die' ("score needs --nodes N (the search's node budget)\n" <> usage)
+  ([_], _, _, _, _, Nothing) -> die' ("score needs --replay-nodes N (the node budget the games were played at)\n" <> usage)
+  _ -> die' ("score needs one OUT.csv\n" <> usage)
 run "model" o = case oRest o of
   [out] -> do
     let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel
