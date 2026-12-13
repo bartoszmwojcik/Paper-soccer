@@ -46,6 +46,7 @@ module PaperSoccer.Bitboard
     -- * Distance in moves (#206, research note @.ai/specs/research/2026-12-12-move-distance-features@)
   , goalMoves
   , freePoints
+  , freeFieldPoints
     -- * Playing
   , pass
   , passAs
@@ -735,3 +736,23 @@ freePoints p
       let next = minusBB (stepArcs cols es es (minusBB frontier goals)) visited
        in if nullBB next then visited else flood (orBB visited next) next
     popBB (BB lo hi) = popCount lo + popCount hi
+
+-- | The free points left on the whole field (#209, @n@ of the relative
+-- distance @m / n@): the field points no drawn segment touches and that are
+-- not on a side line, reachable or not. These are exactly the points a move
+-- can end on. On the empty 10x8 board: the 7 x 9 inner points and the middle
+-- of each goal line, 65. A complete move ends on one free point and occupies
+-- it (bounces land on occupied points only), so the count falls by one per
+-- move, and by two on the first (the kick-off point is free until the ball
+-- leaves it). Goal points are not field points. Unlike 'freePoints' it does
+-- not depend on the ball and is not 0 when the game is over. Research only.
+freeFieldPoints :: Position -> Int
+freeFieldPoints p =
+  length
+    [ ()
+    | y <- [0 .. sizeLength (tSize t)]
+    , x <- [0 .. sizeWidth (tSize t)]
+    , not (occupiedAt p (indexOf t (x, y)))
+    ]
+  where
+    t = pTables p

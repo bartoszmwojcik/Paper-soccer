@@ -41,6 +41,7 @@ main =
       , LearnedSpec.tests
       , NodeMatrixSpec.tests
       , MoveFeaturesSpec.tests
+      , MoveFeaturesSpec.testsQ
       , TournamentSpec.tests
       , TournamentEloSpec.tests
       , SeriesSpec.tests
