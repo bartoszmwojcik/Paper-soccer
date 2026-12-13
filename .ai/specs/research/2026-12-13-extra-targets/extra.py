@@ -9,10 +9,12 @@ this folder).
 
 - prepare: the saved self-play rows of the directories (each one data
   iteration's chunk files), identical games kept once under the lowest seed
-  and the split of #204 (matrix_compare.dedupe and split: test the loop's
-  held-out tenth, validation the next tenth). The rows must alternate sides
-  within a game (train_mlp.extra_targets checks it). With --check, the rows
-  must equal #204's cache (seed, seal, features, result, part).
+  and the split of #204 (matrix_compare.split: test the loop's held-out
+  tenth, validation the next tenth). The rows must alternate sides within a
+  game (train_mlp.extra_targets checks it). With --check, the games are
+  those of #204's cache (its duplicates were identical in the node matrix
+  too, so in their moves) and every row must equal it (seed, seal, features,
+  result, part); without it, matrix_compare.dedupe on the saved columns.
 - fit: train_mlp.fit on the train and validation rows (the epoch chosen by
   the validation log-loss of the value), the extra targets at weight LAMBDA
   (0: none, today's fit). Writes OUTDIR/model-L{LAMBDA}.json (the format 2
@@ -79,7 +81,17 @@ def prepare(out: str, dirs: list[str], check: str | None) -> dict:
     paths = [p for d in dirs for p in sorted(glob.glob(os.path.join(d, "*.csv.gz")))]
     rows = read(paths)
     games = len(np.unique(rows[:, 0]))
-    rows, dropped = mc.dedupe(rows)
+    rows = rows[np.argsort(rows[:, 0], kind="stable")]
+    # the saved rows hold no moves, so games equal in every saved column but
+    # different in their moves look identical here; reported only
+    _, feature_dups = mc.dedupe(rows)
+    if check:
+        # #204's games: its duplicates were identical in the node matrix too,
+        # that is in their moves; every row must equal its cache
+        c = mc.load_cache(check)
+        rows = rows[np.isin(rows[:, 0], c["seed"])]
+    else:
+        rows, _ = mc.dedupe(rows)
     seeds, side, seal = rows[:, 0], rows[:, 2], rows[:, 3]
     x = rows[:, 4 : 4 + NF]
     cls, _ = train_mlp.extra_targets(seeds, seal, x, side=side)  # refuses rows that do not alternate
@@ -87,14 +99,14 @@ def prepare(out: str, dirs: list[str], check: str | None) -> dict:
     res = {
         "files": len(paths),
         "games": games,
-        "duplicates_dropped": dropped,
+        "duplicates_dropped": games - len(np.unique(seeds)),
+        "identical_in_the_saved_columns": feature_dups,
         "rows": len(rows),
         "games_by_part": {n: int(len(np.unique(seeds[part == k]))) for k, n in enumerate(["train", "validation", "test"])},
         "rows_by_part": {n: int((part == k).sum()) for k, n in enumerate(["train", "validation", "test"])},
         "targets_present": {f"{t}_h{h}": float((cls[:, 3 * j + i] >= 0).mean()) for j, h in enumerate((2, 6)) for i, t in enumerate(("k_own", "k_attacked", "seal"))},
     }
     if check:
-        c = mc.load_cache(check)
         same = all(np.array_equal(a, b) for a, b in ((c["seed"], seeds), (c["seal"], seal), (c["x"], x), (c["y2"], rows[:, -1]), (c["part"], part)))
         res["equals_204_cache"] = bool(same)
         if not same:

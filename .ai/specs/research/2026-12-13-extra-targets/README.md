@@ -13,8 +13,8 @@ Does a model fitted with these extra targets predict game results better than th
 ## Data
 
 - **Games.** `mlp-a` data iterations 6–8 (`~/learn-e34/learn/runs/mlp-a/data/it06..it08`, the saved self-play rows), the window that trained the released `it08`: 13 816 games, 557 749 rows. No game is played or replayed.
-- **Duplicates.** Identical games (every column but the seed equal) are kept once, under the lowest seed, before the split (`matrix_compare.dedupe`, as #204).
-- **Split, by a hash of the seed, as #204.** Test: the loop's held-out tenth (`train.held_out`). Validation: the next tenth. Train: the rest. The rows must equal #204's cache (`extra.py prepare --check`), so the test games are #204's and #205's.
+- **Duplicates.** Identical games are kept once, under the lowest seed, before the split: **#204's games**. #204 compared every column but the seed *including the node matrix*, so its duplicates are identical in their moves. The saved rows hold no moves, and games that differ only in their moves can look identical in them; so the games kept are those of #204's cache, and every one of their rows must equal it (`extra.py prepare --check`). *(Corrected before any result: the first launch deduplicated on the saved columns only, kept 2 100 fewer rows, failed this check and stopped before any fit.)*
+- **Split, by a hash of the seed, as #204.** Test: the loop's held-out tenth (`train.held_out`). Validation: the next tenth. Train: the rest. So the test games are #204's and #205's.
 - **Order.** Within a game the rows must alternate sides (checked by `train_mlp.extra_targets` with the side column; any row that does not stops the run).
 
 ## Models
