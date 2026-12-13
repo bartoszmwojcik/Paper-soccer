@@ -42,6 +42,43 @@ Committed before the runs.
 - **Small sample.** 100 early positions: the correlation's interval is wide (A128's ran from 0.18 to 0.63).
 - **Teacher and win rates are related.** `it08` was trained on games of it06's era, and the playouts are played by it06: some agreement comes from the shared lineage, not from sharpness alone.
 
+## Results
+
+Run on 2026-12-13 through `offload` on hp-g6 (a home machine; prodesk1 was busy), 3 cores, 12 minutes wall in all (200k: 61 s of scoring, 1M: 231 s, the rest replaying the 150 games). No pod: `learn/runpod-hours.csv` gains no rows. Raw outputs in this folder: `score-200k.csv`, `score-1m.csv`, `step0.log` (with the sha256 of the binary, the models and the inputs), `report.json` (`early_positions.py teacher`), and `a128-sample.npz` (#205's A128 predictions per position, copied from that run's `early/sample.npz`, for the reported-only comparison).
+
+### The rule's measures
+
+| | early: correlation | early: mean distance from 50% | late: correlation | late: mean distance | passes |
+|---|---|---|---|---|---|
+| A128 (#205) | 0.462 (0.18 to 0.63) | 0.020 | 0.582 | 0.186 | — |
+| it08 at 200 000 nodes | **0.649** (0.44 to 0.77) | **0.047** (0.023 to 0.072) | 0.857 | 0.275 | **yes** |
+| it08 at 1 000 000 nodes | **0.652** (0.44 to 0.77) | **0.046** (0.024 to 0.072) | 0.858 | 0.278 | **yes** |
+
+Mean nodes to the last finished iteration: about 78 000 at a 200k budget and 450 000 at a 1M budget, early (the iteration cut off by the budget is not counted).
+
+**Verdict by the rule: pass. Bulk labelling uses 200 000 nodes, the cheapest passing depth.** 1M nodes adds nothing over 200k here.
+
+### Reported only: where the margin comes from
+
+The search proves a forced result in **7 of the 100 early positions** (16 of the 50 late), the same ones at both depths. Six of the seven are at k = 0: the four random complete moves of the opening handed the side to move a forced win. All seven are forced wins; the playouts agree (win rate 1.00 for six, 0.83 for the seventh). A128 gives them 0.49 to 0.68.
+
+Without those positions, on the same subset:
+
+| | early (93 positions): correlation | early: mean distance | late (34): correlation | late: mean distance |
+|---|---|---|---|---|
+| A128 | 0.026 | 0.014 | 0.535 | 0.168 |
+| it08 at 200 000 nodes | 0.084 | 0.012 | 0.665 | 0.170 |
+| it08 at 1 000 000 nodes | 0.118 | 0.012 | 0.668 | 0.173 |
+
+What this means:
+
+- **A128's own 0.46 early came almost entirely from these seven positions.** On the other 93, neither A128 nor the teacher tracks the playout win rate: both are about a coin.
+- **The teacher's early margin is tactical.** It sees the forced wins that the models trained on game results miss; on open early positions it is not sharper than A128 (mean distance 0.012 against 0.014).
+- **Late, the teacher is sharper on open positions too**: correlation 0.67 against 0.54, at about the same mean distance.
+- So the early signal #205 found (tau 0.158) is, apart from forced wins, still not visible to the 15-feature evaluation even at 1M nodes of search. Search-score labels can teach the network what search finds (forced results, and late positions); they are unlikely to fix the coin-like early predictions on open positions.
+
+These numbers are reported only; the rule above decides. They bear on what stage 1 can be expected to gain, and the owner may weigh them before E40.
+
 ## Reproduce
 
 ```sh
@@ -52,5 +89,6 @@ python3 learn/early_positions.py teacher \
   .ai/specs/research/2026-12-11-node-matrix-offline-comparison/early/report.json \
   200000=.ai/specs/research/2026-12-13-search-score-step0/score-200k.csv \
   1000000=.ai/specs/research/2026-12-13-search-score-step0/score-1m.csv \
+  --sample .ai/specs/research/2026-12-13-search-score-step0/a128-sample.npz \
   --json .ai/specs/research/2026-12-13-search-score-step0/report.json
 ```

@@ -186,12 +186,14 @@ def win_rates(rows: list[dict]) -> dict[tuple[int, int], tuple[str, float]]:
     return {key: (v["group"], float(np.mean(v["w"][:n]))) for key, v in by.items()}
 
 
-def teacher(rows: list[dict], baseline: dict, scores: list[tuple[int, list[dict]]], boot: int) -> dict:
+def teacher(rows: list[dict], baseline: dict, scores: list[tuple[int, list[dict]]], boot: int, a128: dict | None = None) -> dict:
     """The statistics and the verdict of step 0 (the rule of the research
     note): per node count and group, the correlation of the teacher's
     probability with the win rate and its mean distance from 50%, with
     95% bootstrap intervals over positions, and the same without the forced
-    rows (reported only)."""
+    rows (reported only). With `a128` (per (seed, k) A128's probability,
+    from #205's SAMPLE.npz), A128's numbers on the same positions without
+    the teacher's forced ones too (reported only)."""
     wr = win_rates(rows)
     out: dict = {"baseline": {g: {"a128_correlation": baseline[g]["a128_correlation"], "a128_mean_abs_prediction": baseline[g]["a128_mean_abs_prediction"]} for g in GROUPS if g in baseline}}
     depths = []
@@ -228,6 +230,10 @@ def teacher(rows: list[dict], baseline: dict, scores: list[tuple[int, list[dict]
                 "mean_abs_without_forced": float(np.mean(np.abs(p[open_] - 0.5))) if open_.any() else None,
                 "mean_nodes": float(np.mean([pred[k][2] for k in keys])),
             }
+            if a128 is not None:
+                pa = np.array([a128[k] for k in keys])
+                res[group]["a128_correlation_without_forced"] = corr(pa[open_], w[open_])
+                res[group]["a128_mean_abs_without_forced"] = float(np.mean(np.abs(pa[open_] - 0.5))) if open_.any() else None
         e, b = res.get("early"), out["baseline"].get("early")
         res["passes"] = bool(
             e is not None
@@ -266,6 +272,7 @@ def main(argv: list[str]) -> int:
     t.add_argument("baseline")
     t.add_argument("scores", nargs="+", help="NODES=SCORES.csv, the output of bot-tune score")
     t.add_argument("--boot", type=int, default=2000)
+    t.add_argument("--sample", help="#205's SAMPLE.npz: A128 without the forced positions too")
     t.add_argument("--json")
     o = ap.parse_args(argv)
     try:
@@ -297,7 +304,11 @@ def main(argv: list[str]) -> int:
                     raise ValueError(f"expected NODES=SCORES.csv, got {spec}")
                 with open(path, newline="") as f:
                     scores.append((int(nodes), list(csv.DictReader(f))))
-            res = teacher(rows, baseline, scores, o.boot)
+            a128 = None
+            if o.sample:
+                with np.load(o.sample) as z:
+                    a128 = {(int(sd), int(k)): float(p) for sd, k, p in zip(z["seed"], z["k"], z["p"])}
+            res = teacher(rows, baseline, scores, o.boot, a128)
             text = json.dumps(res, indent=1)
             if o.json:
                 train.replace_file(o.json, text + "\n")

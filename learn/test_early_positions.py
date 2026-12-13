@@ -141,6 +141,10 @@ class Teacher(unittest.TestCase):
         e = r["depths"][0]["early"]
         self.assertEqual(e["forced"], 2)
         self.assertNotEqual(e["correlation"], e["correlation_without_forced"])
+        self.assertNotIn("a128_correlation_without_forced", e)
+        a128 = {(int(r["seed"]), int(r["k"])): 0.5 + 0.1 * (i % 3) for i, r in enumerate(self.scores(self.rows, sharp))}
+        e = ep.teacher(self.rows, self.BASE, [(200000, self.scores(self.rows, sharp, forced={0, 1}))], boot=50, a128=a128)["depths"][0]["early"]
+        self.assertIsNotNone(e["a128_mean_abs_without_forced"])
 
     def test_a_missing_position_is_refused(self):
         s = self.scores(self.rows, [0.5] * 120)[1:]
