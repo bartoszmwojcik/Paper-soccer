@@ -259,3 +259,26 @@ By the rule written before the results:
 - **The account today:** balance **$3.78** (read-only check, 2026-12-12; no pod running). The December ledger stands at 23.56 of 30 hours, so 6.4 hours are left this month.
 - **What to add.** Strictly, nothing: the $3.78 on the account covers the 6.4 h left under the December cap (about $3.07), and the run fits in them, with about $0.70 to spare. **Recommendation: add $5** anyway, so that a block that runs long, a rerun, or the leaf being slower than assumed does not stop the run at the hard limit, and January starts with money on the account. A second run on the six features alone is not recommended by these results.
 - **For later** (the owner's "mixed approach"): labels from position values during training instead of game results alone; #205 pointed the same way. Not tested here.
+
+## Follow-up: the ball's position
+
+Added on 2026-12-13 after a question from the owner: is the ball's position available to the rules or the network? This section up to **Results of the follow-up** was committed before the fits were run.
+
+**The answer, from the code.**
+
+- **The rules and the search** always know the ball: it is part of every position (`Bitboard.ball`). Legal passes, bounces, goals and getting stuck all start from it.
+- **The models** never see the board, only the features. In the 15, the ball's place is `progress` (its row, from the side to move's own goal) and `centre` (minus its distance from the middle column; left and right are not told apart, on purpose: the board is symmetric).
+- **The six of #206 have no coordinate.** Only `m` and `r`, distances along undrawn segments, depend on it, and as much on the drawn lines.
+- `AN` (21) contains `progress` and `centre`, so "the six add to the 15" was measured with the ball's place known. #204's matrix models had the ball as a one-hot over the 99 points.
+
+**The question.** Does the six-feature set fall short of the 15 because it lacks the ball's place? Test: **NB**, the six plus `progress` and `centre` (8 features), against A, on the same rows, split and code as above.
+
+**Models:** `linear-NB` (train.py's fit) and `NB64`, `NB128` (the same network and settings as A and N; the size with the lower validation loss is NB's entry).
+
+**Decision rule** (the margin `δ` = 0.00283 of the calibration above):
+
+1. **NB holds (MLP)** when the upper end of the 95% interval of `LL(NB) − LL(A)` (test games, bootstrap over games, 2 000 resamples) is at most `δ`.
+2. **NB holds (linear)** the same for `LL(linear-NB) − LL(linear-A)`.
+3. Reported only: `LL(NB) − LL(N)`, what the ball's place adds to the six.
+
+If NB holds, an 8-feature set (the six, `progress`, `centre`) is a candidate next to the 21 for the self-play run: fewer inputs, and two flood fills fewer at the leaf (no `reachableEnds`, no `freeSpace`). If it does not, the 21 stay the recommendation. Either way no pod is needed for this test, and the pod estimate above does not change.
