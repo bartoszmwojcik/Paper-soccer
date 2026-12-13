@@ -94,7 +94,12 @@
    -0.042004166666666676,
    0.03617916666666659
   ],
-  "positions_best_by_playouts": 11
+  "positions_best_by_playouts": 11,
+  "best_child_gain": 0.08099791666666667,
+  "best_child_gain_interval": [
+   0.038846875,
+   0.129644375
+  ]
  },
  "verdict": {
   "result": "ranking gap in both",

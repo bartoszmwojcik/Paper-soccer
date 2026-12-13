@@ -320,6 +320,8 @@ def ranking(rows: list[dict], scores: list[tuple[str, list[dict]]], splits: int,
                     raise ValueError(f"{name}: child {key} {a} not scored")
         sc[name] = d
     rng = np.random.default_rng(seed)
+    gain_rng = np.random.default_rng(seed + 1)
+    gains: list[float] = []
     per: dict = {"ceiling": [], "ceiling_full": []}
     for name in sc:
         per[name] = []
@@ -341,6 +343,17 @@ def ranking(rows: list[dict], scores: list[tuple[str, list[dict]]], splits: int,
                 s = [d[(key, arm)][0] for arm in arms]
                 sh[name].append((kendall_tau_b(s, a) + kendall_tau_b(s, b)) / 2)
         per["ceiling"].append(float(np.mean(hh)))
+        # reported only: the child best by one half, measured on the other half,
+        # against the bot's child (no selection bias from reusing the same games)
+        if "BotFirst" in arms:
+            bi = arms.index("BotFirst")
+            g = []
+            for _ in range(splits):
+                perm = np.argsort(gain_rng.random(res.shape), axis=1)
+                a = np.take_along_axis(res, perm[:, :half], axis=1).mean(axis=1)
+                b = np.take_along_axis(res, perm[:, half : 2 * half], axis=1).mean(axis=1)
+                g.append((b[int(np.argmax(a))] - b[bi] + a[int(np.argmax(b))] - a[bi]) / 2)
+            gains.append(float(np.mean(g)))
         for name, d in sc.items():
             s = [d[(key, arm)][0] for arm in arms]
             per[name].append(float(np.mean(sh[name])))
@@ -397,6 +410,10 @@ def ranking(rows: list[dict], scores: list[tuple[str, list[dict]]], splits: int,
             "value_interval": ci(bot - rnd, 99),
             "positions_best_by_playouts": best,
         }
+        if gains:
+            ga = np.array(gains)
+            out["bot_move"]["best_child_gain"] = float(ga.mean())
+            out["bot_move"]["best_child_gain_interval"] = ci(ga, 98)
     out["verdict"] = ranking_verdict(out)
     return out
 
