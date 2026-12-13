@@ -49,12 +49,20 @@ module PaperSoccer.SelfPlay
   , runMoveRows
     -- * Playouts (are early positions decided? #204)
   , Arm (..)
+  , armName
+  , readArm
+  , armsOf
+  , armChildren
   , safeMoves
   , playout
+  , playoutFrom
     -- * Search scores (step 0 of search-score labels, #217)
   , SearchScore (..)
   , scorePosition
+  , staticScore
+  , scoreChild
   , scoreHeader
+  , armScoreHeader
   , renderScore
   ) where
 
@@ -73,7 +81,7 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves, searchOptions)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves, learnedEval, searchOptions)
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
@@ -459,10 +467,61 @@ runMoveRows = runRowsWith moveHeader id
 
 -- Playouts -----------------------------------------------------------------------------
 
--- | The first complete move of a playout: the level's own, or one random
--- complete move that does not lose at once, fixed per position.
-data Arm = BotFirst | RandomFirst
-  deriving (Eq, Show, Read)
+-- | The first complete move of a playout: the level's own ('BotFirst'), or
+-- a random complete move that does not lose at once, fixed per position.
+-- 'RandomFirst' is the random arm of #205; @RandomArm j@ (j >= 2) are the
+-- further random arms of @--arms N@ (#231), each drawn from its own seed.
+data Arm = BotFirst | RandomFirst | RandomArm Int
+  deriving (Eq, Ord, Show, Read)
+
+-- | The arm's name in a CSV: @BotFirst@, @RandomFirst@ (as #205's files),
+-- then @Random2@, @Random3@, …
+armName :: Arm -> String
+armName a = case a of
+  BotFirst -> "BotFirst"
+  RandomFirst -> "RandomFirst"
+  RandomArm j -> "Random" <> show j
+
+-- | The inverse of 'armName'.
+readArm :: String -> Maybe Arm
+readArm t = case t of
+  "BotFirst" -> Just BotFirst
+  "RandomFirst" -> Just RandomFirst
+  'R' : 'a' : 'n' : 'd' : 'o' : 'm' : d | Just j <- readMaybe d, j >= 2, show j == d -> Just (RandomArm j)
+  _ -> Nothing
+
+-- | The @n@ arms of @--arms n@ (n >= 2), in order: the bot's move, then
+-- @n - 1@ random ones. @armsOf 2@ is #205's two arms.
+armsOf :: Int -> [Arm]
+armsOf n = take (max 2 n) (BotFirst : RandomFirst : map RandomArm [2 ..])
+
+-- | The children of a position whose game is not over, one per arm of
+-- @armsOf n@: the position after the level's complete move, then after
+-- random complete moves from 'safeMoves'. For @n = 2@ (#205's two arms, the
+-- default of @bot-tune playouts@) 'RandomFirst' is drawn from @fixed@
+-- exactly as in #205, so it may coincide with the bot's move. For @n >= 3@
+-- (#231) random arm @j@ (1 for 'RandomFirst') is drawn from the seed
+-- @fixed * 64 + j@ among the safe moves whose position is not already a
+-- child, the bot's included (any safe move when none is left), so the
+-- children differ whenever the position has enough safe moves. Lazy in the
+-- arms: for @3 <= m <= n@ a prefix of @armChildren lvl n@ is
+-- @armChildren lvl m@.
+armChildren :: Level -> Int -> Int -> B.Position -> [(Arm, B.Position)]
+armChildren lvl n fixed p0
+  | n <= 2 = zip (armsOf 2) [bot, pick fixed safe]
+  | otherwise = zip (armsOf n) (bot : more [bot] 1)
+  where
+    safe = map snd (safeMoves p0)
+    bot = maybe p0 (foldl (flip B.passUnchecked) p0) (chooseMove lvl 0 p0)
+    more seen j
+      | j >= n = []
+      | otherwise =
+          let fresh = [q | q <- safe, B.hash q `notElem` map B.hash seen]
+              c = pick (fixed * 64 + j) (if null fresh then safe else fresh)
+           in c : more (c : seen) (j + 1)
+    pick sd cs = case cs of
+      [] -> p0
+      _ -> cs !! (fst (nextInt (mkSMGen (fromIntegral sd))) `mod` length cs)
 
 -- | The complete moves that do not end the game in the mover's loss (all of
 -- them when every move loses).
@@ -479,24 +538,27 @@ safeMoves p = case filter safe ms of
 -- question of the research note
 -- @.ai/specs/research/2026-12-11-node-matrix-offline-comparison/@: does the
 -- early position decide the game? The first complete move is the arm's
--- (the random one is drawn from @fixed@, the same for every playout of a
--- position). After it both sides play the level's move, except that each
+-- ('armChildren'; the random ones are drawn from @fixed@, the same for every
+-- playout of a position), then 'playoutFrom'.
+playout :: Level -> Double -> Arm -> Int -> Int -> B.Position -> (Double, Int)
+playout lvl eps arm fixed seed p0 = playoutFrom lvl eps (B.toMove p0) first seed
+  where
+    n = case arm of
+      RandomArm j -> j + 1
+      _ -> 2
+    first = maybe p0 id (lookup arm (armChildren lvl n fixed p0))
+
+-- | A playout from @first@, the position after the mover @me@'s first
+-- complete move: both sides play the level's move, except that each
 -- complete move is, with probability @eps@, a uniformly random one from
 -- 'safeMoves', drawn from @seed@: the search ignores its seed, so this noise
--- is what makes two playouts differ. Returns the result for the side to
--- move at the position (1, 0, or 0.5 when cut off after 'moveCap' complete
--- moves) and the complete moves played.
-playout :: Level -> Double -> Arm -> Int -> Int -> B.Position -> (Double, Int)
-playout lvl eps arm fixed seed p0 = go (mkSMGen (fromIntegral seed)) first 1
+-- is what makes two playouts differ. Returns the result for @me@ (1, 0, or
+-- 0.5 when cut off after 'moveCap' complete moves) and the complete moves
+-- played, the first one included.
+playoutFrom :: Level -> Double -> Player -> B.Position -> Int -> (Double, Int)
+playoutFrom lvl eps me first seed = go (mkSMGen (fromIntegral seed)) first 1
   where
-    me = B.toMove p0
-    first = case arm of
-      BotFirst -> maybe p0 (apply p0) (chooseMove lvl 0 p0)
-      RandomFirst -> pick (fst (nextInt (mkSMGen (fromIntegral fixed)))) (safeMoves p0)
     apply p m = foldl (flip B.passUnchecked) p m
-    pick i ms = case ms of
-      [] -> p0
-      _ -> snd (ms !! (i `mod` length ms))
     go :: SMGen -> B.Position -> Int -> (Double, Int)
     go g p !n = case B.ending p of
       Just e -> (if winner e == me then 1 else 0, n)
@@ -556,6 +618,24 @@ scorePosition m n p = case B.ending p of
     forced w = SearchScore (if w then S.winScore else negate S.winScore) (if w then 1 else 0) True
     flipScore s = fromScore (negate (ssScore s)) (ssNodes s) (ssDepth s)
 
+-- | The leaf evaluation of a learned model on one position, from @me@'s
+-- view, without search (@bot-tune score --static@, #231): the model's score
+-- ('learnedEval'), nodes and depth 0. A position whose game is over is
+-- forced.
+staticScore :: Model -> Player -> B.Position -> SearchScore
+staticScore m me p = fromScore (learnedEval m me p) 0 0
+
+-- | The score of a child (the position after @me@'s complete move) from
+-- @me@'s view: 'staticScore' for @Nothing@, else 'scorePosition' at the
+-- node budget, turned to @me@'s side when the opponent is to move.
+scoreChild :: Model -> Maybe Int -> Player -> B.Position -> SearchScore
+scoreChild m budget me q = case (B.ending q, budget) of
+  (Just e, _) -> SearchScore (if winner e == me then S.winScore else negate S.winScore) (if winner e == me then 1 else 0) True 0 0
+  (Nothing, Nothing) -> staticScore m me q
+  (Nothing, Just n) ->
+    let s = scorePosition m n q
+     in if B.toMove q == me then s else fromScore (negate (ssScore s)) (ssNodes s) (ssDepth s)
+
 fromScore :: Int -> Int -> Int -> SearchScore
 fromScore v nodes depth
   | v > S.winScore - 10000 = SearchScore v 1 True nodes depth
@@ -566,6 +646,12 @@ fromScore v nodes depth
 -- file), the side to move (1 first, 2 second) and the 'SearchScore'.
 scoreHeader :: String
 scoreHeader = "seed,k,group,side,score,p,forced,nodes,depth"
+
+-- | The CSV header of @bot-tune score --arms N@ (#231): one row per child,
+-- the arm after the position, the side the position's mover and every score
+-- from that mover's view.
+armScoreHeader :: String
+armScoreHeader = "seed,k,group,arm,side,score,p,forced,nodes,depth"
 
 -- | One row of @bot-tune score@: the position's label (the leading columns),
 -- the side to move and its score. The probability has 6 decimals, exactly
