@@ -16,6 +16,7 @@
 -- > bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]
 -- > bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune matrixcost [--seeds N]
+-- > bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
@@ -45,7 +46,13 @@
 -- per call on one core, today's leaf (the features and the E34 MLP) against
 -- the leaf a matrix model would need (the node matrix, the two goal-access
 -- searches and a dense first layer of 64 or 128 units), over the positions
--- of @leafcost@. @playouts@ asks whether an early position decides the game
+-- of @leafcost@. @moverows@ does the same as @matrixrows@ for the six
+-- features of issue #206 ("PaperSoccer.MoveFeatures"): k capped at 5, the
+-- distances in moves and in passes per goal, and the reachable free points
+-- (research note @.ai/specs/research/2026-12-12-move-distance-features/@).
+-- The level @search-moves:N@ plays the hand-made weights on those features,
+-- @search-moves:N\@FILE@ the weights of a file of
+-- @learn/move_features.py@. @playouts@ asks whether an early position decides the game
 -- (the same note): each line @seed,k,group@ of @--positions@ names the
 -- position before the k-th searched move of that self-play game (replayed
 -- with the model, @--nodes@ and @--random@), and @--seeds M@ (default 10)
@@ -89,7 +96,7 @@ import PaperSoccer.Features (featureVector)
 import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
-import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, playout, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame, selfPlayTrace)
+import PaperSoccer.SelfPlay (Arm (..), SelfPlayGame (..), isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playout, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, selfPlayConfig, selfPlayGame, selfPlayTrace)
 import Data.List (intercalate)
 import System.Directory (doesFileExist)
 import Data.Vector.Unboxed qualified as VU
@@ -179,6 +186,7 @@ usage =
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
     , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
     , "       bot-tune matrixrows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the node matrix after each)"
+    , "       bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (the rows of selfplay with the move-distance features of #206 after each)"
     , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
     , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E]   (noisy playouts of self-play positions, two first-move arms)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
@@ -360,6 +368,21 @@ run "matrixrows" o = case (oRest o, oModel o) of
     t1 <- getMonotonicTime
     printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (selfRandom o) =<< getNumCapabilities
   ([_], Nothing) -> die' ("matrixrows needs --model FILE\n" <> usage)
+  _ -> die' usage
+run "moverows" o = case (oRest o, oModel o) of
+  ([out], Just file) -> do
+    m <- readModel file >>= either die' pure
+    let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+        nodes = maybe 2000 id (oNodes o)
+        lvl = learnedLevel ("search-learned:" <> show nodes <> "@" <> file) nodes m
+        say l = putStrLn l >> hFlush stdout
+    unless (null (filter isControlSeed seeds)) $
+      die' ("seeds " <> show (oFirst o) <> ".." <> show (last seeds) <> " reach the control seeds 3001-3030, never used for training (S3)")
+    t0 <- getMonotonicTime
+    (games, rows) <- runMoveRows (moveConfig nodes m (selfRandom o) (oSize o)) (moveGame lvl (selfRandom o) (oSize o)) out seeds say
+    t1 <- getMonotonicTime
+    printf "%d games, %d rows in %.1f s (%.1f games per hour) at %d nodes, %d random moves, on %d cores\n" games rows (t1 - t0) (fromIntegral games * 3600 / max 1e-9 (t1 - t0) :: Double) nodes (selfRandom o) =<< getNumCapabilities
+  ([_], Nothing) -> die' ("moverows needs --model FILE\n" <> usage)
   _ -> die' usage
 run "matrixcost" o = matrixCost (oSize o) (oSeeds o)
 run "playouts" o = case (oRest o, oModel o, oPositions o) of

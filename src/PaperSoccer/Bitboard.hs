@@ -43,6 +43,9 @@ module PaperSoccer.Bitboard
   , freeSpace
     -- * The node matrix (research note @.ai/specs/research/2026-12-11-node-degree-matrix@)
   , nodeMatrix
+    -- * Distance in moves (#206, research note @.ai/specs/research/2026-12-12-move-distance-features@)
+  , goalMoves
+  , freePoints
     -- * Playing
   , pass
   , passAs
@@ -667,3 +670,68 @@ nodeMatrix p =
   where
     t = pTables p
     s = tSize t
+
+-- Distance in moves (#206) ----------------------------------------------------------
+
+-- | The distance to the goal in moves, not passes (#206, research note
+-- @.ai/specs/research/2026-12-12-move-distance-features/@): the fewest free
+-- points a path from the ball along undrawn segments must stop on before it
+-- enters any point of the goal. A pass onto an occupied point (a side point
+-- or one a drawn segment touches) bounces and costs nothing; a pass onto a
+-- free point ends a move there and costs 1. So 0 means the goal may be
+-- reached within the move now being played. Goal points are never passed
+-- through. 'Nothing' when the goal is sealed (exactly when 'goalDistance'
+-- is). Like 'goalDistance' it ignores that a path uses up its own segments
+-- and that a chain may get stuck, so it is a lower bound on the moves
+-- needed. A 0-1 breadth-first search on 128-bit sets: each layer is closed
+-- under bounces (cost 0) before the free points it reaches (cost 1) start
+-- the next one.
+goalMoves :: Position -> Goal -> Maybe Int
+goalMoves p g
+  | pEnding p /= Nothing = Nothing
+  | otherwise = layer 0 start start
+  where
+    t = pTables p
+    cols = tCols t
+    es = openEdges p
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    target = goalBB t g
+    occupied = orBB (pTouched p) (tSide t)
+    start = setBB emptyBB (pBall p)
+    -- layer c: @frontier@ holds the points reached at cost c (the ball,
+    -- then free points), all already in @visited@
+    layer !c visited frontier = close visited frontier emptyBB
+      where
+        -- spread over bounces at cost c, collecting the free points found
+        close vis fr free =
+          let next = minusBB (stepArcs cols es es (minusBB fr goals)) vis
+           in if not (nullBB (andBB next target))
+                then Just c
+                else
+                  let bounce = minusBB (andBB next occupied) goals
+                      free' = orBB free (minusBB (minusBB next occupied) goals)
+                      vis' = orBB vis (minusBB next goals)
+                   in if nullBB bounce
+                        then if nullBB free' then Nothing else layer (c + 1) vis' free'
+                        else close vis' bounce free'
+
+-- | The free field points the ball can still reach: a flood fill from the
+-- ball along undrawn segments (goal points neither counted nor passed
+-- through), counting the reached points no drawn segment touches. The ball's
+-- own point counts when it is free (only at the kick-off). 0 once the game
+-- is over. Research only (#206).
+freePoints :: Position -> Int
+freePoints p
+  | pEnding p /= Nothing = 0
+  | otherwise = popBB (minusBB (minusBB (flood start start) goals) occupied)
+  where
+    t = pTables p
+    cols = tCols t
+    es = openEdges p
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    occupied = orBB (pTouched p) (tSide t)
+    start = setBB emptyBB (pBall p)
+    flood !visited frontier =
+      let next = minusBB (stepArcs cols es es (minusBB frontier goals)) visited
+       in if nullBB next then visited else flood (orBB visited next) next
+    popBB (BB lo hi) = popCount lo + popCount hi

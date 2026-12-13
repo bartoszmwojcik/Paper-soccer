@@ -445,6 +445,9 @@ searchEval e = case e of
   -- the public level 5 @search-learned-mlp@; in creator mode also
   -- @search-learned:N@, @search-learned-g3:N@ and the MLPs
   LearnedEval _ -> ["evaluation" .= ("learned" :: Text)]
+  -- @search-moves@ (#206) is a bot-tune level only, in no catalogue, so it
+  -- never reaches the wire; the case keeps the match total
+  MovesEval _ -> ["evaluation" .= ("moves" :: Text)]
 
 -- | The Config object with creator mode off.
 configJson :: Value
