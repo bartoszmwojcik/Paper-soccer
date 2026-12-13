@@ -106,3 +106,59 @@ Written before any fit or match. `δ` = 0.00283, the margin of #206's calibratio
 ## Reproducing
 
 On prodesk1 as `claude-admin`, in `~/move-q`, with `bot-tune` built at the commit that adds this note's code. The scripts are in this folder: `replay.sh` (through `offload`, then fetched), `chain.sh` (fidelity, cache, fits, report, weights), `matches.sh` (through `offload`).
+
+## Results
+
+Run on 2026-12-13 through `offload`, no pod: the replay on hp-g6 (6 cores, 2 h 45 min), the fits on prodesk1 (3 cores, 15 min), the matches on hp-g6. Raw outputs: `out/` (fidelity, cache, chain log, report, the fitted weights), `games/`, `elo.md`, `differences.txt`.
+
+### Replay, fidelity and the cache
+
+- Every replayed row's leading columns equal the saved rows: 186 855, 184 591 and 186 303 rows, 0 mismatches (`out/fidelity.csv`).
+- The seven columns of #206 equal #206's replay, byte for byte.
+- The cache equals #206's (rows, seeds, features, results, split): 554 665 rows of 13 731 games. #206's predictions for A, AN, N and NB are therefore used unchanged; the calibration is #206's (`δ` = 0.00283).
+- **`n + ply` per game: 60 in 10 677 games, 61 in 3 054**, nothing else. In this data `n` is the move count, shifted by one in a fifth of the games.
+
+### Offline
+
+| model | epoch kept | validation | test |
+|---|---|---|---|
+| `linear-A` | — | 0.63700 | 0.64079 |
+| **`A128`** | 30 | 0.62671 | 0.63209 |
+| `linear-NB` | — | 0.63764 | 0.64125 |
+| **`NB128`** | 30 | 0.62924 | 0.63246 |
+| `linear-NQ` | — | 0.63666 | 0.63892 |
+| `NQ64` | 27 | 0.63022 | 0.63289 |
+| **`NQ128`** | 27 | 0.63005 | 0.63278 |
+| `linear-NQR` | — | 0.63666 | 0.63898 |
+| **`NQR128`** | 27 | 0.63005 | 0.63282 |
+| **`AN128`** | 27 | 0.62279 | 0.62790 |
+| `linear-AQ` | — | 0.63344 | 0.63668 |
+| `AQ64` | 27 | 0.62299 | 0.62794 |
+| **`AQ128`** | 27 | 0.62289 | 0.62787 |
+| `hand-NQ` | — | 0.72794 | 0.73182 |
+
+| verdict | difference (test, per row) | 95% interval | by the rule |
+|---|---|---|---|
+| 1. NQ holds (MLP): `NQ128 − A128` | +0.00069 | −0.00141 to +0.00290 | **no**, narrowly (0.00290 > 0.00283) |
+| 2. NQ holds (linear): `linear-NQ − linear-A` | −0.00187 | −0.00412 to +0.00050 | **holds** |
+| 3. AQ adds: `AQ128 − A128` | **−0.00422** | −0.00532 to −0.00308 | **yes** |
+| 4. the reading (MLP): `NQ128 − NB128` | +0.00032 | −0.00063 to +0.00129 | **level** |
+| 4. the reading (linear): `linear-NQ − linear-NB` | −0.00234 | −0.00362 to −0.00100 | `m / n` better |
+
+Reported only:
+
+| difference | estimate | 95% interval |
+|---|---|---|
+| NQR holds (MLP): `NQR128 − A128` | +0.00073 | −0.00147 to +0.00291 (no, narrowly) |
+| NQR holds (linear): `linear-NQR − linear-A` | −0.00181 | −0.00407 to +0.00056 (holds) |
+| `NQR128 − NQ128` | +0.00004 | −0.00012 to +0.00021 |
+| `AQ128 − AN128` | −0.00004 | −0.00049 to +0.00043 |
+| `linear-AQ − linear-A` | −0.00411 | −0.00620 to −0.00194 |
+| `hand-NQ − linear-NQ` | +0.0929 | +0.0857 to +0.0998 |
+
+- **In the network the two readings are level.** `NQ128` and `NB128` are within 0.0003 of each other, and both sit next to `N128` (#206's six without the ball). NQ misses the bar by 0.00007; NB met it by 0.00009. Neither reading is shown better than the other.
+- **In the linear model `m / n` helps**: `linear-NQ` is the first linear model on 8 features to beat `linear-A` on the point estimate (−0.0019), and it beats `linear-NB` by 0.0023 with the whole interval below zero. The likely reason is the clock: `n` is the move count, so `q = m / n` gives the linear model a product of distance and game phase it cannot form itself. The network can form such products from its other inputs, and there the gain is gone.
+- **The reachable count (NQR) is the same as the whole-field count** (+0.00004): when the ball still has room, almost every free point is reachable.
+- **AQ adds to the 15** as much as AN did (−0.0042), but **not more than AN** (−0.00004): with the 15 present, `q` and `r` carry the same information.
+- **The hand weights on NQ are badly calibrated** (0.732, worse than a coin): the `q` weights of ±3 are on the right side (the fit gives +4.1 and −4.2) but `progress` and the state biases are off in scale. A search needs only the order; see the matches.
+- **The fitted signs** (`out/linear-NQ.txt`, both goals open): `k5_own` −0.27, `k5_attacked` +0.19, `m_own` −0.12, `m_attacked` −0.01, `q_own` **+4.09**, `q_attacked` **−4.16**, `progress` −0.006, `centre` +0.04. The hand-made guesses for `q` had the right sign. `m_own` turns negative once `q_own` carries the distance (in #206's `linear-N` `m_own` was positive), and `progress` is near zero: `q` and `m` already say where the ball is.
