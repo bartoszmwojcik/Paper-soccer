@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of learn/train.py, signs.py, loop.py and pod-loop.sh, with a fake
-bot-tune and a fake pod. Not part of CI (the spec's Q3 keeps CI to Haskell and
-web); run it after changing one of them:
+bot-tune and a fake pod. CI runs it (the `learn` job); run it after changing
+one of them:
 
     python3 learn/test_loop.py
 """

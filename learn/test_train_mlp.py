@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of learn/train_mlp.py (E34-S02, #163). Needs torch, so not part of CI
-(Q3) and skipped where torch is missing; run it with a python that has torch:
+"""Tests of learn/train_mlp.py (E34-S02, #163). Needs torch, which CI does not
+install, so it is skipped there and wherever torch is missing; run it with a
+python that has torch:
 
     python3 learn/test_train_mlp.py
 """

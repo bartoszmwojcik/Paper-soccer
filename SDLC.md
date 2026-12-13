@@ -41,9 +41,10 @@ After merge, this process stops. Deployment, smoke tests, monitoring, and rollba
 | Route | When | Jobs |
 |---|---|---|
 | docs (light) | every changed file is documentation: `*.md`, `*.txt`, `docs/`, `.ai/specs/`, `.ai/runs/`, `.ai/analysis/`, `.ai/qa/`, images | `docs`: relative links resolve, no conflict markers, no whitespace errors (`node .github/scripts/check-docs.mjs`) |
-| code (full) | any other file, every push to `main`, manual runs | `docs` plus `haskell` (`cabal build all`, `cabal test all`) and `web` (`node web/check.mjs`, design-system checks) |
+| learn | documentation plus at least one training-tool file at the top of `learn/`: `learn/*.py`, `learn/*.sh`, `learn/runpod-hours.csv` (not `learn/runs/`, whose model files `cabal test` reads) | `docs` plus `learn`: every `learn/test_*.py` with numpy only (the torch tests skip). No Haskell build |
+| code (full) | any other file, every push to `main`, manual runs | `docs` plus `haskell` (`cabal build all`, `cabal test all`), `web` (`node web/check.mjs`, design-system checks) and `learn` |
 
-The single required check is `ci-ok`: it fails when a job the route needs failed, and accepts the skipped full-gate jobs on the docs route. A docs-only PR still follows the review flow; it usually carries `skip-qa` and `risk-low`.
+The single required check is `ci-ok`: it fails when a job the route needs failed, and accepts the skipped jobs of the lighter routes. A docs-only PR still follows the review flow; it usually carries `skip-qa` and `risk-low`.
 
 ## Label state machine
 
