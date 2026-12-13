@@ -200,6 +200,20 @@ class Ranking(unittest.TestCase):
         self.assertEqual(res["verdict"]["result"], "ranking gap, the search closes it")
         self.assertEqual(res["verdict"]["e46"], "may start")
 
+    def test_best_child_gain_is_unbiased_when_children_are_equal(self):
+        rng = np.random.default_rng(8)
+        rows = arm_rows(rng, [[0.5] * 6 for _ in range(60)], 48)
+        flat = [[0, 1, 2, 3, 4, 5] for _ in range(60)]
+        res = ep.ranking(rows, [("static", score_rows(flat)), ("200k", score_rows(flat))], splits=20, boot=100)
+        self.assertLess(abs(res["bot_move"]["best_child_gain"]), 0.03)
+
+    def test_best_child_gain_finds_a_better_child(self):
+        rng = np.random.default_rng(9)
+        rows = arm_rows(rng, [[0.4, 0.4, 0.4, 0.4, 0.4, 0.8] for _ in range(40)], 48)
+        flat = [[0, 1, 2, 3, 4, 5] for _ in range(40)]
+        res = ep.ranking(rows, [("static", score_rows(flat)), ("200k", score_rows(flat))], splits=20, boot=100)
+        self.assertGreater(res["bot_move"]["best_child_gain"], 0.3)
+
     def test_no_gap_when_the_static_scorer_is_already_perfect(self):
         perfect = [[1000 * p for p in t] for t in self.truths]
         res = ep.ranking(self.rows, [("static", score_rows(perfect)), ("200k", score_rows(perfect))], splits=20, boot=100)
