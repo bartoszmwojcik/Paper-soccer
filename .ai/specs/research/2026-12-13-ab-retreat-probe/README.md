@@ -44,4 +44,31 @@ Committed before the run. Let **B** be `ab-retreat:4`'s points against `it08` in
 
 ## Results
 
-To be filled after the run.
+Run on 2026-12-13 through `offload` on hp-g6 (a home machine; prodesk1 was busy), 3 cores, 21:47–21:52: 60 games in about 4 minutes, then the 8 won games replayed in 58 s. Far cheaper than feared: `ab-retreat:4`'s slowest move took 4.8 s. No pod: `learn/runpod-hours.csv` gains no rows. Raw outputs in this folder: `it08-probes.csv` (the tournament file), `it08-probes-won.csv` (`bot-tune endings`), `probe.log` (the console, offload's lines included).
+
+```
+cf2e53bbf42b1cd704de6da5e04af923483792c947e866fface39dfc59f36edb  bot-tune (built from 3f970c3)
+ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  models/it08.json
+6386c2b15de1a477640580d9e97a3524bf24bf9df4683e51d85fdd7ffd598839  it08-probes.csv
+28312bf40382d744097498fdf0a1b1f5302c895921227b1fb31640b028e39439  it08-probes-won.csv
+```
+
+**B = 8 of 60** (8 wins, no game cut off): 4 in each seat. About 290 Elo below `it08` by the logistic formula, as the placement expected (9).
+
+The games `ab-retreat:4` won:
+
+| seed | `ab-retreat:4` moved | moves | end | ball | rows from `it08`'s goal line |
+|---|---|---|---|---|---|
+| 3001 | second | 53 | `it08` stuck | (0, 6) | 6 |
+| 3005 | first | 53 | goal | (3, 11) | −1 |
+| 3007 | first | 50 | goal | (3, 11) | −1 |
+| 3017 | first | 1 | goal | (4, −1) | −1 |
+| 3019 | first | 56 | goal | (4, 11) | −1 |
+| 3021 | second | 53 | goal | (3, −1) | −1 |
+| 3024 | first | 1 | goal | (3, −1) | −1 |
+| 3026 | second | 58 | goal | (3, 11) | −1 |
+
+- **Two are opening gifts.** On seeds 3017 and 3024 the four seeded opening passes leave a goal in one move for whoever moves next; each side won its one-move game there (`it08` too, `probe.log`). They say nothing about style, and they are the same for any model, so they stay in B.
+- **The six real wins are all long:** 50 to 58 moves, against a mean game length of 25. Five end with a goal into `it08`'s net; in one `it08` is stuck on the side line, 6 rows from its own goal line (in the probe's half). That fits the plan the probe was chosen for: `ab-retreat:4` survives the opening by staying back and wins late, when the field is full.
+
+**Verdict by the rule: in line with the placement (rule 1).** The probe stays as built, reported apart, and **B = 8** is the reference: a later champion's probe is flagged when `ab-retreat:4` scores **14 or more** of 60 against it.
