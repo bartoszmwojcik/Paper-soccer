@@ -92,3 +92,108 @@ python3 learn/early_positions.py teacher \
   --sample .ai/specs/research/2026-12-13-search-score-step0/a128-sample.npz \
   --json .ai/specs/research/2026-12-13-search-score-step0/report.json
 ```
+
+## Follow-up: four cheap next steps
+
+Added on 2026-12-13, after the owner read the results. They asked how Stockfish and AlphaZero learn the early game, and then for the four cheapest ideas to be worked out, with their questions answered. Nothing below has been run. Each step needs its own decision rule, committed before its results.
+
+Facts these steps rely on:
+
+- **A did not overfit in #204; B and C did.** The 15-feature MLP's validation log-loss went 0.6290 (epoch 10) → 0.6278 (epoch 20) → 0.6267 (epoch 30), still improving slowly (`validation-curves.csv` of #204). The overfitting (0.631 → 0.683) was the node-matrix models B and C, with about 300 inputs. For today's model the limit is the signal in the labels, not memorising.
+- **Far more games exist than `it08` saw.** `it08` trained on one window: 13 816 games, 557 749 rows. The `mlp-a` run has 23 data iterations of about 4 600 kept games each: about 106 000 games and 4.3 million rows (`~/learn-e34/learn/runs/mlp-a/data/`, 65 MB). `mlp-b` adds 10 more iterations, about 46 000 games. Every row already holds the 15 features, the seal state and the result.
+- **A replay costs about 70 minutes per 5 000 games on 3 cores** (#204's `replay.log`). It is needed only for something the rows do not hold: other inputs, or the sibling moves.
+- **Playouts cost about 100 games per core-minute** (#205: 7 200 games in about 70 minutes on 3 cores).
+- **The search uses only the order of leaf scores.** Alpha-beta picks the same move under any strictly increasing transform of the leaf evaluation. The exception is the few places where the search uses a score's size, such as mate scores. So a coin-like *absolute* value early does not by itself make the bot play badly; a wrong *order* does.
+
+### 1. Measure move ranking, not calibration
+
+**Do we need an exact evaluation of a position?** No. Ranking asks only which of two moves from the same position is better: the sign of a difference, not a value. An evaluation that is shifted or rescaled, or that gives every early position about 50%, can still rank the moves from a position perfectly. This is also what the search needs, by the fact above. What we need is a *truth* for the order, and the playouts give it: a child position's win rate over its playouts.
+
+**How:**
+
+- **Data available now:** each of #205's 150 positions has two children with playouts: the bot's move (`BotFirst`) and one random safe move (`RandomFirst`), 24 playouts each. For each pair, compare the order of `it08`'s scores of the two children (the static evaluation, and the search at 10 000 and 200 000 nodes, from the mover's view) with the order of their win rates.
+- **Why that is not enough early:** the early first-move value is only +0.062, while the noise of one pair's difference is about ±0.14 (24 + 24 playouts). Most early pairs cannot be told apart, so this would measure noise.
+- **A proper ranking set:**
+  - 50 early positions from #205's sample, each with 6 children: the bot's move plus 5 random safe moves, each drawn with its own fixed seed (a small generalisation of `playout`'s `RandomFirst` arm);
+  - 48 playouts per child: 14 400 games, about 2.5 hours on 3 cores through `offload`.
+  - **Measure:** per position, Kendall's tau between the children's scores and their win rates, averaged over positions, for the static `it08`, `it08` at 10k, and `it08` at 200k.
+  - **Noise ceiling:** the same tau between two random halves of the playouts. It is the best any evaluator can reach with this many playouts.
+- **Reading:**
+  - If `it08` ranks early children close to the ceiling, the coin-like value is not the bottleneck. Early strength must then come from search depth or from the late game, and steps 2–4 matter less for the opening.
+  - If it ranks well below the ceiling while the deep search ranks near it, the evaluation is the bottleneck early. Steps 2–4 are then worth their cost.
+- **Cost:** a small code change (`--arms N` for `bot-tune playouts`, and child scores in `bot-tune score`) and about 2.5 hours of CPU. No training.
+
+### 2. More data, not fewer positions per game
+
+**Do we simply need more data? Can we take it from the existing games?** Yes to both, for today's model. "One position per game" is AlphaGo's remedy for a high-capacity network that memorises correlated positions. Here that is the node-matrix models (stage 2). For A, which did not overfit, it would cut the data about 40-fold and could only hurt.
+
+- **Why more games should help the early game:**
+  - An early row's label is a 0/1 result with a variance of about 0.25. The early positions' true spread is only tau² ≈ 0.16² ≈ 0.025, so each early row carries about a tenth of a "clean" label.
+  - The estimation noise falls with the square root of the number of games: 8× the games is about 2.8× less noise.
+  - This is the brief's A-long question asked about data instead of epochs: "A-more".
+- **What is on disk:** about 106 000 `mlp-a` games and 46 000 `mlp-b` games, with features. No replay is needed and no new games are played.
+- **Caveats:**
+  - The games come from different champions: it00/it01 were weaker; it06, it08, it10 and it16 played later iterations. Older games may teach weaker play, so fit two variants: iterations 3–22 (champions it01 onwards), and 6–22.
+  - Duplicate games are removed, as in #204.
+  - The test set stays the held-out tenth of iterations 6–8, so the result is comparable with `it08` and A128.
+- **Measure:** test log-loss overall and by phase (`early_positions.py phases`), the #205 early correlation and mean distance, and step 1's ranking tau, against A trained on the `it08` window.
+- **Cost:** fits only, hours of CPU on prodesk1 or through `offload`. Then control matches only if the offline numbers move.
+
+### 3. Extra targets: can a feature also be a target?
+
+**Yes, but not the same feature at the same moment.** A feature is already an input, so predicting its current value is trivial: the network would copy it. Its **future** value is a real target. The owner's rule of thumb, "minimise the access to my own goal, always keep an access to the opponent's goal", becomes a pair of targets:
+
+- `k_own` and `k_attacked` (the goal-access counts of `docs/learned-features.md`) for the same side **h complete moves later** (h = 2 and 6, say). Rows alternate sides, so the same side's row 2h later holds them.
+- The network must then learn which configurations *lead to* losing access to one's own goal or keeping it to the opponent's. That is the owner's strategy, learned rather than hand-weighted. Today's inputs only describe the access *now*.
+
+Other free targets from the same rows:
+
+- **moves left** to the end of the game (the row's place in its game, as `early_positions.py` already computes);
+- **the seal state h moves later** (a goal sealed or not).
+
+How the game ended (a goal, an own goal, or a stuck player) is not in the rows and would need a replay, so it comes later if at all.
+
+**How it stays within the brief:** one shared hidden layer (64 units) feeds the value output and the extra outputs. The loss is the value loss plus λ times the extra losses, so the extra targets shape what the hidden layer learns. At play time only the value output is used: the extra outputs are dropped at export. The model file, the leaf cost and the engine stay unchanged.
+
+**Cost:** a training-side change in `train_mlp.py` (extra outputs and λ), with tests in `learn/test_train_mlp.py`, and fits on the existing rows. It combines naturally with step 2's data.
+
+### 4. A ranking target from the search: how it differs from step 1
+
+**Step 1 is a thermometer; step 4 is a medicine.**
+
+- Step 1 *measures* whether the current evaluation orders sibling moves correctly, against playout truth, on 50 positions. Nothing is trained.
+- Step 4 *trains* the evaluation to order them correctly, on hundreds of thousands of positions, with a new loss.
+
+They share the idea (the order of the children) and the metric: step 1's tau is how step 4 would be judged.
+
+**How step 4 works:**
+
+- For a training position with complete moves c₁…cₙ, the network scores each child from the mover's view: sᵢ = −v(cᵢ), since in the child the opponent is to move.
+- A softmax over the sᵢ turns them into a distribution over moves. The loss is −log of the probability of the move m* the search actually played. It pushes the chosen move's score above its siblings'.
+- This is AlphaZero's policy target, expressed through the value network itself.
+
+**Why it carries more signal than results or scores:**
+
+- Every position has its own target: the move chosen *there*. One game result is shared by about 40 positions.
+- A choice among n moves carries up to log₂ n bits, against less than one bit per game for the result.
+- Above all, it does not need the teacher's *score* to be sharp. Step 0 showed that the 200k search's score on open early positions is about 50%, yet that search still prefers one move over the others. Its preference is information that a score label throws away.
+
+**Where the target comes from:**
+
+- In every stored game, each move after the 4 random ones is the search's own choice (the champion at 10 000 nodes). The chosen child is the next row's position. So the target exists for free in all 150 000 games.
+- The siblings need a replay: `completeMoves`, a sample of about 16 siblings per position, and their features. That is about 70 minutes per 5 000 games on 3 cores, plus the sibling features.
+- **Teacher:**
+  - Learning from the 10k choices imitates a 10k search. That is weaker than level 5's play, so the gain may be in sharpening the evaluation, not in exceeding the teacher.
+  - To aim higher, label a subsample with the **200k teacher's choice**: `bot-tune score` already runs that search, and its best move is one field away.
+- **Combined loss:** game-result loss plus μ times the ranking loss, so the value stays calibrated for the leaves.
+
+**Cost:** a replay mode for siblings (like `matrixrows`), a ranking loss in `train_mlp.py`, and fits. This is the most work of the four, so it is worth doing only if step 1 shows a ranking gap.
+
+### Suggested order
+
+1. **Step 1:** about 2.5 hours of CPU and a small code change. It tells whether the evaluation is the early bottleneck at all.
+2. **Step 2:** fits only, on data already on disk.
+3. **Step 3:** a training change, on the same data.
+4. **Step 4:** a replay and a new loss, only if step 1 shows a ranking gap.
+
+Steps 2 and 3 can run alongside step 1, since they need no new games.
