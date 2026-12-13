@@ -88,3 +88,25 @@ Last filed: 2026-11-29
 | E21-S01 | #86 | The owner can run `ab-access:D`, which scores sealed goals, then bottlenecks, then keeps the ball two passes from its own goal | #83 | E20-S01 | no |
 | E22 | #84 | Battle test of candidate C | — | — | no |
 | E22-S01 | #87 | The owner reads candidate C's battle-test results in `docs/engine.md`; if accepted, it joins the catalogue | #84 | E21-S01, E13-S02 | no |
+
+## .ai/specs/research/2026-12-13-search-score-step0/README.md
+Backlog source: .ai/specs/research/2026-12-13-search-score-step0/README.md (section "Follow-up: four cheap next steps")
+Last filed: 2026-12-13
+
+| Id | Issue | Title | Epic | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E43 | #226 | Move ranking: does `it08` order early moves the way the playouts do? | — | — | no |
+| E43-S01 | #231 | The owner plays several first-move children per position and scores each child reproducibly | #226 | none | no |
+| E43-S02 | #232 | The owner reads whether `it08` ranks early children near the noise ceiling, with the rule committed before the results | #226 | E43-S01 (#231) | no |
+| E44 | #227 | More data: refit A on the games already on disk | — | — | no |
+| E44-S01 | #233 | The owner reads whether A trained on many `mlp-a` iterations beats A on `it08`'s window, with the rule committed before the results | #227 | none | no |
+| E44-S02 | #234 | The owner reads whether relabelled positions from other bots' games add to A-more, with the rule committed before the results | #227 | E44-S01 (#233) | no |
+| E45 | #228 | Extra targets: future goal access as training-only outputs | — | — | no |
+| E45-S01 | #235 | The training tools take extra targets through outputs dropped at export | #228 | none | no |
+| E45-S02 | #236 | The owner reads whether extra targets improve the value output, with the rule committed before the results | #228 | E45-S01 (#235) | no |
+| E46 | #229 | Ranking target from the search's chosen move | — | E43-S02 (a ranking gap) | no |
+| E46-S01 | #237 | The owner replays games into rows with the chosen child and sampled siblings | #229 | E43-S02 (#232) (a ranking gap) | no |
+| E46-S02 | #238 | The training tools take a ranking loss on the search's chosen move | #229 | E46-S01 (#237) | no |
+| E46-S03 | #239 | The owner reads whether a ranking-trained model improves the ranking tau and the test log-loss, with the rule committed before the results | #229 | E43-S02 (#232), E46-S01 (#237), E46-S02 (#238) | no |
+| E47 | #230 | `ab-retreat:4` as a control style probe | — | — | no |
+| E47-S01 | #240 | The owner reads `ab-retreat:4`'s result in each control match, reported apart from the 5-bot Elo | #230 | none | no |
