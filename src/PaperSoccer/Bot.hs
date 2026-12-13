@@ -160,7 +160,9 @@ data SearchEval
     LearnedEval L.Model
   | -- | the linear evaluation on the six features of issue #206
     -- ('movesEval', "PaperSoccer.MoveFeatures"): @search-moves:N@ with the
-    -- hand-made weights, @search-moves:N\@FILE@ in @bot-tune@. Research only.
+    -- hand-made weights, @search-moves:N\@FILE@ in @bot-tune@; and on the
+    -- set NQ of issue #209, @search-moveq:N@ and @search-moveq:N\@FILE@.
+    -- Research only.
     MovesEval MF.MovesWeights
   deriving (Eq, Show)
 
@@ -1158,7 +1160,7 @@ chooseAccess cfg depth g p = case accessMoves cfg sealed0 p of
 
 -- The learned evaluation (E29) ---------------------------------------------------------
 
--- | The evaluation of @search-moves@ (#206) from one player's view: a
+-- | The evaluation of @search-moves@ (#206) and @search-moveq@ (#209) from one player's view: a
 -- finished game is +-'winScore', otherwise 'MF.movesScore' for the side to
 -- move, negated for the other player.
 movesEval :: MF.MovesWeights -> Player -> B.Position -> Int

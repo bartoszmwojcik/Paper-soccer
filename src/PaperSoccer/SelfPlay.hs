@@ -72,7 +72,7 @@ import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), Sea
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
-import PaperSoccer.MoveFeatures (moveRow, moveRowNames, parseMovesWeights)
+import PaperSoccer.MoveFeatures (MoveSet (..), moveRow, moveRowNames, parseMovesWeights)
 import PaperSoccer.NodeMatrix (matrixPoints, orientedBall, orientedMatrix)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
@@ -117,11 +117,11 @@ resolveLevel :: String -> IO (Either String Level)
 resolveLevel i = case parseLearnedId i of
   Just (n, file) -> fmap (learnedLevel i n) <$> readModel file
   Nothing -> case parseMovesId i of
-    Just (n, file) -> do
+    Just (set, n, file) -> do
       txt <- X.try (readFile file >>= \t -> length t `seq` pure t)
       pure $ case txt of
         Left e -> Left (file <> ": " <> show (e :: X.IOException))
-        Right t -> either (Left . ((file <> ": ") <>)) (Right . movesLevel n) (parseMovesWeights t)
+        Right t -> either (Left . ((file <> ": ") <>)) (Right . movesLevel n) (parseMovesWeights set t)
     Nothing -> pure (maybe (Left unknown) Right (parseLevel i))
   where
     movesLevel n w = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = MovesEval w})
@@ -129,14 +129,18 @@ resolveLevel i = case parseLearnedId i of
       | "search-learned:" `isPrefixOf` i = "expected search-learned:N or search-learned:N@FILE, got " <> i
       | otherwise = "unknown level " <> i
 
--- | @search-moves:N\@FILE@ (#206): the node budget and the weights file.
-parseMovesId :: String -> Maybe (Int, FilePath)
+-- | @search-moves:N\@FILE@ (#206, the set N) and @search-moveq:N\@FILE@
+-- (#209, the set NQ): the set, the node budget and the weights file.
+parseMovesId :: String -> Maybe (MoveSet, Int, FilePath)
 parseMovesId str = do
-  rest <- stripPrefix "search-moves:" str
+  (set, rest) <- case (stripPrefix "search-moves:" str, stripPrefix "search-moveq:" str) of
+    (Just r, _) -> Just (SetN, r)
+    (_, Just r) -> Just (SetNQ, r)
+    _ -> Nothing
   let (d, f) = break (== '@') rest
   n <- readMaybe d
   file <- stripPrefix "@" f
-  if n >= 1 && not (null file) then Just (n, file) else Nothing
+  if n >= 1 && not (null file) then Just (set, n, file) else Nothing
 
 -- Games and rows -------------------------------------------------------------------------
 

@@ -27,7 +27,7 @@ except ImportError:
     torch = None
 
 
-def row(seed, ply, seal=0, result=1, mv=(5, 5, 4, 4, 6, 6, 65), x0=0):
+def row(seed, ply, seal=0, result=1, mv=(5, 5, 4, 4, 6, 6, 65, 65), x0=0):
     feats = [x0, -1, 7, 9, 33, 0, 0, 0, 1, 3, 3, 6, 6, 255, 1]
     res = {1: "1", 0: "0", 0.5: "0.5"}[result]
     return [seed, ply, 1 + ply % 2, seal, *feats, res, *mv]
@@ -47,6 +47,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(mf.MOVE_COLS, re.findall(r'"([a-z0-9_]+)"', names))
         names = re.search(r'moveFeatureNames = \[(.*?)\]', src).group(1)
         self.assertEqual(mf.N_NAMES, re.findall(r'"([a-z0-9_]+)"', names))
+        names = re.search(r'moveQFeatureNames = \[(.*?)\]', src).group(1)
+        self.assertEqual(mf.NQ_NAMES, re.findall(r'"([a-z0-9_]+)"', names))
 
     def test_hand_weights_are_the_engines(self):
         src = (HERE.parent / "src/PaperSoccer/MoveFeatures.hs").read_text()
@@ -54,6 +56,18 @@ class Rows(unittest.TestCase):
         biases = [float(b) for b in re.findall(r"\(\s*(-?[0-9.]+)\s*,\s*open\)", body)[:4]]
         weights = [float(v) for v in re.search(r"open = \[(.*?)\]", body).group(1).split(",")]
         self.assertEqual([(b, weights) for b in biases], [(b, list(w)) for b, w in mf.HAND])
+        body = src[src.index("handMoveQWeights =") :]
+        biases = [float(b) for b in re.findall(r"\(\s*(-?[0-9.]+)\s*,\s*open\)", body)[:4]]
+        weights = [float(v) for v in re.search(r"open = \[(.*?)\]", body).group(1).split(",")]
+        self.assertEqual([(b, weights) for b in biases], [(b, list(w)) for b, w in mf.HAND_Q])
+
+    def test_q_features(self):
+        # k5 own, k5 att, m own, m att, dp own, dp att, free_points, free_field
+        mv = np.array([[5, 4, 4, 30, 6, 40, 50, 60], [0, 3, 0, 2, 0, 4, 10, 20], [2, 1, 3, 1, 4, 2, 0, 0]])
+        np.testing.assert_allclose(mf.q_features(mv)[0], [5, 4, 4, 20, 4 / 60, 30 / 60])  # q from the uncapped m
+        np.testing.assert_allclose(mf.q_features(mv)[1], [0, 3, 0, 2, 0, 2 / 20])  # own goal sealed: q 0
+        np.testing.assert_allclose(mf.q_features(mv)[2], [2, 1, 3, 1, 0, 0])  # n = 0: q 0
+        np.testing.assert_allclose(mf.q_features(mv, mf.COL_FREE_POINTS)[0], [5, 4, 4, 20, 4 / 50, 30 / 50])
 
     def test_n_features(self):
         mv = np.array([[5, 4, 4, 30, 6, 40, 65], [0, 3, 0, 2, 0, 4, 10], [2, 1, 0, 0, 3, 1, 9]])
@@ -65,13 +79,18 @@ class Rows(unittest.TestCase):
     def test_cache_and_sets(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "a.csv.gz"
-            write(p, [row(1, 0), row(1, 1, result=0), row(2, 0, mv=(1, 2, 3, 4, 5, 8, 7)), row(3, 0)])
+            write(p, [row(1, 0), row(1, 1, result=0), row(2, 0, mv=(1, 2, 3, 4, 5, 8, 7, 9)), row(3, 0)])
             info = mf.save_cache(str(Path(tmp) / "c.npz"), [str(p)])
             d = mf.load_cache(str(Path(tmp) / "c.npz"))
         self.assertEqual(info["rows"], 4)
         self.assertEqual(mf.features(d, "A").shape, (4, 15))
         self.assertEqual(mf.features(d, "N").shape, (4, 6))
         self.assertEqual(mf.features(d, "AN").shape, (4, 21))
+        np.testing.assert_allclose(mf.features(d, "NB")[0], [5, 5, 4, 4, 4 / 6, 4 / 6, 0, -1])
+        np.testing.assert_allclose(mf.features(d, "NQ")[0], [5, 5, 4, 4, 4 / 65, 4 / 65, 0, -1])
+        self.assertEqual(mf.features(d, "NQR").shape, (4, 8))
+        self.assertEqual(mf.features(d, "AQ").shape, (4, 21))
+        np.testing.assert_allclose(mf.features(d, "AQ")[0, 15:], [5, 5, 4, 4, 4 / 65, 4 / 65])
         np.testing.assert_allclose(mf.features(d, "N")[2], [1, 2, 3, 4, 3 / 5, 4 / 8])
         np.testing.assert_allclose(d["y"], [1, 0, 1, 1])
 
@@ -111,6 +130,11 @@ class Rows(unittest.TestCase):
         self.assertEqual([l[0] for l in lines], mf.SEALS)
         self.assertTrue(all(len(l) == 8 for l in lines))
         self.assertEqual(float(lines[0][4]), 2.0)  # STATE bias w1 w2 w3: w3 = 2
+        text = mf.render_weights([(b, np.arange(8.0)) for b, _ in ws], "NQ")
+        self.assertIn("search-moveq", text.splitlines()[0])
+        self.assertTrue(all(len(l.split()) == 10 for l in text.splitlines()[1:]))
+        with self.assertRaises(ValueError):
+            mf.render_weights(ws, "NQ")
 
 
 class Report(unittest.TestCase):
@@ -138,6 +162,51 @@ class Report(unittest.TestCase):
         self.assertTrue(out["primary"]["linear-N-linear-A"]["holds"])
         self.assertTrue(out["primary"]["AN64-A64"]["adds"])
         self.assertTrue(out["promising"])
+        self.assertNotIn("followup", out)
+        preds["NB64"] = {"z": 1.0 * good, "epoch": 3}
+        preds["linear-NB"] = {"z": 0.2 * good, "epoch": -1}
+        out = mf.report(d, preds, 200)
+        self.assertEqual(out["chosen"]["N"], "N64")
+        self.assertTrue(out["followup"]["NB64-A64"]["holds"])
+        self.assertIn("NB64-N64", out["followup"])
+        self.assertTrue(out["followup"]["linear-NB-linear-A"]["holds"])
+
+    def test_q_decision_rule(self):
+        d, y = self.data()
+        good = np.where(y == 1, 1.0, -1.0)
+        preds = {
+            "linear-A": {"z": 0.2 * good, "epoch": -1},
+            "A64": {"z": 1.0 * good, "epoch": 3},
+            "N64": {"z": 0.9 * good, "epoch": 3},
+            "NB64": {"z": 0.9 * good, "epoch": 3},
+            "linear-NB": {"z": 0.2 * good, "epoch": -1},
+            "NQ64": {"z": 1.0 * good, "epoch": 3},
+            "NQ128": {"z": 0.5 * good, "epoch": 3},
+            "linear-NQ": {"z": 0.2 * good, "epoch": -1},
+            "NQR64": {"z": 0.0 * good, "epoch": 3},
+            "AQ64": {"z": 1.0 * good, "epoch": 3},
+        }
+        out = mf.report(d, preds, 200)
+        q = out["q"]
+        self.assertEqual(q["chosen"]["NQ"], "NQ64")
+        self.assertEqual(q["chosen"]["N"], "N64")  # an exact prefix: not NQ64 nor NB64
+        self.assertTrue(q["verdicts"]["NQ64-A64"]["holds"])
+        self.assertTrue(q["verdicts"]["linear-NQ-linear-A"]["holds"])
+        self.assertFalse(q["verdicts"]["NQR64-A64"]["holds"])
+        self.assertFalse(q["verdicts"]["AQ64-A64"]["adds"])  # level with A: adds nothing
+        self.assertIn("NQ64-NB64", q["reported"])
+        self.assertIn("linear-NQ-linear-NB", q["reported"])
+        self.assertTrue(q["nq_holds"])
+        self.assertFalse(q["aq_adds"])
+        self.assertTrue(q["matches"])
+        # a worse NQ and an AQ that adds
+        preds["NQ64"] = preds["NQ128"] = {"z": 0.0 * good, "epoch": 3}
+        preds["linear-NQ"] = {"z": 0.0 * good, "epoch": -1}
+        preds["AQ64"] = {"z": 2.0 * good, "epoch": 3}
+        q = mf.report(d, preds, 200)["q"]
+        self.assertFalse(q["nq_holds"])
+        self.assertTrue(q["aq_adds"])
+        self.assertTrue(q["matches"])
 
     def test_worse_n_does_not_hold(self):
         d, y = self.data()
@@ -160,7 +229,7 @@ class Fit(unittest.TestCase):
         rng = np.random.default_rng(5)
         n = 3000
         seeds = np.repeat(np.arange(n // 6) + 7, 6)
-        mv = np.column_stack([rng.integers(0, 6, n), rng.integers(0, 6, n), rng.integers(0, 9, n), rng.integers(0, 9, n), rng.integers(1, 12, n), rng.integers(1, 12, n), rng.integers(0, 60, n)])
+        mv = np.column_stack([rng.integers(0, 6, n), rng.integers(0, 6, n), rng.integers(0, 9, n), rng.integers(0, 9, n), rng.integers(1, 12, n), rng.integers(1, 12, n), rng.integers(0, 60, n), rng.integers(0, 66, n)])
         y = (mv[:, 1] - mv[:, 0] + rng.normal(0, 1, n) > 0).astype(np.float64)
         d = {"seed": seeds, "seal": np.zeros(n, np.int8), "x": rng.integers(0, 5, (n, 15)).astype(np.int16), "y": y, "mv": mv, "part": mc.split(seeds)}
         res = mf.fit_set(d, "N", 8, epochs=3, say=lambda s: None)

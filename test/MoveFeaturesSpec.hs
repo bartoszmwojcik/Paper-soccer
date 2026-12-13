@@ -3,7 +3,7 @@
 -- 'B.goalMoves' against a reference built from the readable engine, the
 -- features, the weights file, the @search-moves@ levels and the move rows of
 -- @bot-tune moverows@.
-module MoveFeaturesSpec (tests) where
+module MoveFeaturesSpec (tests, testsQ) where
 
 import AccessSpec (botPositions, both, randomPositionGen, refGraph)
 import BotSpec (bb)
@@ -54,7 +54,7 @@ tests =
         moveFeatures p @?= (SealNeither, [5, 5, 4, 4, 4 / 6, 4 / 6])
         -- 7 x 9 inner points and the middle of each goal line
         B.freePoints p @?= 7 * 9 + 2
-        moveRow p @?= [5, 5, 4, 4, 6, 6, 65]
+        moveRow p @?= [5, 5, 4, 4, 6, 6, 65, 65]
     , testProperty "the features: the seal state of Features; k5 capped at 5 and min 3 k5 is today's k; r in [0, 1); 0 for a sealed goal" $
         QC.forAll randomPositionGen $ \(s, ds) ->
           let p = bb s ds
@@ -72,11 +72,12 @@ tests =
                   QC..&&. QC.property (st `notElem` [SealOwn, SealBoth] || (kO, mO, rO) == (0, 0, 0))
                   QC..&&. QC.property (st `notElem` [SealAttacked, SealBoth] || (kA, mA, rA) == (0, 0, 0))
     , testCase "the weights file: the hand weights round-trip; a missing state and a short line are refused" $ do
-        let MovesWeights ws = handMovesWeights
+        let MovesWeights _ ws = handMovesWeights
             render = unlines ["# comment", ""] <> unlines [unwords (n : map show (b : w)) | (n, (b, w)) <- zip ["neither", "own", "attacked", "both"] ws]
-        parseMovesWeights render @?= Right handMovesWeights
-        assertBool "a missing state" (isLeft (parseMovesWeights (unlines (init (lines render)))))
-        assertBool "a short line" (isLeft (parseMovesWeights "neither 0 1 2\n"))
+        parseMovesWeights SetN render @?= Right handMovesWeights
+        assertBool "a missing state" (isLeft (parseMovesWeights SetN (unlines (init (lines render)))))
+        assertBool "a short line" (isLeft (parseMovesWeights SetN "neither 0 1 2\n"))
+        assertBool "six weights are refused for NQ" (isLeft (parseMovesWeights SetNQ render))
     , testCase "search-moves:N parses to the hand weights and plays a move" $ do
         lv <- maybe (assertFailure "search-moves:300 does not parse") pure (parseLevel "search-moves:300")
         let p = bb Size10x8 [N, E]
@@ -101,8 +102,8 @@ tests =
         assertBool "a missing file is refused" (isLeft r)
         tmp <- getTemporaryDirectory
         let file = tmp </> "paper-soccer-movefeatures-weights.txt"
-            ws = MovesWeights [(0.5, [1, 2, 3, 4, 5, 6]), (1, replicate 6 0), (-1, replicate 6 0.25), (0, replicate 6 0)]
-            MovesWeights rows = ws
+            ws = MovesWeights SetN [(0.5, [1, 2, 3, 4, 5, 6]), (1, replicate 6 0), (-1, replicate 6 0.25), (0, replicate 6 0)]
+            MovesWeights _ rows = ws
         writeFile file (unlines [unwords (n : map show (b : w)) | (n, (b, w)) <- zip ["neither", "own", "attacked", "both"] rows])
         ok <- resolveLevel ("search-moves:200@" <> file)
         case ok of
@@ -129,12 +130,105 @@ tests =
           forM_ (zip ls (spRows g)) $ \(l, r) -> do
             let cols = splitComma l
             intercalate "," (take 20 cols) @?= renderRow r
-            length cols @?= 27
-          length (splitComma moveHeader) @?= 27
+            length cols @?= 28
+          length (splitComma moveHeader) @?= 28
+          last (splitComma moveHeader) @?= "free_field"
     ]
   where
     lvl = learnedLevel "z" 200 zeroModel
     isLeft = either (const True) (const False)
+
+-- | #209: the free points of the whole field, the set NQ (q = m / n and the
+-- ball's place) and the @search-moveq@ levels.
+testsQ :: TestTree
+testsQ =
+  testGroup
+    "relative distance m / n (#209)"
+    [ testCase "the empty 10x8 board: n 65 (7 x 9 inner points and the two goal-line middles); q 4/65; the ball in the middle" $ do
+        let p = B.newGame Size10x8
+        B.freeFieldPoints p @?= 65
+        moveQFeatures p @?= (SealNeither, [5, 5, 4, 4, 4 / 65, 4 / 65, 0, 0])
+        forM_ allSizes $ \s -> B.freeFieldPoints (B.newGame s) @?= refFreeField (either (error . show) id (R.replay s []))
+    , testProperty "freeFieldPoints agrees with the count on the readable engine" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let (r, b) = both s ds
+           in B.freeFieldPoints b === refFreeField r
+    , testCase "freeFieldPoints agrees with the reference along bot games" $
+        forM_ botPositions $ \(s, ds) ->
+          let (r, b) = both s ds
+           in assertEqual (show (s, length ds)) (refFreeField r) (B.freeFieldPoints b)
+    , testProperty "a pass occupies its start if it was free (the kick-off) and its end if it was free (the move ends): n falls by that much" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let p = bb s ds
+           in QC.conjoin
+                [ B.freeFieldPoints p' === B.freeFieldPoints p - fromEnum (free (B.ball p)) - fromEnum (onField s to && free to)
+                | d <- B.legalPasses p
+                , Right p' <- [B.pass d p]
+                , let to = B.ball p'
+                      free pt = not (B.isOccupied p pt)
+                ]
+    , testCase "along self-play games n + ply is one constant per game, 60 to 63 (the four opening passes occupy 1 to 4 points, the kick-off point too, then one per complete move)" $
+        forM_ [100000 .. 100009] $ \sd -> do
+          let (g, ps) = selfPlayTrace lvl 2 Size10x8 sd
+              cs = [B.freeFieldPoints p + rowPly r | (r, p) <- zip (spRows g) ps]
+          case cs of
+            [] -> assertFailure "no rows"
+            c : _ -> assertBool (show cs) (all (== c) cs && c >= 60 && c <= 63)
+    , testProperty "NQ: k5 and m as N; q = m / n from the row (uncapped m), 0 when sealed; the ball's place is features 1-2 of the 15" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let p = bb s ds
+              (st, xs) = moveQFeatures p
+              (stN, n6) = moveFeatures p
+              (_, f15) = featureVector p
+              row = moveRow p
+              n = row !! 7
+              q m = if n > 0 then fromIntegral m / fromIntegral n else 0
+           in B.ending p == Nothing QC.==>
+                st === stN
+                  QC..&&. take 4 xs === take 4 n6
+                  QC..&&. take 2 (drop 4 xs) === [q (row !! 2), q (row !! 3)]
+                  QC..&&. drop 6 xs === map fromIntegral (take 2 f15)
+                  QC..&&. QC.property (all (\v -> v >= 0 && v <= 1) (take 2 (drop 4 xs)))
+                  QC..&&. QC.property (st `notElem` [SealOwn, SealBoth] || xs !! 4 == 0)
+                  QC..&&. QC.property (st `notElem` [SealAttacked, SealBoth] || xs !! 5 == 0)
+    , testCase "search-moveq:N parses to the hand weights on NQ and plays a move; search-moveq:N@FILE reads eight weights" $ do
+        lv <- maybe (assertFailure "search-moveq:300 does not parse") pure (parseLevel "search-moveq:300")
+        assertBool "a move" (isJust (chooseMove lv 0 (bb Size10x8 [N, E])))
+        case levelAlgorithm lv of
+          Search c -> scEval c @?= MovesEval handMoveQWeights
+          _ -> assertFailure "not a search level"
+        movesScore handMoveQWeights (B.newGame Size10x8) @?= 0
+        tmp <- getTemporaryDirectory
+        let file = tmp </> "paper-soccer-moveq-weights.txt"
+            rows = [(0.5, [1 .. 8]), (1, replicate 8 0), (-1, replicate 8 0.25), (0, replicate 8 0)]
+        writeFile file (unlines [unwords (n : map show (b : w)) | (n, (b, w)) <- zip ["neither", "own", "attacked", "both"] rows])
+        ok <- resolveLevel ("search-moveq:200@" <> file)
+        case ok of
+          Right l -> case levelAlgorithm l of
+            Search c -> scEval c @?= MovesEval (MovesWeights SetNQ rows)
+            _ -> assertFailure "not a search level"
+          Left e -> assertFailure e
+        sixer <- resolveLevel ("search-moves:200@" <> file)
+        assertBool "eight weights are refused for N" (isLeft sixer)
+        removeFile file
+    , testProperty "movesEval on NQ: the side to move gets movesScore, the other player its negation" $
+        QC.forAll randomPositionGen $ \(s, ds) ->
+          let p = bb s ds
+              me = B.toMove p
+           in B.ending p == Nothing QC.==>
+                movesEval handMoveQWeights me p === movesScore handMoveQWeights p
+                  QC..&&. movesEval handMoveQWeights (other me) p === negate (movesScore handMoveQWeights p)
+    ]
+  where
+    lvl = learnedLevel "z" 200 zeroModel
+    isLeft = either (const True) (const False)
+
+-- | The reference of 'B.freeFieldPoints': the field points the readable
+-- engine counts as not occupied (no segment touches them, not a side point).
+refFreeField :: R.Position -> Int
+refFreeField pos = length [() | x <- [0 .. sizeWidth s], y <- [0 .. sizeLength s], onField s (x, y), not (R.isOccupied pos (x, y))]
+  where
+    s = R.size pos
 
 agrees :: Size -> [Direction] -> Bool
 agrees s ds =

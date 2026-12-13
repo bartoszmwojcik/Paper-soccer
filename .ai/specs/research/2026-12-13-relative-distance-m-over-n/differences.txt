@@ -1,0 +1,16 @@
+## search-moveq:200000 (hand weights)
+47 seeds, 1000 resamples
+search-moveq:200000 - search-access:200000: -66 (95% -115 to -17), above in 0.4% of the resamples
+search-moveq:200000 - search-moves:200000: -17 (95% -70 to +36), above in 25.0% of the resamples
+search-moveq:200000 - search-moveq:200000@games/linear-NQ.txt: -58 (95% -106 to -10), above in 0.8% of the resamples
+search-moveq:200000 - search-learned-g3:200000: -135 (95% -183 to -94), above in 0.0% of the resamples
+search-moveq:200000 - strong: +12 (95% -29 to +53), above in 71.4% of the resamples
+search-moveq:200000 - search-learned:200000@learn/runs/mlp-a/models/it08.json: -259 (95% -306 to -217), above in 0.0% of the resamples
+
+## search-moveq:200000@games/linear-NQ.txt (fitted)
+47 seeds, 1000 resamples
+search-moveq:200000@games/linear-NQ.txt - search-learned-g3:200000: -78 (95% -118 to -41), above in 0.0% of the resamples
+search-moveq:200000@games/linear-NQ.txt - search-moves:200000@games/linear-N.txt: +10 (95% -36 to +54), above in 64.8% of the resamples
+search-moveq:200000@games/linear-NQ.txt - search-access:200000: -8 (95% -41 to +25), above in 33.0% of the resamples
+search-moveq:200000@games/linear-NQ.txt - strong: +69 (95% +36 to +101), above in 100.0% of the resamples
+search-moveq:200000@games/linear-NQ.txt - search-learned:200000@learn/runs/mlp-a/models/it08.json: -201 (95% -237 to -170), above in 0.0% of the resamples

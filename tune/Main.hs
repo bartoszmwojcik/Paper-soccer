@@ -48,11 +48,14 @@
 -- searches and a dense first layer of 64 or 128 units), over the positions
 -- of @leafcost@. @moverows@ does the same as @matrixrows@ for the six
 -- features of issue #206 ("PaperSoccer.MoveFeatures"): k capped at 5, the
--- distances in moves and in passes per goal, and the reachable free points
--- (research note @.ai/specs/research/2026-12-12-move-distance-features/@).
+-- distances in moves and in passes per goal, the reachable free points
+-- (research note @.ai/specs/research/2026-12-12-move-distance-features/@),
+-- and the free points of the whole field, @n@ of #209's @q = m / n@
+-- (@.ai/specs/research/2026-12-13-relative-distance-m-over-n/@).
 -- The level @search-moves:N@ plays the hand-made weights on those features,
 -- @search-moves:N\@FILE@ the weights of a file of
--- @learn/move_features.py@. @playouts@ asks whether an early position decides the game
+-- @learn/move_features.py@; @search-moveq:N@ and @search-moveq:N\@FILE@ the
+-- same on #209's set NQ. @playouts@ asks whether an early position decides the game
 -- (the same note): each line @seed,k,group@ of @--positions@ names the
 -- position before the k-th searched move of that self-play game (replayed
 -- with the model, @--nodes@ and @--random@), and @--seeds M@ (default 10)
