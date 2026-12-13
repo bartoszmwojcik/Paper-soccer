@@ -209,6 +209,108 @@ class TrainMlp(unittest.TestCase):
         self.assertEqual(self.run_train(self.d / "a.csv.gz")[0], 0)
         self.assertEqual([w.shape for w, _ in mlp.check(self.model())], [(32, 19), (32, 32), (1, 32)])
 
+    # Extra targets (E45, #235) -------------------------------------------------
+
+    def k_data(self, n=300):
+        """Rows whose k_own and k_attacked are 0-3, as in self-play."""
+        rows = make_rows(range(1000000, 1000000 + n))
+        for r in rows:
+            r[4 + train_mlp.K_OWN] %= 4
+            r[4 + train_mlp.K_ATTACKED] %= 4
+        rows_file(self.d / "a.csv.gz", rows)
+        return rows
+
+    def test_the_extra_targets_of_a_game(self):
+        # two games, 13 and 5 rows; row i of a game has k_own i % 4,
+        # k_attacked (i + 1) % 4, seal state (i + 2) % 4
+        seeds = np.array([7] * 13 + [9] * 5)
+        i = np.r_[np.arange(13), np.arange(5)]
+        x = np.zeros((18, len(NAMES)))
+        x[:, train_mlp.K_OWN], x[:, train_mlp.K_ATTACKED] = i % 4, (i + 1) % 4
+        seal = (i + 2) % 4
+        cls, left = train_mlp.extra_targets(seeds, seal, x, horizons=(2, 6))
+        self.assertEqual(cls.shape, (18, 6))
+        self.assertEqual(left.tolist(), [*range(12, -1, -1), *range(4, -1, -1)])
+        want = lambda j: [j % 4, (j + 1) % 4, (j + 2) % 4]
+        # h = 2: the same side 4 rows on; h = 6: 12 rows on
+        self.assertEqual(cls[0].tolist(), want(4) + want(12))
+        self.assertEqual(cls[1].tolist(), want(5) + [-1] * 3)  # the game ends before 12 rows on
+        self.assertEqual(cls[8].tolist(), want(12) + [-1] * 3)
+        self.assertEqual(cls[9].tolist(), [-1] * 6)  # past the game's end: missing, never the next game's rows
+        self.assertEqual(cls[13].tolist(), want(4) + [-1] * 3)
+        self.assertTrue((cls[14:] == -1).all())
+        # with the side column the rows must alternate
+        side = np.r_[np.arange(13) % 2, np.arange(5) % 2]
+        self.assertTrue((train_mlp.extra_targets(seeds, seal, x, side=side)[0] == cls).all())
+        side[4] = 1 - side[4]
+        with self.assertRaisesRegex(ValueError, "alternate"):
+            train_mlp.extra_targets(seeds, seal, x, side=side)
+        x[3, train_mlp.K_OWN] = 4
+        with self.assertRaisesRegex(ValueError, "0-3"):
+            train_mlp.extra_targets(seeds, seal, x)
+
+    def test_lambda_0_is_todays_fit(self):
+        self.k_data()
+        self.run_train(self.d / "a.csv.gz")
+        args = ["--extra-lambda", "0"]
+        out, err = io.StringIO(), io.StringIO()
+        base = ["--iteration", "4", "--variant", "a", "--start", str(self.d / "start.json"), str(self.d / "a.csv.gz")]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = train_mlp.main(base + ["--out", str(self.d / "z.json"), "--log", str(self.d / "z.csv"), *args])
+        self.assertEqual(status, 0, err.getvalue())
+        self.assertEqual((self.d / "m.json").read_bytes(), (self.d / "z.json").read_bytes())
+        self.assertEqual((self.d / "m.csv").read_bytes(), (self.d / "z.csv").read_bytes())
+        # and through fit: targets given with weight 0 change nothing
+        rows = sorted(self.k_data(), key=lambda r: r[0])
+        seal, x, y = self.arrays(rows)
+        seeds = np.array([r[0] for r in rows])
+        held = train_mlp.train.held_out(seeds)
+        a, ea = train_mlp.fit(self.start_model, seal, x, y, held, 4, 10.0, epochs=3)
+        b, eb = train_mlp.fit(self.start_model, seal, x, y, held, 4, 10.0, epochs=3, extra=train_mlp.extra_targets(seeds, seal, x), lam=0.0)
+        self.assertEqual((ea, a.curve), (eb, b.curve))
+        self.assertIsNone(b.extra)
+        self.assertEqual(a.export(), b.export())
+
+    def test_extra_targets_are_fitted_and_dropped_at_export(self):
+        rows = sorted(self.k_data(), key=lambda r: r[0])
+        self.run_train(self.d / "a.csv.gz")
+        out, err = io.StringIO(), io.StringIO()
+        args = ["--iteration", "4", "--variant", "a", "--start", str(self.d / "start.json"), str(self.d / "a.csv.gz")]
+        args += ["--out", str(self.d / "x.json"), "--log", str(self.d / "x.csv"), "--extra-lambda", "1"]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(train_mlp.main(args), 0, err.getvalue())
+        plain, extra = self.model(), self.model("x")
+        # the same file: format 2, the same keys and shapes, the value output only
+        self.assertEqual([w.shape for w, _ in mlp.check(extra)], [(64, 19), (1, 64)])
+        self.assertEqual(json.dumps(sorted(extra)), json.dumps(sorted(plain)))
+        self.assertEqual(sorted(extra["training"]), sorted(plain["training"]))
+        self.assertNotEqual(extra["layers"], plain["layers"])  # the shared layer moved
+        with open(self.d / "x.csv") as f:
+            self.assertEqual(list(next(csv.reader(f))), train_mlp.LOG_HEADER)
+        # the written file scores as the fitted model's value output
+        seal, x, y = self.arrays(rows)
+        seeds = np.array([r[0] for r in rows])
+        held = train_mlp.train.held_out(seeds)
+        model, _ = train_mlp.fit(self.start_model, seal, x, y, held, 4, 10.0, extra=train_mlp.extra_targets(seeds, seal, x), lam=1.0)
+        self.assertEqual(model.extra.out_features, 4 * 6 + 1)
+        with torch.no_grad():
+            want = model(torch.tensor(seal), torch.tensor(x, dtype=torch.float64)).numpy()
+            z, aux = model.both(torch.tensor(seal), torch.tensor(x, dtype=torch.float64))
+        self.assertTrue(torch.equal(z, torch.tensor(want)))
+        self.assertEqual(tuple(aux.shape), (len(rows), 25))
+        self.assertLess(np.abs(mlp.logits(extra, seal, x) - want).max(), 1e-6)
+        # one held-out loss per target: 3 per horizon, then the moves left
+        self.assertEqual(len(model.extra_held), 7)
+        self.assertTrue(all(np.isfinite(model.extra_held)))
+
+    def test_a_negative_lambda_is_refused(self):
+        self.k_data()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            train_mlp.main(["--iteration", "4", "--variant", "a", "--start", str(self.d / "start.json"), "--out", "o.json",
+                            "--log", "o.csv", "--extra-lambda", "-1", str(self.d / "a.csv.gz")])
+        with self.assertRaisesRegex(ValueError, "negative"):
+            train_mlp.fit(self.start_model, *self.arrays(make_rows([1000000]))[:3], np.zeros(20, dtype=bool), 4, 10.0, lam=-1.0)
+
     def test_bad_starts_are_refused(self):
         self.data()
         (self.d / "lin.json").write_text(json.dumps(dict(self.start_model, format=1)))
