@@ -6,9 +6,11 @@
 module TournamentSpec (tests) where
 
 import Control.Exception (bracket, try)
+import Control.Monad (forM_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (nub, sort)
 import GHC.Clock (getMonotonicTimeNSec)
+import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..))
 import PaperSoccer.Ladder (GameRecord (..), parseLevel, playGameRecord)
@@ -95,6 +97,16 @@ gameTests =
         g0 <- playTimedR 0 a b Size10x8 3
         let r0 = playGameRecord a b Size10x8 3
         (tgWinner g0, tgMoves g0) @?= (grWinner r0, grMoves r0)
+    , testCase "playFinalR: the game of playTimedR, and the position it ended in (E47, bot-tune endings)" $ do
+        a <- level "ab:1"
+        b <- level "ab-retreat:2"
+        forM_ [(0 :: Int, 3001 :: Int), (0, 3002), (2, 600003)] $ \(r, sd) -> do
+          g <- playTimedR r a b Size10x8 sd
+          (f, final) <- playFinalR r a b Size10x8 sd
+          (tgWinner f, tgMoves f) @?= (tgWinner g, tgMoves g)
+          case (B.ending final, tgWinner f) of
+            (Just e, Just aWon) -> (winner e == (if even sd then First else Second)) @?= aWon
+            (e, w) -> assertBool ("a decided game ends in an ending: " <> show (e, w)) (e == Nothing && w == Nothing)
     , testCase "one time per move, the two sides alternate" $ do
         a <- level "ab:1"
         b <- level "ab:2"

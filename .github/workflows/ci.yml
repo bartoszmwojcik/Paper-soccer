@@ -1,9 +1,12 @@
-# CI for Paper-soccer. Two routes, chosen per change by classify-changes.sh:
+# CI for Paper-soccer. Three routes, chosen per change by classify-changes.sh:
 #
-#   docs — documentation only (Markdown, docs/, .ai/specs, screenshots):
-#          the light `docs` job only (links, conflict markers, whitespace).
-#   code — anything else: `docs` plus the full gate, `haskell` (cabal build
-#          all, cabal test all) and `web` (frontend checks).
+#   docs  — documentation only (Markdown, docs/, .ai/specs, screenshots):
+#           the light `docs` job only (links, conflict markers, whitespace).
+#   learn — documentation plus training tools at the top of learn/ (*.py,
+#           *.sh, runpod-hours.csv): `docs` plus `learn` (the learn/ Python
+#           tests, numpy only; torch tests skip). No Haskell build.
+#   code  — anything else: `docs` plus the full gate, `haskell` (cabal build
+#           all, cabal test all), `web` (frontend checks) and `learn`.
 #
 # Pushes to main always take the code route. Branch protection should require
 # the single `ci-ok` job: it passes when every job the route needs passed.
@@ -38,7 +41,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: classify
-        name: docs-only or code?
+        name: docs, learn or code?
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -142,10 +145,34 @@ jobs:
             (cd .ai/prototypes/design-system && node check-ds.mjs)
           fi
 
+  learn:
+    name: learn (Python tests)
+    needs: changes
+    if: needs.changes.outputs.kind == 'learn' || needs.changes.outputs.kind == 'code'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: numpy (torch is not installed; its tests skip)
+        run: python -m pip install "numpy>=1.26"
+      - name: learn/test_*.py
+        run: |
+          jq --version
+          fail=0
+          for t in learn/test_*.py; do
+            echo "::group::$t"
+            python "$t" || { echo "::error::$t failed"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit $fail
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs, haskell, web]
+    needs: [changes, docs, haskell, web, learn]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -161,9 +188,16 @@ jobs:
             r="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
             [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }
           done
-          for job in haskell web; do
+          # The jobs each route needs; the others must be skipped (or pass).
+          case "$KIND" in
+            code) needed="haskell web learn" ;;
+            learn) needed="learn" ;;
+            docs) needed="" ;;
+            *) echo "::error::unknown route '$KIND'"; exit 1 ;;
+          esac
+          for job in haskell web learn; do
             r="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
-            if [ "$KIND" = code ]; then
+            if [[ " $needed " == *" $job "* ]]; then
               [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }
             else
               [ "$r" = skipped ] || [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }

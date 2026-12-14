@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tests of learn/pod-block.sh against a fake RunPod: no network, no money.
 
-curl, ssh and rsync are replaced by stubs on PATH. Not part of CI (the spec's
-Q3 keeps CI to Haskell and web); run it after changing pod-block.sh:
+curl, ssh and rsync are replaced by stubs on PATH. Needs jq 1.7 or later. CI
+runs it (the `learn` job); run it after changing pod-block.sh:
 
     python3 learn/test_pod_block.py
 """

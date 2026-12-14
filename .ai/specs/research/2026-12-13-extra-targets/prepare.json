@@ -1,0 +1,26 @@
+{
+ "files": 600,
+ "games": 13816,
+ "duplicates_dropped": 85,
+ "identical_in_the_saved_columns": 723,
+ "rows": 554665,
+ "games_by_part": {
+  "train": 10964,
+  "validation": 1367,
+  "test": 1400
+ },
+ "rows_by_part": {
+  "train": 442150,
+  "validation": 55904,
+  "test": 56611
+ },
+ "targets_present": {
+  "k_own_h2": 0.9057629379895973,
+  "k_attacked_h2": 0.9057629379895973,
+  "seal_h2": 0.9057629379895973,
+  "k_own_h6": 0.7207756032920772,
+  "k_attacked_h6": 0.7207756032920772,
+  "seal_h6": 0.7207756032920772
+ },
+ "equals_204_cache": true
+}

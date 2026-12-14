@@ -1,0 +1,29 @@
+offload: job 'e45-extra-targets': cpu 3, mem 6.0G, est 45m (--est)
+offload: decision: forced by --where local
+offload: running locally in /home/claude-admin/e45
+50 positions from 50 games, 300 rows; scoring with the static evaluation on 3 cores
+300 rows in 0.0 s; wrote score-L0.1.csv
+50 positions from 50 games, 300 rows; scoring with the static evaluation on 3 cores
+300 rows in 0.0 s; wrote score-L0.3.csv
+50 positions from 50 games, 300 rows; scoring with the static evaluation on 3 cores
+300 rows in 0.0 s; wrote score-L0.csv
+50 positions from 50 games, 300 rows; scoring with the static evaluation on 3 cores
+300 rows in 0.0 s; wrote score-L1.csv
+50 positions from 50 games, 300 rows; scoring with the static evaluation on 3 cores
+300 rows in 0.0 s; wrote score-L3.csv
+87084a553deacbcd3981ad74a26fc58d2fb58eac40a087d2fb4dab3fb0d375db  bot-tune
+6f2e21aa22f18bc8f0985bffa66783246319d51f55b765a79879f09854df0d15  start.json
+b24b4d76b1473e11c1ea4f9486d74e6ca5a1cc76df16a9235c81151c5fa7053b  it06.json
+284561fd1da07167ac8aacf02d27ac639d8b3d7de59dfa57d843cf9b4272a619  data.npz
+125fc0d8f7cecacdc2623e62e31154f8a970ae71e3d62f73915bea7cc9ed75d2  out/model-L0.1.json
+f01eb20eb80684c46f012ffa35b76ce45e678c03f7a124ff84b0ac035bc9b054  out/model-L0.3.json
+f9068886135e58d483b913d1097bdaeb5c791429a42fb451925bb33392318402  out/model-L0.json
+a50d2431ff81d1c7c04573103449307f46a5c0976f9d8e94acf9b149e55ed8e4  out/model-L1.json
+0df27618d9b7093362d0f3954e15bdce79384166f1071245c8075cc8ccf32d8f  out/model-L3.json
+3357edca0c7d7a8084658faff97a3698f48ba7f10852b4484006f26f37bdc7b8  score-L0.1.csv
+4cefae52cc0ecba77b1eb13c2bd999bd885131d072356f5c008d1d8faea62f46  score-L0.3.csv
+185c15860c31b324659c827dc000b1cfdd83ecf030460c3722a4a90d98ad30d3  score-L0.csv
+e85f317ef11d4ec88c0fe63458a0008388aba7c4581149a0fbda7a18b1f9aaed  score-L1.csv
+9832bc11f422d1fa1e15e19a37e5b716af556dbcd8b077e094ffe924f3c8943d  score-L3.csv
+4d95280d5bbd83d6648ba1d121204d2ad625930cb6132e9cba0d09b75b807bc8  report.json
+offload: finished on local in 11m, exit 0

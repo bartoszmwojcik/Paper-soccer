@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of learn/train.py, signs.py, loop.py and pod-loop.sh, with a fake
-bot-tune and a fake pod. Not part of CI (the spec's Q3 keeps CI to Haskell and
-web); run it after changing one of them:
+bot-tune and a fake pod. CI runs it (the `learn` job); run it after changing
+one of them:
 
     python3 learn/test_loop.py
 """
@@ -86,10 +86,19 @@ elif a[0] == "tournament":
                 kk += 1
                 if (x, y, str(sd)) not in done: lines.append(f"{x},{y},{sd},{x},{w},40,1 2,1 2")
     out.write_text("\n".join(lines) + "\n")
+elif a[0] == "endings":
+    # the games --loser lost, each "stuck" at a point given by its seed
+    loser = opt("--loser")
+    with open(a[1], "w") as f:
+        f.write("a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows\n")
+        for r in csv.DictReader(open(a[2])):
+            if loser in (r["a"], r["b"]) and r["winner"] not in (loser, "none"):
+                f.write(f"{r['a']},{r['b']},{r['seed']},{r['winner']},{r['moves']},stuck,{int(r['seed']) % 9},5,5\n")
 elif a[0] == "elo":
     elos = json.loads((fake / "elo").read_text())
     ids = {r[c] for f in a[1:] if f.endswith(".csv") for r in csv.DictReader(open(f)) for c in "ab"}
     assert "strong" in ids and "search:200000" not in ids, ids
+    assert not any("retreat" in x for x in ids), ids  # E47: a probe never enters the Elo fit
     print("| # | bot | Elo | 95% CI | score |")
     for j, x in enumerate(sorted(ids)):
         m = re.search(r"it(\d\d)\.json", x)
@@ -274,6 +283,14 @@ class Signs(Tmp):
 
 
 class Rules(unittest.TestCase):
+    def test_a_models_probe_rows_are_written_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "probes.csv"
+            loop.put_rows(f, loop.PROBES_HEADER, "it01", [[1, "it01", "ab-retreat:4", 3, 60, 2]])
+            loop.put_rows(f, loop.PROBES_HEADER, "it03", [[3, "it03", "ab-retreat:4", 1, 60, 0]])
+            loop.put_rows(f, loop.PROBES_HEADER, "it01", [[1, "it01", "ab-retreat:4", 3, 60, 2]])  # played again after a kill
+            self.assertEqual([r["model"] for r in loop.read_csv(f, loop.PROBES_HEADER)], ["it03", "it01"])
+
     def test_the_gate_passes_at_55_and_not_at_54(self):
         self.assertTrue(loop.promoted(55, 100, 55))
         self.assertFalse(loop.promoted(54.5, 100, 55))
@@ -410,6 +427,84 @@ class LoopRun(WithLoop):
         self.assertEqual(control[2:], "--first 3001 --seeds 30 --with search-learned:200000@models/it04.json search-learned:200000@models/it04.json search-access:200000 search:200000 ab-guard:4".split())
         self.assertEqual(sorted(p.name for p in (self.run_dir / "work").iterdir() if p.suffix not in (".log", ".lock") and not p.name.startswith("elo")), [])
 
+    def test_the_probe_plays_on_the_control_seeds_reported_apart(self):
+        # E47 (#240): ab-retreat:4 plays the champion on 3001-3030, both seats,
+        # in a file of its own; its score and its wins are reported apart
+        self.script([60] * 40, [0, 10, 20, 30, 200])
+        status, out = self.sh("run", self.run_dir, "--iterations", 2)
+        self.assertEqual(status, 0, out)
+        me = "search-learned:200000@models/it01.json"
+        probe = self.calls("tournament control/it01-probes.csv")[0]
+        self.assertEqual(probe[2:], f"--first 3001 --seeds 30 --with {me} {me} ab-retreat:4".split())
+        self.assertEqual(self.calls("endings"), [["endings", "control/it01-probes-won.csv", "control/it01-probes.csv", "--loser", me]])
+        games = self.table("control/it01-probes.csv")
+        self.assertEqual(sorted((int(g["seed"]), me == g["a"]) for g in games), sorted((sd, x) for sd in range(3001, 3031) for x in (True, False)))
+        # the fake gives the model the first 10 games: the probe has 50 of 60
+        self.assertEqual(self.table("probes.csv"), [{"iteration": "1", "model": "it01", "probe": "ab-retreat:4", "probe_points": "50", "games": "60", "probe_won": "50"}])
+        won = self.table("control/it01-probes-won.csv")
+        self.assertEqual(len(won), 50)
+        self.assertIn("it01: probe ab-retreat:4 50/60, won 50; 40 moves, stuck at (", out)
+        self.assertIn("rows from it01's goal line", out)
+        self.assertIn("probe ab-retreat:4: 50/60, won 50 (apart from the Elo)", self.sh("status", self.run_dir)[1])
+        # the control match itself is the panel's alone
+        self.assertEqual(self.table("control.csv")[0]["games"], str(2 * 30 * 3))
+        self.assertNotIn("retreat", (self.run_dir / "control/it01.csv").read_text())
+        self.assertNotIn("retreat", (self.run_dir / "control/it01-elo.md").read_text())
+
+    def test_the_elo_and_control_files_are_unchanged_by_the_probe(self):
+        # E47 (#240, negative): a run without probes (as every run before E47)
+        # writes the same control.csv, control games and Elo reports, and the
+        # Elo fit reads the same files
+        self.script([60] * 40, [0, 10, 20, 30, 200, 210])
+        self.sh("run", self.run_dir, "--iterations", 4)
+        before = self.d / "before"
+        self.sh("init", before, "--games", "50", "--chunk", "10")
+        old_gate(before)
+        conf = json.loads((before / "config.json").read_text())
+        del conf["probes"]
+        (before / "config.json").write_text(json.dumps(conf, indent=2) + "\n")
+        status, out = self.sh("run", before, "--iterations", 4)
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("probe", out)
+        self.assertFalse((before / "probes.csv").exists())
+        self.assertEqual(len(self.calls("endings")), 2)  # the first run's two control matches only
+        self.assertEqual(sorted(p.name for p in (self.run_dir / "control").iterdir() if "probes" not in p.name), sorted(p.name for p in (before / "control").iterdir()))
+        for f in ["control.csv", *(f"control/{p.name}" for p in (before / "control").iterdir())]:
+            self.assertEqual((self.run_dir / f).read_bytes(), (before / f).read_bytes(), f)
+        elo = lambda run: [c.replace(str(run), "RUN") for c in (self.d / "calls").read_text().splitlines() if c.startswith("elo") and str(run) + "/" in c]
+        self.assertEqual(len(elo(before)), 2)
+        self.assertEqual(elo(self.run_dir), elo(before))
+        self.assertEqual(len(self.table("probes.csv")), 2)
+
+    def test_a_run_from_before_the_probe_reads_and_repairs_as_before(self):
+        # earlier runs' files: no probes key, no probes.csv; status, repair and
+        # the next control match read them, and no probe is played
+        self.script([60] * 40, [0, 10, 20, 30, 200, 210])
+        conf = json.loads((self.run_dir / "config.json").read_text())
+        del conf["probes"]
+        (self.run_dir / "config.json").write_text(json.dumps(conf, indent=2) + "\n")
+        self.assertEqual(self.sh("run", self.run_dir, "--iterations", 2)[0], 0)
+        (self.run_dir / "control/it01.csv").write_text((self.run_dir / "control/it01.csv").read_text()[:999])
+        status, out = self.sh("run", self.run_dir, "--iterations", 2)
+        self.assertEqual(status, 0, out)
+        self.assertEqual([r["model"] for r in self.table("control.csv")], ["it01", "it03"])
+        self.assertFalse((self.run_dir / "probes.csv").exists())
+        self.assertEqual(self.sh("status", self.run_dir)[0], 0)
+
+    def test_a_probe_match_cut_off_is_made_again(self):
+        self.sh("run", self.run_dir, "--iterations", 2)
+        files = [self.run_dir / f for f in ("control/it01-probes.csv", "control/it01-probes-won.csv", "probes.csv")]
+        before = [sorted(f.read_text().splitlines()) for f in files]
+        files[0].write_text(files[0].read_text()[:999])
+        files[1].unlink()
+        status, out = self.sh("run", self.run_dir, "--iterations", 0)
+        self.assertEqual(status, 0, out)
+        self.assertEqual([sorted(f.read_text().splitlines()) for f in files], before)
+        # a probe match that does not give its recorded score is an error
+        files[2].write_text(files[2].read_text().replace(",50,60,50", ",49,60,50"))
+        status, out = self.sh("run", self.run_dir, "--iterations", 0)
+        self.assertEqual((status, "its table says 11/60" in out), (1, True), out)
+
     def test_the_same_run_again_is_the_same(self):
         self.sh("run", self.run_dir, "--iterations", 2)
         again = self.d / "again"
@@ -417,7 +512,7 @@ class LoopRun(WithLoop):
         old_gate(again)
         (self.d / "machines").write_text('[{"host": "local", "cores": 1}]')
         self.sh("run", again, "--iterations", 2, "--machines", self.d / "machines")
-        for f in ("models/it00.json", "models/it01.json", "log.csv", "gates.csv", "control.csv"):
+        for f in ("models/it00.json", "models/it01.json", "log.csv", "gates.csv", "control.csv", "probes.csv", "control/it01-probes-won.csv"):
             self.assertEqual((self.run_dir / f).read_bytes(), (again / f).read_bytes(), f)
 
     def test_three_controls_without_a_gain_stop_the_loop(self):

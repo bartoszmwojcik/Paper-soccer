@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of learn/matrix_compare.py (#204). numpy only, except the fit tests,
-which need torch and are skipped without it (Q3: not part of CI):
+which need torch and are skipped without it (CI has no torch):
 
     python3 learn/test_matrix_compare.py
 """

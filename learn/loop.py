@@ -15,7 +15,7 @@ learn/loop.sh.
 
 RUN is a directory, learn/runs/<name>. In git (T3): config.json (settings,
 fixed at init, and the changes made with `set`), models/ (start.json, it00.json, ...), log.csv (train.py),
-gates.csv and gates/, control.csv and control/ (games and the Elo reports),
+gates.csv and gates/, control.csv and control/ (games and the Elo reports), probes.csv,
 loop.log. Not in git: data/ (the self-play rows) and work/. Missing data is
 played again from the models and the seeds, which gives the same rows.
 
@@ -50,6 +50,16 @@ After every second new champion, and at the end
 of `run` when the champion has no control match yet, the champion meets the
 panel at 200 000 nodes on the control seeds 3001-3030 (L3), and `bot-tune elo`
 puts it on the reference scale.
+
+Style probes (E47, #240): the config key `probes` (default ["ab-retreat:4"]
+since E47; a run whose config lacks it plays none) names bots that also play
+the champion in each control match, on the same seeds, both colours, at the
+same settings, but into control/NAME-probes.csv, which the Elo fit never
+reads: the 5-bot Elo and control.csv stay as they were. probes.csv has each
+probe's points, games and wins; control/NAME-probes-won.csv has, for each game
+a probe won, its length, how it ended and where the ball was (`bot-tune
+endings`: the game replayed from its levels and seed). A probe joins the panel
+only by a separate decision, after a tournament fit has placed it.
 
 `run` stops (L4) after three control matches in a row without a gain, after
 iteration 39 (the seeds end there, S3), after --iterations K, or when another
@@ -132,6 +142,9 @@ DEFAULTS = {
     "reference": [REFERENCE + "round1.csv", REFERENCE + "round2.csv"],
     # the same bot under its name in the tournament files, so its games there count
     "same_as": {"search:200000": "strong"},
+    # E47 (#240): style probes, played in each control match but kept out of
+    # the Elo fit; a run whose config lacks the key plays none
+    "probes": ["ab-retreat:4"],
 }
 # E34 (V3-V5): an MLP run, config "model": "mlp" (a linear run has no "model")
 MLP_SEEDS = {"a": (1000000, 1500000), "b": (2000000, 2500000)}  # first training, first gate seed
@@ -148,6 +161,9 @@ NEW_GATE = {"gate_older": 2, "gate_older_percent": 50, "gate_random": 2}
 # joined by ";": one or none in an old run, so its files read the same
 GATES_HEADER = ["iteration", "candidate", "champion", "points", "games", "older", "older_points", "promoted"]
 CONTROL_HEADER = ["iteration", "model", "points", "games", "elo", "elo_low", "elo_high", "gain"]
+# E47 (#240): one row per probe of a control match; the points and the wins are
+# the probe's own (a game cut off is half to each)
+PROBES_HEADER = ["iteration", "model", "probe", "probe_points", "games", "probe_won"]
 
 
 class LoopError(Exception):
@@ -236,6 +252,13 @@ def add_row(path: Path, header: list[str], row: list) -> None:
     """Through a rename, so the file is always whole."""
     rows = [[r[h] for h in header] for r in read_csv(path, header)]
     write_atomic(path, "".join(",".join(map(str, r)) + "\n" for r in [header, *rows, row]))
+
+
+def put_rows(path: Path, header: list[str], model: str, rows: list[list]) -> None:
+    """A model's rows in place of those it had (a control match played again
+    after a kill writes them once), through a rename."""
+    kept = [[r[h] for h in header] for r in read_csv(path, header) if r["model"] != model]
+    write_atomic(path, "".join(",".join(map(str, r)) + "\n" for r in [header, *kept, *rows]))
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -352,7 +375,7 @@ class Loop:
     def __init__(self, run: Path, bot_tune: str | None, machines: Path, work: Path | None) -> None:
         self.run = run.resolve()
         self.conf = json.loads((self.run / "config.json").read_text())
-        missing = set(DEFAULTS) - set(self.conf)
+        missing = set(DEFAULTS) - set(self.conf) - {"probes"}  # E47: a run made before has none
         if missing:
             raise LoopError(f"{run}/config.json lacks {sorted(missing)}")
         self.mlp = self.conf.get("model", "linear") == "mlp"
@@ -392,6 +415,9 @@ class Loop:
 
     def controls(self) -> list[dict]:
         return read_csv(self.run / "control.csv", CONTROL_HEADER)
+
+    def probes(self, model: str | None = None) -> list[dict]:
+        return [r for r in read_csv(self.run / "probes.csv", PROBES_HEADER) if model in (None, r["model"])]
 
     def champion(self, before: int | None = None) -> str:
         """The champion before an iteration's gate (default: now)."""
@@ -626,6 +652,7 @@ class Loop:
         points, games = points_of(self.run / out, me)
         if games != 2 * CONTROL_SEEDS * len(c["panel"]):
             raise LoopError(f"{out}: {games} games instead of {2 * CONTROL_SEEDS * len(c['panel'])}")
+        self.probe(i, name, me, c.get("probes", []))
         files = [str(ROOT / f) for f in c["reference"]]
         for r in [*(r["model"] for r in controls), name]:
             rows = (self.run / f"control/{r}.csv").read_text()
@@ -644,6 +671,41 @@ class Loop:
         each = ", ".join("{:g}/{} against {}".format(*points_of(self.run / out, me, p), p) for p in c["panel"])
         self.say(f"{name}: control {each}; Elo {elo:+g} ({low:+g} to {high:+g}), {'a gain' if gain else 'no gain'}; {time.monotonic() - t0:.0f} s")
         return self.controls()[-1]
+
+    def probe(self, i: int, name: str, me: str, probes: list[str]) -> None:
+        """E47 (#240): the probes play the model on the control seeds, both
+        colours, as the panel does, into a file of their own
+        (control/NAME-probes.csv), so the Elo fit never reads them. Each game
+        a probe won is replayed for how it ended and where the ball was
+        (bot-tune endings, control/NAME-probes-won.csv); probes.csv has the
+        score."""
+        if not probes:
+            return
+        out = f"control/{name}-probes.csv"
+        self.say(f"{name}: probe match against {', '.join(probes)}, reported apart from the Elo")
+        self.tournament(out, CONTROL_FIRST, CONTROL_SEEDS, [me, *probes])
+        scores = [points_of(self.run / out, me, p) for p in probes]
+        if any(n != 2 * CONTROL_SEEDS for _, n in scores):
+            raise LoopError(f"{out}: {[n for _, n in scores]} games instead of {2 * CONTROL_SEEDS} a probe")
+        wins = self.probe_wins(name, me)
+        rows = [[i, name, p, f"{n - points:g}", n, len(wins.get(p, []))] for p, (points, n) in zip(probes, scores)]
+        put_rows(self.run / "probes.csv", PROBES_HEADER, name, rows)
+        for p, (_, _, _, probe_points, n, won) in zip(probes, rows):
+            each = "".join(f"; {w['moves']} moves, {w['end']} at ({w['ball_x']},{w['ball_y']}), {w['loser_rows']} rows from {name}'s goal line" for w in wins.get(p, []))
+            self.say(f"{name}: probe {p} {probe_points}/{n}, won {won}{each}")
+
+    def probe_wins(self, name: str, me: str) -> dict[str, list[dict]]:
+        """The games of NAME's probe match it lost, replayed: per probe, the
+        rows of bot-tune endings (moves, end, ball_x, ball_y, loser_rows)."""
+        won = f"control/{name}-probes-won.csv"
+        status, text = self.procs.run([self.bot_tune, "endings", won, f"control/{name}-probes.csv", "--loser", me, "+RTS", f"-N{self.cores}"], cwd=self.run, env=ENV)
+        if status:
+            raise LoopError(f"bot-tune endings failed: {text.strip()[-500:]}")
+        out: dict[str, list[dict]] = {}
+        with open(self.run / won, newline="") as f:
+            for r in csv.DictReader(f):
+                out.setdefault(r["winner"], []).append(r)
+        return out
 
     # L1-L4
     def loop(self, iterations: int, hours: float, control_minutes: float) -> str:
@@ -758,6 +820,14 @@ class Loop:
         for c in self.controls():
             me = self.level(c["model"], self.conf["control_nodes"])
             self.repair_match(f"control/{c['model']}.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *self.conf["panel"]], c)
+            probes = self.probes(c["model"])  # none in a control match made before E47
+            if probes:
+                games = sum(int(r["games"]) for r in probes)
+                row = {"points": f"{games - sum(float(r['probe_points']) for r in probes):g}", "games": str(games)}
+                self.repair_match(f"control/{c['model']}-probes.csv", CONTROL_FIRST, CONTROL_SEEDS, [me, *(r["probe"] for r in probes)], row)
+                if not (self.run / f"control/{c['model']}-probes-won.csv").exists():
+                    self.say(f"control/{c['model']}-probes-won.csv is missing, replaying the games again")
+                    self.probe_wins(c["model"], me)
 
     def repair_match(self, out: str, first: int, seeds: int, levels: list[str], row: dict, random: int = 0) -> None:
         mend(self.run / out)
@@ -813,6 +883,8 @@ class Loop:
         print(f"{len(gates)} iterations, {sum(g['promoted'] == '1' for g in gates)} promoted, the champion is {self.champion()}")
         for c in controls:
             print(f"{c['model']}: Elo {float(c['elo']):+g} ({float(c['elo_low']):+g} to {float(c['elo_high']):+g}){', a gain' if c['gain'] == '1' else ''}")
+            for p in self.probes(c["model"]):
+                print(f"  probe {p['probe']}: {p['probe_points']}/{p['games']}, won {p['probe_won']} (apart from the Elo)")
         if stalled(controls):
             print("the stop rule L4 holds")
 

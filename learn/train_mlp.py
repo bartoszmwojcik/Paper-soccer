@@ -34,6 +34,26 @@ the same bytes (T7). Rows outside the variant's training seeds (V3: a
 Writes the format 2 model and one line in the log: train.py's columns plus the
 epoch chosen and the norm of the network's weights (T8). torch is needed only
 here (Q3); tests: learn/test_train_mlp.py.
+
+Extra targets (E45, #235; research note
+.ai/specs/research/2026-12-13-extra-targets/README.md), with
+--extra-lambda L > 0 (default 0: none, the fit above exactly). A second
+output layer on the last hidden layer predicts, for each row and each horizon
+h of --extra-horizons (2,6):
+
+- the same side's `k_own`, `k_attacked` and seal state h complete moves
+  later: the row 2h rows on in the same game (rows alternate sides), each a
+  class of 4 (k is 0-3) by cross-entropy. A row whose game ends before then
+  has no such target: it is left out of that loss (masked), never filled in;
+- the moves left in the game (the rows after this one), standardised over
+  the fitted rows, by squared error.
+
+The loss is the value loss plus L times the mean of these 3 x horizons + 1
+losses (each a mean over the batch's rows that have the target). The extra
+outputs only shape the shared hidden layer: the epoch is chosen by the
+value's held-out log-loss alone, and the export writes the value output
+only, so the model file is the same format 2 file and the engine loads it
+unchanged.
 """
 
 from __future__ import annotations
@@ -62,15 +82,59 @@ LOG_HEADER = train.LOG_HEADER + ["epoch", "norm_hidden"]
 DTYPE = torch.float64
 
 
+HORIZONS = (2, 6)  # E45: complete moves of the same side
+CLASSES = 4  # k is 0-3 (capped), the seal state one of 4
+K_OWN, K_ATTACKED = mlp.FEATURES.index("k_own"), mlp.FEATURES.index("k_attacked")
+
+
 def seed_range(variant: str) -> tuple[int, int]:
     first = VARIANTS[variant]
     return first, first + SPAN - 1
 
 
-class Model(torch.nn.Module):
-    """The linear part and the network, both in the standardised space."""
+def game_position(seeds: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per row (the rows of a game together and in order): its game's number
+    and the rows left in its game after it."""
+    starts = np.r_[True, seeds[1:] != seeds[:-1]] if len(seeds) else np.zeros(0, dtype=bool)
+    gid = np.cumsum(starts) - 1
+    first = np.flatnonzero(starts)
+    k = np.arange(len(seeds)) - first[gid]
+    return gid, np.bincount(gid)[gid] - 1 - k
 
-    def __init__(self, start: dict, hidden: list[int], seal: np.ndarray, x: np.ndarray, iteration: int) -> None:
+
+def extra_targets(seeds: np.ndarray, seal: np.ndarray, x: np.ndarray, horizons=HORIZONS,
+                  side: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """The extra targets (E45) of rows grouped by game, each game's rows in
+    order: (classes, moves left).
+
+    classes[:, 3j:3j+3] are the same side's k_own, k_attacked and seal state
+    horizons[j] complete moves later, the row 2h rows on, or -1 when the game
+    ends before it (missing, masked out of the loss). With `side`, a row 2h on
+    whose side differs from the row's is refused: the rows must alternate.
+    The moves left are the rows after the row in its game."""
+    n = len(seeds)
+    gid, left = game_position(seeds)
+    k = np.stack([x[:, K_OWN], x[:, K_ATTACKED], seal], axis=1).astype(np.int64)
+    if n and (k.min() < 0 or k.max() >= CLASSES):
+        raise ValueError(f"k_own, k_attacked and the seal state must be 0-{CLASSES - 1}")
+    out = np.full((n, 3 * len(horizons)), -1, dtype=np.int64)
+    for j, h in enumerate(horizons):
+        if h < 1:
+            raise ValueError(f"horizon {h}: must be at least 1")
+        on = 2 * h
+        there = np.flatnonzero(left >= on)  # the game has the row 2h on
+        if side is not None and (bad := there[side[there] != side[there + on]]).size:
+            raise ValueError(f"rows do not alternate sides: row {int(bad[0])} and the row {on} on (seed {int(seeds[bad[0]])})")
+        out[there, 3 * j : 3 * j + 3] = k[there + on]
+    return out, left.astype(np.float64)
+
+
+class Model(torch.nn.Module):
+    """The linear part and the network, both in the standardised space; with
+    `extra` > 0 also the extra outputs (E45) on the last hidden layer, never
+    exported."""
+
+    def __init__(self, start: dict, hidden: list[int], seal: np.ndarray, x: np.ndarray, iteration: int, extra: int = 0) -> None:
         super().__init__()
         n = mlp.FEATURE_COUNT
         mu_s, sd_s, live = np.zeros((4, n)), np.ones((4, n)), np.zeros((4, n), dtype=bool)
@@ -110,21 +174,30 @@ class Model(torch.nn.Module):
         torch.nn.init.zeros_(out.weight)
         torch.nn.init.zeros_(out.bias)
         self.layers.append(out)
+        # made after the value's layers, so they start as without it
+        self.extra = torch.nn.Linear(sizes[-1], extra, dtype=DTYPE) if extra else None
 
     def linear(self, seal: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         a = (x - self.mu_s[seal]) / self.sd_s[seal]
         return self.bias[seal] + (a * self.v[seal] * self.live[seal]).sum(1) + (x * self.fixed[seal]).sum(1)
 
-    def net(self, seal: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    def hidden(self, seal: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        """The last hidden layer, shared by the value and the extra outputs."""
         h = torch.cat([(x - self.mu) / self.sd, torch.nn.functional.one_hot(seal, 4).to(DTYPE)], 1)
-        for k, layer in enumerate(self.layers):
-            h = layer(h)
-            if k < len(self.layers) - 1:
-                h = torch.relu(h)
-        return h[:, 0]
+        for layer in self.layers[:-1]:
+            h = torch.relu(layer(h))
+        return h
+
+    def net(self, seal: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        return self.layers[-1](self.hidden(seal, x))[:, 0]
 
     def forward(self, seal: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         return self.linear(seal, x) + self.net(seal, x)
+
+    def both(self, seal: torch.Tensor, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The value logit and the extra outputs, from one pass."""
+        h = self.hidden(seal, x)
+        return self.linear(seal, x) + self.layers[-1](h)[:, 0], self.extra(h)
 
     def penalty(self) -> torch.Tensor:
         """The L2 sum of train.py: squared standardised linear weights."""
@@ -161,20 +234,50 @@ def mean_loss(z: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     return torch.nn.functional.binary_cross_entropy_with_logits(z, y)
 
 
+def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> torch.Tensor:
+    """The extra losses (E45), one per target: the cross-entropy of each class
+    target over the rows that have it (0 when none has), then the squared
+    error of the standardised moves left."""
+    losses = []
+    for j in range(cls.shape[1]):
+        c = cls[:, j]
+        sum_ = torch.nn.functional.cross_entropy(out[:, CLASSES * j : CLASSES * (j + 1)], c, ignore_index=-1, reduction="sum")
+        losses.append(sum_ / max(int((c >= 0).sum()), 1))
+    losses.append(((out[:, -1] - left) ** 2).mean())
+    return torch.stack(losses)
+
+
 def fit(start: dict, seal: np.ndarray, x: np.ndarray, y: np.ndarray, held: np.ndarray, iteration: int, l2: float,
-        epochs: int = EPOCHS) -> tuple[Model, int]:
-    """The fitted model at its best epoch, and that epoch."""
+        epochs: int = EPOCHS, extra: tuple[np.ndarray, np.ndarray] | None = None, lam: float = 0.0) -> tuple[Model, int]:
+    """The fitted model at its best epoch, and that epoch.
+
+    With `extra` (extra_targets of the rows) and lam > 0 the extra outputs are
+    fitted too (E45); lam = 0 is the fit without them, exactly. The model
+    keeps `curve`, the held-out value log-loss by epoch, and with extra
+    targets `extra_held`, the held-out extra losses at the chosen epoch."""
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
+    if lam < 0:
+        raise ValueError("the extra targets' weight must not be negative")
+    use_extra = extra is not None and lam > 0
     hidden = [len(layer["bias"]) for layer in start["layers"][:-1]]
     fitted = ~held
-    model = Model(start, hidden, seal[fitted], x[fitted], iteration)
+    width = (CLASSES * extra[0].shape[1] + 1) if use_extra else 0
+    model = Model(start, hidden, seal[fitted], x[fitted], iteration, width)
     t = lambda a: torch.tensor(a, dtype=DTYPE)
     ts, tx, ty = torch.tensor(seal[fitted], dtype=torch.long), t(x[fitted]), t(y[fitted])
     hs, hx, hy = torch.tensor(seal[held], dtype=torch.long), t(x[held]), t(y[held])
     n = len(ty)
     decay = [layer.weight for layer in model.layers]
     rest = [model.bias, model.v] + [layer.bias for layer in model.layers]
+    if use_extra:
+        cls, left = extra
+        lm, ls = left[fitted].mean(), left[fitted].std()
+        left = (left - lm) / (ls if ls > 1e-9 else 1.0)
+        tc, tl = torch.tensor(cls[fitted], dtype=torch.long), t(left[fitted])
+        hc, hl = torch.tensor(cls[held], dtype=torch.long), t(left[held])
+        decay.append(model.extra.weight)
+        rest.append(model.extra.bias)
     opt = torch.optim.Adam([{"params": decay, "weight_decay": DECAY}, {"params": rest, "weight_decay": 0.0}], lr=LR)
     gen = torch.Generator().manual_seed(iteration)
 
@@ -184,25 +287,42 @@ def fit(start: dict, seal: np.ndarray, x: np.ndarray, y: np.ndarray, held: np.nd
         with torch.no_grad():
             return float(mean_loss(model(hs, hx), hy))
 
-    best, best_epoch, best_state = held_loss(), 0, {k: v.clone() for k, v in model.state_dict().items()}
+    def held_extra() -> list[float]:
+        with torch.no_grad():
+            return [float(v) for v in extra_losses(model.both(hs, hx)[1], hc, hl)] if len(hy) else []
+
+    def snapshot() -> dict:
+        return {k: v.clone() for k, v in model.state_dict().items()}
+
+    best, best_epoch, best_state = held_loss(), 0, snapshot()
+    curve = [best]
+    best_extra = held_extra() if use_extra else None
     for epoch in range(1, epochs + 1):
         order = torch.randperm(n, generator=gen)
         for k in range(0, n, BATCH):
             at = order[k : k + BATCH]
             opt.zero_grad()
-            loss = mean_loss(model(ts[at], tx[at]), ty[at]) + l2 / (2 * n) * model.penalty()
+            if use_extra:
+                z, out = model.both(ts[at], tx[at])
+                loss = mean_loss(z, ty[at]) + lam * extra_losses(out, tc[at], tl[at]).mean() + l2 / (2 * n) * model.penalty()
+            else:
+                loss = mean_loss(model(ts[at], tx[at]), ty[at]) + l2 / (2 * n) * model.penalty()
             loss.backward()
             opt.step()
         now = held_loss()
+        curve.append(now)
         if now < best or len(hy) == 0:
-            best, best_epoch = now, epoch
-            best_state = {k: v.clone() for k, v in model.state_dict().items()}
+            best, best_epoch, best_state = now, epoch, snapshot()
+            best_extra = held_extra() if use_extra else None
     model.load_state_dict(best_state)
+    model.curve, model.extra_held = curve, best_extra
     return model, best_epoch
 
 
-def train_mlp(paths: list[str], iteration: int, variant: str, l2: float, start: dict, epochs: int = EPOCHS) -> tuple[dict, list, Model]:
-    """(the model as JSON, the log line, the fitted torch model)"""
+def train_mlp(paths: list[str], iteration: int, variant: str, l2: float, start: dict, epochs: int = EPOCHS,
+              lam: float = 0.0, horizons=HORIZONS) -> tuple[dict, list, Model]:
+    """(the model as JSON, the log line, the fitted torch model); lam > 0 adds
+    the extra targets (E45) at those horizons."""
     mlp.check(start)
     names, games, seeds, seal, x, y = load.load(sorted(paths))
     if len(y) == 0:
@@ -216,7 +336,8 @@ def train_mlp(paths: list[str], iteration: int, variant: str, l2: float, start: 
     order = np.argsort(seeds, kind="stable")
     seeds, seal, x, y = seeds[order], seal[order].astype(np.int64), x[order].astype(np.float64), y[order].astype(np.float64)
     held = train.held_out(seeds)
-    model, epoch = fit(start, seal, x, y, held, iteration, l2, epochs)
+    extra = extra_targets(seeds, seal, x, horizons) if lam > 0 else None
+    model, epoch = fit(start, seal, x, y, held, iteration, l2, epochs, extra, lam)
     sets, layers = model.export()
     ranges = train.describe(seeds)
     out = {
@@ -260,13 +381,21 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--variant", choices=sorted(VARIANTS), required=True)
     ap.add_argument("--start", required=True, help="the variant's start model (mlp.py start)")
     ap.add_argument("--l2", type=float, default=10.0)
+    ap.add_argument("--extra-lambda", type=float, default=0.0, help="weight of the extra targets (E45); 0: none")
+    ap.add_argument("--extra-horizons", default=",".join(map(str, HORIZONS)), help="complete moves later, e.g. 2,6")
     o = ap.parse_args(argv)
     if not o.l2 > 0:
         ap.error("--l2 must be positive")
+    if not o.extra_lambda >= 0:
+        ap.error("--extra-lambda must not be negative")
+    try:
+        horizons = tuple(int(h) for h in o.extra_horizons.split(","))
+    except ValueError:
+        ap.error("--extra-horizons: whole numbers separated by commas")
     try:
         with open(o.start) as f:
             start = json.load(f)
-        model, line, _ = train_mlp(o.data, o.iteration, o.variant, o.l2, start)
+        model, line, _ = train_mlp(o.data, o.iteration, o.variant, o.l2, start, lam=o.extra_lambda, horizons=horizons)
         write_log(o.log, line)
         train.replace_file(o.out, json.dumps(model, allow_nan=False) + "\n")
     except (ValueError, KeyError, TypeError) as e:

@@ -1,0 +1,9 @@
+a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows
+search-learned:200000@models/it08.json,ab-retreat:4,3001,ab-retreat:4,53,stuck,0,6,6
+ab-retreat:4,search-learned:200000@models/it08.json,3005,ab-retreat:4,53,goal,3,11,-1
+ab-retreat:4,search-learned:200000@models/it08.json,3007,ab-retreat:4,50,goal,3,11,-1
+search-learned:200000@models/it08.json,ab-retreat:4,3017,ab-retreat:4,1,goal,4,-1,-1
+ab-retreat:4,search-learned:200000@models/it08.json,3019,ab-retreat:4,56,goal,4,11,-1
+search-learned:200000@models/it08.json,ab-retreat:4,3021,ab-retreat:4,53,goal,3,-1,-1
+ab-retreat:4,search-learned:200000@models/it08.json,3024,ab-retreat:4,1,goal,3,-1,-1
+search-learned:200000@models/it08.json,ab-retreat:4,3026,ab-retreat:4,58,goal,3,11,-1

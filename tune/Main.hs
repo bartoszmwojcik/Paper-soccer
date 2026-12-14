@@ -20,6 +20,7 @@
 -- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]
 -- > bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]
 -- > bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]
+-- > bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -85,6 +86,14 @@
 -- they wrote before. @score --static@ is the model's leaf evaluation with
 -- no search. A resumed @playouts@ file whose arms are not this run's stops
 -- before anything is written.
+-- @endings@ (E47, #240: the control probe of @learn/loop.py@) replays the
+-- decided games of a tournament file (with @--loser ID@ only those ID lost)
+-- from their levels and seeds, at @--random R@ as they were played (by
+-- counts, never @--timed@), checks that each gives its row's winner and
+-- length, and writes one row per game: how it ended (@goal@, @own-goal@,
+-- @stuck@), the ball's point and @loser_rows@, the rows between the ball and
+-- the loser's own goal line (0 on that line, -1 in that goal). OUT is
+-- written whole at the end, through a temporary file.
 --
 -- @botrows@ (#234, E44-S02, research note @.ai/specs/research/2026-12-13-a-more/@)
 -- replays the games of tournament files from their levels and seeds
@@ -140,7 +149,7 @@ import System.Random.SplitMix (mkSMGen, nextDouble)
 import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
-import PaperSoccer.Tournament (parseRows, playClockedR, playTimedR, runTournament, tournamentPlan)
+import PaperSoccer.Tournament (Row (..), TimedGame (..), parseRows, playClockedR, playFinalR, playTimedR, runTournament, tournamentPlan)
 import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (newMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReport)
@@ -187,6 +196,8 @@ data Opts = Opts
   -- N - 1 random ones per position
   , oStatic :: Bool
   -- ^ @score --static@: the model's leaf evaluation, no search
+  , oLoser :: Maybe String
+  -- ^ @endings --loser ID@: only the games ID lost
   , oRest :: [String]
   }
 
@@ -195,7 +206,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -218,6 +229,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
       Just n | n >= 2, n <= 64 -> go o {oArms = Just n} r
       _ -> Left ("--arms needs a whole number of arms from 2 to 64 (the bot's move and N - 1 random ones), got " <> show v)
     go o ("--static" : r) = go o {oStatic = True} r
+    go o ("--loser" : v : r) = go o {oLoser = Just v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -244,6 +256,7 @@ usage =
     , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]   (noisy playouts of self-play positions, two first-move arms, or the bot's move and N - 1 random ones)"
     , "       bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]   (the root score of each position of a playouts file at N nodes, or the model's static evaluation: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position; with --arms one row per child of playouts --arms N, seed,k,group,arm,side,..., from the position's mover's view)"
     , "       bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]   (the positions of replayed tournament games, labelled by the search of FILE at N nodes; a replay that differs from its row stops the run)"
+    , "       bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]   (replays the decided games of a tournament file, only those ID lost with --loser, and writes how each ended and where the ball was: a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -389,6 +402,37 @@ run "tournament" o = case oRest o of
     _ <- runTournament (\(x, y, sd) -> (if oTimed o then playClockedR else playTimedR) (fromMaybe 0 (oRandom o)) (level x) (level y) (oSize o) sd) out plan say
     pure ()
   _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
+run "endings" o = case oRest o of
+  [out, file] -> do
+    rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
+    let decided = [r | r <- rows, rowWinner r /= "none", maybe True (\l -> l `elem` [rowA r, rowB r] && rowWinner r /= l) (oLoser o)]
+        ids = foldr (\i acc -> if i `elem` acc then acc else i : acc) [] (concat [[rowA r, rowB r] | r <- decided])
+    ls <- mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ids
+    let level i = maybe (error ("unknown level " <> i)) id (lookup i ls)
+        r0 = fromMaybe 0 (oRandom o)
+        sz = oSize o
+        one r = do
+          (g, final) <- playFinalR r0 (level (rowA r)) (level (rowB r)) sz (rowSeed r)
+          let won = maybe "none" (\aw -> if aw then rowA r else rowB r) (tgWinner g)
+          case B.ending final of
+            Just e | won == rowWinner r, tgMoves g == rowMoves r -> do
+              let (x, y) = B.ball final
+                  loser = other (winner e)
+                  rowsLeft = if loser == First then sizeLength sz - y else y
+                  how = case e of
+                    Goal _ -> "goal"
+                    OwnGoal _ -> "own-goal"
+                    Stuck _ -> "stuck"
+              pure (Right (intercalate "," [rowA r, rowB r, show (rowSeed r), rowWinner r, show (rowMoves r), how, show x, show y, show rowsLeft]))
+            _ -> pure (Left (file <> ": " <> rowA r <> " against " <> rowB r <> " on seed " <> show (rowSeed r) <> " replays to " <> won <> " in " <> show (tgMoves g) <> " moves, the file says " <> rowWinner r <> " in " <> show (rowMoves r)))
+    t0 <- getMonotonicTime
+    lines' <- parForIO decided one >>= either die' pure . sequence
+    t1 <- getMonotonicTime
+    let tmp = out <> ".tmp"
+    writeFile tmp (unlines ("a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows" : lines'))
+    renameFile tmp out
+    printf "%d games replayed in %.1f s; wrote %s\n" (length lines') (t1 - t0) out
+  _ -> die' ("endings needs OUT.csv and a tournament file\n" <> usage)
 run "elo" o = case oRest o of
   [] -> die' ("elo needs at least one tournament file\n" <> usage)
   files -> do
