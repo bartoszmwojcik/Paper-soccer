@@ -257,7 +257,7 @@ ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  it08.json (the
 
 - Other bots' positions, labelled independently of who played, are learnable: the fit improves on held-out positions of that kind. But at 1% of the rows they leave the self-play test unchanged.
 - The early hints (#205's correlation back from 0.12 to 0.33; the best ranking tau so far) point the right way, but none is outside its noise, and the rule does not count them.
-- A larger dose (more tournament games, or weighting the bot rows) is a separate experiment with its own rule. The replay cost is the limit: about 7 core-seconds per position at these bots' speed.
+- A larger dose (more tournament games, or weighting the bot rows) is a separate experiment with its own rule. The replay cost is the limit: about 7.6 core-hours for these 43 816 positions (0.6 core-seconds each) at these bots' speed.
 
 ## Verdicts
 
