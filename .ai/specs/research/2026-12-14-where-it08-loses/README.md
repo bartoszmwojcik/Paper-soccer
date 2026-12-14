@@ -75,4 +75,25 @@ offload --cpu 3 -- ./m1.sh 300000
 
 ## Results
 
-Not run yet.
+### Measurement 1 (run 2026-12-14)
+
+`bot-tune` built from main 30139ce (sha256 `f22f06a8…a677990`). The 150k pair played on prodesk1 (48 min), the 300k pair on hp-g6 through `offload` (74 min), 3 cores each. `m1-150000.csv` sha256 `553dbba1…894a03`, `m1-300000.csv` sha256 `542d6964…dade`. Each file has 400 games; 10 seeds of one-move games were dropped (40 games), leaving 760 games on 190 seeds, none cut off.
+
+| bot | Elo vs 75k | 95% CI | score |
+|---|---|---|---|
+| `search-learned-mlp:300000` | **+167** | +132 … +208 | 275/380 (72%) |
+| `search-learned-mlp:150000` | **+22** | −16 … +61 | 202/380 (53%) |
+| `search-learned-mlp:75000` | 0 | — | 283/760 (37%) |
+
+Score of the larger budget by game length (complete moves < 30 / 30–44 / 45+): 300k 88% / 81% / 68%; 150k 48% / 61% / 51%. Median game 50 moves (16–61).
+
+Time per move (ms; avg / median / p95): 75k 315 / 255 / 725 (both machines), 150k 624 / 500 / 1489 (prodesk1), 300k 1179 / 918 / 2928 (hp-g6).
+
+**Verdict by the committed rules: rule 2, search pays only at 4×.** Δ2 = +22 (−16 … +61) fails rule 1; Δ4 = +167 (+132 … +208) clears δ = 35 with its lower end well above 0.
+
+**Two observations beyond the rules** (not part of the verdict):
+
+1. **The premise "level 5 plays at about 75 000 nodes" does not hold on this hardware.** One game per core, 75k nodes take a median 0.26 s and 300k a median 0.9 s (avg 1.2 s). Level 5 on the server plays on a 1 s clock (`Bot.hs`, `chooseMoveTimed`) with the node budget only a ceiling, so on prodesk1 it likely searches nearer 250 000–300 000 nodes than 75 000. Then most of the measured +167 is already in production, and the question for speed work is the next 2–4× above about 300k, which this run did not measure. The 75k figure came from the step-0 brief's Resolved unknowns and should be rechecked there too.
+2. **The gain is not smooth in nodes:** +22 for 2× but +167 for 4×. A threshold (one more completed depth of the iterative deepening, or the threat check reaching further) would explain it; this run cannot tell.
+
+**Next step (proposed, not committed):** measure the nodes level 5 actually searches per move on the server's 1 s clock on prodesk1, then rerun this design with the base set to that budget (N, 2N, 4N). Measurement 2 waits for that, because its opponent and baseline depend on which budget is level 5.
