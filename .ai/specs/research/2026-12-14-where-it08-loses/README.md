@@ -131,3 +131,16 @@ Time per move (ms; avg / median / p95): 250k 1008 / 800 / 2470 (matching the 1 s
 Next step by rule 1: engine speed (node rate, the `soFirst` threat check, the endgame solver once the field fills) ranks above any training work, and a search twice as fast on the same 1 s clock is itself a level-5 candidate worth about +120 Elo against today's level 5.
 
 **Observation beyond the rules:** 4× scores the same as 2× against the base (+121 against +119; the pairs were not played against each other). The gain of more nodes looks spent by about 500k; a speedup beyond 2× should not be counted on for more Elo at this evaluation. Measurement 2 still applies as designed (250k as level 5, 1M as the stronger opponent); with rule 1 met it ranks after the speed work.
+
+## Measurement 2b: the cause point at the real budgets (amended 2026-12-14, before any measurement 2 run)
+
+Measurement 2 as designed above assumed level 5 at 75 000 nodes. At the real budgets it would cost about 180 core-hours (1M plays about 5 s a move), and the search is deterministic at a node count (`chooseMove` ignores the seed), so 24 games from one position would be one game played 24 times. This section replaces measurement 2's method; its question, the cause point C and its decision rules stay.
+
+- **Matchup.** Level 5 = `search-learned-mlp:250000` (the clock's budget); the opponent `search-learned-mlp:500000` (as strong as 1M against 250k in measurement 1b, +119 against +121, at 2.5× less time).
+- **Losses.** The first 30 seeds (in seed order) of `m1b-500000.csv` on which 250k lost, either seat, after dropping seeds whose games ended after one move. A loss is replayed exactly from its seed and seats (node counts are deterministic).
+- **Points.** The positions of the lost game after k = 0, 10, 20, 30, 40 complete moves (k = 0: after the 4 opening passes), where the game is still running. The visibility point V and the `ab-phase:4` server probe are dropped (report-only, and costly or not replayable).
+- **Games per point.** 16, each side in its original seat, both sides with the **node budget jittered per move**: uniform in ±15% around the nominal budget, from a seed per game and move. The jitter stands in for the clock, whose node count varies from move to move anyway; it makes the 16 games differ.
+- **Profile and baseline.** 250k's win rate at each k, averaged over the losses (each loss weighs equally), against the baseline **0.335** (250k's score against 500k in `m1b-500000.csv`, 126/376). Cause point C and the bar (more than 5 points below the baseline, 95% bootstrap interval over losses wholly below) as in measurement 2.
+- **Tooling.** A `bot-tune` mode that replays games from a tournament file, takes their positions at given k, and plays N jittered games of the original matchup from each; with its own tests, in its own PR before any result.
+- **Compute.** About 2 400 games, mean about 32 moves left at 1.5 s per move: about 32 core-hours through `offload` (prodesk1 and hp-g6). No pod.
+- **Decision rules:** measurement 2's three rules, unchanged.
