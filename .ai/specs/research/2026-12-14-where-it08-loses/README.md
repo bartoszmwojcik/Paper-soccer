@@ -96,4 +96,18 @@ Time per move (ms; avg / median / p95): 75k 315 / 255 / 725 (both machines), 150
 1. **The premise "level 5 plays at about 75 000 nodes" does not hold on this hardware.** One game per core, 75k nodes take a median 0.26 s and 300k a median 0.9 s (avg 1.2 s). Level 5 on the server plays on a 1 s clock (`Bot.hs`, `chooseMoveTimed`) with the node budget only a ceiling, so on prodesk1 it likely searches nearer 250 000–300 000 nodes than 75 000. Then most of the measured +167 is already in production, and the question for speed work is the next 2–4× above about 300k, which this run did not measure. The 75k figure came from the step-0 brief's Resolved unknowns and should be rechecked there too.
 2. **The gain is not smooth in nodes:** +22 for 2× but +167 for 4×. A threshold (one more completed depth of the iterative deepening, or the threat check reaching further) would explain it; this run cannot tell.
 
-**Next step (proposed, not committed):** measure the nodes level 5 actually searches per move on the server's 1 s clock on prodesk1, then rerun this design with the base set to that budget (N, 2N, 4N). Measurement 2 waits for that, because its opponent and baseline depend on which budget is level 5.
+### Level 5's node budget on the 1 s clock (probe, 2026-12-14)
+
+`probe/ClockNodes.hs` plays level 5 against itself on prodesk1 with the server's timed search (the last iteration completed within 1 s is played, with the server's first-iteration fallbacks), one game per core (3 processes, `+RTS -N1`), seeds 8002–8031 from the 4-pass opening, and logs every completed iteration (depth, cumulative nodes, ms) up to 3 s. Binary sha256 `30f930ed…ab10b32`, built against main 30139ce. Output in `probe/clock/`, summary `probe/analyse.out` (`probe/analyse.py`).
+
+- 1 334 moves in 30 games; 1 269 searched (more than one iteration).
+- Played iteration: depth median 4 (p10 2, p90 6), its cumulative nodes median 100 808 (p10 21 057, p90 269 857). Node rate median 258 000 per second.
+- The node-count search at N reaches the clock's depth in this share of moves (shallower / same / deeper): 75k 60% / 40% / 0%; 150k 31% / 66% / 3%; 200k 21% / 72% / 8%; **300k 6% / 77% / 17%**; 600k 0% / 56% / 44%.
+
+**Level 5 on its clock is about `search-learned-mlp:250000`** (shallower and deeper balance between 200k and 300k), not 75 000. The 75k figure of the step-0 brief is about 3.3× too low on this hardware. So measurement 1's +167 for 300k over 75k is mostly the strength the clock already gives; it does not price speed work.
+
+## Measurement 1b: more search above the real budget (designed 2026-12-14, before its run)
+
+Same as measurement 1 with the base moved to the clock's budget: `search-learned-mlp:250000` against `search-learned-mlp:500000` (Δ2) and `search-learned-mlp:1000000` (Δ4). Fresh seeds **7201–7400**, both seats, 400 games per pair, `bot-tune` from main 30139ce, `m1b.sh`, two `offload` jobs of 3 cores. Elo by `bot-tune elo m1b-500000.csv m1b-1000000.csv --anchor search-learned-mlp:250000 --boot 1000`.
+
+**Decision rules:** measurement 1's three rules, unchanged (δ = 35 Elo), applied to measurement 1b's Δ2 and Δ4; they replace measurement 1's verdict. Measurement 2 then uses `search-learned-mlp:250000` as level 5 (in place of 75 000) and `search-learned-mlp:1000000` as the stronger opponent (in place of 300 000).
