@@ -111,3 +111,23 @@ Time per move (ms; avg / median / p95): 75k 315 / 255 / 725 (both machines), 150
 Same as measurement 1 with the base moved to the clock's budget: `search-learned-mlp:250000` against `search-learned-mlp:500000` (Δ2) and `search-learned-mlp:1000000` (Δ4). Fresh seeds **7201–7400**, both seats, 400 games per pair, `bot-tune` from main 30139ce, `m1b.sh`, two `offload` jobs of 3 cores. Elo by `bot-tune elo m1b-500000.csv m1b-1000000.csv --anchor search-learned-mlp:250000 --boot 1000`.
 
 **Decision rules:** measurement 1's three rules, unchanged (δ = 35 Elo), applied to measurement 1b's Δ2 and Δ4; they replace measurement 1's verdict. Measurement 2 then uses `search-learned-mlp:250000` as level 5 (in place of 75 000) and `search-learned-mlp:1000000` as the stronger opponent (in place of 300 000).
+
+### Measurement 1b (run 2026-12-14)
+
+`bot-tune` as measurement 1 (sha256 `f22f06a8…a677990`). The 500k pair played on hp-g6 through `offload` (2.6 h), the 1M pair on prodesk1 (5.4 h), 3 cores each. `m1b-500000.csv` sha256 `1df78663…8e9989`, `m1b-1000000.csv` sha256 `72d20e42…908b7a`. 800 games; 12 seeds of one-move games dropped (48 games), leaving 752 games on 188 seeds, none cut off.
+
+| bot | Elo vs 250k | 95% CI | score |
+|---|---|---|---|
+| `search-learned-mlp:1000000` | **+121** | +81 … +162 | 251/376 (67%) |
+| `search-learned-mlp:500000` | **+119** | +83 … +162 | 250/376 (66%) |
+| `search-learned-mlp:250000` | 0 | — | 251/752 (33%) |
+
+Score of the larger budget by game length (complete moves < 30 / 30–44 / 45+): 1M 100% (8 games) / 69% / 66%; 500k 100% (7 games) / 69% / 65%. Median game 52 moves (19–60).
+
+Time per move (ms; avg / median / p95): 250k 1008 / 800 / 2470 (matching the 1 s clock, as the probe found), 500k 2032 / 1521 / 5454 (hp-g6), 1M 5115 / 3323 / 15717 (prodesk1).
+
+**Verdict by the committed rules (replacing measurement 1's): rule 1, search pays at 2×.** Δ2 = +119 (+83 … +162): at least δ = 35, lower end above 0.
+
+Next step by rule 1: engine speed (node rate, the `soFirst` threat check, the endgame solver once the field fills) ranks above any training work, and a search twice as fast on the same 1 s clock is itself a level-5 candidate worth about +120 Elo against today's level 5.
+
+**Observation beyond the rules:** 4× scores the same as 2× against the base (+121 against +119; the pairs were not played against each other). The gain of more nodes looks spent by about 500k; a speedup beyond 2× should not be counted on for more Elo at this evaluation. Measurement 2 still applies as designed (250k as level 5, 1M as the stronger opponent); with rule 1 met it ranks after the speed work.
