@@ -20,6 +20,7 @@ import ScoreSpec qualified
 import MoveFeaturesSpec qualified
 import TournamentSpec qualified
 import TournamentEloSpec qualified
+import FromPositionsSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -46,6 +47,7 @@ main =
       , MoveFeaturesSpec.testsQ
       , TournamentSpec.tests
       , TournamentEloSpec.tests
+      , FromPositionsSpec.tests
       , SeriesSpec.tests
       , ApiSpec.tests
       , HistorySpec.tests

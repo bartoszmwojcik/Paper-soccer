@@ -44,6 +44,7 @@ library
     PaperSoccer.Ladder
     PaperSoccer.Tournament
     PaperSoccer.TournamentElo
+    PaperSoccer.FromPositions
     PaperSoccer.Creator
     PaperSoccer.History
     PaperSoccer.Api
@@ -112,6 +113,7 @@ test-suite paper-soccer-test
     MoveFeaturesSpec
     TournamentSpec
     TournamentEloSpec
+    FromPositionsSpec
     ApiSpec
     SeriesSpec
     HistorySpec
