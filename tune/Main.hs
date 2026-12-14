@@ -21,6 +21,7 @@
 -- > bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]
 -- > bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]
 -- > bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]
+-- > bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -94,6 +95,20 @@
 -- @stuck@), the ball's point and @loser_rows@, the rows between the ball and
 -- the loser's own goal line (0 on that line, -1 in that goal). OUT is
 -- written whole at the end, through a temporary file.
+-- @from-positions@ (measurement 2b of
+-- @.ai/specs/research/2026-12-14-where-it08-loses/@,
+-- "PaperSoccer.FromPositions") takes the first N games ID lost in a
+-- tournament file (either seat, by seed, the degenerate seeds of @elo@ left
+-- out), replays each from its levels and seed (stopping on a replay that
+-- differs from its row), and from its position after each k of @--ks@
+-- complete moves (k = 0: after the opening; only while the game runs) plays
+-- G games of the same two levels in the same seats, each move's node budget
+-- drawn uniformly within ±J of the mover's nominal budget from a seed per
+-- game and move (search levels only). One row per game,
+-- @a,b,seed,k,game,result,moves@: the result for ID (1, 0, 0.5 when cut off
+-- at 300 moves) and the moves played from the position. A point's G rows
+-- are appended together when its last game ends; points already in OUT are
+-- skipped.
 --
 -- @botrows@ (#234, E44-S02, research note @.ai/specs/research/2026-12-13-a-more/@)
 -- replays the games of tournament files from their levels and seeds
@@ -153,6 +168,7 @@ import PaperSoccer.Tournament (Row (..), TimedGame (..), parseRows, playClockedR
 import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (newMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReport)
+import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
@@ -197,7 +213,15 @@ data Opts = Opts
   , oStatic :: Bool
   -- ^ @score --static@: the model's leaf evaluation, no search
   , oLoser :: Maybe String
-  -- ^ @endings --loser ID@: only the games ID lost
+  -- ^ @endings --loser ID@: only the games ID lost; @from-positions@: the level of interest
+  , oLosses :: Maybe Int
+  -- ^ @from-positions --losses N@: the first N games ID lost
+  , oKs :: Maybe [Int]
+  -- ^ @from-positions --ks K,K,...@: the points, in complete moves
+  , oPlays :: Maybe Int
+  -- ^ @from-positions --games G@: games per point
+  , oJitter :: Maybe Double
+  -- ^ @from-positions --jitter J@: each move's node budget within ±J of the nominal
   , oRest :: [String]
   }
 
@@ -206,7 +230,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -230,6 +254,16 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
       _ -> Left ("--arms needs a whole number of arms from 2 to 64 (the bot's move and N - 1 random ones), got " <> show v)
     go o ("--static" : r) = go o {oStatic = True} r
     go o ("--loser" : v : r) = go o {oLoser = Just v} r
+    go o ("--losses" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oLosses = Just n} r
+    go o ("--ks" : v : r) = case mapM readMaybe (splitComma v) of
+      Just ks@(_ : _) | all (\k -> k >= 0 && k <= 300) ks -> go o {oKs = Just ks} r
+      _ -> Left ("--ks needs complete-move counts from 0 to 300 separated by commas, got " <> show v)
+    go o ("--games" : v : r) = case readMaybe v of
+      Just n | n >= 1, n <= 1000 -> go o {oPlays = Just n} r
+      _ -> Left ("--games needs a whole number of games per point from 1 to 1000, got " <> show v)
+    go o ("--jitter" : v : r) = case readMaybe v of
+      Just j | j >= 0, j < 1 -> go o {oJitter = Just j} r
+      _ -> Left ("--jitter needs a fraction from 0 to below 1 (0.15: within 15% of the node budget), got " <> show v)
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -257,6 +291,7 @@ usage =
     , "       bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]   (the root score of each position of a playouts file at N nodes, or the model's static evaluation: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position; with --arms one row per child of playouts --arms N, seed,k,group,arm,side,..., from the position's mover's view)"
     , "       bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]   (the positions of replayed tournament games, labelled by the search of FILE at N nodes; a replay that differs from its row stops the run)"
     , "       bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]   (replays the decided games of a tournament file, only those ID lost with --loser, and writes how each ended and where the ball was: a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows)"
+    , "       bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]   (the first N games ID lost in a tournament file, replayed; from each one's position after k complete moves, G games of the same levels and seats with each move's node budget within +-J of the nominal: a,b,seed,k,game,result,moves, the result for ID; resumable)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -433,6 +468,30 @@ run "endings" o = case oRest o of
     renameFile tmp out
     printf "%d games replayed in %.1f s; wrote %s\n" (length lines') (t1 - t0) out
   _ -> die' ("endings needs OUT.csv and a tournament file\n" <> usage)
+run "from-positions" o = case (oRest o, oLoser o, oLosses o, oKs o, oPlays o, oJitter o) of
+  ([out, file], Just loser, Just n, Just ks, Just g, Just j) -> do
+    rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
+    let losses = take n (lostGames loser rows)
+        ids = Set.toList (Set.fromList (concat [[rowA r, rowB r] | r <- losses]))
+    when (length losses < n) $ die' (file <> ": " <> loser <> " lost only " <> show (length losses) <> " games (degenerate seeds left out), not " <> show n)
+    when (any (\r -> rowA r == rowB r) losses) $ die' (file <> ": a game of " <> loser <> " against itself; whose result would it be?")
+    lvls <- Map.fromList <$> mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ids
+    forM_ (Map.toList lvls) $ \(i, l) ->
+      unless (j == 0 || canJitter l) $ die' (i <> " has no node budget to jitter (only search levels do); use --jitter 0 or a search level")
+    let lv i = Map.findWithDefault (error i) i lvls
+        r0 = fromMaybe 0 (oRandom o)
+        sz = oSize o
+        replay r = X.evaluate (let rp = replayTournament r0 (lv (rowA r)) (lv (rowB r)) sz (rowSeed r) in length (rpPositions rp) `seq` rp)
+        play r k i p = X.evaluate (let res@(w, mv) = playOnJittered j (lv (rowA r)) (lv (rowB r)) (rowSeed r) k i p in mv `seq` w `seq` res)
+        say l = putStrLn l >> hFlush stdout
+    printf "%s: the first %d games %s lost: %s\n" file n loser (unwords [show (rowSeed r) <> (if rowA r == loser then "a" else "b") | r <- losses])
+    printf "points k = %s, %d games each, node budgets within +-%.0f%%, %d random moves, on %d cores\n" (intercalate "," (map show ks)) g (j * 100) r0 =<< getNumCapabilities
+    hFlush stdout
+    result <- X.try (runFromPositions loser ks g replay play out losses say)
+    case result of
+      Left e -> die' ("from-positions stopped: " <> show (e :: X.IOException))
+      Right _ -> pure ()
+  _ -> die' ("from-positions needs OUT.csv, a tournament file, --loser ID, --losses N, --ks K,K,..., --games G and --jitter J\n" <> usage)
 run "elo" o = case oRest o of
   [] -> die' ("elo needs at least one tournament file\n" <> usage)
   files -> do
