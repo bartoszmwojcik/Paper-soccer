@@ -238,5 +238,12 @@ class Ranking(unittest.TestCase):
         with self.assertRaises(ValueError):
             ep.ranking(self.rows, [("static", score_rows(perfect)[1:]), ("200k", score_rows(perfect))], splits=5, boot=10)
 
+    def test_other_scorers_get_their_measures_and_no_verdict(self):
+        # E44 (#233) ranks its models' children without the 200k search
+        perfect = [[1000 * p for p in t] for t in self.truths]
+        res = ep.ranking(self.rows, [("base/64", score_rows(perfect)), ("more3-22/64", score_rows(perfect))], splits=10, boot=50)
+        self.assertGreater(res["scorers"]["base/64"]["tau"], res["ceiling"])
+        self.assertTrue(res["verdict"]["result"].startswith("not applicable"))
+
 if __name__ == "__main__":
     unittest.main()

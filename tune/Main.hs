@@ -19,6 +19,7 @@
 -- > bot-tune moverows OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]
 -- > bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]
 -- > bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]
+-- > bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]
 -- > bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
@@ -94,6 +95,15 @@
 -- the loser's own goal line (0 on that line, -1 in that goal). OUT is
 -- written whole at the end, through a temporary file.
 --
+-- @botrows@ (#234, E44-S02, research note @.ai/specs/research/2026-12-13-a-more/@)
+-- replays the games of tournament files from their levels and seeds
+-- ('PaperSoccer.SelfPlay.replayTournament'; @--random R@ as the file was
+-- played, default 0) and writes one row per position where a bot moved, its
+-- 15 features and the search score of @--model@ at @--nodes@ as the label
+-- ('PaperSoccer.SelfPlay.botRows'). A replayed winner or length that differs
+-- from the stored row stops the run. Games run on every core; each game's
+-- rows are appended when it is done and its key then goes to @OUT.done@, so
+-- an interrupted run resumes.
 -- A LEVEL is a level id (@ab2@, @mcts@, …) or ad hoc: @ab:D@, @mcts:N@, and
 -- the offline retreat experiment @ab-retreat:D@, @mcts-retreat:N@ (@match@
 -- then also prints how many of the guard's checks hit its cap), and the
@@ -131,7 +141,7 @@ import PaperSoccer.Features (featureVector)
 import PaperSoccer.Learned (mkLayer, modelScore, readModel, weightsModel, writeModel, zeroModel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
 import PaperSoccer.NodeMatrix (denseLeaf, matrixInputCount, matrixInputs, orientedBall, orientedMatrix)
-import PaperSoccer.SelfPlay (SelfPlayGame (..), armChildren, armName, armScoreHeader, armsOf, isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playoutFrom, renderScore, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, scoreChild, scoreHeader, scorePosition, selfPlayConfig, selfPlayGame, selfPlayTrace, staticScore)
+import PaperSoccer.SelfPlay (SelfPlayGame (..), Replayed (..), botRows, botRowsHeader, checkReplay, replayTournament, armChildren, armName, armScoreHeader, armsOf, isControlSeed, learnedLevel, matrixConfig, matrixGame, moveConfig, moveGame, playoutFrom, renderScore, runMoveRows, resolveLevel, runMatrixRows, runSelfPlay, scoreChild, scoreHeader, scorePosition, selfPlayConfig, selfPlayGame, selfPlayTrace, staticScore)
 import Data.List (intercalate)
 import System.Directory (doesFileExist, renameFile)
 import Data.Vector.Unboxed qualified as VU
@@ -140,6 +150,8 @@ import Control.Concurrent (getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
 import PaperSoccer.Tournament (Row (..), TimedGame (..), parseRows, playClockedR, playFinalR, playTimedR, runTournament, tournamentPlan)
+import PaperSoccer.Tournament qualified as T
+import Control.Concurrent.MVar (newMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReport)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -243,6 +255,7 @@ usage =
     , "       bot-tune matrixcost [--seeds N]   (per call: today's leaf against a node-matrix leaf at 64 and 128 units)"
     , "       bot-tune playouts OUT.csv --model FILE --nodes N --random R --positions FILE [--seeds M] [--eps E] [--arms N]   (noisy playouts of self-play positions, two first-move arms, or the bot's move and N - 1 random ones)"
     , "       bot-tune score OUT.csv --model FILE (--nodes N | --static) --positions FILE --replay-model FILE --replay-nodes N [--random R] [--arms N]   (the root score of each position of a playouts file at N nodes, or the model's static evaluation: seed,k,group,side,score,p,forced,nodes,depth; empty transposition table per position; with --arms one row per child of playouts --arms N, seed,k,group,arm,side,..., from the position's mover's view)"
+    , "       bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]   (the positions of replayed tournament games, labelled by the search of FILE at N nodes; a replay that differs from its row stops the run)"
     , "       bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]   (replays the decided games of a tournament file, only those ID lost with --loser, and writes how each ended and where the ball was: a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
@@ -559,6 +572,48 @@ run "score" o = case (oRest o, oModel o, oPositions o, oReplayModel o, budget, o
       (Just n, False) -> Just (Just n)
       (Nothing, True) -> Just Nothing
       _ -> Nothing
+run "botrows" o = case (oRest o, oModel o, oNodes o) of
+  (out : files@(_ : _), Just file, Just nodes) -> do
+    m <- readModel file >>= either (\e -> die' (file <> ": " <> e)) pure
+    games <- concat <$> mapM (\f -> readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseRows) files
+    let r = fromMaybe 0 (oRandom o)
+        keyOf g = intercalate "," [T.rowA g, T.rowB g, show (T.rowSeed g)]
+        doneFile = out <> ".done"
+        ids = Set.toList (Set.fromList (concat [[T.rowA g, T.rowB g] | g <- games]))
+    when (Map.size (Map.fromList [(keyOf g, ()) | g <- games]) /= length games) $ die' "the same game (a, b, seed) twice in the files"
+    lvls <- Map.fromList <$> mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ids
+    have <- doesFileExist out
+    haveDone <- doesFileExist doneFile
+    txt <- if have then readFile out >>= \t -> length t `seq` pure t else pure ""
+    dtxt <- if haveDone then readFile doneFile >>= \t -> length t `seq` pure t else pure ""
+    when (have && take 1 (lines txt) /= [botRowsHeader]) $ die' (out <> ": not a botrows file of this build (unexpected header)")
+    when (any (\t -> not (null t) && last t /= '\n') [txt, dtxt]) $ die' (out <> ": the last line is cut short; repair the file first")
+    let done = Set.fromList (lines dtxt)
+        inOut = Set.fromList [intercalate "," (take 3 (splitComma l)) | l <- drop 1 (lines txt)]
+    unless (inOut `Set.isSubsetOf` done) $ die' (out <> ": holds rows of a game missing from " <> doneFile <> "; repair the files first")
+    unless have $ writeFile out (botRowsHeader <> "\n")
+    let todo = [g | g <- games, keyOf g `Set.notMember` done]
+    printf "%d games, %d already done, %d to replay; labels: %s at %d nodes; %d random moves; on %d cores\n" (length games) (length games - length todo) (length todo) file nodes r =<< getNumCapabilities
+    hFlush stdout
+    lock <- newMVar ()
+    t0 <- getMonotonicTime
+    result <- X.try $ parForIO todo $ \g -> do
+      let lv i = Map.findWithDefault (error i) i lvls
+          rp = replayTournament r (lv (T.rowA g)) (lv (T.rowB g)) (oSize o) (T.rowSeed g)
+      _ <- X.evaluate (rpMoves rp)
+      either (X.throwIO . userError) pure (checkReplay g rp)
+      let rows = botRows m nodes g rp
+      _ <- X.evaluate (sum (map length rows))
+      withMVar lock $ \_ -> do
+        appendFile out (concatMap (<> "\n") rows)
+        appendFile doneFile (keyOf g <> "\n")
+        t <- getMonotonicTime
+        printf "[%.0fs] %s: %s in %d moves, %d rows\n" (t - t0) (keyOf g) (T.rowWinner g) (rpMoves rp) (length rows)
+        hFlush stdout
+    case result of
+      Left e -> die' ("botrows stopped: " <> show (e :: X.IOException))
+      Right _ -> printf "done: %d games replayed, every one as stored\n" (length todo)
+  _ -> die' ("botrows needs OUT.csv, at least one tournament file, --model FILE and --nodes N\n" <> usage)
 run "model" o = case oRest o of
   [out] -> do
     let m = if oWeights o == "e08" then weightsModel fittedWeights else zeroModel
