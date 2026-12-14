@@ -213,4 +213,54 @@ b1bf5bee2d2289a5220239f364fcf009d0155aaa383d7dbf2d72d7e197036d67  more3-22-128.j
 
 ## Results: S02
 
-Not yet run.
+Run on 2026-12-13/14. The replay (`replay.sh`) went through `offload` on hp-g6, 4 cores, 1.9 hours. The cache, the fit and the static scores (`s02.sh`) went through `offload`, which kept them on prodesk1 (it had room by then), 1 core, 30 minutes. The report ran on prodesk1, one core. No pod: `learn/runpod-hours.csv` gains no rows. Raw outputs in `s02/`: `bots.csv.gz` (the labelled positions), `replay.log` (one line per game), `report.json` (both parts' measures on the cache with the bot rows), `cache-bots.log`, `validation-curve.csv`, the model (`more3-22+bots-64.json`) and its static child scores.
+
+```
+b5579b37d1ef6094d84ef7b1e8deedf1cb4089515a1e2d28adcf52abe74ee081  bot-tune (built from 3d60e86)
+ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  it08.json (the labels)
+19e68a5757f91f0c3498a26fe70fbe8acaae891cbb47be5c794da1777a276063  round1.csv
+9d55abcf18b7af33f22373487b64e2b914e9b30b77f8c3af3a44e246ba7566e2  bots.csv (s02/bots.csv.gz unpacked)
+9ecc6cbc8918c998c080a1589342ed9162eb9525655b77504d9c0f83507d5ac8  more3-22+bots-64.json
+7457706d46ca4aa8fc227675b76eac1eb81f7ee02eafa226309a6456e9777d0b  score-more3-22+bots-64.csv
+```
+
+### The replay
+
+- **All 1 000 games replayed as stored**: the same winner and the same length, no mismatch (`done: 1000 games replayed, every one as stored`).
+- 60 games of the three degenerate seeds gave no rows. The other 940 gave **43 816 positions**: 39 152 for training, 4 664 held out (seeds 1010–1050 in steps of 10). With them the A-more train set grows by 1.1%.
+- The labels: `it08` at 10 000 nodes proves the result in 2 527 positions (6%). Its mean distance from 50% is 0.171, and its side (above or below 50%) agrees with the game's result in 66% of the decided positions. The results themselves were not used.
+
+### The rule's measures (64 units)
+
+| model | train rows | epoch kept | validation | test | early test | held-out bot rows (cross-entropy against the labels) |
+|---|---|---|---|---|---|---|
+| `base/64` | 442 150 | 30 | 0.62746 | 0.63230 | 0.69226 | 0.55918 |
+| `more3-22/64` (A-more) | 3 493 400 | 17 | 0.62610 | 0.63129 | 0.69213 | 0.55855 |
+| `more3-22+bots/64` | 3 532 552 | 28 | 0.62607 | 0.63133 | 0.69205 | 0.55697 |
+
+| difference `more3-22+bots/64 − more3-22/64` | estimate | 95% interval |
+|---|---|---|
+| **all test rows** | **+0.00004** | **−0.00036 to +0.00045** |
+| early test rows (k 0–19) | −0.00008 | −0.00037 to +0.00019 |
+| held-out bot rows (reported only) | −0.00158 | −0.00220 to −0.00100 |
+
+**Verdict by the rule: no effect (rule 3); early: no change.** At this scale, positions of the hand-made bots' games, relabelled by `it08`'s search, do not change how A predicts self-play games: the test difference is +0.00004, within ±0.0005.
+
+### Reported only
+
+- **The fit did learn the bot positions.** On the held-out bot games its cross-entropy against the labels falls by 0.0016 (interval −0.0022 to −0.0010), more than the self-play gain of A-more over `base` (0.0010). What is learned there does not transfer to the self-play test.
+- **#205's playout positions:** early correlation 0.33 (0.06 to 0.55) and mean distance 0.012, against A-more's 0.12 and 0.011 and `base/64`'s 0.51 and 0.018. Late 0.59 and 0.180, unchanged.
+- **E43's ranking tau:** 0.065 (−0.006 to 0.135), 0.27 of the ceiling, against A-more's −0.022 and `it08`'s 0.043. That is the highest of every model here, but its interval still contains 0, and from 50 positions a rise of 0.09 is within the noise.
+- **By phase** (test log-loss, k 0–4 / 5–9 / 10–19 / 20–29 / 30–44 / 45+): 0.6919 / 0.6930 / 0.6917 / 0.6732 / 0.5788 / 0.2716, within ±0.0007 of A-more everywhere.
+
+### What S02 means
+
+- Other bots' positions, labelled independently of who played, are learnable: the fit improves on held-out positions of that kind. But at 1% of the rows they leave the self-play test unchanged.
+- The early hints (#205's correlation back from 0.12 to 0.33; the best ranking tau so far) point the right way, but none is outside its noise, and the rule does not count them.
+- A larger dose (more tournament games, or weighting the bot rows) is a separate experiment with its own rule. The replay cost is the limit: about 7 core-seconds per position at these bots' speed.
+
+## Verdicts
+
+- **S01 (#233): better, small; early no change.** A on iterations 3–22 predicts `it08`'s held-out games better than A on 6–8, by −0.00101 (−0.00182 to −0.00022): about a third of #204's margin, all of it after the opening. Control matches are not proposed on this alone. Early, more self-play does not help, and the playouts' early correlation drops.
+- **S02 (#234): no effect; early no change.** Adding 43 816 positions from round 1 of the 2026-11-30 tournament, labelled by `it08` at 10 000 nodes, changes the test log-loss by +0.00004 (−0.00036 to +0.00045).
+- For the early game, neither more games nor other bots' positions help. The levers left are other targets (E45) and other labels (E40–E42), not more data.
