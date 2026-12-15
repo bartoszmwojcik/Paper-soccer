@@ -116,6 +116,7 @@ test-suite paper-soccer-test
     TournamentEloSpec
     FromPositionsSpec
     BenchSpec
+    LegalMaskSpec
     ApiSpec
     SeriesSpec
     HistorySpec
