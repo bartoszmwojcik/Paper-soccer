@@ -44,6 +44,9 @@ module PaperSoccer.Learned
   , readModel
   , writeModel
   , parseLearnedId
+    -- * For tests
+  , netOutput
+  , netOutputReference
   ) where
 
 import Control.Exception qualified as X
@@ -187,16 +190,90 @@ modelLogit m s xs = case mdNet m of
     WeightSet b ws = weightSet m s
     v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
 
--- | The forward pass (N2, M4): strict loops over unboxed vectors, so a
--- leaf allocates only one vector per layer.
+-- | The forward pass (N2, M4; E48-S04, #256). The network's output on the
+-- seal state and the features, bit for bit the value of
+-- 'netOutputReference', without building the one-hot input: the features
+-- are read once into an unboxed vector, and a first-layer unit adds its
+-- seal state's weight instead of the four one-hot products. The last hidden
+-- layer is fused with the output layer, so a net with one hidden layer
+-- (it08: 19-64-1) stores no hidden vector. Every sum keeps its order.
+--
+-- Why the seal weight alone is exact: a unit sums its bias, the feature
+-- products, then the one-hot products in order, three @w_k * 0@ and one
+-- @w_s * 1 = w_s@. For finite weights @w_k * 0@ is a signed zero, and a
+-- signed zero added to a non-zero sum leaves it unchanged; a zero sum
+-- before @w_s@ is absorbed when @w_s /= 0@, and a sum that cancels to
+-- zero at @w_s@ is @+0@, which the later zeros keep. So when @w_s /= 0@
+-- the unit is @acc + w_s@ exactly. When @w_s@ is a zero only the sign of a
+-- zero could differ, so that unit takes the old path. The weights are
+-- finite: 'decodeModel' refuses anything else, and the generated modules
+-- are written from such files ('mkLayer' does not check it; a net with an
+-- infinite weight may differ from the reference). Input of another shape (a
+-- feature list of another length, a first layer not of 'netInputCount'
+-- inputs, more than two hidden layers) takes the old path too.
 netOutput :: Net -> SealState -> [Int] -> Double
-netOutput (Net layers) s xs = go layers input
+netOutput net@(Net layers) s xs = case layers of
+  l1 : rest
+    | lyInputs l1 == netInputCount && VU.length x == featureCount -> case rest of
+        [] -> unit l1 0
+        -- one hidden layer (it08): no hidden vector
+        [lo] -> fusedOut lo (\i -> relu (unit l1 i))
+        -- two hidden layers: the first stored, the second fused
+        [l2, lo] ->
+          let h1 = VU.generate (VU.length (lyBias l1)) (\i -> relu (unit l1 i))
+           in fusedOut lo (\i -> relu (dot l2 i h1))
+        _ -> netOutputReference net s xs
+  _ -> netOutputReference net s xs
   where
-    seal = featureCount + sealIndex s
-    input = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(seal, 1)]
+    -- at most one more than the features, so a longer list is noticed
+    x = VU.fromListN (featureCount + 1) (map fromIntegral xs) :: VU.Vector Double
+    seal = sealIndex s
+    -- built only when a unit takes the old path
+    ref = referenceInput s xs
+    unit l = firstUnit l x seal (\j -> dot l j ref)
+    -- the argument order of the reference: for zeros of opposite signs the
+    -- result of 'max' depends on it
+    relu v = max 0 v
+
+-- | Output 0 of a layer whose input @j@ is computed on demand: its bias plus
+-- the products in input order, as 'dot' sums them.
+fusedOut :: Layer -> (Int -> Double) -> Double
+fusedOut (Layer n w b) h = loop 0 (VU.unsafeIndex b 0)
+  where
+    loop !j !acc
+      | j >= n = acc
+      | otherwise = loop (j + 1) (acc + VU.unsafeIndex w j * h j)
+{-# INLINE fusedOut #-}
+
+-- | Unit @i@ of the first layer, before ReLU: its bias plus the feature
+-- products in order, plus the seal state's weight (see 'netOutput'); a
+-- unit whose seal weight is zero is computed by @old@, the reference.
+firstUnit :: Layer -> VU.Vector Double -> Int -> (Int -> Double) -> Int -> Double
+firstUnit (Layer n w b) x seal old i
+  | ws /= 0 = loop 0 (VU.unsafeIndex b i) + ws
+  | otherwise = old i
+  where
+    base = i * n
+    ws = VU.unsafeIndex w (base + featureCount + seal)
+    loop !j !acc
+      | j >= featureCount = acc
+      | otherwise = loop (j + 1) (acc + VU.unsafeIndex w (base + j) * VU.unsafeIndex x j)
+{-# INLINE firstUnit #-}
+
+-- | The forward pass as written before E48-S04: the one-hot input built
+-- from a list and set with '//', one vector per layer. The reference of
+-- 'netOutput' (the property test), and its path for a zero seal weight.
+netOutputReference :: Net -> SealState -> [Int] -> Double
+netOutputReference (Net layers) s xs = go layers (referenceInput s xs)
+  where
     go [l] h = dot l 0 h
     go (l : ls) h = go ls (VU.generate (VU.length (lyBias l)) (\i -> max 0 (dot l i h)))
     go [] _ = 0 -- never: 'decodeModel' requires an output layer
+
+-- | The first layer's input as the reference builds it: the features, then
+-- the seal state one hot (N1).
+referenceInput :: SealState -> [Int] -> VU.Vector Double
+referenceInput s xs = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(featureCount + sealIndex s, 1)]
 
 -- | Output i of a layer: its bias plus row i of the weights times the input.
 dot :: Layer -> Int -> VU.Vector Double -> Double

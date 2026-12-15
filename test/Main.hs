@@ -23,6 +23,7 @@ import TournamentEloSpec qualified
 import FromPositionsSpec qualified
 import BenchSpec qualified
 import LegalMaskSpec qualified
+import NetOutputSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -33,6 +34,7 @@ main =
       [ RulesSpec.tests
       , AgreementSpec.tests
       , LegalMaskSpec.tests
+      , NetOutputSpec.tests
       , SearchSpec.tests
       , SearchSpec.solverTests
       , EvalSpec.tests
