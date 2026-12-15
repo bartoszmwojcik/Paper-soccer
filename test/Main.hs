@@ -24,6 +24,7 @@ import FromPositionsSpec qualified
 import BenchSpec qualified
 import LegalMaskSpec qualified
 import NetOutputSpec qualified
+import FeatureBitboardSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -35,6 +36,7 @@ main =
       , AgreementSpec.tests
       , LegalMaskSpec.tests
       , NetOutputSpec.tests
+      , FeatureBitboardSpec.tests
       , SearchSpec.tests
       , SearchSpec.solverTests
       , EvalSpec.tests
