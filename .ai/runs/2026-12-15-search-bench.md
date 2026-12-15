@@ -63,9 +63,9 @@ deploy; no change to the server's runtime settings; no runtime-settings sweep
 
 ### Phase 1: the bench module and modes
 
-- [ ] 1.1 `PaperSoccer.Bench`: corpus format, draw, bench search, result lines, checksum
-- [ ] 1.2 `bot-tune corpus` and `bot-tune bench` modes, usage text, `docs/engine.md` row
-- [ ] 1.3 `test/BenchSpec.hs`
+- [x] 1.1 `PaperSoccer.Bench`: corpus format, draw, bench search, result lines, checksum — 3d848bf
+- [x] 1.2 `bot-tune corpus` and `bot-tune bench` modes, usage text, `docs/engine.md` row — 62c760c
+- [x] 1.3 `test/BenchSpec.hs` — 3417c14
 
 ### Phase 2: the corpus and references
 
