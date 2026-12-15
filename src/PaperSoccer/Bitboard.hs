@@ -51,6 +51,9 @@ module PaperSoccer.Bitboard
   , pass
   , passAs
   , passUnchecked
+    -- * The used-direction mask and its reference (E48-S03, for tests)
+  , usedMask
+  , usedMaskByDirection
   ) where
 
 import Data.Array.Unboxed (UArray, listArray, (!))
@@ -264,7 +267,29 @@ occupiedAt :: Position -> Int -> Bool
 occupiedAt p i = testBB (pTouched p) i || testBB (tSide (pTables p)) i
 {-# INLINE occupiedAt #-}
 
--- | Is the segment from point @i@ in direction @d@ drawn?
+-- | The used directions at point @i@ among those the geometry allows, in
+-- one step (E48-S03): the forward directions are the point's own bits in the
+-- four planes; a backward direction is the forward bit of the neighbour it
+-- leads to (W: E of @i - 1@, NW: SE of @i - cols - 1@, N: S of @i - cols@,
+-- NE: SW of @i - cols + 1@). A neighbour index below 0 lies off the grid,
+-- where the geometry allows nothing, so it reads as unused; the result is
+-- masked with the geometry, as the direction-by-direction reference
+-- 'usedMaskByDirectionAt' does.
+usedMaskAt :: Position -> Int -> Word8 -> Word8
+usedMaskAt p !i !geomAt = geomAt .&. (fwd .|. bwd)
+  where
+    c = tCols (pTables p)
+    bitOf :: BB -> Int -> Int -> Word8
+    bitOf bb k d
+      | k >= 0 && testBB bb k = setBit 0 d
+      | otherwise = 0
+    {-# INLINE bitOf #-}
+    fwd = bitOf (pE p) i 2 .|. bitOf (pSE p) i 3 .|. bitOf (pS p) i 4 .|. bitOf (pSW p) i 5
+    bwd = bitOf (pS p) (i - c) 0 .|. bitOf (pSW p) (i - c + 1) 1 .|. bitOf (pE p) (i - 1) 6 .|. bitOf (pSE p) (i - c - 1) 7
+{-# INLINE usedMaskAt #-}
+
+-- | Is the segment from point @i@ in direction @d@ drawn? Only the
+-- direction-by-direction reference below uses it.
 segmentUsed :: Position -> Int -> Int -> Bool
 segmentUsed p i d = case d of
   2 -> testBB (pE p) i
@@ -273,15 +298,34 @@ segmentUsed p i d = case d of
   5 -> testBB (pSW p) i
   _ -> let j = i + offset (tCols (pTables p)) d in segmentUsed p j ((d + 4) `mod` 8)
 
--- | The used directions among those the geometry allows (others are never
--- looked up, so no index ever leaves the grid).
-usedMaskAt :: Position -> Int -> Word8 -> Word8
-usedMaskAt p i geomAt = go 0 0
+-- | The used directions among those the geometry allows, looked up one
+-- direction at a time (others are never looked up, so no index ever leaves
+-- the grid). The implementation before E48-S03, kept as the reference the
+-- property test compares 'usedMaskAt' with.
+usedMaskByDirectionAt :: Position -> Int -> Word8 -> Word8
+usedMaskByDirectionAt p i geomAt = go 0 0
   where
     go !d !m
       | d > 7 = m
       | testBit geomAt d && segmentUsed p i d = go (d + 1) (setBit m d)
       | otherwise = go (d + 1) m
+
+-- | The used directions at a field point among those the geometry allows,
+-- as a bit mask over 'directionIndex' (0 off the field). For tests.
+usedMask :: Position -> Point -> Word8
+usedMask = usedMaskVia usedMaskAt
+
+-- | 'usedMask' by the direction-by-direction reference. For tests.
+usedMaskByDirection :: Position -> Point -> Word8
+usedMaskByDirection = usedMaskVia usedMaskByDirectionAt
+
+usedMaskVia :: (Position -> Int -> Word8 -> Word8) -> Position -> Point -> Word8
+usedMaskVia f p pt
+  | i < 0 || i >= 128 || not (onField (tSize t) pt) = 0
+  | otherwise = f p i (tGeom t ! i)
+  where
+    t = pTables p
+    i = indexOf t pt
 
 -- | The legal passes as a bit mask over 'directionIndex'.
 legalMask :: Position -> Word8
@@ -292,10 +336,13 @@ legalMask p
     i = pBall p
     geomAt = tGeom (pTables p) ! i
 
+-- | The legal passes, in 'directionIndex' order: one step per set bit of
+-- 'legalMask'.
 legalPasses :: Position -> [Direction]
-legalPasses p = [directionFromIndex d | d <- [0 .. 7], testBit m d]
+legalPasses p = go (legalMask p)
   where
-    m = legalMask p
+    go 0 = []
+    go m = directionFromIndex (countTrailingZeros m) : go (m .&. (m - 1))
 
 -- | Could the player to move reach the goal they attack in this move? A
 -- flood fill over the points a chain can bounce on (points occupied now:
