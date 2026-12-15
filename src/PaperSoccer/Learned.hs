@@ -196,7 +196,7 @@ modelLogit m s xs = case mdNet m of
 -- are read once into an unboxed vector, and a first-layer unit adds its
 -- seal state's weight instead of the four one-hot products. The last hidden
 -- layer is fused with the output layer, so a net with one hidden layer
--- (it08: 19-64-1) allocates no hidden vector. Every sum keeps its order.
+-- (it08: 19-64-1) stores no hidden vector. Every sum keeps its order.
 --
 -- Why the seal weight alone is exact: a unit sums its bias, the feature
 -- products, then the one-hot products in order, three @w_k * 0@ and one
@@ -207,15 +207,22 @@ modelLogit m s xs = case mdNet m of
 -- the unit is @acc + w_s@ exactly. When @w_s@ is a zero only the sign of a
 -- zero could differ, so that unit takes the old path. The weights are
 -- finite: 'decodeModel' refuses anything else, and the generated modules
--- are written from such files. Input of another shape (a feature list of
--- another length, a first layer not of 'netInputCount' inputs) takes the
--- old path too.
+-- are written from such files ('mkLayer' does not check it; a net with an
+-- infinite weight may differ from the reference). Input of another shape (a
+-- feature list of another length, a first layer not of 'netInputCount'
+-- inputs, more than two hidden layers) takes the old path too.
 netOutput :: Net -> SealState -> [Int] -> Double
 netOutput net@(Net layers) s xs = case layers of
   l1 : rest
     | lyInputs l1 == netInputCount && VU.length x == featureCount -> case rest of
         [] -> unit l1 0
-        _ -> hiddenThen rest (VU.length (lyBias l1)) (unit l1)
+        -- one hidden layer (it08): no hidden vector
+        [lo] -> fusedOut lo (\i -> relu (unit l1 i))
+        -- two hidden layers: the first stored, the second fused
+        [l2, lo] ->
+          let h1 = VU.generate (VU.length (lyBias l1)) (\i -> relu (unit l1 i))
+           in fusedOut lo (\i -> relu (dot l2 i h1))
+        _ -> netOutputReference net s xs
   _ -> netOutputReference net s xs
   where
     -- at most one more than the features, so a longer list is noticed
@@ -224,18 +231,9 @@ netOutput net@(Net layers) s xs = case layers of
     -- built only when a unit takes the old path
     ref = referenceInput s xs
     unit l = firstUnit l x seal (\j -> dot l j ref)
-
--- | The layers after a hidden layer of @n@ units, given unit @i@ before
--- ReLU: the last hidden layer is not stored but summed into the output as
--- each unit is computed, in the order 'dot' sums it.
-hiddenThen :: [Layer] -> Int -> (Int -> Double) -> Double
-hiddenThen ls n pre = case ls of
-  [lo] -> fusedOut lo (\i -> max 0 (pre i))
-  l : more ->
-    let h = VU.generate n (\i -> max 0 (pre i))
-     in hiddenThen more (VU.length (lyBias l)) (\i -> dot l i h)
-  [] -> 0 -- never: 'decodeModel' requires an output layer
-{-# INLINE hiddenThen #-}
+    -- the argument order of the reference: for zeros of opposite signs the
+    -- result of 'max' depends on it
+    relu v = max 0 v
 
 -- | Output 0 of a layer whose input @j@ is computed on demand: its bias plus
 -- the products in input order, as 'dot' sums them.

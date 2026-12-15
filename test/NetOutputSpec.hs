@@ -1,7 +1,8 @@
 -- | E48-S04 (issue #256): the learned evaluation's network output is
 -- computed without lists or array copies per leaf. Class 1: 'L.netOutput'
 -- must equal the pass it replaces ('L.netOutputReference') bit for bit, not
--- only within a tolerance, on every net and input, signed zeros included.
+-- only within a tolerance, signed zeros included: on random nets with finite
+-- weights (as 'L.decodeModel' guarantees) and on the shipped models.
 module NetOutputSpec (tests) where
 
 import AccessSpec (botPositions, randomPositionGen)
