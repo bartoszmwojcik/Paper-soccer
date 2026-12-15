@@ -51,3 +51,10 @@ deploy; no pod hours.
 2.2 Speed: before and after, 3 runs each, interleaved, `+RTS -N` and `+RTS -N -A64m`
 
 ## Progress
+
+PR: #264
+
+- [x] 1.1 `usedMaskAt` in one step, `legalPasses` over set bits, the old mask kept as the test reference — c1c6834
+- [x] 1.2 `LegalMaskSpec`: property test against the reference — c1c6834, review fix 54e1f7c
+- [x] 2.1 Identity: all three reference levels byte-identical (mlp `b91caeb2cb8e9026` in all 12 timed runs, access `ae3b6f51132c9d18`, g3 `669223ac8b4225ea`)
+- [x] 2.2 Speed, total nodes/s, median of 3: `-N` 219 238 → 250 648 (+14.3%), `-N -A64m` 253 260 → 293 178 (+15.8%); spread ≤ 0.27%
