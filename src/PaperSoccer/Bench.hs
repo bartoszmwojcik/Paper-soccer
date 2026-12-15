@@ -48,7 +48,7 @@ module PaperSoccer.Bench
 
 import Data.Bits (xor)
 import Data.Char (isSpace)
-import Data.List (intercalate, sortOn)
+import Data.List (intercalate, sort, sortOn)
 import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import Data.Word (Word64)
@@ -290,7 +290,7 @@ checksum = hex16 . fnv1a64 . concatMap ((<> "\n") . resultLine)
 
 -- | FNV-1a, 64 bit, of a string of 8-bit characters.
 fnv1a64 :: String -> Word64
-fnv1a64 = foldl (\h c -> (h `xor` fromIntegral (fromEnum c)) * 0x100000001b3) 0xcbf29ce484222325
+fnv1a64 = foldl' (\h c -> (h `xor` fromIntegral (fromEnum c)) * 0x100000001b3) 0xcbf29ce484222325
 
 -- | The result file: comment lines, the header, one line per position and
 -- the checksum as the last line (@checksum,…@).
@@ -338,11 +338,12 @@ compareResults ref run =
 -- | The median of a non-empty list (the mean of the middle two for an even
 -- length); 0 for an empty one.
 median :: [Double] -> Double
-median [] = 0
-median xs =
-  let s = sortOn id xs
-      n = length s
-   in if odd n then s !! (n `div` 2) else (s !! (n `div` 2 - 1) + s !! (n `div` 2)) / 2
+median xs = case drop ((n - 1) `div` 2) (sort xs) of
+  a : b : _ | even n -> (a + b) / 2
+  a : _ -> a
+  [] -> 0
+  where
+    n = length xs
 
 -- Helpers -----------------------------------------------------------------------------
 

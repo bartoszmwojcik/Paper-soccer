@@ -157,6 +157,8 @@ drawTests =
         median [3, 1, 2] @?= 2
         median [4, 1, 2, 3] @?= 2.5
         median [] @?= 0
+        median [5] @?= 5
+        median [2, 1] @?= 1.5
     ]
   where
     pad i = let s = show i in replicate (3 - length s) '0' <> s
@@ -197,6 +199,7 @@ benchTests =
           Right (Just it) -> do
             spentNodes l p it @?= max 3000 (S.itNodes it)
             spentNodes l p it {S.itScore = S.winScore - 5} @?= S.itNodes it
+            spentNodes l p it {S.itDepth = 64} @?= S.itNodes it
           res -> assertFailure (show res)
     , testCase "refuses levels that are not the search alone" $ do
         mapM_

@@ -1,4 +1,5 @@
 # bot-tune bench corpus.csv --with search-learned-mlp:250000
+# corpus FNV-1a d54e9901a3c93eb1
 # id,move (passes),score (root, side to move),depth (complete moves),nodes (S.itNodes of the last finished iteration)
 id,move,score,depth,nodes
 p001,NE W N,-81,4,73461

@@ -35,6 +35,8 @@ Phase 1 of `.ai/specs/briefs/2026-12-15-faster-search.md` (E48-S01, #253). This 
 
 The games are long (1b's games run about 50 moves), so every phase up to 55 is about a fifth of real positions. The corpus is within sampling noise of that: 300 draws give about ±0.023 (one standard error) per share. Positions past k = 55 are left out by the brief's range.
 
+**8 positions appear twice** (292 distinct hashes among the 300; for example p035 and p119). Measurement 1b holds identical games under different seeds: the 4 seeded opening passes of two seeds can coincide, and the bots play by node count, so the whole game repeats (seeds 7254, 7310 and 7366, for one). The draw keys positions by game and k, not by hash, so such a position can be drawn once per game. Each repeat gives the same result, so the checksum is unaffected; in the node rate these 8 positions weigh double. The pool's 4 894 positions likewise count repeats. The corpus is kept as drawn: it is the baseline phase 2 is measured against.
+
 ## Baseline on prodesk1
 
 - **Machine.** prodesk1, 4 cores, Ubuntu 24.04. During the runs the only other workload was the public server (`paper-soccer-server`, idle) and the usual services. No `bot-tune`, `cabal` or `ghc` was running, and no Cezar agent was working. The load average was 0.9–1.5 at each run's start (`uptime`); the bench itself is one busy core.
@@ -72,6 +74,7 @@ Each run spent 74 995 134 nodes over the 300 positions.
 
 - All six level-5 runs, three per setting, gave the same checksum, and their result files are byte-identical (sha256 `dedfb9d2…3bf9c51`). The search is deterministic at a node count and does not depend on the runtime settings.
 - The `search-access` and `search-learned-g3` references come from one run each, in the server's settings. They check the shared code (`Bitboard`, `Search`, `Eval`) for the other search levels, as the brief's Non-goals require.
+- Each reference names its corpus in a comment line (FNV-1a of `bench/corpus.csv`, `d54e9901a3c93eb1`). The line is outside the checksum; `bot-tune bench --out` writes it from the corpus it read.
 - A class-1 change passes when `bot-tune bench bench/corpus.csv --with LEVEL --check bench/ref-LEVEL-250000.csv` reports "identical" for all three levels.
 
 ## Known limits

@@ -189,7 +189,7 @@ import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (newMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReport)
 import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
-import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
+import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
@@ -572,7 +572,10 @@ run "corpus" o = case oRest o of
           , "Phase shares, " <> shares "this corpus" (map ceK corpus)
           ]
     when (length corpus < n) $ die' ("only " <> show (length pool) <> " positions to draw from, not " <> show n)
-    writeFile (out <> ".tmp") (renderCorpus summary corpus)
+    let txt = renderCorpus summary corpus
+    -- read back before writing: every pass replays and every hash matches
+    either (\e -> die' ("the drawn corpus does not read back: " <> e)) (const (pure ())) (parseCorpus txt)
+    writeFile (out <> ".tmp") txt
     renameFile (out <> ".tmp") out
     mapM_ putStrLn summary
     printf "wrote %s\n" out
@@ -580,7 +583,8 @@ run "corpus" o = case oRest o of
 run "bench" o = case (oRest o, oWith o) of
   ([file], Just i) -> do
     l <- resolveLevel i >>= either die' pure
-    entries <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseCorpus
+    corpusTxt <- readFile file
+    entries <- either (\e -> die' (file <> ": " <> e)) pure (parseCorpus corpusTxt)
     ref <- case oCheck o of
       Nothing -> pure Nothing
       Just f -> Just <$> (readFile f >>= either (\e -> die' (f <> ": " <> e)) (pure . fst) . parseResults)
@@ -611,7 +615,7 @@ run "bench" o = case (oRest o, oWith o) of
     printf "nodes/s: median per position %.0f, total %.0f\n" (median rates) (fromIntegral spentAll / max 1e-9 total)
     printf "checksum %s\n" (checksum rs)
     forM_ (oOut o) $ \f -> do
-      writeFile f (renderResults ["bot-tune bench " <> takeBaseName file <> ".csv --with " <> i, "id,move (passes),score (root, side to move),depth (complete moves),nodes (S.itNodes of the last finished iteration)"] rs)
+      writeFile f (renderResults ["bot-tune bench " <> takeBaseName file <> ".csv --with " <> i, "corpus FNV-1a " <> printf "%016x" (fnv1a64 corpusTxt), "id,move (passes),score (root, side to move),depth (complete moves),nodes (S.itNodes of the last finished iteration)"] rs)
       printf "wrote %s\n" f
     forM_ ref $ \refRs -> case compareResults refRs rs of
       [] -> printf "identical to the reference %s\n" (fromMaybe "" (oCheck o))
