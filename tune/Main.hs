@@ -22,6 +22,8 @@
 -- > bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]
 -- > bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]
 -- > bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]
+-- > bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]
+-- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -110,6 +112,31 @@
 -- are appended together when its last game ends; points already in OUT are
 -- skipped.
 --
+-- @corpus@ and @bench@ (E48-S01, #253; brief
+-- @.ai/specs/briefs/2026-12-15-faster-search.md@, phase 1;
+-- "PaperSoccer.Bench") measure the search's node rate on fixed positions.
+-- @corpus@ draws them once from a tournament file (by node count, no random
+-- moves): G games (default 100) of the decided ones (degenerate seeds left
+-- out), drawn with the seed S (default 20261215), replayed and checked
+-- against their rows; of their positions up to K complete moves (default
+-- 55) where the search searches (more than one move, none that scores at
+-- once), N (default 300) drawn uniformly, so the phases keep their shares.
+-- Each is written as the passes from the empty board with its hash, so the
+-- file stands alone; OUT is written whole at the end. @bench@ searches every
+-- position of CORPUS at LEVEL's node budget (the search of @chooseMove@, one
+-- position at a time, a fresh table each), prints the node rate per
+-- position and overall (median per position, total nodes over total
+-- time), and writes the identity of each search, @id,move,score,depth,nodes@,
+-- with an FNV-1a checksum of them, to @--out FILE@; @--check REF@ compares
+-- them with a reference file of the same form and fails on any difference.
+-- @--jobs P@ (E48-S02, #254) runs P such searches of the whole corpus at once
+-- in the one process, each in its own thread from its own start
+-- ('PaperSoccer.Bench.jobOrder'): the server plays several games at once,
+-- one search per move, so a runtime setting is also judged by the node rate
+-- each game gets then. It prints each job's node rate and checksum, the
+-- throughput (all nodes over the wall time), and fails unless every job's
+-- results agree; @--out@ and @--check@ use them.
+--
 -- @botrows@ (#234, E44-S02, research note @.ai/specs/research/2026-12-13-a-more/@)
 -- replays the games of tournament files from their levels and seeds
 -- ('PaperSoccer.SelfPlay.replayTournament'; @--random R@ as the file was
@@ -141,10 +168,11 @@
 module Main (main) where
 
 import Control.Exception qualified as X
-import Control.Monad (forM_, unless, when)
+import Control.Monad (forM, forM_, unless, when)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.List (nubBy)
+import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List (nubBy, sortOn)
 import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
@@ -161,14 +189,15 @@ import Data.List (intercalate)
 import System.Directory (doesFileExist, renameFile)
 import Data.Vector.Unboxed qualified as VU
 import System.Random.SplitMix (mkSMGen, nextDouble)
-import Control.Concurrent (getNumCapabilities)
+import Control.Concurrent (forkIO, getNumCapabilities)
 import PaperSoccer.Ladder
 import PaperSoccer.Search qualified as S
 import PaperSoccer.Tournament (Row (..), TimedGame (..), parseRows, playClockedR, playFinalR, playTimedR, runTournament, tournamentPlan)
 import PaperSoccer.Tournament qualified as T
-import Control.Concurrent.MVar (newMVar, withMVar)
+import Control.Concurrent.MVar (newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReport)
 import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
+import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, jobOrder, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
@@ -222,6 +251,18 @@ data Opts = Opts
   -- ^ @from-positions --games G@: games per point
   , oJitter :: Maybe Double
   -- ^ @from-positions --jitter J@: each move's node budget within ±J of the nominal
+  , oCount :: Maybe Int
+  -- ^ @corpus --count N@: positions in the corpus (default 300)
+  , oKmax :: Maybe Int
+  -- ^ @corpus --kmax K@: the last complete move drawn from (default 55)
+  , oDraw :: Maybe Int
+  -- ^ @corpus --draw S@: the seed of the draw (default 20261215)
+  , oOut :: Maybe FilePath
+  -- ^ @bench --out FILE@: the result file
+  , oCheck :: Maybe FilePath
+  -- ^ @bench --check REF@: the reference result file
+  , oJobs :: Int
+  -- ^ @bench --jobs P@: searches at once in the one process (default 1)
   , oRest :: [String]
   }
 
@@ -230,7 +271,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -264,6 +305,14 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--jitter" : v : r) = case readMaybe v of
       Just j | j >= 0, j < 1 -> go o {oJitter = Just j} r
       _ -> Left ("--jitter needs a fraction from 0 to below 1 (0.15: within 15% of the node budget), got " <> show v)
+    go o ("--count" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oCount = Just n} r
+    go o ("--kmax" : v : r) | Just n <- readMaybe v, n >= 0, n <= 300 = go o {oKmax = Just n} r
+    go o ("--draw" : v : r) | Just n <- readMaybe v, n >= 0 = go o {oDraw = Just n} r
+    go o ("--out" : v : r) = go o {oOut = Just v} r
+    go o ("--check" : v : r) = go o {oCheck = Just v} r
+    go o ("--jobs" : v : r) = case readMaybe v of
+      Just n | n >= 1, n <= 64 -> go o {oJobs = n} r
+      _ -> Left ("--jobs needs a whole number of simultaneous searches from 1 to 64, got " <> show v)
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -292,6 +341,8 @@ usage =
     , "       bot-tune botrows OUT.csv GAMES.csv ... --model FILE --nodes N [--random R]   (the positions of replayed tournament games, labelled by the search of FILE at N nodes; a replay that differs from its row stops the run)"
     , "       bot-tune endings OUT.csv FILE.csv [--loser ID] [--random R] [--size 10x8]   (replays the decided games of a tournament file, only those ID lost with --loser, and writes how each ended and where the ball was: a,b,seed,winner,moves,end,ball_x,ball_y,loser_rows)"
     , "       bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]   (the first N games ID lost in a tournament file, replayed; from each one's position after k complete moves, G games of the same levels and seats with each move's node budget within +-J of the nominal: a,b,seed,k,game,result,moves, the result for ID; resumable)"
+    , "       bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]   (the bench corpus: G games of a tournament file (default 100) drawn with seed S (default 20261215) and replayed; N positions (default 300) of them up to K complete moves (default 55) where the search searches, drawn uniformly; each as its passes from the empty board)"
+    , "       bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]   (searches every corpus position at LEVEL's node budget, one at a time: node rate per position and overall; id,move,score,depth,nodes and their checksum to FILE; --check fails on any difference from REF; --jobs P: P threads search the corpus at once, each from its own start, as P games in one server process: each job's node rate, the throughput, and every job's checksum)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     ]
 
@@ -492,6 +543,145 @@ run "from-positions" o = case (oRest o, oLoser o, oLosses o, oKs o, oPlays o, oJ
       Left e -> die' ("from-positions stopped: " <> show (e :: X.IOException))
       Right _ -> pure ()
   _ -> die' ("from-positions needs OUT.csv, a tournament file, --loser ID, --losses N, --ks K,K,..., --games G and --jitter J\n" <> usage)
+run "corpus" o = case oRest o of
+  [out, file] -> do
+    unless (fromMaybe 0 (oRandom o) == 0) $ die' "corpus draws from games without random moves (--random 0), as tournaments are played"
+    rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
+    let g = fromMaybe 100 (oPlays o)
+        n = fromMaybe 300 (oCount o)
+        kmax = fromMaybe 55 (oKmax o)
+        seed = fromMaybe 20261215 (oDraw o)
+        sz = oSize o
+        decided = decidedGames rows
+        games = drawGames seed g rows
+        ids = Set.toList (Set.fromList (concat [[rowA r, rowB r] | (_, r) <- games]))
+    when (length games < g) $ die' (file <> ": only " <> show (length decided) <> " decided games, not " <> show g)
+    lvls <- Map.fromList <$> mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ids
+    let lv i = Map.findWithDefault (error i) i lvls
+    printf "%s: %d decided games; drawing %d with seed %d, on %d cores\n" file (length decided) g seed =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    replayed <- X.try $ parForIO games $ \(i, r) -> do
+      rp <- X.evaluate (let x = replayTournament 0 (lv (rowA r)) (lv (rowB r)) sz (rowSeed r) in length (rpPositions x) `seq` x)
+      either (X.throwIO . userError) pure (checkReplay r rp)
+      xs <- either (X.throwIO . userError) pure (gamePasses sz (rowSeed r) kmax rp)
+      _ <- X.evaluate (sum [length ps | (_, _, ps) <- xs])
+      t <- getMonotonicTime
+      printf "[%.0fs] seed %d %s vs %s replayed, %d moves\n" (t - t0) (rowSeed r) (rowA r) (rowB r) (rpMoves rp)
+      hFlush stdout
+      pure (i, r, xs)
+    games' <- either (\e -> die' ("corpus stopped: " <> show (e :: X.IOException))) pure replayed
+    let pool = poolOf games'
+        corpus = drawCorpus seed n pool
+        allKs = [k | r <- decided, k <- [0 .. min kmax (rowMoves r - 1)]]
+        shares name ks = name <> ": " <> unwords [b <> " " <> printf "%.3f" v | (b, v) <- phaseShares ks] <> " (" <> show (length ks) <> " positions)"
+        summary =
+          [ "The bench corpus of E48-S01 (#253), drawn by bot-tune corpus from " <> takeBaseName file <> ".csv:"
+          , show g <> " of its " <> show (length decided) <> " decided games (degenerate seeds left out) drawn with seed " <> show seed <> ", replayed by node count and checked against their rows;"
+          , show (length corpus) <> " of the " <> show (length pool) <> " positions up to k = " <> show kmax <> " where the search searches (more than one move, none scoring at once), drawn uniformly with the same seed."
+          , "k counts complete moves after the opening; passes are from the empty " <> sizeName sz <> " board, the hash is the position's Zobrist hash."
+          , "Phase shares, " <> shares "all decided games, every position up to k = 55" allKs
+          , "Phase shares, " <> shares "the drawn games' searched positions" (map peK pool)
+          , "Phase shares, " <> shares "this corpus" (map ceK corpus)
+          ]
+    when (length corpus < n) $ die' ("only " <> show (length pool) <> " positions to draw from, not " <> show n)
+    let txt = renderCorpus summary corpus
+    -- read back before writing: every pass replays and every hash matches
+    either (\e -> die' ("the drawn corpus does not read back: " <> e)) (const (pure ())) (parseCorpus txt)
+    writeFile (out <> ".tmp") txt
+    renameFile (out <> ".tmp") out
+    mapM_ putStrLn summary
+    printf "wrote %s\n" out
+  _ -> die' ("corpus needs OUT.csv and a tournament file\n" <> usage)
+run "bench" o = case (oRest o, oWith o) of
+  ([file], Just i) -> do
+    l <- resolveLevel i >>= either die' pure
+    corpusTxt <- readFile file
+    entries <- either (\e -> die' (file <> ": " <> e)) pure (parseCorpus corpusTxt)
+    ref <- case oCheck o of
+      Nothing -> pure Nothing
+      Just f -> Just <$> (readFile f >>= either (\e -> die' (f <> ": " <> e)) (pure . fst) . parseResults)
+    caps <- getNumCapabilities
+    let jobs = oJobs o
+        n = length entries
+    if jobs == 1
+      then printf "%s: %d positions at %s, one at a time, on %d capabilities\n" file n i caps
+      else printf "%s: %d positions at %s, %d jobs at once (each the whole corpus, one position at a time), on %d capabilities\n" file n i jobs caps
+    hFlush stdout
+    -- one search, timed; Left on a level the bench cannot run or no move
+    let searchOne (e, p) = case benchSearch l p of
+          Left err -> pure (Left err)
+          Right it -> do
+            t0 <- getMonotonicTime
+            -- the last iteration itself, so the whole search runs inside the timing
+            r <- X.evaluate (case it of Nothing -> Nothing; Just x -> x `seq` Just x)
+            t1 <- getMonotonicTime
+            pure $ case r of
+              Nothing -> Left (ceId e <> ": the search found no move")
+              Just x -> Right (e, x, spentNodes l p x, t1 - t0)
+        -- the corpus by index
+        byIndex = Map.fromList (zip [0 :: Int ..] entries)
+        stopped = "stopped: another job failed"
+        -- one job: the corpus in its order, stopping at its first failure or
+        -- when another job has failed; results back in corpus order
+        runJob failed j = go (jobOrder jobs j n) []
+          where
+            go [] acc = pure (Right (map snd (sortOn fst acc)))
+            go (k : ks) acc = do
+              stop <- readIORef failed
+              if stop
+                then pure (Left stopped)
+                else searchOne (byIndex Map.! k) >>= either (\err -> writeIORef failed True >> pure (Left err)) (\(e, x, spent, dt) -> do
+                  when (jobs == 1) $ do
+                    printf "%s k %2d depth %2d nodes %8d spent %8d %7.0f ms %8.0f nodes/s\n" (ceId e) (ceK e) (S.itDepth x) (S.itNodes x) spent (dt * 1000) (fromIntegral spent / max 1e-9 dt)
+                    hFlush stdout
+                  go ks ((k, (resultOf (ceId e) x, spent, dt)) : acc))
+    failed <- newIORef False
+    w0 <- getMonotonicTime
+    jobResults <-
+      if jobs == 1
+        then (: []) <$> runJob failed 0
+        else do
+          vars <- forM [0 .. jobs - 1] $ \j -> do
+            v <- newEmptyMVar
+            _ <- forkIO ((X.try (runJob failed j >>= X.evaluate) >>= \r -> either (const (writeIORef failed True)) (const (pure ())) r >> pure r) >>= putMVar v)
+            pure v
+          forM vars $ \v -> either (\ex -> Left (show (ex :: X.SomeException))) id <$> takeMVar v
+    w1 <- getMonotonicTime
+    -- the first real failure, not a job stopped because of it
+    perJob <- case [err | Left err <- jobResults, err /= stopped] of
+      err : _ -> die' err
+      [] -> either die' pure (sequence jobResults)
+    let summary results = (jrs, spentAll, total, median rates, fromIntegral spentAll / max 1e-9 total)
+          where
+            jrs = [r | (r, _, _) <- results]
+            total = sum [dt | (_, _, dt) <- results]
+            spentAll = sum [s | (_, s, _) <- results] :: Int
+            rates = [fromIntegral s / max 1e-9 dt | (_, s, dt) <- results] :: [Double]
+        sums = map summary perJob
+        rs = case sums of
+          (r, _, _, _, _) : _ -> r
+          [] -> []
+    forM_ (zip [1 :: Int ..] sums) $ \(j, (jrs, spentAll, total, med, tot)) -> do
+      let tag = if jobs == 1 then "" else printf "job %d: " j :: String
+      printf "%spositions %d, nodes spent %d, total time %.1f s\n" tag (length jrs) spentAll total
+      printf "%snodes/s: median per position %.0f, total %.0f\n" tag med tot
+      printf "%schecksum %s\n" tag (checksum jrs)
+    when (jobs > 1) $ do
+      let spentEvery = sum [s | (_, s, _, _, _) <- sums]
+      printf "jobs %d, wall time %.1f s, throughput %.0f nodes/s; per job: median per position %.0f, total %.0f (medians over jobs)\n" jobs (w1 - w0) (fromIntegral spentEvery / max 1e-9 (w1 - w0) :: Double) (median [m | (_, _, _, m, _) <- sums]) (median [t | (_, _, _, _, t) <- sums])
+      case [j | (j, (jrs, _, _, _, _)) <- zip [1 :: Int ..] sums, not (null (compareResults rs jrs))] of
+        [] -> printf "checksum %s (all %d jobs agree)\n" (checksum rs) jobs
+        bad -> die' ("jobs " <> intercalate ", " (map show bad) <> " differ from job 1")
+    forM_ (oOut o) $ \f -> do
+      writeFile f (renderResults ["bot-tune bench " <> takeBaseName file <> ".csv --with " <> i, "corpus FNV-1a " <> printf "%016x" (fnv1a64 corpusTxt), "id,move (passes),score (root, side to move),depth (complete moves),nodes (S.itNodes of the last finished iteration)"] rs)
+      printf "wrote %s\n" f
+    forM_ ref $ \refRs -> case compareResults refRs rs of
+      [] -> printf "identical to the reference %s\n" (fromMaybe "" (oCheck o))
+      diffs -> do
+        mapM_ (hPutStrLn stderr) (take 20 diffs)
+        die' (show (length diffs) <> " positions differ from the reference " <> fromMaybe "" (oCheck o))
+  _ -> die' ("bench needs a corpus file and --with LEVEL\n" <> usage)
 run "elo" o = case oRest o of
   [] -> die' ("elo needs at least one tournament file\n" <> usage)
   files -> do

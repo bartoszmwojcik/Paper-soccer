@@ -45,6 +45,7 @@ library
     PaperSoccer.Tournament
     PaperSoccer.TournamentElo
     PaperSoccer.FromPositions
+    PaperSoccer.Bench
     PaperSoccer.Creator
     PaperSoccer.History
     PaperSoccer.Api
@@ -114,6 +115,8 @@ test-suite paper-soccer-test
     TournamentSpec
     TournamentEloSpec
     FromPositionsSpec
+    BenchSpec
+    LegalMaskSpec
     ApiSpec
     SeriesSpec
     HistorySpec

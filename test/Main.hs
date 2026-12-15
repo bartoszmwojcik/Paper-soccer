@@ -21,6 +21,8 @@ import MoveFeaturesSpec qualified
 import TournamentSpec qualified
 import TournamentEloSpec qualified
 import FromPositionsSpec qualified
+import BenchSpec qualified
+import LegalMaskSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -30,6 +32,7 @@ main =
       "paper-soccer"
       [ RulesSpec.tests
       , AgreementSpec.tests
+      , LegalMaskSpec.tests
       , SearchSpec.tests
       , SearchSpec.solverTests
       , EvalSpec.tests
@@ -48,6 +51,7 @@ main =
       , TournamentSpec.tests
       , TournamentEloSpec.tests
       , FromPositionsSpec.tests
+      , BenchSpec.tests
       , SeriesSpec.tests
       , ApiSpec.tests
       , HistorySpec.tests
