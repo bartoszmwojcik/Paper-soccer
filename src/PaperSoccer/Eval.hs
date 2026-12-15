@@ -28,6 +28,7 @@ module PaperSoccer.Eval
   , escapeFeatures
   ) where
 
+import Data.Bits (popCount)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 
@@ -110,18 +111,26 @@ handWeights =
 fittedWeights :: Weights
 fittedWeights = maybe handWeights id (fromWeightList [-3, 139, -114, 393, -18, 337, -395, 78, -53, -953])
 
+-- | Computed on the bitboards (E48-S05): the mobility is the population
+-- count of the legal mask, the reply features come from one summary of
+-- the reachable end points ('B.reachableEndRows', no point list), and each
+-- goal-area density is one masked population count
+-- ('B.goalAreaDensity'). Equal, feature by feature, to the point-by-point
+-- computation it replaced (@test/FeatureBitboardSpec.hs@ keeps that one as
+-- its reference): every reply feature depends only on the set of end
+-- points, and all of them lie in the own half exactly when the best does.
 features :: B.Position -> Features
 features p =
   Features
     { fProgress = progress
     , fCentre = negate (abs (x - w `div` 2))
-    , fMobility = length (B.legalPasses p)
-    , fReplyBest = if null ends then 0 else maximum ends
-    , fReplyAverage = if null ends then 0 else (4 * sum ends) `div` length ends
-    , fFewReplies = max 0 (3 - length ends)
-    , fAllOwnHalf = if not (null ends) && all (< half) ends then 1 else 0
-    , fOwnGoalDensity = density ownLine
-    , fTheirGoalDensity = density theirLine
+    , fMobility = popCount (B.legalMask p)
+    , fReplyBest = if n == 0 then 0 else best
+    , fReplyAverage = if n == 0 then 0 else (4 * total) `div` n
+    , fFewReplies = max 0 (3 - n)
+    , fAllOwnHalf = if n /= 0 && best < half then 1 else 0
+    , fOwnGoalDensity = B.goalAreaDensity p (other' (attacks me))
+    , fTheirGoalDensity = B.goalAreaDensity p (attacks me)
     , fTempo = 1
     }
   where
@@ -133,13 +142,9 @@ features p =
     -- rows from the own goal line: the first player defends y = l
     fromOwn yy = if attacks me == TopGoal then l - yy else yy
     progress = fromOwn y - (l - fromOwn y)
-    ends = map (fromOwn . snd) (B.reachableEnds p)
-    ownLine = if attacks me == TopGoal then l else 0
-    theirLine = l - ownLine
-    density line =
-      length
-        [ () | xx <- [0 .. w], yy <- [line - 2 .. line + 2], yy >= 0, yy <= l
-        , onField (B.size p) (xx, yy), not (onSide (B.size p) (xx, yy)), B.isOccupied p (xx, yy) ]
+    (n, total, best) = B.reachableEndRows fromOwn p
+    other' TopGoal = BottomGoal
+    other' BottomGoal = TopGoal
 
 -- | The score of a position for the side to move.
 score :: Weights -> B.Position -> Int
