@@ -59,6 +59,8 @@ deploy; no change to the server's runtime settings; no runtime-settings sweep
 
 ## Progress
 
+PR: #262
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the bench module and modes
@@ -75,3 +77,7 @@ deploy; no change to the server's runtime settings; no runtime-settings sweep
 ### Phase 3: the baseline
 
 - [x] 3.1 Baseline runs on prodesk1 (3 × `-N1`, 3 × `-N`) and the research note — 5a5b13f
+
+### Review fixes
+
+- [x] R.1 Review findings (om-auto-review-pr): duplicates noted, corpus read back, results name their corpus, total median, spentNodes test — 789e8ca
