@@ -110,3 +110,20 @@ Last filed: 2026-12-13
 | E46-S03 | #239 | The owner reads whether a ranking-trained model improves the ranking tau and the test log-loss, with the rule committed before the results | #229 | E43-S02 (#232), E46-S01 (#237), E46-S02 (#238) | no |
 | E47 | #230 | `ab-retreat:4` as a control style probe | — | — | no |
 | E47-S01 | #240 | The owner reads `ab-retreat:4`'s result in each control match, reported apart from the 5-bot Elo | #230 | none | no |
+
+## .ai/specs/briefs/2026-12-15-faster-search.md
+Backlog source: .ai/specs/briefs/2026-12-15-faster-search.md
+Last filed: 2026-12-15
+
+| Id | Issue | Title | Epic | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E48 | #252 | A faster search for level 5 | — | — | no |
+| E48-S01 | #253 | The owner reads level 5's node rate on a fixed benchmark, with a checksum of the search results | #252 | none | no |
+| E48-S02 | #254 | The owner reads the node rate under each runtime setting and gets a proposed server start command | #252 | E48-S01 (#253) | no |
+| E48-S03 | #255 | The search finds the legal moves of a point in one step instead of direction by direction | #252 | E48-S01 (#253) | no |
+| E48-S04 | #256 | The learned evaluation computes its network output without lists or array copies per leaf | #252 | E48-S01 (#253) | no |
+| E48-S05 | #257 | The learned evaluation computes its features faster on the same bitboards | #252 | E48-S01 (#253) | no |
+| E48-S06 | #258 | The move generator does its own work with less allocation, in the same order | #252 | E48-S01 (#253) | no |
+| E48-S07 | #259 | The search stores positions in a mutable table with the same replacement rule | #252 | E48-S01 (#253) | no |
+| E48-S08 | #260 | The owner releases the faster level 5 after a timed match, with the rule committed first | #252 | E48-S02 (#254), E48-S03…S07 (#255–#259) | no |
+| E49 | #261 | Later: speedups that change play, and parallel search (parked) | — | E48 | no |
