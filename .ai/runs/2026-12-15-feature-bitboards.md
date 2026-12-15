@@ -89,9 +89,9 @@ PR: #270
 ### Phase 1: the features
 
 - [x] 1.1 End-point summary, densities and mobility on the bitboards in `Eval.features` — 87c15cc
-- [x] 1.2 Property test against the old computation, exact equality — ac0fd55 (`test/FeatureBitboardSpec.hs`)
+- [x] 1.2 Property test against the old computation, exact equality — ac0fd55 (`test/FeatureBitboardSpec.hs`), review fixes 35fd0b0 (a failed replay fails, a goal-mouth case)
 
 ### Phase 2: evidence
 
-- [ ] 2.1 Identity at the three reference levels
-- [ ] 2.2 Speed, before and after, both runtime settings
+- [x] 2.1 Identity at the three reference levels — byte-identical: mlp `b91caeb2cb8e9026` in all 12 timed runs, access `ae3b6f51132c9d18`, g3 `669223ac8b4225ea`; repeated on the final head after the review fixes
+- [x] 2.2 Speed, before and after, both runtime settings — total nodes/s, median of 3: `-N` 254 338 → 297 364 (+16.9%), `-N -A64m` 298 802 → 351 192 (+17.5%); spread ≤ 0.92%
