@@ -127,3 +127,14 @@ Last filed: 2026-12-15
 | E48-S07 | #259 | The search stores positions in a mutable table with the same replacement rule | #252 | E48-S01 (#253) | no |
 | E48-S08 | #260 | The owner releases the faster level 5 after a timed match, with the rule committed first | #252 | E48-S02 (#254), E48-S03…S07 (#255–#259) | no |
 | E49 | #261 | Later: speedups that change play, and parallel search (parked) | — | E48 | no |
+
+## .ai/specs/briefs/2026-12-15-opening-book.md
+Backlog source: .ai/specs/briefs/2026-12-15-opening-book.md
+Last filed: 2026-12-15
+
+| Id | Issue | Title | Epic | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E50 | #266 | Better openings for level 5: measure the ceiling, then a book | — | — | no |
+| E50-S01 | #267 | The owner reads whether a deeper search in level 5's first moves wins games from the empty board, with the rule committed before the results | #266 | none | no |
+| E50-S02 | #268 | The owner has an opening book built offline for level 5's first moves, read at server start | #266 | E50-S01 (#267) | no |
+| E50-S03 | #269 | The owner releases level 5 with the book after a timed match, with the rule committed first | #266 | E50-S02 (#268) | no |
