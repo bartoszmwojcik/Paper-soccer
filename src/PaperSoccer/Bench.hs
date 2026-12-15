@@ -44,6 +44,7 @@ module PaperSoccer.Bench
   , checksum
   , fnv1a64
   , median
+  , jobOrder
   ) where
 
 import Data.Bits (xor)
@@ -344,6 +345,18 @@ median xs = case drop ((n - 1) `div` 2) (sort xs) of
   [] -> 0
   where
     n = length xs
+
+-- | The order in which job @j@ (from 0) of @jobs@ searches a corpus of @n@
+-- positions, as indices from 0: every position once, starting at
+-- @j * n / jobs@ and wrapping round, so simultaneous jobs (@bot-tune bench
+-- --jobs@, several games at once in one process) are at different phases of
+-- the game at any moment, as the server's games are.
+jobOrder :: Int -> Int -> Int -> [Int]
+jobOrder jobs j n
+  | n <= 0 = []
+  | otherwise = [(start + i) `mod` n | i <- [0 .. n - 1]]
+  where
+    start = (j * n) `div` max 1 jobs
 
 -- Helpers -----------------------------------------------------------------------------
 

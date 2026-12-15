@@ -153,6 +153,12 @@ drawTests =
         let s = phaseShares [0 .. 55]
         abs (sum (map snd s) - 1) < 1e-9 @? "sum"
         map fst s @?= [n | (n, _, _) <- phaseBins]
+    , testCase "jobOrder: every job searches each position once, from its own start" $ do
+        jobOrder 1 0 5 @?= [0, 1, 2, 3, 4]
+        jobOrder 2 1 5 @?= [2, 3, 4, 0, 1]
+        jobOrder 3 2 300 @?= [200 .. 299] <> [0 .. 199]
+        jobOrder 4 0 0 @?= []
+        mapM_ (\j -> sort (jobOrder 4 j 7) @?= [0 .. 6]) [0 .. 3]
     , testCase "median" $ do
         median [3, 1, 2] @?= 2
         median [4, 1, 2, 3] @?= 2.5
