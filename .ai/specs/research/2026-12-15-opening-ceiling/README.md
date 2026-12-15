@@ -2,7 +2,7 @@
 
 Step 1 of the opening brief (`.ai/specs/briefs/2026-12-15-opening-book.md`, PR #251), issue #267 (E50-S01, epic #266). A book stores the moves a deep search chooses; playing that deep search live in level 5's first moves gives the same moves, so its Elo is the book's Elo, at no build cost. This note measures it before any book is built.
 
-The sections up to **Decision rule** were committed and pushed before any game of the match or the diagnostic was played. **Results** is added after the run.
+The sections up to **Decision rule** were committed and pushed (1d9f240) before any game of the match was played. The review amended rule 2 and the cost while the match ran and before any of its results was read (the commit after 1d9f240 that touches this file); rule 1, the go, is unchanged. **Results** is added after the run.
 
 ## Why
 
@@ -35,14 +35,16 @@ The issue names N1 = 2 000 000 (8×). Calibration games on hp-g6 (seeds 9901 and
 | 2 000 000 | 352 s per game; its first move from the empty board **198 s**, its 10 deep moves 330 s | 169 s; 10 deep moves 151 s (first 58 s) |
 | 1 000 000 | 162 s; first move 76 s, 10 deep moves 137 s | 76 s; 10 deep moves 49 s (first 14 s) |
 
-At 2M that is about 265 s per game: 400 games ≈ 29 core-hours ≈ **10 h** on 3 cores, far above the 4–6 h set for this run. At 1M: about 120 s per game, 400 games ≈ 13 core-hours ≈ **4.5 h**, and the diagnostic about 0.5 h more. Measurement 1b found 4× worth no more than 2× at 250k (+121 against +119), so 1M is expected to capture most of what 2M would; the brief's 8× point is left for a second run if this one passes. The empty board's first move is the expensive one: the search's first iteration runs much longer there than later.
+At 2M that is about 265 s per game: 400 games ≈ 29 core-hours ≈ **10 h** on 3 cores, far above the 4–6 h set for this run. At 1M: about 120 s per game, 400 games ≈ 13 core-hours ≈ **4.5 h**. The diagnostic replays its 120 games to the end (the replay check) and searches each distinct position twice: about 2 h more, so the job is about 6.5 h. Measurement 1b found 4× worth no more than 2× at 250k (+121 against +119), so 1M is expected to capture most of what 2M would; but 1b was measured after the 4-pass opening, so a null at 4× does not settle 8× (rule 2).
+
+The times in these calibration games, and in the match file, were taken by a binary whose timer missed the first part of each search (fixed in the review, after the match started; node counts and moves are unaffected): they are lower bounds. The empty board's first move is the expensive one: the search's first iteration runs much longer there than later.
 
 ## Decision rule
 
 Committed before any result. E = the deep opening's Elo against plain level 5, with its 95% bootstrap interval (L, U).
 
-1. **Build the book (step 2)** if **L > 0**. The book covers level 5's first K = 10 moves at N1 = 1 000 000 or more. A second point (K = 20, or N1 = 8 000 000, 32×) may then be measured the same way to size the book; it is not needed for the go.
-2. **No book now** if L ≤ 0. A deeper search in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo). The second point is not run, and more clock in the opening (the brief's open question 1) is ruled out with the book, since it buys the same deeper search.
+1. **Build the book (step 2)** if **L > 0**. The book covers level 5's first K = 10 moves at N1 = 1 000 000 or more. A second point (N1 = 2 000 000, the brief's 8×, or K = 20) may then be measured the same way to size the book; it is not needed for the go.
+2. **No book at 4×** if L ≤ 0. A search four times deeper in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo). The book route is not closed by this alone: the brief's point, N1 = 2 000 000 (8×), is run the same way (about 10 h on hp-g6, or fewer games) before the book and more opening clock (the brief's open question 1) are dropped, unless the owner decides otherwise.
 3. If U < 0 (the deep opening measurably loses), rule 2 applies and the note says so; it would point at a problem in the search's first moves, not at the book.
 
 The diagnostic does not change the verdict. It is read as: low disagreement (most positions the same move) explains a null result without a book; high disagreement with a null result means the deep moves differ but do not win more.
@@ -53,6 +55,7 @@ The diagnostic does not change the verdict. It is read as: low disagreement (mos
 - Node counts, not the clock. Jitter stands in for the clock's variation, as in measurement 2b. On the server the deep opening would need either a book or about 4 s per move for 10 moves.
 - From the empty board the games of one seat start alike: the first player's first position is the same in every game, and only the jitter makes games differ. The bootstrap over seeds treats seeds as independent.
 - 400 games resolve about ±35 Elo; a smaller real gain may fail rule 1.
+- A tournament file does not record `--empty` or `--jitter`; `oc.csv` is resumed only by `oc.sh`, with the same flags.
 
 ## Reproduce
 

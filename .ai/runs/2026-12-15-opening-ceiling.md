@@ -61,7 +61,7 @@ benchmarks run there.
 
 ### Phase 2: the rule
 
-- [ ] 2.1 Research note with method, cost and the decision rule, pushed before any result
+- [x] 2.1 Research note with method, cost and the decision rule, pushed before any result — 1d9f240
 
 ### Phase 3: the run
 
