@@ -48,8 +48,9 @@ Garbage collection is small at `-N1` (4% of time). The server runs with the defa
 5. **The transposition table** (7.5%). Use a mutable table in `ST` with the same replacement rule (keep the deeper entry, fill until 2^20). If the same rule cannot be kept, it becomes class 2.
 
 **Phase 3: the release decision.**
-- The expected Elo from a speedup s is assumed to be about 119 × log2(s), interpolated from measurement 1b. That gives about +38 at 1.25×, +70 at 1.5× and +119 at 2×. The assumption is stated, not proven: measurement 1 at 75k showed the gain is not smooth in nodes.
-- **Bar to release:** a combined class-1 speedup of at least **1.25×** on the benchmark, in the server's runtime settings. The confirmation is a **timed match**: the new level 5 against today's level 5, both on the 1 s clock, 400 games on fresh seeds, one game per core on prodesk1. Release if the new level's Elo has a 95% interval lower end above 0.
+- The expected Elo from a speedup s is assumed to be about 119 × log2(s), interpolated from measurement 1b. That gives about +16 at 1.1×, +38 at 1.25×, +70 at 1.5× and +119 at 2×. The assumption is stated, not proven: measurement 1 at 75k showed the gain is not smooth in nodes.
+- **Bar to release (owner, 2026-12-15):** a combined class-1 speedup of at least **1.1×** on the benchmark, in the server's runtime settings, with the identity checksum unchanged. A class-1 change plays the same at any fixed node count, so its gain follows from the node rate; the benchmark is the evidence.
+- **The timed match is a guard, not the proof.** The new level 5 against today's level 5, both on the 1 s clock, 400 games on fresh seeds, one game per core on prodesk1. 400 games resolve about ±35 Elo, so they cannot confirm +16; they catch a regression the benchmark misses (for example, a runtime setting that is slower under the server's real load). Release unless the new level's 95% interval lies wholly below 0.
 - The rule is committed in a research note before the match.
 
 **Phase 4 (later, own rules): class-2 changes and parallel search.** Candidates are a cheaper table policy, a quantised network, and a parallel search on several cores (for example, lazy SMP). prodesk1 has 4 cores, and the server mostly plays one game at a time. Each needs its own decision rule. Parallel search needs the owner's decision on how cores are shared between simultaneous games.
@@ -63,12 +64,13 @@ Garbage collection is small at `-N1` (4% of time). The server runs with the defa
 | Gain below 2× | Accepted (2026-12-14). |
 | Measurement 2 | Run in parallel (done: cause point k = 10, rule 1 "early"). |
 | Compute | prodesk1 and `offload`. No pod hours. |
+| Release bar | 1.1× on the benchmark with the checksum unchanged; the timed match guards against a regression (2026-12-15). |
+| Server runtime settings | May change if phase 1 shows a gain; the exact change is shown to the owner before the deploy (2026-12-15). |
+| Class 2 and parallel search | In scope later, each with its own written rule (2026-12-15). |
 
 ## Open questions for the owner
 
-1. **The release bar:** is 1.25× on the benchmark plus a timed match with lower end above 0 right? Or should the bar be the program's +35 Elo in the timed match?
-2. **Runtime settings:** may the server's start command change (`~/ps/deploy.sh`, `+RTS` options) if phase 1 shows a gain? It is a deployment change on prodesk1.
-3. **Class 2 and parallel search:** are they in scope later, or out?
+None. The three questions were answered on 2026-12-15 (Resolved unknowns).
 
 ## Non-goals
 
@@ -87,7 +89,7 @@ Garbage collection is small at `-N1` (4% of time). The server runs with the defa
 
 1. **Phase 1:** `bot-tune bench`, the corpus, the baseline in both runtime settings, and the runtime-settings sweep. Research note with the baseline.
 2. **Phase 2:** class-1 speedups, one PR each (legal mask, MLP forward pass, features, generator, table), each with the benchmark delta and the unchanged checksum.
-3. **Phase 3:** the release rule committed, the timed match, and the release of the faster level 5 if it passes.
+3. **Phase 3:** the release rule committed (1.1× on the benchmark, the timed match as a guard), the timed match, and the release of the faster level 5 if it passes.
 4. **Later:** class-2 changes and parallel search, each with its own brief or rule.
 
 ## Affected areas (if known)
