@@ -69,9 +69,9 @@ deploy; no change to the server's runtime settings; no runtime-settings sweep
 
 ### Phase 2: the corpus and references
 
-- [ ] 2.1 Draw the corpus on prodesk1 and commit it under `bench/`
-- [ ] 2.2 Reference result files for the three levels; a test that the committed corpus loads
+- [x] 2.1 Draw the corpus on prodesk1 and commit it under `bench/` — fc7023a
+- [x] 2.2 Reference result files for the three levels; a test that the committed corpus loads — a3d203a
 
 ### Phase 3: the baseline
 
-- [ ] 3.1 Baseline runs on prodesk1 (3 × `-N1`, 3 × `-N`) and the research note
+- [x] 3.1 Baseline runs on prodesk1 (3 × `-N1`, 3 × `-N`) and the research note — 5a5b13f
