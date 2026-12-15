@@ -27,12 +27,26 @@ tests =
             Nothing -> QC.property True
             Just why -> QC.counterexample why False
     , testCase "every position along the bot games (dense boards, sealed goals) equals the reference" $
-        forM_ botPositions $ \(s, ds) -> maybe (pure ()) assertFailure (mismatch s =<< either (const Nothing) Just (B.replay s ds))
+        forM_ botPositions $ \(s, ds) -> case B.replay s ds of
+          Left e -> assertFailure ("replay failed: " <> show e)
+          Right p -> maybe (pure ()) assertFailure (mismatch s p)
     , testCase "the finished bot games (goal, own goal or stuck): no end points, the same features" $
         forM_ finishedGames $ \(s, ds) -> do
           let p = either (error . show) id (B.replay s ds)
           assertBool "game over" (B.ending p /= Nothing)
           B.reachableEndRows id p @?= (0, 0, minBound)
+          maybe (pure ()) assertFailure (mismatch s p)
+    , testCase "the ball on the middle of a goal line, the goal open: goal points are never end points (negative)" $
+        forM_ allSizes $ \s -> do
+          let (cx, cy) = centre s
+              p = either (error . show) id (B.replay s (replicate cy N))
+              l = sizeLength s
+          B.ball p @?= (cx, 0)
+          B.ending p @?= Nothing
+          assertBool "the pass into the goal is legal" (N `elem` B.legalPasses p)
+          assertBool "no end point off the field" (all (\(_, y) -> y >= 0 && y <= l) (B.reachableEnds p))
+          let (n, _, _) = B.reachableEndRows id p
+          n @?= length (B.reachableEnds p)
           maybe (pure ()) assertFailure (mismatch s p)
     , testCase "kick-off of 10x8: the eight free neighbours are the end points, nothing near a goal line is occupied" $ do
         let p = B.newGame Size10x8

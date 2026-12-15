@@ -120,8 +120,8 @@ mkTables s =
     , tBottomArea = area (sizeLength s)
     }
   where
-    -- the points 'PaperSoccer.Eval' counts around a goal line before
-    -- E48-S05: rows line - 2 .. line + 2 on the field, sides excluded
+    -- the points of the goal-area densities in 'PaperSoccer.Eval': rows
+    -- line - 2 .. line + 2 on the field, sides excluded
     area line =
       foldl setBB emptyBB
         [ i

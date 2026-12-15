@@ -129,7 +129,7 @@ features p =
     , fReplyAverage = if n == 0 then 0 else (4 * total) `div` n
     , fFewReplies = max 0 (3 - n)
     , fAllOwnHalf = if n /= 0 && best < half then 1 else 0
-    , fOwnGoalDensity = B.goalAreaDensity p (other' (attacks me))
+    , fOwnGoalDensity = B.goalAreaDensity p (attacks (other me))
     , fTheirGoalDensity = B.goalAreaDensity p (attacks me)
     , fTempo = 1
     }
@@ -143,8 +143,6 @@ features p =
     fromOwn yy = if attacks me == TopGoal then l - yy else yy
     progress = fromOwn y - (l - fromOwn y)
     (n, total, best) = B.reachableEndRows fromOwn p
-    other' TopGoal = BottomGoal
-    other' BottomGoal = TopGoal
 
 -- | The score of a position for the side to move.
 score :: Weights -> B.Position -> Int
