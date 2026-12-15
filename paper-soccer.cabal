@@ -119,6 +119,8 @@ test-suite paper-soccer-test
     OpeningMatchSpec
     BenchSpec
     LegalMaskSpec
+    NetOutputSpec
+    FeatureBitboardSpec
     ApiSpec
     SeriesSpec
     HistorySpec
