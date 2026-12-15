@@ -34,10 +34,14 @@ tests =
         B.usedMask p (cx, cy - 1) @?= bit0 S
         B.usedMask p (cx + 1, cy) @?= 0
         B.legalPasses p @?= [d | d <- allDirections, d /= S]
-    , testCase "the first column and the first two rows: the backward lookups below index 0 read as unused, no error (negative)" $ do
-        let p = B.newGame Size8x8
-        mapM_ (\pt -> B.usedMask p pt @?= 0) [(x, y) | x <- [0 .. sizeWidth Size8x8], y <- [0, 1]]
-        mapM_ (\pt -> B.usedMask p pt @?= 0) [(0, y) | y <- [0 .. sizeLength Size8x8]]
+    , testCase "the corner (0, 0): its NW lookup reads index -1, as unused and without an error (negative)" $
+        mapM_
+          ( \s -> do
+              let p = B.newGame s
+              B.usedMask p (0, 0) @?= 0
+              B.usedMask p (0, 0) @?= B.usedMaskByDirection p (0, 0)
+          )
+          allSizes
     ]
   where
     bit0 d = setBit 0 (directionIndex d) :: Word8

@@ -271,10 +271,10 @@ occupiedAt p i = testBB (pTouched p) i || testBB (tSide (pTables p)) i
 -- one step (E48-S03): the forward directions are the point's own bits in the
 -- four planes; a backward direction is the forward bit of the neighbour it
 -- leads to (W: E of @i - 1@, NW: SE of @i - cols - 1@, N: S of @i - cols@,
--- NE: SW of @i - cols + 1@). A neighbour index below 0 lies off the grid,
--- where the geometry allows nothing, so it reads as unused; the result is
--- masked with the geometry, as the direction-by-direction reference
--- 'usedMaskByDirectionAt' does.
+-- NE: SW of @i - cols + 1@). A neighbour index below 0 arises only for a
+-- direction the geometry of @i@ forbids (NW at the corner (0, 0)); it reads
+-- as unused. The result is masked with the geometry of @i@, so it equals the
+-- direction-by-direction reference 'usedMaskByDirectionAt' bit for bit.
 usedMaskAt :: Position -> Int -> Word8 -> Word8
 usedMaskAt p !i !geomAt = geomAt .&. (fwd .|. bwd)
   where
