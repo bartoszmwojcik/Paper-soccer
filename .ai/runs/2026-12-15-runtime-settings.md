@@ -62,13 +62,13 @@ PR: #263
 
 ### Phase 1: the sweep
 
-- [x] 1.1 Sweep of 11 settings × 3 runs on prodesk1 (head binary of #262), checksum checked per run
+- [x] 1.1 Sweep of 11 settings × 3 runs on prodesk1 (head binary of #262), checksum checked per run — 7aa2fd4
 
 ### Phase 2: the concurrent case
 
-- [x] 2.1 `bot-tune bench --jobs P` and `jobOrder` with a test
-- [x] 2.2 Concurrent runs (2 and 4 jobs) for the server's settings and the candidates
+- [x] 2.1 `bot-tune bench --jobs P` and `jobOrder` with a test — 170e99d
+- [x] 2.2 Concurrent runs (2 and 4 jobs) for the server's settings and the candidates — 7aa2fd4
 
 ### Phase 3: the note and the proposal
 
-- [x] 3.1 Research note with the table, the concurrency reasoning and the proposed start command
+- [x] 3.1 Research note with the table, the concurrency reasoning and the proposed start command — 7aa2fd4
