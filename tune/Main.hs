@@ -171,6 +171,7 @@ import Control.Exception qualified as X
 import Control.Monad (forM, forM_, unless, when)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (nubBy, sortOn)
 import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
@@ -618,30 +619,39 @@ run "bench" o = case (oRest o, oWith o) of
             pure $ case r of
               Nothing -> Left (ceId e <> ": the search found no move")
               Just x -> Right (e, x, spentNodes l p x, t1 - t0)
-        -- one job: the corpus in its order, results back in corpus order
-        runJob j = do
-          let order = jobOrder jobs j n
-          rs <- forM order $ \k -> do
-            r <- searchOne (entries !! k)
-            case r of
-              Right (e, x, spent, dt) | jobs == 1 -> do
-                printf "%s k %2d depth %2d nodes %8d spent %8d %7.0f ms %8.0f nodes/s\n" (ceId e) (ceK e) (S.itDepth x) (S.itNodes x) spent (dt * 1000) (fromIntegral spent / max 1e-9 dt)
-                hFlush stdout
-              _ -> pure ()
-            pure (k, r)
-          pure $ fmap (map snd . sortOn fst) (traverse (\(k, r) -> fmap (\(e, x, spent, dt) -> (k, (resultOf (ceId e) x, spent, dt))) r) rs)
+        -- the corpus by index
+        byIndex = Map.fromList (zip [0 :: Int ..] entries)
+        stopped = "stopped: another job failed"
+        -- one job: the corpus in its order, stopping at its first failure or
+        -- when another job has failed; results back in corpus order
+        runJob failed j = go (jobOrder jobs j n) []
+          where
+            go [] acc = pure (Right (map snd (sortOn fst acc)))
+            go (k : ks) acc = do
+              stop <- readIORef failed
+              if stop
+                then pure (Left stopped)
+                else searchOne (byIndex Map.! k) >>= either (\err -> writeIORef failed True >> pure (Left err)) (\(e, x, spent, dt) -> do
+                  when (jobs == 1) $ do
+                    printf "%s k %2d depth %2d nodes %8d spent %8d %7.0f ms %8.0f nodes/s\n" (ceId e) (ceK e) (S.itDepth x) (S.itNodes x) spent (dt * 1000) (fromIntegral spent / max 1e-9 dt)
+                    hFlush stdout
+                  go ks ((k, (resultOf (ceId e) x, spent, dt)) : acc))
+    failed <- newIORef False
     w0 <- getMonotonicTime
     jobResults <-
       if jobs == 1
-        then (: []) <$> runJob 0
+        then (: []) <$> runJob failed 0
         else do
           vars <- forM [0 .. jobs - 1] $ \j -> do
             v <- newEmptyMVar
-            _ <- forkIO (X.try (runJob j >>= X.evaluate) >>= putMVar v)
+            _ <- forkIO ((X.try (runJob failed j >>= X.evaluate) >>= \r -> either (const (writeIORef failed True)) (const (pure ())) r >> pure r) >>= putMVar v)
             pure v
           forM vars $ \v -> either (\ex -> Left (show (ex :: X.SomeException))) id <$> takeMVar v
     w1 <- getMonotonicTime
-    perJob <- either die' pure (sequence jobResults)
+    -- the first real failure, not a job stopped because of it
+    perJob <- case [err | Left err <- jobResults, err /= stopped] of
+      err : _ -> die' err
+      [] -> either die' pure (sequence jobResults)
     let summary results = (jrs, spentAll, total, median rates, fromIntegral spentAll / max 1e-9 total)
           where
             jrs = [r | (r, _, _) <- results]
