@@ -144,3 +144,27 @@ Measurement 2 as designed above assumed level 5 at 75 000 nodes. At the real bud
 - **Tooling.** A `bot-tune` mode that replays games from a tournament file, takes their positions at given k, and plays N jittered games of the original matchup from each; with its own tests, in its own PR before any result.
 - **Compute.** About 2 400 games, mean about 32 moves left at 1.5 s per move: about 32 core-hours through `offload` (prodesk1 and hp-g6). No pod.
 - **Decision rules:** measurement 2's three rules, unchanged.
+
+### Measurement 2b (run 2026-12-14/15)
+
+`bot-tune from-positions` from PR #249 (commit 24669e3, binary sha256 `6838a583…4584631`), `m2b.sh`, split by k over two `offload` jobs of 3 cores: k = 0, 30 on hp-g6 (4.3 h), k = 10, 20, 40 on prodesk1 (4.0 h). Output `m2b/m2b-0-30.csv` (sha256 `9458a9ea…bf582bd57`) and `m2b/m2b-10-20-40.csv` (sha256 `05fd8d0e…4f2e1be`); profile `m2b/profile.py`, `m2b/profile.out`.
+
+"The first 30 losses" counts lost games, not seeds (the tool's reading, matching the cost estimate; 250k lost both seats of many seeds): 7201a 7204a 7204b 7205b 7206b 7208a 7209a 7209b 7210b 7211b 7212a 7212b 7213b 7214a 7214b 7215a 7215b 7218b 7219a 7219b 7220a 7220b 7221b 7222a 7222b 7225a 7225b 7226b 7227b 7228a. Every replay reproduced its recorded game. 2 336 games: 16 per point; k = 40 exists in 26 of the 30 losses.
+
+| k | losses | 250k's win rate | 95% CI (bootstrap over losses) | vs baseline 0.335 | moves left (mean) |
+|---|---|---|---|---|---|
+| 0 | 30 | 0.298 | 0.227 … 0.371 | −0.037 | 49.1 |
+| 10 | 30 | **0.242** | 0.179 … 0.306 | **−0.093** | 39.9 |
+| 20 | 30 | 0.202 | 0.135 … 0.275 | −0.133 | 30.8 |
+| 30 | 30 | 0.121 | 0.058 … 0.192 | −0.214 | 20.7 |
+| 40 | 26 | 0.034 | 0.000 … 0.075 | −0.301 | 12.4 |
+
+**Cause point C = 10. Verdict by the committed rules: rule 1, early.** At k = 10 the win rate is more than 5 points below the baseline and its interval lies wholly below it; at k = 0 it does not.
+
+**Observations beyond the rule** (not part of the verdict):
+
+1. **The loss builds up over the whole game, not at one point.** Of the 0.30 the losses fall below the baseline by k = 40, about 0.09 has gone by k = 10, 0.13 by k = 20, 0.21 by k = 30. The rule picks the first point that meets the bar; half the damage comes after k = 20. "Early" here means "already measurably behind by move 10", not "decided by move 10".
+2. **k = 0 is after 4 random opening passes,** as in every `bot-tune` game. The −0.037 there (not significant) includes positions the random passes made bad. Real games start from the empty board.
+3. **Self-play.** The opponent is the same model with twice the nodes. "Behind by move 10" means behind against a deeper search of the same evaluation; a different evaluation might find other weaknesses.
+
+**Next step by rule 1:** the early-game program continues, with a playout judge at level 5's strength (not `it06` at 10k with noise) and training positions from the empty board; an opening book from the empty board is the first candidate. Ranked against measurement 1b: search speed first (+119 Elo measured for 2×), the early-game program second.
