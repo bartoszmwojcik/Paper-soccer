@@ -2,7 +2,7 @@
 
 Source doc: .ai/specs/briefs/2026-12-15-faster-search.md (phase 2, features)
 Issue: #257 (epic #252)
-Depends on: E48-S01 (#253, PR #262: `bot-tune bench`, the corpus, the references); stacked on PR #265 (E48-S04)
+Depends on: E48-S01 (#253, PR #262: `bot-tune bench`, the corpus, the references); built on E48-S04 (#256, PR #265, merged)
 Claim-Run: e48s05-56ed7eae-2289120
 
 ## Goal
@@ -52,6 +52,15 @@ definitions, the model, its file format or its training. No clock, cap or
 runtime-setting change; no deploy; no pod hours. `goalAccess` changes only
 if a quick unprofiled measurement shows the change moves nodes/s.
 
+## Decision after the quick measurement
+
+An unprofiled check on the first 60 corpus positions (`-N`, 2 runs each)
+gave 220 237 / 231 122 nodes/s before and 254 792 / 270 398 after, about
++12 … +17%, with an unchanged checksum. `goalAccess` stays as it is: its two
+searches per leaf (own goal, goal attacked) share only their first
+breadth-first layer, and a shared search would change the code that
+decides k and d for a small share; that is left for a later story.
+
 ## Risks
 
 - A different end-point set on some geometry (goal mouth, corners): guarded
@@ -73,12 +82,14 @@ if a quick unprofiled measurement shows the change moves nodes/s.
 
 ## Progress
 
+PR: #270
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the features
 
-- [ ] 1.1 End-point summary, densities and mobility on the bitboards in `Eval.features`
-- [ ] 1.2 Property test against the old computation, exact equality
+- [x] 1.1 End-point summary, densities and mobility on the bitboards in `Eval.features` — 87c15cc
+- [x] 1.2 Property test against the old computation, exact equality — ac0fd55 (`test/FeatureBitboardSpec.hs`)
 
 ### Phase 2: evidence
 
