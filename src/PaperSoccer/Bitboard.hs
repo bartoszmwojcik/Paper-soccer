@@ -32,6 +32,8 @@ module PaperSoccer.Bitboard
   , goalMaybeReachable
   , hasQuietPass
   , reachableEnds
+  , reachableEndRows
+  , goalAreaDensity
   , segmentCount
   , noStuckReply
     -- * Goal access (E20, spec @.ai/specs/2026-11-29-goal-access-bot.md@)
@@ -95,6 +97,11 @@ data Tables = Tables
   -- ^ per forward plane: the segments the geometry allows (goal access)
   , tTopGoal :: !BB
   , tBottomGoal :: !BB
+  , tTopArea :: !BB
+  -- ^ field points within two rows of the top goal line, sides excluded
+  -- ('goalAreaDensity')
+  , tBottomArea :: !BB
+  -- ^ the same for the bottom goal line
   }
 
 -- Grid: columns x = 0 .. width, rows y = -1 .. length + 1.
@@ -109,8 +116,19 @@ mkTables s =
     , tEdges = EdgeSets (edgePlane 2) (edgePlane 3) (edgePlane 4) (edgePlane 5)
     , tTopGoal = foldl setBB emptyBB [i | i <- [0 .. n - 1], goalOf s (pointOf i) == Just TopGoal]
     , tBottomGoal = foldl setBB emptyBB [i | i <- [0 .. n - 1], goalOf s (pointOf i) == Just BottomGoal]
+    , tTopArea = area 0
+    , tBottomArea = area (sizeLength s)
     }
   where
+    -- the points of the goal-area densities in 'PaperSoccer.Eval': rows
+    -- line - 2 .. line + 2 on the field, sides excluded
+    area line =
+      foldl setBB emptyBB
+        [ i
+        | i <- [0 .. n - 1]
+        , let pt@(_, y) = pointOf i
+        , y >= line - 2, y <= line + 2, onField s pt, not (onSide s pt)
+        ]
     -- a segment of the forward direction fd from point i: the geometry
     -- allows it from either end (a goal point allows nothing itself)
     edgePlane fd =
@@ -390,6 +408,48 @@ reachableEnds p
           newEnds = [j | j <- next, onField' j, not (occupiedAt p j), not (testBB ends j)]
           bounces = [j | j <- next, onField' j, occupiedAt p j, not (testBB seen j)]
        in go (foldl setBB seen bounces) (foldl setBB ends newEnds) (bounces ++ rest) (newEnds ++ acc)
+
+-- | 'reachableEnds' summarised without building the list (E48-S05): the
+-- number of end points, and the sum and the maximum of @f y@ over their
+-- rows @y@ (the maximum is 'minBound' when there are none). The same set of
+-- end points, found by the same flood fill done on bitboards: from the
+-- points reached so far, one step along undrawn segments the geometry
+-- allows ('openEdges', which for two field points is the same in both
+-- directions); goal points neither end nor continue a move; occupied points
+-- not seen before are bounced on, free ones are end points.
+reachableEndRows :: (Int -> Int) -> Position -> (Int, Int, Int)
+reachableEndRows f p
+  | pEnding p /= Nothing = (0, 0, minBound)
+  | otherwise = summarise (flood start start emptyBB) 0 0 minBound
+  where
+    t = pTables p
+    cols = tCols t
+    es = openEdges p
+    goals = orBB (tTopGoal t) (tBottomGoal t)
+    occupied = orBB (pTouched p) (tSide t)
+    start = setBB emptyBB (pBall p)
+    flood !seen frontier !ends =
+      let next = minusBB (stepArcs cols es es frontier) goals
+          ends' = orBB ends (minusBB next occupied)
+          bounces = minusBB (andBB next occupied) seen
+       in if nullBB bounces then ends' else flood (orBB seen bounces) bounces ends'
+    summarise !bb !n !total !best
+      | nullBB bb = (n, total, best)
+      | otherwise =
+          let i = lowestBB bb
+              v = f (i `quot` cols - 1)
+           in summarise (clearBB bb i) (n + 1) (total + v) (max best v)
+{-# INLINE reachableEndRows #-}
+
+-- | The occupied points within two rows of a goal's line (rows @line - 2@ to
+-- @line + 2@ on the field), the side points not counted: one population
+-- count over a mask fixed per board size (E48-S05).
+goalAreaDensity :: Position -> Goal -> Int
+goalAreaDensity p g = popCount lo + popCount hi
+  where
+    t = pTables p
+    area = if g == TopGoal then tTopArea t else tBottomArea t
+    BB lo hi = andBB area (orBB (pTouched p) (tSide t))
 
 -- | A cheap proof that no move of the player to move can leave the
 -- opponent without a quiet pass: every free point the move could end on
