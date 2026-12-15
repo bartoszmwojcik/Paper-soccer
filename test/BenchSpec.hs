@@ -28,6 +28,7 @@ tests =
     , drawTests
     , benchTests
     , checksumTests
+    , committedTests
     ]
 
 level :: String -> IO Level
@@ -243,3 +244,31 @@ checksumTests =
         length (compareResults [a, b] [a]) @?= 1
         length (compareResults [a] [a, b]) @?= 1
     ]
+
+-- | The committed corpus and reference files (@bench/@): the corpus loads
+-- (every position replays to its hash), keeps to its draw's rules, and each
+-- reference covers every position with a valid checksum.
+committedTests :: TestTree
+committedTests =
+  testGroup
+    "the committed corpus and references"
+    [ testCase "bench/corpus.csv: about 300 searched positions, k from 0 to 55" $ do
+        es <- corpus
+        assertBool (show (length es) <> " positions") (length es >= 250 && length es <= 350)
+        assertBool "k in 0..55" (all (\(e, _) -> ceK e >= 0 && ceK e <= 55) es)
+        assertBool "searched" (all (searched . snd) es)
+        assertBool "the mover is a level of its game" (all (\(e, _) -> ceMover e `elem` [ceA e, ceB e]) es)
+    , testCase "each reference file covers the corpus, with a valid checksum" $ do
+        es <- corpus
+        mapM_
+          ( \f -> do
+              txt <- readFile f
+              case parseResults txt of
+                Left e -> assertFailure (f <> ": " <> e)
+                Right (rs, _) -> map brId rs @?= map (ceId . fst) es
+          )
+          references
+    ]
+  where
+    corpus = readFile "bench/corpus.csv" >>= either assertFailure' pure . parseCorpus
+    references = ["bench/ref-" <> l <> "-250000.csv" | l <- ["search-learned-mlp", "search-access", "search-learned-g3"]]
