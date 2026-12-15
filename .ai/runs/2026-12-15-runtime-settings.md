@@ -56,17 +56,19 @@ change, no model, clock or cap change; no pod hours.
 
 ## Progress
 
+PR: #263
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the sweep
 
-- [ ] 1.1 Sweep of 11 settings × 3 runs on prodesk1 (head binary of #262), checksum checked per run
+- [x] 1.1 Sweep of 11 settings × 3 runs on prodesk1 (head binary of #262), checksum checked per run
 
 ### Phase 2: the concurrent case
 
-- [ ] 2.1 `bot-tune bench --jobs P` and `jobOrder` with a test
-- [ ] 2.2 Concurrent runs (2 and 4 jobs) for the server's settings and the candidates
+- [x] 2.1 `bot-tune bench --jobs P` and `jobOrder` with a test
+- [x] 2.2 Concurrent runs (2 and 4 jobs) for the server's settings and the candidates
 
 ### Phase 3: the note and the proposal
 
-- [ ] 3.1 Research note with the table, the concurrency reasoning and the proposed start command
+- [x] 3.1 Research note with the table, the concurrency reasoning and the proposed start command
