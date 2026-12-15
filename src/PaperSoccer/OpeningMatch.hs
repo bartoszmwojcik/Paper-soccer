@@ -135,7 +135,9 @@ gameIndex :: String -> String -> Int
 gameIndex a b = if a <= b then 0 else 1
 
 -- | The seed of move @n@'s budget (from 0 at the game's start) in game @g@
--- ('gameIndex') of seed @seed@: 'jitterSeed' with the point k = 0.
+-- ('gameIndex') of seed @seed@: 'jitterSeed' with the point k = 0. The
+-- same space as @from-positions@' points at k = 0 (games 0 and 1); studies
+-- keep apart by using fresh seeds.
 moveSeed :: Int -> Int -> Int -> Word64
 moveSeed seed g n = jitterSeed seed 0 g n
 
@@ -172,28 +174,38 @@ jitteredTrace j start a b s seed g = go (startPosition start s seed) 0 0 0
                   let (rest, final, len) = go (foldl (flip B.passUnchecked) p m) (n + 1) (if isA then ja + 1 else ja) (if isA then jb else jb + 1)
                    in (st : rest, final, len)
 
--- | 'jitteredTrace' with each call timed, as a row of a tournament file.
+-- | The game of 'jitteredTrace' with each call timed, as a row of a
+-- tournament file: the same moves, played in IO so that the whole search of a
+-- move (its first iteration included) falls between the two timestamps.
 playJittered :: Double -> Start -> Budget -> Budget -> Size -> Int -> IO TimedGame
-playJittered j start a b s seed = walk steps [] []
+playJittered j start a b s seed = go (startPosition start s seed) 0 0 0 [] []
   where
-    (steps, final, len) = jitteredTrace j start a b s seed (gameIndex (buId a) (buId b))
     aSeat = if even seed then First else Second
-    walk [] ta tb = do
-      w <- X.evaluate (fmap ((== aSeat) . winner) (B.ending final))
-      n <- X.evaluate len
-      pure (TimedGame w n (reverse ta) (reverse tb))
-    walk (st : rest) ta tb = do
-      t0 <- getMonotonicTime
-      _ <- X.evaluate (maybe 0 length (stMove st))
-      t1 <- getMonotonicTime
-      if stA st then walk rest (t1 - t0 : ta) tb else walk rest ta (t1 - t0 : tb)
+    g = gameIndex (buId a) (buId b)
+    done p n ta tb = pure (TimedGame (fmap ((== aSeat) . winner) (B.ending p)) n (reverse ta) (reverse tb))
+    go p !n !ja !jb ta tb
+      | isJust (B.ending p) || n > 300 = done p n ta tb
+      | otherwise = do
+          let isA = B.toMove p == aSeat
+              nominal = if isA then budgetLevel a ja else budgetLevel b jb
+              lvl = jitterLevel j (moveSeed seed g n) nominal
+          t0 <- getMonotonicTime
+          mm <- X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
+          t1 <- getMonotonicTime
+          let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
+          case mm of
+            Nothing -> done p n ta' tb'
+            Just m -> go (foldl (flip B.passUnchecked) p m) (n + 1) (if isA then ja + 1 else ja) (if isA then jb else jb + 1) ta' tb'
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
 
 -- The move-agreement diagnostic -----------------------------------------------------------
 
 -- | The positions where column @a@ (@True@) or @b@ moves before complete move
 -- @kmax@, with their k.
 ownPositions :: Bool -> Int -> [Step] -> [(Int, B.Position)]
-ownPositions isA kmax steps = [(stK st, stPosition st) | st <- steps, stA st == isA, stK st < kmax, isJust (stMove st)]
+ownPositions isA kmax steps = [(stK st, stPosition st) | st <- takeWhile ((< kmax) . stK) steps, stA st == isA, isJust (stMove st)]
 
 -- | Each distinct (k, position) once, with how often it occurs, by k then
 -- by first occurrence.

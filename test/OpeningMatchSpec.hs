@@ -103,6 +103,14 @@ budgetGameTests =
               stMove st @?= chooseMove plain (sd * 1000 + stK st) (stPosition st)
           )
           (ownSteps True steps)
+    , testCase "in the first seat too (even seed): N1 for K moves, then the base" $ do
+        a <- budget deepId
+        b <- budget plainId
+        let (steps, _, _) = jitteredTrace 0 EmptyBoard a b Size10x8 9002 0
+            own = ownSteps True steps
+        assertBool "a moves first" (take 1 (map stA steps) == [True])
+        assertBool "a plays past K" (length own >= 4)
+        mapM_ (\(j, st) -> nodesOf (stLevel st) @?= (if j < 3 then 1200 else 300)) own
     , testCase "jittered, its budget stays within 15% of N1 for K moves, of the base after" $ do
         (_, steps) <- longGame 0.15
         mapM_
@@ -146,7 +154,11 @@ emptyBoardTests =
             (steps0, _, _) = jitteredTrace 0.15 EmptyBoard a b Size10x8 9003 1
             js = ownSteps True steps0
             ks = ownSteps False steps0
-        run 9003 1 @?= run 9003 1
+        r1 <- playJittered 0.15 EmptyBoard a b Size10x8 9003
+        r2 <- playJittered 0.15 EmptyBoard a b Size10x8 9003
+        let row = gameRow (deepId, plainId, 9003)
+            key r = (rowWinner r, rowMoves r, length (rowTimesA r), length (rowTimesB r))
+        key (row r1) @?= key (row r2)
         mapM_ (\(j, st) -> nodesOf (stLevel st) @?= jitterNodes 0.15 (moveSeed 9003 1 (stK st)) (if j < 3 then 1200 else 300)) js
         mapM_ (\(_, st) -> nodesOf (stLevel st) @?= jitterNodes 0.15 (moveSeed 9003 1 (stK st)) 600) ks
         let (_, n0, _) = run 9003 0

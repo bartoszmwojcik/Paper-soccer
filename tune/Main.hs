@@ -350,7 +350,7 @@ usage =
     , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
     , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] LEVEL ...   (resumable round robin, CSV; --random R complete moves after the seeded opening, default 0 for tournaments)"
-    , "       bot-tune tournament OUT.csv ... --empty [--jitter J] LEVEL ...   (E50-S01: games from the empty board, no opening passes; --jitter J: each move's node budget within +-J of the nominal, drawn from a seed per game and move, so a rerun gives the same games)"
+    , "       bot-tune tournament OUT.csv ... --empty [--jitter J] LEVEL ...   (E50-S01: games from the empty board, no opening passes; --jitter J: each move's node budget within +-J of the nominal, drawn from a seed per game and move, so a rerun gives the same games; the file does not record these flags, so resume a file only with the flags it was started with)"
     , "       bot-tune agree OUT.csv FILE.csv --who ID --deep LEVEL --kmax K [--first S] [--seeds N] [--empty] [--jitter J] [--random R]   (replays ID's games of a tournament file on seeds S .. S+N-1 with the file's --empty/--jitter/--random; each distinct position where ID moves before complete move K searched by ID (nominal budget) and by LEVEL: k,hash,count,plain,deep,same, and the share that differ by k)"
     , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N]   (Elo from tournament files, bootstrap over seeds)"
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
@@ -515,7 +515,7 @@ run "tournament" o = case oRest o of
         jittered = oEmpty o || isJust (oJitter o) || any (isJust . buOpening . snd) bs
         j = fromMaybe 0 (oJitter o)
     when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter and +open play by node count"
-    when (oEmpty o && isJust (oRandom o)) $ die' "--empty starts from the empty board, without random moves; leave out --random"
+    when (oEmpty o && fromMaybe 0 (oRandom o) /= 0) $ die' "--empty starts from the empty board, without random moves; leave out --random"
     forM_ bs $ \(i, b) -> unless (j == 0 || canJitter (buLevel b)) $ die' (i <> " has no node budget to jitter (only search levels do); use a search level or leave out --jitter")
     if jittered
       then do
@@ -555,6 +555,7 @@ run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of
     t0 <- getMonotonicTime
     done <- newMVar (0 :: Int)
     results <- parForIO ps $ \(k, p, c) -> do
+      -- the bot seed only breaks ties of non-search levels; a search ignores it
       a <- X.evaluate (forceMove (chooseMove plain 0 p))
       b <- X.evaluate (forceMove (chooseMove deep 0 p))
       n <- modifyMVar done (\x -> pure (x + 1, x + 1))
@@ -562,7 +563,7 @@ run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of
       when (n `mod` 25 == 0) $ printf "[%.0fs] %d/%d positions\n" (t - t0) n (length ps) >> hFlush stdout
       pure (k, B.hash p, c, a, b)
     writeFile out (unlines (agreementHeader : [intercalate "," [show k, show h, show c, renderMove a, renderMove b, if a == b then "1" else "0"] | (k, h, c, a, b) <- results]))
-    printf "%-6s %10s %10s %10s %12s\n" ("k" :: String) ("positions" :: String) ("differ" :: String) ("games" :: String) ("differ (w)" :: String)
+    printf "%-6s %10s %10s %10s %12s\n" ("k" :: String) ("positions" :: String) ("differ" :: String) ("reached" :: String) ("differ (w)" :: String)
     let byK = Map.fromListWith (\(a1, b1, c1, d1) (a2, b2, c2, d2) -> (a1 + a2, b1 + b2, c1 + c2, d1 + d2)) [(k, (1 :: Int, if a /= b then 1 else 0 :: Int, c, if a /= b then c else 0)) | (k, _, c, a, b) <- results]
         line lbl (np, nd, ng, gd) = printf "%-6s %10d %9.3f %10d %11.3f\n" (lbl :: String) np (fromIntegral nd / fromIntegral np :: Double) ng (fromIntegral gd / fromIntegral ng :: Double)
     forM_ (Map.toList byK) $ \(k, v) -> line (show k) v
