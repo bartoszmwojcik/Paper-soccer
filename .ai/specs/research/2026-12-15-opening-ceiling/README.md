@@ -1,0 +1,75 @@
+# The opening's ceiling: does a deeper search in level 5's first moves win games from the empty board?
+
+Step 1 of the opening brief (`.ai/specs/briefs/2026-12-15-opening-book.md`, PR #251), issue #267 (E50-S01, epic #266). A book stores the moves a deep search chooses; playing that deep search live in level 5's first moves gives the same moves, so its Elo is the book's Elo, at no build cost. This note measures it before any book is built.
+
+The sections up to **Decision rule** were committed and pushed before any game of the match or the diagnostic was played. **Results** is added after the run.
+
+## Why
+
+- Measurement 2b (`.ai/specs/research/2026-12-14-where-it08-loses/README.md`) put the cause point of level 5's losses at k = 10: of the 0.30 by which its lost games fall below the baseline by k = 40, about 0.09 is gone by k = 10.
+- Every measurement so far starts after 4 seeded opening passes. The server's games start from the empty board; nothing has been measured there.
+- Twice the nodes is worth +119 Elo at 250k (measurement 1b), four times +121: more search pays, and the gain looks spent by about 500k.
+
+## Method
+
+**Players.** Level 5 by node count is `search-learned-mlp:250000` (measurement 1b: about its 1 s clock on this hardware).
+- **Deep opening:** `search-learned-mlp:250000+open:10:1000000`: 1 000 000 nodes (4×) for its own first 10 moves of a game, 250 000 after.
+- **Plain:** `search-learned-mlp:250000`.
+
+**The bot spec** (`PaperSoccer.OpeningMatch`, `bot-tune tournament` only): `SEARCH+open:K:N1` is the search level `SEARCH` with N1 nodes for its own moves 0 … K−1 and SEARCH's budget after them. The game loop counts each side's moves; at move j < K the level is exactly the plain spec at N1 (test `OpeningMatchSpec`).
+
+**Games.** `bot-tune tournament --empty --jitter 0.15`: every game starts from the empty board, no opening passes, no random moves. Each move's node budget is the mover's nominal budget for that move (N1 or N) jittered uniformly within ±15% (as in measurement 2b, standing in for the clock's variation), drawn from a seed per game and move (`moveSeed seed g n`, `g` = which of the seed's two games). Seats, bot seeds and the 300-move cut-off are those of every tournament; a rerun gives the same games. Fresh seeds **9001–9200** (unused by earlier studies), both seats per seed: **400 games**. The file is an ordinary tournament file.
+
+**Elo.** `bot-tune elo oc.csv --anchor search-learned-mlp:250000 --boot 1000`: the Bradley-Terry Elo of the deep opening against plain level 5, with its 95% interval from 1 000 bootstrap resamples over seeds. Seeds whose every game ended after one move are dropped, as `elo` does.
+
+**Diagnostic (reported, no rule).** `bot-tune agree`: the plain side's games on seeds 9001–9060 (120 games) replayed from the file (a replay that differs from its row stops the run); every distinct position (by k and position) where the plain side moves before complete move k = 20 is searched by `search-learned-mlp:250000` and by `search-learned-mlp:1000000` at their nominal budgets. Reported: the share of positions where the two choose different moves, by k, unweighted and weighted by how many games reached the position.
+
+**Compute.** One `offload` job on hp-g6 (this laptop), 3 cores (`+RTS -N3 -A64m`), from prodesk1 as `claude-admin`; nothing heavy on prodesk1 while E48's benchmarks run there. No pod: `learn/runpod-hours.csv` gains no rows.
+
+### Cost, and why N1 = 1 000 000 rather than 2 000 000
+
+The issue names N1 = 2 000 000 (8×). Calibration games on hp-g6 (seeds 9901 and 9902, outside the match's seeds; two games at once, one core each):
+
+| N1 | deep side moves first | deep side moves second |
+|---|---|---|
+| 2 000 000 | 352 s per game; its first move from the empty board **198 s**, its 10 deep moves 330 s | 169 s; 10 deep moves 151 s (first 58 s) |
+| 1 000 000 | 162 s; first move 76 s, 10 deep moves 137 s | 76 s; 10 deep moves 49 s (first 14 s) |
+
+At 2M that is about 265 s per game: 400 games ≈ 29 core-hours ≈ **10 h** on 3 cores, far above the 4–6 h set for this run. At 1M: about 120 s per game, 400 games ≈ 13 core-hours ≈ **4.5 h**, and the diagnostic about 0.5 h more. Measurement 1b found 4× worth no more than 2× at 250k (+121 against +119), so 1M is expected to capture most of what 2M would; the brief's 8× point is left for a second run if this one passes. The empty board's first move is the expensive one: the search's first iteration runs much longer there than later.
+
+## Decision rule
+
+Committed before any result. E = the deep opening's Elo against plain level 5, with its 95% bootstrap interval (L, U).
+
+1. **Build the book (step 2)** if **L > 0**. The book covers level 5's first K = 10 moves at N1 = 1 000 000 or more. A second point (K = 20, or N1 = 8 000 000, 32×) may then be measured the same way to size the book; it is not needed for the go.
+2. **No book now** if L ≤ 0. A deeper search in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo). The second point is not run, and more clock in the opening (the brief's open question 1) is ruled out with the book, since it buys the same deeper search.
+3. If U < 0 (the deep opening measurably loses), rule 2 applies and the note says so; it would point at a problem in the search's first moves, not at the book.
+
+The diagnostic does not change the verdict. It is read as: low disagreement (most positions the same move) explains a null result without a book; high disagreement with a null result means the deep moves differ but do not win more.
+
+## Known limits
+
+- Measured against level 5 itself from the empty board. Humans and other bots reach other positions; the gain may differ.
+- Node counts, not the clock. Jitter stands in for the clock's variation, as in measurement 2b. On the server the deep opening would need either a book or about 4 s per move for 10 moves.
+- From the empty board the games of one seat start alike: the first player's first position is the same in every game, and only the jitter makes games differ. The bootstrap over seeds treats seeds as independent.
+- 400 games resolve about ±35 Elo; a smaller real gain may fail rule 1.
+
+## Reproduce
+
+Job directory `claude-admin@prodesk1:~/e50/s01/job` (`bot-tune` built from this PR and `oc.sh` from this directory):
+
+```
+offload --where hp-g6 --cpu 3 --mem 3G --est 5h --name e50s01-opening-ceiling --dir . -- ./oc.sh
+```
+
+`oc.sh` runs the match, then the diagnostic:
+
+```
+./bot-tune tournament oc.csv --empty --jitter 0.15 --first 9001 --seeds 200 search-learned-mlp:250000+open:10:1000000 search-learned-mlp:250000 +RTS -N3 -A64m -RTS
+./bot-tune agree agree.csv oc.csv --who search-learned-mlp:250000 --deep search-learned-mlp:1000000 --kmax 20 --first 9001 --seeds 60 --empty --jitter 0.15 +RTS -N3 -A64m -RTS
+./bot-tune elo oc.csv --anchor search-learned-mlp:250000 --boot 1000
+```
+
+## Results
+
+Added after the run.
