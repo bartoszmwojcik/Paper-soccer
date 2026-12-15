@@ -68,7 +68,9 @@ clock, cap or runtime-setting change; no deploy; no pod hours.
 
 ## Progress
 
-- [ ] 1.1 `netOutput` without lists, `//` or a hidden vector for one hidden layer; the old pass kept as the test reference
-- [ ] 1.2 Property test: the new pass against the old, bit for bit
-- [ ] 2.1 Identity at the three reference levels
-- [ ] 2.2 Speed, before and after
+PR: #265
+
+- [x] 1.1 `netOutput` without lists, `//` or a hidden vector for one hidden layer; the old pass kept as the test reference — a51f34e, review fix 7771d6e (one and two hidden layers matched directly, so the fused loop is not boxed)
+- [x] 1.2 Property test: the new pass against the old, bit for bit — a51f34e (`test/NetOutputSpec.hs`)
+- [x] 2.1 Identity: all three reference levels byte-identical (mlp `b91caeb2cb8e9026` in all 12 timed runs, access `ae3b6f51132c9d18`, g3 `669223ac8b4225ea`)
+- [x] 2.2 Speed, total nodes/s, median of 3: `-N` 250 319 → 254 638 (+1.7%), `-N -A64m` 292 834 → 298 601 (+2.0%); spread ≤ 0.68%. Much less than the profile's 19% share: the profile distorts small functions (brief, Known limits), and the pass's arithmetic (about 1 000 multiply-adds per leaf) stays; only the list, the copy and the vectors went
