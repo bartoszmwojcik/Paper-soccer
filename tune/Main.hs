@@ -563,7 +563,7 @@ run "tournament" o = case oRest o of
         pure ()
   _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
 run "starts" o = case (oRest o, oRandom o) of
-  ([out], Just r) | r >= 1 -> do
+  ([out], Just r) | r >= 1, oSeeds o >= 1 -> do
     let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
         rows = [(sd, ms, startCluster ms) | sd <- seeds, let (ms, _) = randomStart r (oSize o) sd]
         clusters = Map.fromListWith (+) [(c, 1 :: Int) | (_, _, c) <- rows]
@@ -571,7 +571,7 @@ run "starts" o = case (oRest o, oRandom o) of
     writeFile out (unlines ("seed,moves,cluster" : [intercalate "," [show sd, startCluster' ms, c] | (sd, ms, c) <- rows]))
     printf "%d seeds (%d to %d), %d random complete moves from the empty board: %d distinct starts, %d clusters (a start and its mirror image), largest cluster %d seeds\n" (length seeds) (oFirst o) (last seeds) r (Set.size moves) (Map.size clusters) (maximum (Map.elems clusters))
     printf "wrote %s\n" out
-  _ -> die' ("starts needs OUT.csv and --random R (at least 1)\n" <> usage)
+  _ -> die' ("starts needs OUT.csv, --random R (at least 1) and at least one seed\n" <> usage)
   where
     startCluster' ms = if null ms then "-" else unwords (map (renderMove . Just) ms)
 run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of

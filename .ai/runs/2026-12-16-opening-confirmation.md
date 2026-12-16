@@ -63,7 +63,7 @@ benchmarks; the game server is untouched).
 
 ### Phase 2: the rule
 
-- [ ] 2.1 Research note with method, diversity checks and the decision rule, pushed before any game
+- [x] 2.1 Research note with method, diversity checks and the decision rule, pushed before any game — fd2d5f0
 
 ### Phase 3: the run
 

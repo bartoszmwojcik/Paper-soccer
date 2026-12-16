@@ -149,7 +149,11 @@ randomStart r s seed = randomMoves r seed (B.newGame s)
 -- for a start and its left-right mirror image (the board and the goals are
 -- symmetric about the middle column, so the two are the same opening seen in
 -- a mirror). Written as the moves with 'renderMove', the smaller of the two
--- renderings; @-@ for no moves.
+-- renderings; @-@ for no moves. Exact for R = 2, where every move from the
+-- centre is a single pass (no bounce); for longer random starts with bounces
+-- 'PaperSoccer.Bot.completeMoves' may pick a path that is not the mirror of
+-- the mirrored start's, so a mirror pair can land in two clusters (the
+-- interval is then only less conservative).
 startCluster :: [Move] -> String
 startCluster ms = min (render ms) (render (map (map mirror) ms))
   where

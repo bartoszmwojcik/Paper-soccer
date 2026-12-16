@@ -216,7 +216,7 @@ randomStartTests =
                 _ -> assertFailure "no move"
           )
           [9201, 9202, 9203, 9204]
-    , testCase "uniform over the distinct moves: every first move appears, 2 moves give many starts" $ do
+    , testCase "coverage: every first move appears, 2 moves give many starts" $ do
         let firsts = nub [ms | sd <- [1 .. 400], let (ms, _) = randomStart 1 Size10x8 sd]
             seconds = nub [ms | sd <- [1 .. 400], let (ms, _) = randomStart 2 Size10x8 sd]
         length firsts @?= length (completeMoves (B.newGame Size10x8))
