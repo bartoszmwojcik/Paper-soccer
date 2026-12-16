@@ -65,9 +65,9 @@ PR: #276
 
 ### Phase 2: evidence
 
-- [x] 2.1 Combined benchmark — RESULTS
-- [x] 2.2 Timed match — RESULTS
-- [x] 2.3 Elo, nodes per move, verdict — RESULTS
+- [x] 2.1 Combined benchmark — 666775c
+- [x] 2.2 Timed match — 666775c
+- [x] 2.3 Elo, nodes per move, verdict — 666775c
 
 ### Phase 3: hand-off
 
