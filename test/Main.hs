@@ -21,6 +21,7 @@ import MoveFeaturesSpec qualified
 import TournamentSpec qualified
 import TournamentEloSpec qualified
 import FromPositionsSpec qualified
+import OpeningMatchSpec qualified
 import BenchSpec qualified
 import LegalMaskSpec qualified
 import NetOutputSpec qualified
@@ -55,6 +56,7 @@ main =
       , TournamentSpec.tests
       , TournamentEloSpec.tests
       , FromPositionsSpec.tests
+      , OpeningMatchSpec.tests
       , BenchSpec.tests
       , SeriesSpec.tests
       , ApiSpec.tests
