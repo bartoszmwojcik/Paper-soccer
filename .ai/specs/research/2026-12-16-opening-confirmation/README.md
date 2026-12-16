@@ -107,7 +107,7 @@ The run was one `offload` job on hp-g6 with 3 cores, finished in 5.9 h with exit
 | `search-learned-mlp:250000+open:10:1000000` | **+44** | **−2 … +86** | +5 … +79 | 225/400 (56%) |
 | `search-learned-mlp:250000` | 0 | — | — | 175/400 (44%) |
 
-**Verdict by the committed rule: rule 3, not settled.** L = −2 ≤ 0 and E = +44 ≥ +35. The deep opening is ahead in games that differ, by less than S01's +63, and the evidence of 29 opening clusters does not exclude zero. The rule recommends 400 more games with 3 random moves (`--random 3`, seeds 9401–9600, about 6 h on hp-g6), pooled with these under the same rule, before S02. Nothing is built meanwhile.
+**Verdict by the committed rule: rule 3, not settled.** L = −2 ≤ 0 and E = +44 ≥ +35. The deep opening is ahead in games that differ, by less than S01's +63, and the evidence of 29 opening clusters does not exclude zero. The rule recommends 400 more games with 3 random moves (`--random 3`, about 6 h on hp-g6), pooled with these under the same rule, before S02. Nothing is built meanwhile. One deviation from the rule's text: the rule named seeds 9401–9600, but E48-S08's timed match (#276, merged while this run played) has since used seeds from 9401 on, so the follow-up should take fresh seeds 9601–9800.
 
 Read alongside the rule (none of this changes the verdict):
 - **By seat.** With the first move the deep opening scores 121/200. When plain level 5 moves first it scores 104/200.
@@ -135,4 +135,6 @@ The positions are those of seeds 9201–9260, k < 20 after the start: 811 distin
 - The disagreement is spread over every opening position, not concentrated on a few lines. That favours a **longer opening clock** over a **book**:
   - A clock searches deeper in whatever position arises, human openings included.
   - A book helps only in the positions it stores. Here, two random moves already gave 811 distinct positions in 120 games.
-- The match measured node counts at 250k. The server's level 5 is now faster (E48), so the follow-up or a timed match should measure at the server's present budget (see the PR).
+- **The server's budget has moved.** The match compared node counts at 250k: 1M for the first 10 moves against 250k. E48 (#276) doubled level 5's node rate to about 519k nodes/s on prodesk1 (`-N -A64m`), so level 5 on the 1 s clock now searches about 500k nodes per move. That is already twice this match's plain side. Measurement 1b found the gain from more nodes mostly spent by about 500k (4× scored like 2×).
+- **The clock to test.** The point that matches the measured *ratio* (4×) is about 2M nodes for level 5's first 10 own moves, i.e. **about 4 s per move** instead of 1 s for those moves: about 30 s more per game. The point that matches the measured *absolute budget* (1M) is about 2 s, and the server already gets roughly half of it from 1 s.
+- **The follow-up.** If the owner prefers a direct answer over rule 3's follow-up as written, it could be run at the server's present budget: `search-learned-mlp:500000+open:10:2000000` against `search-learned-mlp:500000`, with 3 random moves. It would cost about twice the CPU of this run, so about 400 games in 10–12 h on hp-g6, or fewer games.
