@@ -45,4 +45,4 @@ No code change, no book, no clock change on the server, no deploy, no change to 
 ### Phase 2: the run
 
 - [x] 2.1 The starts, the match, the Elo, the calibration and the diagnostic through `offload` on hp-g6 (3 cores) — 4.1 h, exit 0
-- [ ] 2.2 Results and verdict in the note
+- [x] 2.2 Results and verdict in the note — 3612fe5
