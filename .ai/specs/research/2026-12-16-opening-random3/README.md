@@ -88,4 +88,35 @@ python3 classes.py oc3.csv
 
 ## Results
 
-Added after the run.
+### Run (2026-12-16)
+
+The match was one `offload` job on hp-g6 with 3 cores (`20261216-141426-e50s01c-opening-random3`). It finished in **1.6 h** with exit 0, much faster than the 4–5 h estimate: the E48 engine speedups through S07 are in this binary. An earlier launch of the same job (`20261216-141339-…`) was cancelled about a minute in, because its client was tied to a shell with a 2-hour limit. No result of it was read, and the relaunch started from an empty `oc3.csv`. `bot-tune` is sha256 `19a2f5e3…71e2c8`, built from origin/main 9ddff75 (6400414 adds only this note). The output files are in this directory: `starts3.csv` sha256 `97eccfcd…15223c`, `oc3.csv` `ffbbabe4…568a6266`, `offload.out` (the job's own lines), plus `starts3.out`, `elo-pooled.out`, `elo3.out`, `classes-pooled.out` and `classes3.out`. The pooled files (`starts-pooled.csv` `d518b863…1f337d3`, `oc-pooled.csv` `b7f1b747…f4fa298`) are S01b's files with these appended, as `oc3.sh` builds them, so they are not copied again. All 400 new games were played on 200 seeds, with no degenerate seed and no game cut off. No pod was used.
+
+**Validity: both checks hold** on the pooled 800 games.
+- (a) 156 clusters.
+- (b) The largest class holds 20 games (2.5%), at most 5% (40).
+
+| games | bot | Elo vs plain level 5 | 95% CI, clusters | 95% CI, seeds | score |
+|---|---|---|---|---|---|
+| **pooled 800 (rule)** | `search-learned-mlp:250000+open:10:1000000` | **+17** | **−10 … +44** (156 clusters) | −8 … +43 | 420/800 (52.5%) |
+| new 400 (3 moves) | same | −9 | −42 … +28 (127 clusters) | −44 … +23 | 195/400 (49%) |
+| S01b 400 (2 moves) | same | +44 | −2 … +86 (29 clusters) | +5 … +79 | 225/400 (56%) |
+
+**Verdict by the committed rule: rule 2, no book and no opening clock.** L = −10 ≤ 0 and E = +17 < +35; U = +44 > 0, so rule 4 does not apply. S01's +63 and S01b's +44 came from too few distinct openings, not from deeper first moves in general. S02 (#268) and S03 (#269) stay parked, and **the note recommends closing them**. The owner decides whether to close E50 or to try another point.
+
+**The two halves disagree in sign** (reported, does not change the verdict): +44 on the 29 clusters of 2-move starts, −9 on the 127 clusters of 3-move starts. Their intervals overlap (−2 … +86 and −42 … +28). With 4× as many clusters, the 3-move half is the more reliable of the two, and it shows no gain.
+
+Read alongside the rule (none of this changes the verdict):
+- **By seat.** New games: deep opening first 96/200, plain first 99/200. Pooled: 217/400 and 203/400.
+- **By game length** (complete moves < 30 / 30–44 / 45+), pooled: 28/43, 100/180, 292/577 (51%). New games: 9/13, 45/90, 141/297 (47%). The deep side wins most of the rare short games. In the long games, which are 72% of all games, it is even.
+- **Classes counted once:** pooled 72 of 140 won (0.514, about +10 Elo); new games 44 of 97 (0.454, about −32).
+- **D3 classes:** pooled 800 games in 140 classes, the largest 20 (2.5%); new 400 in 97, the largest 16 (4.0%). S01b: 94, largest 15 (3.8%); S01: 38, largest 123 (31%).
+- **Time per move** (ms, avg / median / p95, 3 games at once on hp-g6), new games: deep opening 1 271 / 487 / 3 700, plain 493 / 428 / 1 070.
+
+### What this means for the next step (not part of the rule)
+
+- At the measured point (1M nodes for the first 10 own moves against 250k), a deeper opening search is worth about +17 Elo, with an interval that includes zero, once the openings vary. Neither a book nor 4× opening clock is justified by this evidence.
+- **The server already searches about 500k nodes per move** at 1 s on prodesk1 after E48 (#276). Measurement 1b found the return on more nodes mostly spent by about 500k. A deeper opening at the server's budget would be expected to gain less than at 250k, not more.
+- Two directions remain open for the owner, neither recommended by this rule:
+  - close E50 (and S02, S03) as answered: the early game's deficit (measurement 2b) is not cheaply fixed by more opening search;
+  - a single direct test at the server's budget (`search-learned-mlp:500000+open:10:2000000` against `search-learned-mlp:500000`, 3 random moves), about 3–4 h on hp-g6 at this binary's speed, if the owner wants that question closed too.
