@@ -1,0 +1,4 @@
+-- the hybrid build of setup.sh: the new library (main), the old one (9ecd7cc,
+-- renamed paper-soccer-old, library only) and the referee
+packages: ../new ../oldlib ./referee
+tests: False
