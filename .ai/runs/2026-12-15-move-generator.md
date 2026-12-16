@@ -93,6 +93,8 @@ order); C showed a second table does not pay.
 
 ## Progress
 
+PR: #272
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the generator
@@ -102,5 +104,5 @@ order); C showed a second table does not pay.
 
 ### Phase 2: evidence
 
-- [ ] 2.1 Identity at the three reference levels
-- [ ] 2.2 Speed, before and after, both runtime settings
+- [x] 2.1 Identity at the three reference levels — byte-identical: mlp `b91caeb2cb8e9026` in all 12 timed runs, access `ae3b6f51132c9d18`, g3 `669223ac8b4225ea`; repeated on the final head after the review fixes
+- [x] 2.2 Speed, before and after, both runtime settings — total nodes/s, median of 3: `-N` 296 521 → 346 889 (+17.0%), `-N -A64m` 350 478 → 405 075 (+15.6%); spread ≤ 0.32%
