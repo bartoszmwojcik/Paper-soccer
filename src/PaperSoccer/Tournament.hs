@@ -18,6 +18,7 @@ module PaperSoccer.Tournament
   , playTimedR
   , playClockedR
   , randomOpening
+  , randomMoves
   , playFinalR
     -- * The CSV rows
   , Row (..)
@@ -114,18 +115,32 @@ playClockedR = playWith chooseMoveTimed
 -- random moves starts over, and its seed counts as degenerate (no bot moved).
 -- With @r = 0@ it is the opening of every earlier tournament.
 randomOpening :: Int -> Size -> Int -> B.Position
-randomOpening r s seed = random r (mkSMGen (fromIntegral seed)) (opening seed (4 :: Int) (B.newGame s))
+randomOpening r s seed = snd (randomMoves r seed (opening seed (4 :: Int) (B.newGame s)))
   where
     opening _ 0 p = p
     opening sd k p = case B.legalPasses p of
       [] -> p
       ds -> opening (sd * 31 + 7) (k - 1) (B.passUnchecked (ds !! (sd `mod` length ds)) p)
-    random 0 _ p = p
-    random k g p
-      | isJust (B.ending p) = p
+
+-- | @r@ complete moves from a position, each chosen uniformly among
+-- 'completeMoves' (one per distinct resulting position) by a SplitMix
+-- generator seeded with @seed@: the moves played and the position reached.
+-- It stops early when the game ends or the mover is stuck. The random part of
+-- 'randomOpening'; @bot-tune tournament --empty --random R@ plays it from the
+-- empty board (E50-S01b, "PaperSoccer.OpeningMatch").
+randomMoves :: Int -> Int -> B.Position -> ([Move], B.Position)
+randomMoves r seed = go r (mkSMGen (fromIntegral seed))
+  where
+    go 0 _ p = ([], p)
+    go k g p
+      | isJust (B.ending p) = ([], p)
       | otherwise = case completeMoves p of
-          [] -> p
-          ms -> let (i, g') = nextInt g in random (k - 1 :: Int) g' (snd (ms !! (i `mod` length ms)))
+          [] -> ([], p)
+          ms ->
+            let (i, g') = nextInt g
+                (m, p') = ms !! (i `mod` length ms)
+                (rest, final) = go (k - 1 :: Int) g' p'
+             in (m : rest, final)
 
 -- | The game of 'playTimed', with the way a bot chooses its move given.
 playWith :: (Level -> Int -> B.Position -> IO (Maybe Move)) -> Int -> Level -> Level -> Size -> Int -> IO TimedGame

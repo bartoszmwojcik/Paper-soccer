@@ -11,7 +11,8 @@
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
 -- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] [--empty] [--jitter J] LEVEL ...
 -- > bot-tune agree OUT.csv FILE.csv --who ID --deep LEVEL --kmax K [--first S] [--seeds N] [--empty] [--jitter J] [--random R] [--size 10x8]
--- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N]
+-- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N] [--clusters FILE]
+-- > bot-tune starts OUT.csv --random R [--first S] [--seeds N] [--size 10x8]
 -- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
 -- > bot-tune model OUT.json [--weights zero|e08]
 -- > bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]
@@ -175,7 +176,11 @@
 -- level's games of such a file and searches each distinct position where it
 -- moves before complete move K again, at its own budget and at a deeper one:
 -- the move-agreement diagnostic of
--- @.ai/specs/research/2026-12-15-opening-ceiling/@.
+-- @.ai/specs/research/2026-12-15-opening-ceiling/@. @--empty --random R@
+-- starts each game from the empty board with R seeded random complete moves,
+-- so that games differ from the start (E50-S01b); @starts@ lists those starts
+-- and their clusters (a start and its mirror image), and @elo --clusters@
+-- adds the bootstrap over clusters of seeds.
 module Main (main) where
 
 import Control.Exception qualified as X
@@ -206,9 +211,9 @@ import PaperSoccer.Search qualified as S
 import PaperSoccer.Tournament (Row (..), TimedGame (..), parseRows, playClockedR, playFinalR, playTimedR, runTournament, tournamentPlan)
 import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
-import PaperSoccer.TournamentElo (eloReport)
+import PaperSoccer.TournamentElo (eloReportClustered)
 import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
-import PaperSoccer.OpeningMatch (Budget (..), Start (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playJittered, renderMove, resolveBudget, uniquePositions)
+import PaperSoccer.OpeningMatch (Budget (..), Start (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playJittered, randomStart, renderMove, resolveBudget, startCluster, uniquePositions)
 import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, jobOrder, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -281,6 +286,8 @@ data Opts = Opts
   -- ^ @agree --who ID@: the level whose positions are searched again
   , oDeep :: Maybe String
   -- ^ @agree --deep LEVEL@: the deeper search compared with ID's
+  , oClusters :: Maybe FilePath
+  -- ^ @elo --clusters FILE@: a cluster label per seed (a file of @starts@), for a second interval over clusters (E50-S01b)
   , oRest :: [String]
   }
 
@@ -289,7 +296,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -334,6 +341,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--empty" : r) = go o {oEmpty = True} r
     go o ("--who" : v : r) = go o {oWho = Just v} r
     go o ("--deep" : v : r) = go o {oDeep = Just v} r
+    go o ("--clusters" : v : r) = go o {oClusters = Just v} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -350,9 +358,10 @@ usage =
     , "       bot-tune access [--size 10x8] [--seeds N]   (micro-benchmark of the goal-access primitives, P4)"
     , "       bot-tune trace A B [--size 10x8] [--seeds N]   (match, plus which goal got sealed first, T3)"
     , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] LEVEL ...   (resumable round robin, CSV; --random R complete moves after the seeded opening, default 0 for tournaments)"
-    , "       bot-tune tournament OUT.csv ... --empty [--jitter J] LEVEL ...   (E50-S01: games from the empty board, no opening passes; --jitter J: each move's node budget within +-J of the nominal, drawn from a seed per game and move, so a rerun gives the same games; the file does not record these flags, so resume a file only with the flags it was started with)"
+    , "       bot-tune tournament OUT.csv ... --empty [--random R] [--jitter J] LEVEL ...   (E50-S01: games from the empty board, no opening passes; with --random R (E50-S01b) the first R complete moves are uniformly random, drawn from the seed, the same for both games of a seed; --jitter J: each move's node budget within +-J of the nominal, drawn from a seed per game and move, so a rerun gives the same games; the file does not record these flags, so resume a file only with the flags it was started with)"
     , "       bot-tune agree OUT.csv FILE.csv --who ID --deep LEVEL --kmax K [--first S] [--seeds N] [--empty] [--jitter J] [--random R]   (replays ID's games of a tournament file on seeds S .. S+N-1 with the file's --empty/--jitter/--random; each distinct position where ID moves before complete move K searched by ID (nominal budget) and by LEVEL: k,hash,count,plain,deep,same, and the share that differ by k)"
-    , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N]   (Elo from tournament files, bootstrap over seeds)"
+    , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N] [--clusters FILE]   (Elo from tournament files, bootstrap over seeds; with --clusters, a file of starts, also the bootstrap over clusters of seeds)"
+    , "       bot-tune starts OUT.csv --random R [--first S] [--seeds N]   (E50-S01b: each seed's R random complete moves from the empty board, as tournament --empty --random R plays them, and its cluster (the start or its mirror image): seed,moves,cluster)"
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
     , "       bot-tune model OUT.json [--weights zero|e08]   (a model file: zero weights or the E08 weights mapped)"
     , "       bot-tune leafcost [--seeds N] [--nodes N] [--model FILE ...]   (the leaf cost of learned models against accessEval and TrapAware, M2)"
@@ -372,6 +381,32 @@ usage =
 
 die' :: String -> IO a
 die' msg = hPutStrLn stderr msg >> exitFailure
+
+-- | Where the games of @tournament@ and @agree@ start: @--empty@ alone the
+-- empty board (E50-S01), @--empty --random R@ the empty board after R seeded
+-- random complete moves (E50-S01b), otherwise the seeded opening and
+-- @--random R@ random moves (default 0).
+startOf :: Opts -> Start
+startOf o = case (oEmpty o, fromMaybe 0 (oRandom o)) of
+  (True, 0) -> EmptyBoard
+  (True, r) -> EmptyRandom r
+  (False, r) -> SeededOpening r
+
+startName :: Start -> String
+startName EmptyBoard = "the empty board"
+startName (EmptyRandom r) = "the empty board after " <> show r <> " random complete moves"
+startName (SeededOpening _) = "the seeded opening"
+
+-- | A file of @starts@ (or any CSV with a header whose first column is the
+-- seed and whose last is the cluster label) as the label of each seed.
+parseClusters :: String -> Either String (Map.Map Int String)
+parseClusters txt = case lines txt of
+  [] -> Left "empty file"
+  _ : body -> Map.fromList <$> mapM row (zip [2 :: Int ..] (filter (not . null) body))
+  where
+    row (n, l) = case splitComma l of
+      f : rest@(_ : _) | Just sd <- readMaybe f -> Right (sd, last rest)
+      _ -> Left ("line " <> show n <> ": expected seed,...,cluster, got " <> show l)
 
 levelsOr :: [String] -> IO [Level]
 levelsOr [] = pure levels
@@ -515,12 +550,11 @@ run "tournament" o = case oRest o of
         jittered = oEmpty o || isJust (oJitter o) || any (isJust . buOpening . snd) bs
         j = fromMaybe 0 (oJitter o)
     when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter and +open play by node count"
-    when (oEmpty o && fromMaybe 0 (oRandom o) /= 0) $ die' "--empty starts from the empty board, without random moves; leave out --random"
     forM_ bs $ \(i, b) -> unless (j == 0 || canJitter (buLevel b)) $ die' (i <> " has no node budget to jitter (only search levels do); use a search level or leave out --jitter")
     if jittered
       then do
-        let start = if oEmpty o then EmptyBoard else SeededOpening (fromMaybe 0 (oRandom o))
-        printf "games from %s, node budgets within +-%.0f%% per move, on %d cores\n" (if oEmpty o then "the empty board" else "the seeded opening") (j * 100) =<< getNumCapabilities
+        let start = startOf o
+        printf "games from %s, node budgets within +-%.0f%% per move, on %d cores\n" (startName start) (j * 100) =<< getNumCapabilities
         hFlush stdout
         _ <- runTournament (\(x, y, sd) -> playJittered j start (player x) (player y) (oSize o) sd) out plan say
         pure ()
@@ -528,6 +562,18 @@ run "tournament" o = case oRest o of
         _ <- runTournament (\(x, y, sd) -> (if oTimed o then playClockedR else playTimedR) (fromMaybe 0 (oRandom o)) (level x) (level y) (oSize o) sd) out plan say
         pure ()
   _ -> die' ("tournament needs OUT.csv and at least two levels\n" <> usage)
+run "starts" o = case (oRest o, oRandom o) of
+  ([out], Just r) | r >= 1 -> do
+    let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+        rows = [(sd, ms, startCluster ms) | sd <- seeds, let (ms, _) = randomStart r (oSize o) sd]
+        clusters = Map.fromListWith (+) [(c, 1 :: Int) | (_, _, c) <- rows]
+        moves = Set.fromList [ms | (_, ms, _) <- rows]
+    writeFile out (unlines ("seed,moves,cluster" : [intercalate "," [show sd, startCluster' ms, c] | (sd, ms, c) <- rows]))
+    printf "%d seeds (%d to %d), %d random complete moves from the empty board: %d distinct starts, %d clusters (a start and its mirror image), largest cluster %d seeds\n" (length seeds) (oFirst o) (last seeds) r (Set.size moves) (Map.size clusters) (maximum (Map.elems clusters))
+    printf "wrote %s\n" out
+  _ -> die' ("starts needs OUT.csv and --random R (at least 1)\n" <> usage)
+  where
+    startCluster' ms = if null ms then "-" else unwords (map (renderMove . Just) ms)
 run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of
   ([out, file], Just who, Just deepId, Just kmax) -> do
     rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
@@ -539,11 +585,11 @@ run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of
     deep <- resolveLevel deepId >>= either die' pure
     let pl i = Map.findWithDefault (error i) i bs
         j = fromMaybe 0 (oJitter o)
-        start = if oEmpty o then EmptyBoard else SeededOpening (fromMaybe 0 (oRandom o))
+        start = startOf o
         plain = budgetLevel (pl who) maxBound
         trace r = jitteredTrace j start (pl (rowA r)) (pl (rowB r)) (oSize o) (rowSeed r) (gameIndex (rowA r) (rowB r))
     when (isJust (buOpening (pl who))) $ die' (who <> " has an opening budget; --who takes the plain level")
-    printf "%d games of %s on seeds %d to %d, replayed from %s with node budgets within +-%.0f%%; its positions before complete move %d searched by %s and %s\n" (length games) who (oFirst o) (last seeds) (if oEmpty o then "the empty board" else "the seeded opening") (j * 100) kmax who deepId
+    printf "%d games of %s on seeds %d to %d, replayed from %s with node budgets within +-%.0f%%; its positions before complete move %d searched by %s and %s\n" (length games) who (oFirst o) (last seeds) (startName start) (j * 100) kmax who deepId
     hFlush stdout
     replays <- parForIO games $ \r -> do
       let tr@(steps, _, _) = trace r
@@ -772,7 +818,10 @@ run "elo" o = case oRest o of
   [] -> die' ("elo needs at least one tournament file\n" <> usage)
   files -> do
     rows <- concat <$> mapM (\f -> readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseRows) files
-    either die' putStr (eloReport files (oAnchor o) (oBoot o) rows)
+    labels <- case oClusters o of
+      Nothing -> pure Nothing
+      Just f -> Just <$> (readFile f >>= either (\e -> die' (f <> ": " <> e)) pure . parseClusters)
+    either die' putStr (eloReportClustered files (oAnchor o) (oBoot o) labels rows)
 run "selfplay" o = case (oRest o, oModel o) of
   ([out], Just file) -> do
     m <- readModel file >>= either die' pure

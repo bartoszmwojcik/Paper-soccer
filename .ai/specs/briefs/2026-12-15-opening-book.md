@@ -42,16 +42,21 @@ The open question is whether level 5's early moves are where the deeper search d
 | Is the early game worth work? | Yes, measurement 2b "shows that it is worth looking for better openings" (owner, 2026-12-15). |
 | Order against speed | Speed first, openings second; both may run in parallel (2026-12-15). |
 | Compute | prodesk1 and `offload`. No pod hours. |
+| Confirm S01 before the book? | Yes: a confirmation run with games that actually differ, 6–8 h on hp-g6 (owner, 2026-12-16; E50-S01b, #274). S01's +63 came from games that barely varied. |
+| More time in the opening as an alternative to a book (open question 1) | Yes: opening-only extra clock is an acceptable product choice, for example more time for level 5's first K moves (owner, 2026-12-16). |
+| Human games (open question 2) | Yes: the server's records of games against humans may be used to shape the book's coverage (owner, 2026-12-16). |
 
 ## Open questions for the owner
 
-1. **More time in the opening as an alternative to a book.** Giving level 5 more clock in its first K moves (for example 4 s for moves 1–10) buys the same deeper search without a book file. The owner turned down 2 s for every move as a substitute for the speed work. Is opening-only extra time acceptable as a product choice, or should the book stay the only route?
-2. **Human games.** Do the server's records of games against people exist and may they shape the book's coverage? Without them the book covers the bot levels' replies and a few plies of all replies.
+None open. Both questions below were answered on 2026-12-16 (see Resolved unknowns).
+
+1. ~~**More time in the opening as an alternative to a book.**~~ Answered yes: opening-only extra clock is acceptable.
+2. ~~**Human games.**~~ Answered yes: the server's records of human games may shape the book's coverage.
 
 ## Non-goals
 
 - No change to the model, its features or its training. A model trained on empty-board positions is a separate, later idea (the research note's rule 1).
-- No change to the clock or the move cap, unless the owner chooses open question 1.
+- No change to the clock or the move cap, unless the opening clock (open question 1, accepted 2026-12-16) is chosen over the book.
 - No change to other levels.
 
 ## Known limits (state them in the record)
