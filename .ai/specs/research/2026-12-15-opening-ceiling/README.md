@@ -75,4 +75,48 @@ offload --where hp-g6 --cpu 3 --mem 3G --est 5h --name e50s01-opening-ceiling --
 
 ## Results
 
-Added after the run.
+### Run (2026-12-15/16)
+
+One `offload` job on hp-g6, 3 cores, 8.2 h: the match 6.3 h, the diagnostic 1.9 h (almost all of it replaying its 120 games). `bot-tune` sha256 `4b6eac97…f9b4b913`, built from dae9d4e (the tooling of this PR before the review's timing fix). `oc.csv` sha256 `5f087307…2f92e19`, `agree.csv` sha256 `4c61ce80…6c3397`; both files, `elo.out` and `agree.out` are in this directory. 400 games on 200 seeds, no degenerate seed, none cut off. No pod.
+
+| bot | Elo vs plain level 5 | 95% CI (bootstrap over seeds) | score |
+|---|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | **+63** | **+37 … +92** | 236/400 (59%) |
+| `search-learned-mlp:250000` | 0 | — | 164/400 (41%) |
+
+Score of the deep opening by game length (complete moves < 30 / 30–44 / 45+): 1/1, 5/83 (6%), 230/316 (73%). Median game 53 moves (27–64). Time per move (ms; avg / median / p95, lower bounds, see Cost): deep opening 5 556 / 734 / 26 189, plain 960 / 616 / 3 319.
+
+**Verdict by the committed rule: rule 1, build the book.** L = +37 > 0.
+
+### Read before acting on the verdict: the games are few distinct lines
+
+The diagnostic found that the plain side's 1 200 positions before k = 20 in 120 games are only **40 distinct positions**: from the empty board, ±15% jitter seldom changes a move, so most games of a seat follow the same few lines. The match file says the same: its 400 rows fall into only **59 distinct (seat, winner, length) classes**, and the two largest, each a deep-opening win in 61 moves (one per seat), hold 123 games, 31% of the match.
+
+- The bootstrap over seeds treats each seed as independent. Here seeds are draws from a handful of lines, so the interval above is much narrower than the evidence: it measures how often the jitter sends play down each line, not how many different openings were tested.
+- Counting each distinct class once (a rough proxy for distinct games; not the committed analysis), the deep opening wins 27 of 59: share 0.46, about −30 Elo (bootstrap −129 … +66). No evidence either way.
+- So the +63 is real for this exact matchup, level 5 against itself from the empty board on node counts with this jitter: the deeper first moves steer into lines where it wins. Whether that carries to other opponents, humans or the clock is not shown; the note's limits anticipated correlated games but not this degree.
+
+**Recommendation to the owner (not part of the rule):** the rule is met, but before investing in the book builder (step 2), confirm with games that actually differ, for example the same match with 1–2 random complete moves before the bots (`--random`, which `tournament` already supports with the seeded opening) or against other levels from the empty board, with the analysis over distinct games. That is about the same cost as this run (6–8 h on hp-g6).
+
+### Diagnostic: does the 1M search choose another move than 250k on level 5's empty-board positions?
+
+Seeds 9001–9060, the plain side's positions before complete move 20 (k counts the game's complete moves, so the plain side moves at even k as first player and odd k as second). 1 200 positions, 40 distinct. "differ" is the share of the distinct positions where the two searches choose another move; "differ (w)" weights each position by the games that reached it.
+
+| k | distinct | differ | games reaching | differ (w) |
+|---|---|---|---|---|
+| 0 | 1 | 1.000 | 60 | 1.000 |
+| 1–8 | 8 | 0.000 | 480 | 0.000 |
+| 9 | 2 | 0.500 | 60 | 0.950 |
+| 10 | 1 | 0.000 | 60 | 0.000 |
+| 11 | 2 | 0.500 | 60 | 0.050 |
+| 12 | 1 | 0.000 | 60 | 0.000 |
+| 13 | 3 | 0.000 | 60 | 0.000 |
+| 14 | 2 | 0.000 | 60 | 0.000 |
+| 15 | 4 | 0.500 | 60 | 0.967 |
+| 16 | 3 | 0.333 | 60 | 0.283 |
+| 17 | 4 | 0.250 | 60 | 0.017 |
+| 18 | 5 | 0.600 | 60 | 0.450 |
+| 19 | 4 | 0.000 | 60 | 0.000 |
+| all | 40 | 0.250 | 1 200 | 0.186 |
+
+Per k in `agree.out`. On the empty board itself (k = 0) the two searches open differently (250k `NW`, 1M `N`); through k = 8 they agree on every position the plain side reached; from k = 9 on they disagree in about a quarter to a half of the positions. With disagreement this rare and this concentrated, a few deep moves (the first move and a handful around k = 9 and 15) carry the whole difference, which fits the "few lines" reading above.

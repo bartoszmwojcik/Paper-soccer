@@ -1,0 +1,26 @@
+120 games of search-learned-mlp:250000 on seeds 9001 to 9060, replayed from the empty board with node budgets within +-15%; its positions before complete move 20 searched by search-learned-mlp:250000 and search-learned-mlp:1000000
+1200 positions, 40 distinct; searching them on 3 cores
+[115s] 25/40 positions
+k       positions     differ      games   differ (w)
+0               1     1.000         60       1.000
+1               1     0.000         60       0.000
+2               1     0.000         60       0.000
+3               1     0.000         60       0.000
+4               1     0.000         60       0.000
+5               1     0.000         60       0.000
+6               1     0.000         60       0.000
+7               1     0.000         60       0.000
+8               1     0.000         60       0.000
+9               2     0.500         60       0.950
+10              1     0.000         60       0.000
+11              2     0.500         60       0.050
+12              1     0.000         60       0.000
+13              3     0.000         60       0.000
+14              2     0.000         60       0.000
+15              4     0.500         60       0.967
+16              3     0.333         60       0.283
+17              4     0.250         60       0.017
+18              5     0.600         60       0.450
+19              4     0.000         60       0.000
+all            40     0.250       1200       0.186
+wrote agree.csv
