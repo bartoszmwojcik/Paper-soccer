@@ -131,7 +131,7 @@ The run was one `offload` job on hp-g6, 3 cores, `--no-fallback`. It started at 
 
 The output files are all in this directory:
 - `starts.csv` sha256 `deda3040…2f338397`, the same as pinned before the run;
-- `oc.csv` `fa85047f…3e849fbb7`, `bench-500k.csv` `df9c3890…78f6067`, `bench-2m.csv` `d395aef6…08206733`, `agree.csv` `c38730ef…7b60b71`;
+- `oc.csv` `fa85047f…e849fbb7`, `bench-500k.csv` `df9c3890…d78f6067`, `bench-2m.csv` `d395aef6…08206733`, `agree.csv` `c38730ef…77b60b71`;
 - plus `starts.out`, `elo.out`, `classes.out`, `bench-500k.out`, `bench-2m.out`, `agree.out` and `offload.out`.
 
 All 400 games were played on 200 seeds, with no degenerate seed and no game cut off. No pod was used, and nothing heavy ran on prodesk1.
@@ -152,14 +152,14 @@ All 400 games were played on 200 seeds, with no degenerate seed and no game cut 
 S02 (#268, the book) and S03 (#269) stay parked, and this note recommends closing them with E50. No further follow-up is proposed; another point is run only if the owner asks.
 
 Read alongside the rule (none of this changes the verdict):
-- **The point estimate is positive at every budget measured with differing games** (+44, −9, +30). The pooled 1M/250k point is +17 and this one +30. A real gain of about +20 to +30 Elo is plausible, but 400 games resolve about ±35, and it would take about 1 600 games in all at this point to separate +30 from 0. The rule was written so that a gain this small does not start a release.
+- **The point estimates.** S01b gave +44 and this run +30, but S01c's 3-move games alone gave −9. Pooled at 1M/250k the estimate is +17, and here it is +30. A real gain of about +20 to +30 Elo is plausible. But 400 games cannot resolve a gain this small, as the Known limits anticipated: it would take about 1 600 games in all at this point to separate +30 from 0.
 - **By seat.** The deep opening scores 99/200 when it moves first and 118/200 when plain level 5 moves first.
 - **By cluster.** The deep opening scores more than half in 45 of the 131 clusters, exactly half in 55, and less than half in 31.
 - **By game length** (complete moves < 30 / 30–44 / 45+): 16/18 (89%), 50/83 (60%), 151/299 (51%). As in S01c, the deep side wins most of the rare short games. In the long games, which are 75% of all games, it is even.
 - **Classes counted once:** 55 of 105 won (0.524), about +17 Elo.
 - **Time per move** (ms, avg / median / p95, 3 games at once on hp-g6): deep opening 2 426 / 918 / 7 064, of which its first 10 own moves 5 051 / 4 823 / 8 008; plain 933 / 834 / 1 992. On hp-g6, 500k nodes take about as long as a second does on the server, which is a coincidence of rates and does not matter at fixed nodes.
 
-### Calibration: a 500k budget plays like the server's 1 s
+### Calibration: a 500k budget is close to the server's 1 s
 
 The played iteration's cumulative nodes and its depth, on the 300 positions of the bench corpus, one position at a time:
 
@@ -170,7 +170,7 @@ The played iteration's cumulative nodes and its depth, on the 300 positions of t
 | budget 2M (`bench-2m.csv`) | 800 677 | 839 184 | 5.23 | 142 (47%) |
 | server clock 1 s, E48-S08 (`l5-new`, match positions) | 180 139 | 234 308 | 4.29 | 22.8% |
 
-The expectation written down before the run holds: the 500k median, 203k, is above the clock's 180k. The 500k mean of 234 376 is almost exactly the clock's 234 308. By the like-for-like measure, **a 500k budget plays like level 5 on the server's 1 s clock**. A 250k budget plays well below it. S01c's reading (≈250k) compared the budget with the played iteration's nodes, so it understated the server's budget by about half. The 2M budget, the 4 s of the opening, gains about 0.8 of a ply on average over 500k.
+The expectation written down before the run holds: the 500k median, 203k, is above the clock's 180k. The 500k mean of 234 376 is almost exactly the clock's 234 308. By the like-for-like measure, **a 500k budget is close to, and slightly richer than, level 5 on the server's 1 s clock**: depth 4.43 against 4.29, and depth ≥ 6 on 25% of the positions against 22.8%. The caveats of the Method section still apply: corpus positions rather than match positions, and clock figures from 4 games at once. A 250k budget plays well below it. S01c's reading (≈250k) compared the budget with the played iteration's nodes, so it understated the server's budget by about half. The 2M budget, the 4 s of the opening, gains about 0.8 of a complete move of depth on average over 500k.
 
 ### Diversity
 
@@ -182,11 +182,11 @@ The expectation written down before the run holds: the 500k median, 203k, is abo
 
 ### Diagnostic: 2M against 500k on the plain side's positions
 
-The positions are those of seeds 10001–10030, k < 20 after the start: 558 distinct positions. The two searches choose different moves on **47.5%** of them (47.3% weighted by games). That is the same share as S01b's 1M against 250k (47.5%). By k it is 28–63% with no clear trend: lowest at k = 10 (28%), 48–63% from k = 12 on (`agree.out`). So the 4× deeper search still changes about every second move in the opening. Over 400 games, that bought +30 Elo with an interval that includes 0.
+The positions are those of seeds 10001–10030, k < 20 after the start: 558 distinct positions. The two searches choose different moves on **47.5%** of them (47.3% weighted by games). That is the same share as S01b's 1M against 250k (47.5%). By k it is 28–56% before k = 12 (lowest at k = 10, 28%), then a step up to 48–63% from k = 12 on (`agree.out`). So the 4× deeper search still changes about every second move in the opening. Over 400 games, that bought +30 Elo with an interval that includes 0.
 
 ### What this means for the owner (not part of the rule)
 
-- **The opening program stops at "not proven".** Three runs with differing games (S01b, S01c, S01d) put a deeper opening search at about +17 to +30 Elo, and none of them excludes zero. This includes the owner's 4 s at the server's real budget. Neither a book (S02) nor an opening clock is justified by this evidence. The recommendation is to close S02 (#268), S03 (#269) and E50 (#266) as answered, unless the owner wants more games at this point.
-- **If the owner wants to resolve a ~+30 gain**, it would take about 1 200 more games at 2M/500k (about 11 h on hp-g6, 1 600 in all), or a timed match on the server itself. This note does not recommend it: by measurement 2b, a perfect opening would recover at most about a third of level 5's early deficit, and +30 is within that.
+- **The opening program stops at "not proven".** Three runs with differing games measured a deeper opening search: S01b at +44, S01b and S01c pooled at +17, and this run at +30. None of the intervals excludes zero. This includes the owner's 4 s at the server's real budget. Neither a book (S02) nor an opening clock is justified by this evidence. The recommendation is to close S02 (#268), S03 (#269) and E50 (#266) as answered, unless the owner wants more games at this point.
+- **If the owner wants to resolve a ~+30 gain**, it would take about 1 200 more games at 2M/500k (about 11 h on hp-g6, 1 600 in all), or a timed match on the server itself. This note does not recommend it: by measurement 2b, a perfect opening would recover at most about a third of level 5's early deficit (0.09 of a score gap of 0.30 by k = 10).
 - **A correction for S01c's note** (PR #277, still open): the server's level 5 is at about 500k nodes per move, not 250k (calibration above). S01c's verdict does not change, because it measured 1M against 250k, whatever the server's budget is.
-- **No release story is proposed.** Rule 1 did not pass. For the record, the change it would have needed is small. `Api.botRequest` (and `matchRequest`) would pass level 5 a `scTimeMs` of 4000 instead of 1000 while the bot's own move index, ``grMove g `div` 2``, is below 10. A `SearchConfig` field such as `scOpening = Just (10, 4000)` would carry that. The `Thinker` type and `chooseMoveTimedWith` stay unchanged, since 4 s is below the 10 s cap.
+- **No release story is proposed.** Rule 1 did not pass. For the record, the change it would have needed is small. `Api.botRequest` would pass level 5 a `scTimeMs` of 4000 instead of 1000 while the bot's own move index, ``grMove g `div` 2``, is below 10. `matchRequest` would do the same with ``mrMove m `div` 2``, minus the random opening's moves of a bot series if only the bot's own moves should count. A `SearchConfig` field such as `scOpening = Just (10, 4000)` would carry that. The `Thinker` type and `chooseMoveTimedWith` stay unchanged, since 4 s is below the 10 s cap.
