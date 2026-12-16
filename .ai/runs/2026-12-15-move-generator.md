@@ -43,8 +43,10 @@ untouched.
   strict `Stack`, the `Seen` table.
 - `test/MoveGenSpec.hs`: the old generator as the reference; exact equality
   of the move list (passes, end positions, order), the expansion count and
-  the flags, at the safety cap and at small caps, for four stop predicates,
-  on random positions (every position on the way) and along bot games.
+  the flags, for four stop predicates at small caps and a cap of 5000 on
+  random positions (a random prefix of a random game, 1 000 cases), and for
+  two predicates at the safety cap and two small caps at every position
+  along the bot games. The module runs in about 15 s on prodesk1.
 
 ## Non-goals
 

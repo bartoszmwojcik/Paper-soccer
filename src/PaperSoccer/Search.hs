@@ -95,14 +95,14 @@ scoresWithin cap root
 -- position (E48-S06). The open positions sit on a strict stack, first legal
 -- pass on top; the hashes of positions already queued sit in an unboxed
 -- open-addressing table ('Seen'), checked before the expansion's open kids
--- are added; the finished moves go straight into an 'IM.IntMap' keyed by the hash of
--- their end position, the first one generated kept. The list is that map's
--- elements: the moves in ascending order of the end position's hash as an
--- 'Int'. Within one expansion a later pass is preferred to an earlier one
--- for the same end hash (siblings differ in the ball, so this only matters
--- for a hash collision), and at the cap the moves found are preferred to
--- the open branches finished greedily, the deepest branch last: the order
--- the generator had before, kept exactly.
+-- are added; the finished moves go straight into an 'IM.IntMap' keyed by
+-- the hash of their end position. The list is that map's elements: the
+-- moves in ascending order of the end position's hash as an 'Int'. For an
+-- end hash reached more than once the move kept is the old generator's:
+-- the earliest expansion's; within one expansion the later pass (siblings
+-- differ in the ball, so this only matters for a hash collision); at the
+-- cap, the moves found before the open branches finished greedily, the
+-- bottom of the stack first.
 movesUntilCap :: Int -> (B.Position -> Bool) -> B.Position -> Gen
 movesUntilCap cap wins root
   | isJust (B.ending root) = Gen [] 0 False False

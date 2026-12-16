@@ -23,7 +23,7 @@ tests :: TestTree
 tests =
   testGroup
     "the move generator with less allocation, in the same order (E48-S06)"
-    [ testProperty "random positions (finished games included): every cap and stop predicate gives the reference's moves in its order, its count and its flags" $
+    [ testProperty "random positions (a random prefix of a random game, finished games included): every cap and stop predicate gives the reference's moves in its order, its count and its flags" $
         QC.withNumTests 1000 $ QC.forAll randomPositionGen $ \(s, ds) ->
           case B.replay s ds of
             Left e -> QC.counterexample ("replay failed: " <> show e) False
@@ -40,7 +40,7 @@ tests =
         assertBool "a generation stopped at a win" (any genWins gs)
         assertBool "a generation with more than 50 moves" (any ((> 50) . length . genMoves) gs)
         assertBool "a capped generation" (any (\p -> genCapped (movesUntilCap 3 (const False) p)) ps)
-    , testCase "kick-off of 10x8: the eight passes in direction order of their end hashes, nothing expanded beyond the root" $ do
+    , testCase "kick-off of 10x8: the eight passes, in the reference's order, nothing expanded beyond the root" $ do
         let p = B.newGame Size10x8
             g = moves p
         map fst (genMoves g) @?= map fst (genMoves (referenceMovesUntilCap safetyCap (const False) p))
