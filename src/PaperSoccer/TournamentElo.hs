@@ -25,8 +25,11 @@ module PaperSoccer.TournamentElo
     -- * The fit
   , fitElo
   , bootstrapElo
+  , bootstrapClustered
+  , clustersOf
     -- * The report
   , eloReport
+  , eloReportClustered
     -- * CPython compatibility
   , pyRandom
   , pyRandBelow
@@ -37,7 +40,7 @@ where
 
 import Control.Monad (forM_, when)
 import Data.Array.ST (newArray, readArray, runSTUArray, writeArray)
-import Data.Array.Unboxed (IArray, UArray, accumArray, bounds, elems, listArray, (!))
+import Data.Array.Unboxed (Array, IArray, UArray, accumArray, bounds, elems, listArray, (!))
 import Data.Bits (shiftL, shiftR, xor, (.&.), (.|.))
 import Data.List (intercalate, nub, sort, sortBy, sortOn)
 import Data.Map.Strict qualified as Map
@@ -148,23 +151,30 @@ eloFrom bots anchor p = map (\x -> 400 * c_log10 (x / pa)) p
 -- together), drawn as @random.Random(1).choice@ draws them, each fitted again.
 -- Returns every bot's sorted Elo samples, in the order of 'anBots'.
 bootstrapElo :: Int -> String -> Analysis -> [[Double]]
-bootstrapElo boot anchor an = map sort (transposeN k (go (max 0 boot) (pyRandom 1)))
+bootstrapElo boot anchor an = bootstrapClustered boot anchor [[s] | s <- anSeeds an] an
+
+-- | 'bootstrapElo' over clusters of seeds (E50-S01b): each resample draws as
+-- many clusters as there are, with replacement, and counts all games of a
+-- drawn cluster's seeds together. For games that are not independent between
+-- seeds (seeds sharing a start). With one cluster per seed it is
+-- 'bootstrapElo', draw for draw.
+bootstrapClustered :: Int -> String -> [[Int]] -> Analysis -> [[Double]]
+bootstrapClustered boot anchor clusters an = map sort (transposeN k (go (max 0 boot) (pyRandom 1)))
   where
     bots = anBots an
     k = length bots
     idx = Map.fromList (zip bots [0 ..])
-    seedArr = listArray (0, length (anSeeds an) - 1) (anSeeds an) :: UArray Int Int
-    perSeed = Map.fromList [(s, winsOf idx k (anBySeed an Map.! s)) | s <- anSeeds an]
-    nSeeds = length (anSeeds an)
+    nUnits = length clusters
+    perUnit = listArray (0, nUnits - 1) [let ms = map (\s -> winsOf idx k (Map.findWithDefault [] s (anBySeed an))) c in (addAll (map fst ms), addAll (map snd ms)) | c <- clusters] :: Array Int (Wins, UArray (Int, Int) Int)
     go 0 _ = []
     go b g =
-      let (picks, g') = draws nSeeds g
-          mats = [perSeed Map.! (seedArr ! i) | i <- picks]
+      let (picks, g') = draws nUnits g
+          mats = [perUnit ! i | i <- picks]
           w = addAll (map fst mats)
           n = addAll (map snd mats)
        in eloFrom bots anchor (btStrengths k w n) : go (b - 1 :: Int) g'
     draws 0 g = ([], g)
-    draws m g = let (i, g') = pyRandBelow nSeeds g; (is, g'') = draws (m - 1 :: Int) g' in (i : is, g'')
+    draws m g = let (i, g') = pyRandBelow nUnits g; (is, g'') = draws (m - 1 :: Int) g' in (i : is, g'')
     addAll :: (Num e, IArray UArray e) => [UArray (Int, Int) e] -> UArray (Int, Int) e
     addAll ms = listArray ((0, 0), (k - 1, k - 1)) (foldr (zipWith (+) . elems) (replicate (k * k) 0) ms)
     transposeN m xss = [map (!! i) xss | i <- [0 .. m - 1]]
@@ -176,8 +186,24 @@ bootstrapElo boot anchor an = map sort (transposeN k (go (max 0 boot) (pyRandom 
 -- with @boot@ bootstrap resamples. An unknown anchor or no counted game is an
 -- error.
 eloReport :: [FilePath] -> Maybe String -> Int -> [Row] -> Either String String
-eloReport files anchorOpt boot rows = do
+eloReport files anchorOpt boot = eloReportClustered files anchorOpt boot Nothing
+
+-- | The counted seeds grouped by their cluster label, clusters in the order of
+-- their first seed. A counted seed without a label is an error.
+clustersOf :: Map.Map Int String -> Analysis -> Either String [[Int]]
+clustersOf labels an = case [s | s <- anSeeds an, not (Map.member s labels)] of
+  [] -> Right (sortOn (take 1) (Map.elems groups))
+  missing -> Left ("no cluster for seeds " <> unwords (map show (take 10 missing)) <> (if length missing > 10 then " …" else ""))
+  where
+    groups = Map.fromListWith (flip (<>)) [(labels Map.! s, [s]) | s <- anSeeds an]
+
+-- | 'eloReport' with, when cluster labels by seed are given (@bot-tune elo
+-- --clusters FILE@, E50-S01b), a second interval: the bootstrap over clusters
+-- of seeds ('bootstrapClustered'), for seeds whose games are not independent.
+eloReportClustered :: [FilePath] -> Maybe String -> Int -> Maybe (Map.Map Int String) -> [Row] -> Either String String
+eloReportClustered files anchorOpt boot clusterLabels rows = do
   when (null (anSeeds an)) (Left "no counted games (every seed is degenerate, or the files are empty)")
+  clusters <- maybe (Right Nothing) (fmap Just . (`clustersOf` an)) clusterLabels
   anchor <- case anchorOpt of
     Just a | a `elem` bots -> Right a
     Just a -> Left ("--anchor " <> a <> " is not among the bots: " <> unwords bots)
@@ -204,6 +230,24 @@ eloReport files anchorOpt boot rows = do
                 in "| " <> show i <> " | `" <> k <> "` | " <> e <> " | " <> c <> " | " <> gnum sc <> "/" <> show (length g) <> (if null g then "" else " (" <> fixed 0 (100 * sc / fromIntegral (length g)) <> "%)") <> " |"
              | (i, k) <- zip [1 :: Int ..] order
              ]
+      clusterSection = case clusters of
+        Nothing -> []
+        Just cs ->
+          let cl = Map.fromList (zip bots (if boot > 0 then bootstrapClustered boot anchor cs an else map (const []) bots))
+              ciOf xs = case xs of
+                [] -> "—"
+                _ ->
+                  let m = length xs
+                   in signed 0 (xs !! truncate (0.025 * fromIntegral m :: Double)) <> " … " <> signed 0 (xs !! min (m - 1) (truncate (0.975 * fromIntegral m :: Double)))
+           in [ ""
+              , "## Elo, 95% bootstrap over clusters of seeds (" <> show (length cs) <> " clusters, largest " <> show (maximum (map length cs)) <> " seeds, " <> show boot <> " resamples)"
+              , ""
+              , "| bot | Elo | 95% CI (clusters) |"
+              , "|---|---|---|"
+              ]
+                <> [ "| `" <> k <> "` | " <> (if k == anchor then "0 | —" else signed 0 (elo Map.! k) <> " | " <> ciOf (cl Map.! k)) <> " |"
+                   | k <- order
+                   ]
       pairGames i j = [r | r <- games, (rowA r == i && rowB r == j) || (rowA r == j && rowB r == i)]
       expect i j = 1 / (1 + 10 ** ((elo Map.! j - elo Map.! i) / 400)) :: Double
       cell i j
@@ -273,6 +317,7 @@ eloReport files anchorOpt boot rows = do
     , ""
     ]
       <> eloTable
+      <> clusterSection
       <> ["", "## Win matrix (row's wins against column; in brackets the model's expectation)", ""]
       <> matrix
       <> [ ""

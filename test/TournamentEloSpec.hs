@@ -6,6 +6,7 @@
 module TournamentEloSpec (tests) where
 
 import Data.List (isInfixOf)
+import Data.Map.Strict qualified as Map
 import PaperSoccer.Ladder (eloEstimates)
 import PaperSoccer.Tournament (Row (..), parseRows)
 import PaperSoccer.TournamentElo
@@ -20,6 +21,7 @@ tests =
     [ fitTests
     , degenerateTests
     , recordTests
+    , clusterTests
     , pythonTests
     ]
 
@@ -135,6 +137,47 @@ recordTests =
           [ "| 1 | `search-access:200000` | +112 | +36 … +206 | 97/144 (67%) |"
           , "| 5 | `ab-access:4` | -105 | -203 … -4 | 43/144 (30%) |"
           ]
+    ]
+
+-- | E50-S01b (#274): the bootstrap over clusters of seeds.
+clusterTests :: TestTree
+clusterTests =
+  testGroup
+    "the bootstrap over clusters (E50-S01b)"
+    [ testCase "one cluster per seed is the bootstrap over seeds, draw for draw" $ do
+        rows <- concat <$> mapM (\f -> readFile (recordDir </> f) >>= either assertFailure pure . parseRows) ["round1.csv", "round2.csv"]
+        let an = analyse rows
+            anchor = "ab-guard:4"
+        bootstrapClustered 200 anchor [[sd] | sd <- anSeeds an] an @?= bootstrapElo 200 anchor an
+    , testCase "seeds are grouped by label, in the order of their first seed; a counted seed without a label is refused" $ do
+        let an = analyse handMade
+            labels = Map.fromList (zip [1 ..] ["x", "y", "x", "z", "y", "x", "z", "z"])
+        clustersOf labels an @?= Right [[1, 3, 6], [2, 5], [4, 7, 8]]
+        assertBool "seed 8 has no label" (either (const True) (const False) (clustersOf (Map.delete 8 labels) an))
+        -- a label for a seed that is not counted is ignored
+        clustersOf (Map.insert 99 "w" labels) an @?= Right [[1, 3, 6], [2, 5], [4, 7, 8]]
+    , testCase "copies of one game in one cluster weigh as one: the interval widens to the clusters' evidence" $ do
+        -- 10 distinct seeds, A wins 7; each seed copied 5 times under its own label
+        let base = [game sd "A" "B" (if sd <= 7 then "A" else "B") | sd <- [1 .. 10]]
+            copies = [r {rowSeed = rowSeed r * 100 + c} | r <- base, c <- [1 .. 5]]
+            an = analyse copies
+            labels = Map.fromList [(rowSeed r, show (rowSeed r `div` 100)) | r <- copies]
+            width xs = maximum xs - minimum xs
+        cs <- either assertFailure pure (clustersOf labels an)
+        length cs @?= 10
+        let bySeed = bootstrapElo 400 "B" an
+            byCluster = bootstrapClustered 400 "B" cs an
+        case (bySeed, byCluster) of
+          (s : _, c : _) -> assertBool (show (width s, width c)) (width c > 1.5 * width s)
+          _ -> assertFailure "no samples"
+    , testCase "the report adds the clustered interval and keeps the rest" $ do
+        let labels = Map.fromList (zip [1 ..] ["x", "y", "x", "z", "y", "x", "z", "z"])
+        plain <- either assertFailure pure (eloReport ["x.csv"] (Just "C") 50 handMade)
+        clustered <- either assertFailure pure (eloReportClustered ["x.csv"] (Just "C") 50 (Just labels) handMade)
+        assertBool clustered ("## Elo, 95% bootstrap over clusters of seeds (3 clusters, largest 3 seeds, 50 resamples)" `elem` lines clustered)
+        assertBool clustered ("| `C` | 0 | — |" `elem` lines clustered)
+        filter (`notElem` lines clustered) (lines plain) @?= []
+        assertBool "a missing label is refused" (either (const True) (const False) (eloReportClustered [] (Just "C") 50 (Just (Map.delete 8 labels)) handMade))
     ]
 
 pythonTests :: TestTree

@@ -16,8 +16,10 @@
 --
 -- __The games.__ 'jitteredTrace' plays a game of 'PaperSoccer.Tournament'
 -- (the same seats, bot seeds and cut-off after 300 moves) from a chosen
--- start: the empty board ('EmptyBoard', as the server's games start) or the
--- seeded opening of every earlier tournament ('SeededOpening'). Each move's
+-- start: the empty board ('EmptyBoard', as the server's games start), the
+-- empty board after R seeded random complete moves ('EmptyRandom', E50-S01b:
+-- games that differ from the first moves on) or the seeded opening of every
+-- earlier tournament ('SeededOpening'). Each move's
 -- budget is the mover's nominal one for that move, jittered within ±J
 -- ('PaperSoccer.FromPositions.jitterLevel', as measurement 2b) from a seed
 -- per game and move ('moveSeed'), so a rerun gives the same games. With J = 0,
@@ -35,6 +37,8 @@ module PaperSoccer.OpeningMatch
     -- * The games
   , Start (..)
   , startPosition
+  , randomStart
+  , startCluster
   , gameIndex
   , moveSeed
   , Step (..)
@@ -59,7 +63,7 @@ import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), chooseMove)
 import PaperSoccer.FromPositions (jitterLevel, jitterSeed)
 import PaperSoccer.SelfPlay (resolveLevel)
-import PaperSoccer.Tournament (Row (..), TimedGame (..), randomOpening)
+import PaperSoccer.Tournament (Row (..), TimedGame (..), randomMoves, randomOpening)
 import Text.Read (readMaybe)
 
 -- The opening budget -------------------------------------------------------------------
@@ -122,11 +126,47 @@ data Start
   | -- | the four seeded passes and R random complete moves of
     -- 'PaperSoccer.Tournament.randomOpening' (every earlier tournament)
     SeededOpening Int
+  | -- | the empty board, then R complete moves chosen uniformly by the seed
+    -- ('randomStart', E50-S01b): no opening passes; both games of a seed
+    -- start alike, with the seats swapped
+    EmptyRandom Int
   deriving (Eq, Show)
 
 startPosition :: Start -> Size -> Int -> B.Position
 startPosition EmptyBoard s _ = B.newGame s
 startPosition (SeededOpening r) s seed = randomOpening r s seed
+startPosition (EmptyRandom r) s seed = snd (randomStart r s seed)
+
+-- | The start of 'EmptyRandom' @r@ on seed @seed@: @r@ complete moves from
+-- the empty board, each uniform among the distinct moves
+-- ('PaperSoccer.Tournament.randomMoves', the generator of
+-- 'PaperSoccer.Tournament.randomOpening' seeded the same way), and the
+-- position they reach.
+randomStart :: Int -> Size -> Int -> ([Move], B.Position)
+randomStart r s seed = randomMoves r seed (B.newGame s)
+
+-- | The cluster of a start for the bootstrap (E50-S01b): its moves, the same
+-- for a start and its left-right mirror image (the board and the goals are
+-- symmetric about the middle column, so the two are the same opening seen in
+-- a mirror). Written as the moves with 'renderMove', the smaller of the two
+-- renderings; @-@ for no moves. Exact for R = 2, where every move from the
+-- centre is a single pass (no bounce); for longer random starts with bounces
+-- 'PaperSoccer.Bot.completeMoves' may pick a path that is not the mirror of
+-- the mirrored start's, so a mirror pair can land in two clusters (the
+-- interval is then only less conservative).
+startCluster :: [Move] -> String
+startCluster ms = min (render ms) (render (map (map mirror) ms))
+  where
+    render [] = "-"
+    render xs = intercalate " " (map (renderMove . Just) xs)
+    mirror d = case d of
+      NE -> NW
+      NW -> NE
+      E -> W
+      W -> E
+      SE -> SW
+      SW -> SE
+      _ -> d
 
 -- | Which of a seed's two games of a pair a game is, for its jitter seeds:
 -- 0 when column @a@ sorts first, 1 when @b@ does. The two seats of a seed get

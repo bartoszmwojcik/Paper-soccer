@@ -6,9 +6,10 @@
 module OpeningMatchSpec (tests) where
 
 import Data.Either (isLeft)
+import Data.List (nub)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), chooseMove)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), chooseMove, completeMoves)
 import PaperSoccer.FromPositions (jitterNodes)
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.OpeningMatch
@@ -23,6 +24,7 @@ tests =
     [ specTests
     , budgetGameTests
     , emptyBoardTests
+    , randomStartTests
     , agreementTests
     ]
 
@@ -186,6 +188,68 @@ emptyBoardTests =
         length (tgTimesA g) + length (tgTimesB g) @?= let (steps, _, _) = tr in length steps
         checkTrace r tr @?= Right ()
         assertBool "a changed length is refused" (isLeft (checkTrace r {rowMoves = rowMoves r + 1} tr))
+    ]
+
+-- | E50-S01b (#274): games from the empty board after R seeded random
+-- complete moves, so that the games of a match differ.
+randomStartTests :: TestTree
+randomStartTests =
+  testGroup
+    "random starts from the empty board (E50-S01b)"
+    [ testCase "R complete moves from the empty board, each legal, then the bots; the first step is at k = 0" $ do
+        a <- budget deepId
+        b <- budget plainId
+        mapM_
+          ( \sd -> do
+              let (ms, p) = randomStart 2 Size10x8 sd
+                  replay = foldl (\q m -> foldl (flip B.passUnchecked) q m) (B.newGame Size10x8) ms
+                  legalAt q m = m `elem` map fst (completeMoves q)
+              length ms @?= 2
+              assertBool "each move is a complete move of its position" (and (zipWith legalAt (scanl (\q m -> foldl (flip B.passUnchecked) q m) (B.newGame Size10x8) ms) ms))
+              B.stateKey replay @?= B.stateKey p
+              B.toMove p @?= First
+              case jitteredTrace 0.15 (EmptyRandom 2) a b Size10x8 sd 0 of
+                (st : _, _, _) -> do
+                  B.stateKey (stPosition st) @?= B.stateKey p
+                  stK st @?= 0
+                  stA st @?= even sd
+                _ -> assertFailure "no move"
+          )
+          [9201, 9202, 9203, 9204]
+    , testCase "coverage: every first move appears, 2 moves give many starts" $ do
+        let firsts = nub [ms | sd <- [1 .. 400], let (ms, _) = randomStart 1 Size10x8 sd]
+            seconds = nub [ms | sd <- [1 .. 400], let (ms, _) = randomStart 2 Size10x8 sd]
+        length firsts @?= length (completeMoves (B.newGame Size10x8))
+        length firsts @?= 8
+        assertBool ("starts after 2 moves: " <> show (length seconds)) (length seconds >= 50)
+    , testCase "R = 0 is the empty board; the seeded opening is not" $ do
+        B.stateKey (startPosition (EmptyRandom 0) Size10x8 9201) @?= B.stateKey (B.newGame Size10x8)
+        B.stateKey (startPosition (EmptyRandom 2) Size10x8 9201) @?= B.stateKey (snd (randomStart 2 Size10x8 9201))
+        assertBool "no opening passes" (B.stateKey (startPosition (EmptyRandom 2) Size10x8 9201) /= B.stateKey (startPosition (SeededOpening 2) Size10x8 9201))
+    , testCase "both games of a seed start alike, with the seats swapped, and a rerun gives the same game" $ do
+        a <- budget deepId
+        b <- budget plainId
+        let first x y g = case jitteredTrace 0.15 (EmptyRandom 2) x y Size10x8 9205 g of
+              (st : _, _, _) -> Just (B.stateKey (stPosition st), stA st)
+              _ -> Nothing
+        fmap fst (first a b 0) @?= fmap fst (first b a 1)
+        fmap snd (first a b 0) @?= Just False
+        fmap snd (first b a 1) @?= Just False
+        r1 <- playJittered 0.15 (EmptyRandom 2) a b Size10x8 9205
+        r2 <- playJittered 0.15 (EmptyRandom 2) a b Size10x8 9205
+        let row = gameRow (deepId, plainId, 9205)
+            key r = (rowWinner r, rowMoves r, length (rowTimesA r), length (rowTimesB r))
+        key (row r1) @?= key (row r2)
+        checkTrace (row r1) (jitteredTrace 0.15 (EmptyRandom 2) a b Size10x8 9205 (gameIndex deepId plainId)) @?= Right ()
+    , testCase "the cluster of a start is the same for its mirror image, and differs otherwise" $ do
+        startCluster [[NE], [W]] @?= startCluster [[NW], [E]]
+        startCluster [[N], [SE]] @?= startCluster [[N], [SW]]
+        startCluster [[N], [SE]] @?= "N SE"
+        assertBool "N then E is not N then N" (startCluster [[N], [E]] /= startCluster [[N], [N]])
+        startCluster [] @?= "-"
+        let cs = nub [startCluster ms | sd <- [1 .. 400], let (ms, _) = randomStart 2 Size10x8 sd]
+            ss = nub [ms | sd <- [1 .. 400], let (ms, _) = randomStart 2 Size10x8 sd]
+        assertBool (show (length cs, length ss)) (length cs < length ss && 2 * length cs >= length ss)
     ]
 
 agreementTests :: TestTree
