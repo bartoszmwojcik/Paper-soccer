@@ -74,4 +74,4 @@ PR: #276
 
 ### Phase 3: hand-off
 
-- [ ] 3.1 Validation gate; PR with the verdict and the exact deploy plan (not run)
+- [x] 3.1 Validation gate; PR with the verdict and the exact deploy plan (not run) — 993a75f
