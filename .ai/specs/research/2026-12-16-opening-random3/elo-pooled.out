@@ -1,0 +1,42 @@
+files: oc2.csv, oc3.csv
+games: 800 on 400 seeds (9201-9800); dropped degenerate seeds: none (0 games); cut off at 300 moves: 0
+
+## Elo (Bradley-Terry, search-learned-mlp:250000 = 0, 95% bootstrap over seeds, 1000 resamples)
+
+| # | bot | Elo | 95% CI | score |
+|---|---|---|---|---|
+| 1 | `search-learned-mlp:250000+open:10:1000000` | +17 | -8 … +43 | 420/800 (52%) |
+| 2 | `search-learned-mlp:250000` | 0 | — | 380/800 (48%) |
+
+## Elo, 95% bootstrap over clusters of seeds (156 clusters, largest 13 seeds, 1000 resamples)
+
+| bot | Elo | 95% CI (clusters) |
+|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | +17 | -10 … +44 |
+| `search-learned-mlp:250000` | 0 | — |
+
+## Win matrix (row's wins against column; in brackets the model's expectation)
+
+| | `search-learned-mlp:250000+open:10:1000000` | `search-learned-mlp:250000` |
+|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | — | 420/800 (420) |
+| `search-learned-mlp:250000` | 380/800 (380) | — |
+
+Model fit: chi^2 = 0.0 on 0 degrees of freedom (about 0 ± 0 expected if the ratings are transitive).
+- no pair deviates by more than 2 standard deviations
+
+## Time per move (ms)
+
+| bot | moves | avg | median | p95 | max |
+|---|---|---|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | 19420 | 2500 | 520 | 9405 | 71664 |
+| `search-learned-mlp:250000` | 19382 | 604 | 446 | 1533 | 7389 |
+
+## Score by game length (complete moves: < 30 / 30-44 / 45+)
+
+| bot | < 30 | 30-44 | 45+ |
+|---|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | 28/43 (65%) | 100/180 (56%) | 292/577 (51%) |
+| `search-learned-mlp:250000` | 15/43 (35%) | 80/180 (44%) | 285/577 (49%) |
+
+Game length: median 51, range 19-63 complete moves.

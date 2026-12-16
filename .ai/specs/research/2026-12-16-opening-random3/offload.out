@@ -1,0 +1,5 @@
+offload: job 'e50s01c-opening-random3': cpu 3, mem 3.0G, est 5.0h (--est)
+offload: decision: forced by --where hp-g6 (free cpu 6.8, mem 5.3G)
+offload: uploaded 26M in 2s, starting 20261216-141426-e50s01c-opening-random3 on hp-g6
+offload: 9 new/changed files back in 1s, in /home/claude-admin/e50/s01c/job
+offload: finished on hp-g6 in 1.6h, exit 0; results in /home/claude-admin/e50/s01c/job
