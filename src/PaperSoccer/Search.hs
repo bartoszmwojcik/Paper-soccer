@@ -9,7 +9,10 @@
 --
 -- Pure: each iteration of the deepening is a value in a lazy list. The
 -- server keeps the last iteration finished in time ("PaperSoccer.Bot"
--- @chooseMoveTimed@); tests read the result at a node budget.
+-- @chooseMoveTimed@); tests read the result at a node budget. Inside, the
+-- transposition table is mutable ("PaperSoccer.Search.Table", E48-S07): the
+-- search runs in 'ST', and the deepening in lazy 'ST', one iteration each
+-- time the list is forced further.
 module PaperSoccer.Search
   ( -- * Move generation
     Gen (..)
@@ -37,6 +40,7 @@ module PaperSoccer.Search
 
 import Control.Monad (foldM, forM_, void, when)
 import Control.Monad.ST (ST, runST)
+import Control.Monad.ST.Lazy qualified as L
 import Data.Bits (countTrailingZeros, (.&.))
 import Data.IntMap.Strict qualified as IM
 import Data.List (sortOn)
@@ -44,6 +48,8 @@ import Data.Maybe (isJust)
 import Data.Vector.Unboxed.Mutable qualified as VUM
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
+import PaperSoccer.Search.Table (Bound (..), Entry (..))
+import PaperSoccer.Search.Table qualified as T
 
 type Move = [Direction]
 
@@ -253,55 +259,68 @@ data Iteration = Iteration
   }
   deriving (Eq, Show)
 
-data Bound = Exact | Lower | Upper
-  deriving (Eq, Show)
-
-data Entry = Entry
-  { eDepth :: !Int
-  , eBound :: !Bound
-  , eScore :: !Int
-  , eBest :: !Int
-  -- ^ the hash of the best child, or 0
-  }
-
-data St = St
-  { stTable :: !(IM.IntMap Entry)
+data St s = St
+  { stTable :: !(T.Table s)
+  -- ^ the transposition table, mutable ("PaperSoccer.Search.Table")
   , stKillers :: !(IM.IntMap [Int])
   , stNodes :: !Int
   , stCapped :: !Int
   , stLimit :: !Int
   }
 
--- | A state monad that can abort when the node budget runs out.
-newtype M a = M {runM :: St -> Maybe (a, St)}
+-- | A state monad over 'ST' (for the table) that can abort when the node
+-- budget runs out. An aborted search is never resumed: the table it leaves
+-- behind is not read again.
+newtype M s a = M {runM :: St s -> ST s (Maybe (a, St s))}
 
-instance Functor M where
-  fmap f (M g) = M (\s -> fmap (\(a, s') -> (f a, s')) (g s))
+instance Functor (M s) where
+  fmap f (M g) = M (\s -> fmap (fmap (\(a, s') -> (f a, s'))) (g s))
+  {-# INLINE fmap #-}
 
-instance Applicative M where
-  pure a = M (\s -> Just (a, s))
-  M f <*> M g = M (\s -> case f s of
-    Nothing -> Nothing
-    Just (h, s') -> fmap (\(a, s'') -> (h a, s'')) (g s'))
+instance Applicative (M s) where
+  pure a = M (\s -> pure (Just (a, s)))
+  {-# INLINE pure #-}
+  M f <*> M g = M $ \s -> do
+    r <- f s
+    case r of
+      Nothing -> pure Nothing
+      Just (h, s') -> fmap (fmap (\(a, s'') -> (h a, s''))) (g s')
+  {-# INLINE (<*>) #-}
 
-instance Monad M where
-  M g >>= k = M (\s -> case g s of
-    Nothing -> Nothing
-    Just (a, s') -> runM (k a) s')
+instance Monad (M s) where
+  M g >>= k = M $ \s -> do
+    r <- g s
+    case r of
+      Nothing -> pure Nothing
+      Just (a, s') -> runM (k a) s'
+  {-# INLINE (>>=) #-}
 
-getsS :: (St -> a) -> M a
-getsS f = M (\s -> Just (f s, s))
+getsS :: (St s -> a) -> M s a
+getsS f = M (\s -> pure (Just (f s, s)))
+{-# INLINE getsS #-}
 
-modifyS :: (St -> St) -> M ()
-modifyS f = M (\s -> Just ((), f s))
+modifyS :: (St s -> St s) -> M s ()
+modifyS f = M (\s -> pure (Just ((), f s)))
+{-# INLINE modifyS #-}
 
 -- | Generates moves and charges the nodes; aborts past the limit.
-genS :: B.Position -> M Gen
+genS :: B.Position -> M s Gen
 genS p = M $ \s ->
   let g = moves p
       n = stNodes s + 1 + genExpanded g
       s' = s {stNodes = n, stCapped = stCapped s + (if genCapped g then 1 else 0)}
-   in if n > stLimit s then Nothing else Just (g, s')
+   in pure (if n > stLimit s then Nothing else Just (g, s'))
+
+-- | The result without the final state.
+evalM :: M s a -> St s -> ST s (Maybe a)
+evalM m s = fmap (fmap fst) (runM m s)
+
+-- | A new state with an empty table: the node count, the capped count and
+-- the limit.
+newSt :: Int -> Int -> Int -> ST s (St s)
+newSt n c limit = do
+  t <- T.new tableCap
+  pure (St t IM.empty n c limit)
 
 tableCap :: Int
 tableCap = 2 ^ (20 :: Int)
@@ -321,21 +340,19 @@ fromTable ply v
   | v < 10000 - winScore = v + ply
   | otherwise = v
 
-store :: SearchOptions -> Int -> Int -> Int -> Bound -> Int -> Int -> M ()
+-- | Keeps the deeper entry and fills the table until 'tableCap' keys
+-- ('T.store').
+store :: SearchOptions -> Int -> Int -> Int -> Bound -> Int -> Int -> M s ()
 store o key ply depth bound v best
   | not (soTable o) = pure ()
-  | otherwise = modifyS $ \s ->
-      let t = stTable s
-          e = Entry depth bound (toTable ply v) best
-          keep = case IM.lookup key t of
-            Just old -> eDepth old > depth
-            Nothing -> IM.size t >= tableCap
-       in if keep then s else s {stTable = IM.insert key e t}
+  | otherwise = M $ \s -> do
+      t <- T.store (stTable s) key (Entry depth bound (toTable ply v) best)
+      pure (Just ((), s {stTable = t}))
 
 -- | The value of a leaf for the player to move there, with the threat check:
 -- a scoring complete move is a win, and having no complete move that avoids
 -- losing at once is a loss (R07). Otherwise the static score.
-leafValue :: SearchOptions -> Player -> Int -> B.Position -> M Int
+leafValue :: SearchOptions -> Player -> Int -> B.Position -> M s Int
 leafValue o pl ply p
   -- cheap first: no reachable goal and a quiet pass means no threat either way
   | not (B.goalMaybeReachable p) && B.hasQuietPass p = pure (soEval o pl p)
@@ -360,13 +377,13 @@ endValue pl ply e = if winner e == pl then winScore - ply else ply - winScore
 -- | Negamax with alpha-beta, PVS and late-move reductions. @pl@ is the
 -- player to move at @p@ (at an ended position, the player whose turn it
 -- would be). Returns the value and the hash of the best child.
-negamax :: SearchOptions -> Player -> Int -> Int -> Int -> Int -> B.Position -> M (Int, Int)
+negamax :: SearchOptions -> Player -> Int -> Int -> Int -> Int -> B.Position -> M s (Int, Int)
 negamax o pl depth ply alpha0 beta p
   | Just e <- B.ending p = pure (endValue pl ply e, 0)
   | depth <= 0 = fmap (\v -> (v, 0)) (leafValue o pl ply p)
   | otherwise = do
       let key = hashKey p
-      entry <- if soTable o then getsS (IM.lookup key . stTable) else pure Nothing
+      entry <- if soTable o then M (\s -> fmap (\e -> Just (e, s)) (T.lookup (stTable s) key)) else pure Nothing
       let cut = case entry of
             Just en | eDepth en >= depth ->
               let v = fromTable ply (eScore en)
@@ -434,7 +451,7 @@ orderMoves o pl ttBest killers ms = map snd (sortOn fst (map rank ms))
        in ((cls, static), x)
 
 -- | The root: every move searched, the best move and its value.
-rootSearch :: SearchOptions -> Int -> [(Move, B.Position)] -> Int -> B.Position -> M (Int, Move)
+rootSearch :: SearchOptions -> Int -> [(Move, B.Position)] -> Int -> B.Position -> M s (Int, Move)
 rootSearch o depth ms prevBest p = do
   let pl = B.toMove p
       ordered = case break (\(_, q) -> hashKey q == prevBest) ms of
@@ -467,22 +484,27 @@ iterations o p
       ms ->
         let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) ms
             searched = if null safe then ms else safe
-         in deepen searched 1 0 (St IM.empty IM.empty (genExpanded rootGen + cost) 0 maxBound)
+         in L.runST (L.strictToLazyST (newSt (genExpanded rootGen + cost) 0 maxBound) >>= deepen searched 1 0)
   where
     rootGen = moves p
     headOr (x : _) = x
     headOr [] = error "iterations: no move"
+    -- lazy 'ST': each iteration runs when the list is forced that far,
+    -- after the one before it, on the table it left
+    deepen :: [(Move, B.Position)] -> Int -> Int -> St s -> L.ST s [Iteration]
     deepen ms d prevBest st
-      | d > soMaxDepth o = []
-      | otherwise = case runM (rootSearch o d ms prevBest p) st of
-          Nothing -> []
-          Just ((v, m), st') ->
-            let it = Iteration d m v (stNodes st') (stCapped st')
-                best = case [q | (m', q) <- ms, m' == m] of
-                  (q : _) -> hashKey q
-                  [] -> 0
-                next = if isMate v then [] else deepen ms (d + 1) best st' {stLimit = soNodes o, stKillers = IM.empty}
-             in length m `seq` (it : next)
+      | d > soMaxDepth o = pure []
+      | otherwise = do
+          r <- L.strictToLazyST (runM (rootSearch o d ms prevBest p) st)
+          case r of
+            Nothing -> pure []
+            Just ((v, m), st') -> do
+              let it = Iteration d m v (stNodes st') (stCapped st')
+                  best = case [q | (m', q) <- ms, m' == m] of
+                    (q : _) -> hashKey q
+                    [] -> 0
+              next <- if isMate v then pure [] else deepen ms (d + 1) best st' {stLimit = soNodes o, stKillers = IM.empty}
+              pure (length m `seq` (it : next))
 
 -- | The root trap filter (R11c): the root moves after which the opponent has
 -- no reply that scores and no reply after which every move of ours loses at
@@ -595,8 +617,8 @@ bestAtBudget o p = case iterations o p of
 
 -- | The root value at a fixed depth, no budget (for tests).
 searchValue :: SearchOptions -> Int -> B.Position -> Int
-searchValue o d p = case runM (negamax o (B.toMove p) d 0 (negate winScore - 1) (winScore + 1) p) (St IM.empty IM.empty 0 0 maxBound) of
-  Just ((v, _), _) -> v
+searchValue o d p = case runST (newSt 0 0 maxBound >>= evalM (negamax o (B.toMove p) d 0 (negate winScore - 1) (winScore + 1) p)) of
+  Just (v, _) -> v
   Nothing -> error "searchValue: no budget"
 
 -- | Plain minimax over the same moves and leaves: no pruning, no table, no
@@ -605,10 +627,9 @@ minimaxValue :: Evaluator -> Int -> B.Position -> Int
 minimaxValue ev depth p0 = go (B.toMove p0) 0 depth p0
   where
     o = (defaultOptions ev maxBound) {soTable = False, soReductions = False}
-    fresh = St IM.empty IM.empty 0 0 maxBound
     go pl ply d p
       | Just e <- B.ending p = endValue pl ply e
-      | d <= 0 = maybe (error "minimaxValue") fst (runM (leafValue o pl ply p) fresh)
+      | d <= 0 = maybe (error "minimaxValue") id (runST (newSt 0 0 maxBound >>= evalM (leafValue o pl ply p)))
       | otherwise = maximum [negate (go (other pl) (ply + 1) (d - 1) q) | (_, q) <- genMoves (moves p)]
 
 -- Endgame solver ---------------------------------------------------------------------
@@ -646,21 +667,24 @@ solve cap p
         | genWins rootGen -> Solved (ProvenWin (fst (headOr ms)) 1) (genExpanded rootGen)
         -- an incomplete root list proves nothing
         | genCapped rootGen -> Solved Unknown (genExpanded rootGen)
-        | otherwise -> go ms 1 (St IM.empty IM.empty (genExpanded rootGen) 0 cap)
+        | otherwise -> runST (newSt (genExpanded rootGen) 0 cap >>= go ms 1)
   where
     o = (defaultOptions (\_ _ -> 0) cap) {soReductions = False}
     rootGen = moves p
     headOr (x : _) = x
     headOr [] = error "solve: no move"
+    go :: [(Move, B.Position)] -> Int -> St s -> ST s Solved
     go ms d st
-      | d > 64 = Solved Unknown (stNodes st)
-      | otherwise = case runM (rootSearch o d ms 0 p) st of
-          Nothing -> Solved Unknown cap
-          Just ((v, m), st')
-            -- a generation past the safety cap was finished greedily, so its
-            -- move list may be incomplete: no proof from such a search
-            | stCapped st' > 0 -> Solved Unknown (stNodes st')
-            -- a win at ply k takes (k + 1) `div` 2 of our own moves
-            | v > winScore - 10000 -> Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st')
-            | v < 10000 - winScore -> Solved (ProvenLoss m (v + winScore)) (stNodes st')
-            | otherwise -> go ms (d + 1) st' {stKillers = IM.empty}
+      | d > 64 = pure (Solved Unknown (stNodes st))
+      | otherwise = do
+          r <- runM (rootSearch o d ms 0 p) st
+          case r of
+            Nothing -> pure (Solved Unknown cap)
+            Just ((v, m), st')
+              -- a generation past the safety cap was finished greedily, so its
+              -- move list may be incomplete: no proof from such a search
+              | stCapped st' > 0 -> pure (Solved Unknown (stNodes st'))
+              -- a win at ply k takes (k + 1) `div` 2 of our own moves
+              | v > winScore - 10000 -> pure (Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st'))
+              | v < 10000 - winScore -> pure (Solved (ProvenLoss m (v + winScore)) (stNodes st'))
+              | otherwise -> go ms (d + 1) st' {stKillers = IM.empty}
