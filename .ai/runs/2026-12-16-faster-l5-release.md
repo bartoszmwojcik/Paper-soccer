@@ -20,7 +20,10 @@ coordinator deploys after the merge, with the plan written in the PR.
   the methods, then the results and the verdict.
 - `.ai/specs/research/2026-12-16-faster-l5-release/match/`: the referee
   `l5match` (both builds' libraries in one program), its cabal files and
-  `setup.sh`; the match file, the node log and the `elo` output.
+  `setup.sh`; the match file, the node log, the `elo` output, the referee's
+  log, the watcher's log and its launcher, and `sar` over the match.
+- `.ai/specs/research/2026-12-16-faster-l5-release/bench/`: the series log,
+  each run's rate and checksum, and the scripts.
 
 ## Non-goals
 
@@ -65,10 +68,10 @@ PR: #276
 
 ### Phase 2: evidence
 
-- [x] 2.1 Combined benchmark — 666775c
-- [x] 2.2 Timed match — 666775c
-- [x] 2.3 Elo, nodes per move, verdict — 666775c
+- [x] 2.1 Combined benchmark: 09ac626 against a039b74, `-N -A64m` and `-N`, 3 runs each, interleaved; checksums at three levels — 666775c
+- [x] 2.2 Timed match: 400 games, seeds 9401–9600, `+RTS -N -A64m` — 666775c
+- [x] 2.3 Elo with the 95% bootstrap interval, nodes per move per side, verdict — 666775c
 
 ### Phase 3: hand-off
 
-- [ ] 3.1 Validation gate; PR with the verdict and the deploy plan
+- [ ] 3.1 Validation gate; PR with the verdict and the exact deploy plan (not run)

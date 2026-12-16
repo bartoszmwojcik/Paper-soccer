@@ -61,7 +61,7 @@ Decided by the owner on 2026-12-15 (the brief's phase 3 and Resolved unknowns). 
 
 ## Results: the benchmark
 
-Run on prodesk1 from 07:17Z to 08:10Z on 2026-12-16 (`bench/runs.txt`, the per-run rate, checksum and verdict in `bench/rates.txt`, the scripts in `bench/`). Binaries: before (09ac626) `bot-tune` sha256 `0d1cc209…3263f241`, after (a039b74) `ac4f8bf1…a0727f1`. Rate = the bench's total nodes/s (all nodes over the summed search time of the 300 positions). Spread = (max − min) / median.
+Run on prodesk1 from 07:17Z to 08:10Z on 2026-12-16 (`bench/runs.txt`, the per-run rate, checksum and verdict in `bench/rates.txt`, the scripts in `bench/`). Binaries: before (09ac626) `bot-tune` sha256 `0d1cc209…3263f241`, after (a039b74) `ac4f8bf1…a0727f1`. The two build trees on prodesk1 (`s01`, `new`) are plain copies without `.git`; after the runs, every file under `src`, `app`, `test`, `bench`, plus `paper-soccer.cabal` and `cabal.project`, was compared by sha256 with 09ac626 and a039b74: identical (66 and 75 files). The match's new side was built from the same `new` tree. Rate = the bench's total nodes/s (all nodes over the summed search time of the 300 positions). Spread = (max − min) / median.
 
 | `+RTS` | build | run 1 | run 2 | run 3 | **median** | spread | ratio after/before |
 |---|---|---|---|---|---|---|---|
@@ -74,12 +74,12 @@ Run on prodesk1 from 07:17Z to 08:10Z on 2026-12-16 (`bench/runs.txt`, the per-r
 - **Median per position** (the other statistic the bench prints, not the rule's): `-N -A64m` 344 546 → 623 154 (1.81×); `-N` 295 987 → 527 134 (1.78×).
 - **`-A64m` alone:** 1.158× on the old build and 1.190× on the new one, against plain `-N`.
 - **Checksums.** All 12 runs of `search-learned-mlp:250000` (6 before, 6 after) report `b91caeb2cb8e9026` and "identical to the reference". Main's binary at `-N -A64m`: `search-access:250000` `ae3b6f51132c9d18` and `search-learned-g3:250000` `669223ac8b4225ea`, both "identical to the reference".
-- **Idle machine.** Before every run no build, test or match process ran. The 1-minute load at the start was 1.1–2.0, except for the very first run (before `-N -A64m` run 1, load 3.29), which started right after the validation gate ended. That run is 0.4% below the other two before runs and is not the median. The `others` counter in `runs.txt` reads 1 for every run, the last ones at load 1.2 included, so it counts one of the scripts' own processes, not a build.
+- **Idle machine.** Before every run no build, test or match process ran. The 1-minute load at the start was 1.1–2.0, except for the very first run (before `-N -A64m` run 1, load 3.29), which started right after the validation gate ended. That run is 0.4% below the other two before runs and is not the median. The `others` counter in `runs.txt` reads 1 for every run: `bench.sh`'s pattern `[g]hc` matches the live server, whose binary path contains `ghc-9.10.1`, and unlike `series.sh`'s idle check it does not exclude `paper-soccer-server`. The rule ignores the live server.
 - The series reproduces S07's after figures (#273: 518 292 at `-N -A64m` and 434 599 at `-N`).
 
 ## Results: the timed match
 
-Played on prodesk1 from 08:09:48Z to 09:19:05Z (69 min), `./l5match match.csv nodes.csv 9401 200 +RTS -N -A64m -RTS`, the same `l5match` binary as the smoke test (sha256 `79d5ad8b…71d928f`). Files in `match/`: `match.csv` (the tournament file), `nodes.csv` (one line per move), `match.log` (the referee's output), `watch.log` (the minute-by-minute watcher), `elo.txt` (the `elo` output), `run-match.sh` (the launcher with the watcher).
+Played on prodesk1 from 08:09:48Z to 09:19:05Z (69 min), `./l5match match.csv nodes.csv 9401 200 +RTS -N -A64m -RTS`, the same `l5match` binary as the smoke test (sha256 `79d5ad8b…71d928f`). Files in `match/`: `sar.txt` (`sar -u` and `sar -q` over the match, local time CET), `match.csv` (the tournament file), `nodes.csv` (one line per move), `match.log` (the referee's output), `watch.log` (the minute-by-minute watcher), `elo.txt` (the `elo` output), `run-match.sh` (the launcher with the watcher).
 
 **Validity.** All 400 games finished (`match.csv` has 400 rows, the referee exited 0), none was resumed, and the referee never stopped on a position mismatch (`match.log` has no error line). The match is valid.
 
@@ -108,9 +108,11 @@ Played on prodesk1 from 08:09:48Z to 09:19:05Z (69 min), `./l5match match.csv no
 - **Score by game length** (complete moves): < 30: new 18/21 (86%); 30–44: 63/90 (70%); 45+: 139/265 (52%).
 
 **Disturbances.** None that touches the result:
-- **Human games:** the watcher sampled the server's established connections on port 8090 every minute (71 samples): 0 in every sample, and the server's CPU was 0.0% in every sample. No human game ran during the match.
+- **Human games:** the watcher sampled the server's established connections on port 8090 every minute (70 samples, 08:09:48Z–09:18:56Z): 0 in every sample. No human game was connected at any sample. (The watcher's `server-cpu` column is `ps`'s lifetime average of the server process, so it says nothing about the match window.)
 - **Other heavy processes:** no `ghc`, `cabal`, `bot-tune` or `paper-soccer-test` process appeared in any sample; one sample (08:20:49Z) caught a passing `bash`/`pgrep`. The day's other agent (E50) worked on the laptop, not on prodesk1.
-- **Load:** about 5 throughout (4.4–5.7 one-minute average once the match ran). `sar` gives 96.8–97.0% user CPU on all 4 cores and a run queue of 5–8 for the whole match. That is the match itself: 4 games at once, one per capability, plus the runtime's GC and timer threads. netdata (about 2.5% of one core) is the only other steady process. Both sides ran under this load alike, as the method says: every core busy, more than the server's usual load.
+- **Load:** about 5 throughout: the one-minute average ranged 4.4–7.4 from 08:12Z to 09:18Z (one peak of 7.44 at 08:51:53Z, otherwise ≤ 6.3), and fell to 3.85 at the last sample as the final games ended. `sar` (`match/sar.txt`) gives 96.8–97.0% user CPU on all 4 cores and a run queue of 5–8 for the whole match. That is the match itself: 4 games at once, one per capability, plus the runtime's GC and timer threads. netdata (about 2.5% of one core) is the only other steady process. Both sides ran under this load alike, as the method says: every core busy, more than the server's usual load.
+- **One runtime for both builds.** Both sides share the referee's runtime and its stop-the-world GC, as on the server. The old build allocates more, so its collections also pause the new side's parallel games; if anything this leans against the new side.
+- **Mismatch check.** A worker that finds a mismatch writes the error to stderr (`match.log`) at once, but the program exits only when the main thread reaches that game, so other games may still finish first. `match.log` has no error line and the referee exited 0, so no mismatch occurred.
 
 ## Verdict
 
