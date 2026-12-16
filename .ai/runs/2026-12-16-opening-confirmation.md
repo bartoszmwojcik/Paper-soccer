@@ -59,7 +59,7 @@ benchmarks; the game server is untouched).
 
 ### Phase 1: tooling
 
-- [ ] 1.1 Random starts from the empty board, the clustered bootstrap, `starts`, with tests
+- [x] 1.1 Random starts from the empty board, the clustered bootstrap, `starts`, with tests — dff86df
 
 ### Phase 2: the rule
 
