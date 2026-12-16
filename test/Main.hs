@@ -27,6 +27,7 @@ import LegalMaskSpec qualified
 import NetOutputSpec qualified
 import FeatureBitboardSpec qualified
 import MoveGenSpec qualified
+import TableSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -40,6 +41,7 @@ main =
       , NetOutputSpec.tests
       , FeatureBitboardSpec.tests
       , MoveGenSpec.tests
+      , TableSpec.tests
       , SearchSpec.tests
       , SearchSpec.solverTests
       , EvalSpec.tests
