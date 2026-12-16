@@ -10,7 +10,7 @@
 --
 -- Open addressing with linear probing over the low bits of the hash, four
 -- 'Int's per slot (the key, the depth and bound, the score, the best child),
--- doubled before it is half full, so it grows with the search and a small
+-- doubled when a new key would fill more than half of it, so it grows with the search and a small
 -- search allocates a small table.
 module PaperSoccer.Search.Table
   ( Bound (..)

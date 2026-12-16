@@ -40,8 +40,9 @@ tests =
             (n, hits, refused, deeper, kept) = runST $ do
               t0 <- T.new cap
               t1 <- foldM (\t i -> T.store t (key i) (Entry 3 Exact i 0)) t0 [1 .. cap + 1000]
-              -- the first cap keys are in, the 1000 after them are not
-              hs <- mapM (\i -> fmap (== Just (Entry 3 Exact i 0)) (T.lookup t1 (key i))) [1, 2, 77777, cap]
+              -- the first cap keys are in (every 97th checked, and the last),
+              -- the 1000 after them are not
+              hs <- mapM (\i -> fmap (== Just (Entry 3 Exact i 0)) (T.lookup t1 (key i))) ([1, 98 .. cap] ++ [cap])
               rs <- mapM (\i -> fmap (== Nothing) (T.lookup t1 (key i))) [cap + 1, cap + 1000]
               -- a deeper entry replaces, a shallower one does not
               t2 <- T.store t1 (key 5) (Entry 4 Lower (-7) 9)
@@ -120,7 +121,15 @@ opsGen :: QC.Gen (Int, [Op])
 opsGen = do
   cap <- QC.elements [1, 2, 3, 7, 40, 600, 5000]
   poolSize <- QC.elements [5, 60, 2500]
-  pool <- QC.vectorOf poolSize (QC.oneof [QC.choose (-3, 3), QC.arbitrary])
+  -- keys over the whole Int range, small ones (0 included), and chains
+  -- that share their low 13 bits, so they collide at every table size up
+  -- to 8192 slots, some starting at the last slots so the probe wraps
+  pool <- QC.vectorOf poolSize $
+    QC.frequency
+      [ (1, QC.choose (-3, 3))
+      , (6, QC.chooseAny)
+      , (3, (\c j -> c + j * 8192) <$> QC.elements [0, 5, 1021, 1023, 4095, -1] <*> QC.choose (-40, 40))
+      ]
   n <- QC.choose (0, 3000)
   ops <- QC.vectorOf n $ do
     k <- QC.elements pool

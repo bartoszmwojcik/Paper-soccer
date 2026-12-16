@@ -311,6 +311,11 @@ genS p = M $ \s ->
       s' = s {stNodes = n, stCapped = stCapped s + (if genCapped g then 1 else 0)}
    in pure (if n > stLimit s then Nothing else Just (g, s'))
 
+-- | The table's entry under the key.
+lookupS :: Int -> M s (Maybe Entry)
+lookupS key = M (\s -> fmap (\e -> Just (e, s)) (T.lookup (stTable s) key))
+{-# INLINE lookupS #-}
+
 -- | The result without the final state.
 evalM :: M s a -> St s -> ST s (Maybe a)
 evalM m s = fmap (fmap fst) (runM m s)
@@ -383,7 +388,7 @@ negamax o pl depth ply alpha0 beta p
   | depth <= 0 = fmap (\v -> (v, 0)) (leafValue o pl ply p)
   | otherwise = do
       let key = hashKey p
-      entry <- if soTable o then M (\s -> fmap (\e -> Just (e, s)) (T.lookup (stTable s) key)) else pure Nothing
+      entry <- if soTable o then lookupS key else pure Nothing
       let cut = case entry of
             Just en | eDepth en >= depth ->
               let v = fromTable ply (eScore en)
