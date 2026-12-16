@@ -1,0 +1,11 @@
+cabal-version:      3.0
+name:               l5match
+version:            0.1.0.0
+synopsis:           E48-S08 timed match: level 5 of two engine builds in one process
+build-type:         Simple
+
+executable l5match
+  default-language: GHC2021
+  main-is:          Main.hs
+  ghc-options:      -Wall -threaded -rtsopts -with-rtsopts=-N
+  build-depends:    base, directory, paper-soccer, paper-soccer-old
