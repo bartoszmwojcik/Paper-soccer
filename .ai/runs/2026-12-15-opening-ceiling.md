@@ -66,4 +66,4 @@ benchmarks run there.
 ### Phase 3: the run
 
 - [x] 3.1 The match and the diagnostic through `offload` on hp-g6 (3 cores) — 8.2 h, exit 0
-- [ ] 3.2 Results and verdict in the note
+- [x] 3.2 Results and verdict in the note — 79194af
