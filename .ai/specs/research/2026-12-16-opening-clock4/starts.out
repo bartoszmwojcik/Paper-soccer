@@ -1,0 +1,2 @@
+200 seeds (10001 to 10200), 3 random complete moves from the empty board: 154 distinct starts, 131 clusters (a start and its mirror image), largest cluster 6 seeds
+wrote starts.csv
