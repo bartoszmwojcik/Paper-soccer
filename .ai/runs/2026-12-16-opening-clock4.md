@@ -40,7 +40,7 @@ No code change, no book, no clock change on the server, no deploy, no change to 
 
 ### Phase 1: the rule
 
-- [ ] 1.1 Research note with method, seeds, validity checks and the decision rule, pushed before any game
+- [x] 1.1 Research note with method, seeds, validity checks and the decision rule, pushed before any game — 1f1e3fe
 
 ### Phase 2: the run
 

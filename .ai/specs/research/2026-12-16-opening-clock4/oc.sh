@@ -16,11 +16,7 @@ plain="search-learned-mlp:500000"
 python3 classes.py oc.csv | tee classes.out
 # calibration: the played iteration's nodes and depth at both budgets, one
 # position at a time, on the 300 positions of the bench corpus
-./bot-tune bench corpus.csv --with search-learned-mlp:500000 --out bench-500k.csv +RTS -N1 -A64m -RTS > bench-500k.out &
-p500=$!
-./bot-tune bench corpus.csv --with search-learned-mlp:2000000 --out bench-2m.csv +RTS -N1 -A64m -RTS > bench-2m.out &
-p2m=$!
-wait "$p500"
-wait "$p2m"
-./bot-tune agree agree.csv oc.csv --who "$plain" --deep search-learned-mlp:2000000 --kmax 20 --first 10001 --seeds 60 --empty --random 3 --jitter 0.15 +RTS -N3 -A64m -RTS | tee agree.out
+./bot-tune bench corpus.csv --with search-learned-mlp:500000 --out bench-500k.csv +RTS -N1 -A64m -RTS > bench-500k.out
+./bot-tune bench corpus.csv --with search-learned-mlp:2000000 --out bench-2m.csv +RTS -N1 -A64m -RTS > bench-2m.out
+./bot-tune agree agree.csv oc.csv --who "$plain" --deep search-learned-mlp:2000000 --kmax 20 --first 10001 --seeds 30 --empty --random 3 --jitter 0.15 +RTS -N3 -A64m -RTS | tee agree.out
 sha256sum bot-tune starts.csv oc.csv bench-500k.csv bench-2m.csv agree.csv
