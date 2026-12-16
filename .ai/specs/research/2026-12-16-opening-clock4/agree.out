@@ -1,0 +1,47 @@
+60 games of search-learned-mlp:500000 on seeds 10001 to 10030, replayed from the empty board after 3 random complete moves with node budgets within +-15%; its positions before complete move 20 searched by search-learned-mlp:500000 and search-learned-mlp:2000000
+600 positions, 558 distinct; searching them on 3 cores
+[80s] 25/558 positions
+[154s] 50/558 positions
+[224s] 75/558 positions
+[288s] 100/558 positions
+[355s] 125/558 positions
+[414s] 150/558 positions
+[472s] 175/558 positions
+[528s] 200/558 positions
+[584s] 225/558 positions
+[635s] 250/558 positions
+[689s] 275/558 positions
+[737s] 300/558 positions
+[787s] 325/558 positions
+[833s] 350/558 positions
+[887s] 375/558 positions
+[930s] 400/558 positions
+[971s] 425/558 positions
+[1016s] 450/558 positions
+[1057s] 475/558 positions
+[1096s] 500/558 positions
+[1136s] 525/558 positions
+[1171s] 550/558 positions
+k       positions     differ    reached   differ (w)
+0              27     0.444         30       0.433
+1              27     0.370         30       0.333
+2              29     0.414         30       0.400
+3              27     0.444         30       0.467
+4              29     0.517         30       0.500
+5              27     0.481         30       0.500
+6              29     0.345         30       0.333
+7              27     0.556         30       0.567
+8              29     0.379         30       0.367
+9              27     0.370         30       0.333
+10             29     0.276         30       0.267
+11             27     0.370         30       0.367
+12             29     0.586         30       0.600
+13             27     0.630         30       0.600
+14             29     0.552         30       0.567
+15             27     0.556         30       0.567
+16             29     0.586         30       0.600
+17             27     0.481         30       0.500
+18             29     0.586         30       0.600
+19             27     0.556         30       0.567
+all           558     0.475        600       0.473
+wrote agree.csv

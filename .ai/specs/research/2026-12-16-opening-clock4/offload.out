@@ -1,0 +1,6 @@
+offload: 11 new/changed files back in 0s, in /home/claude-admin/e50/s01d/job
+offload: finished on hp-g6 in 4.1h, exit 0; results in /home/claude-admin/e50/s01d/job
+offload: job 'e50s01d-opening-clock4': cpu 3, mem 3.0G, est 6.0h (--est)
+offload: decision: forced by --where hp-g6 (free cpu 7.0, mem 5.1G)
+offload: uploaded 26M in 3s, starting 20261216-182712-e50s01d-opening-clock4 on hp-g6
+200 seeds (10001 to 10200), 3 random complete moves from the empty board: 154 distinct starts, 131 clusters (a start and its mirror image), largest cluster 6 seeds

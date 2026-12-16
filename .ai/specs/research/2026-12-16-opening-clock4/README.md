@@ -125,4 +125,68 @@ A smoke run of `oc.sh` on prodesk1, with the budgets divided by 100 and 2 seeds,
 
 ## Results
 
-To be added after the run.
+### Run (2026-12-16)
+
+The run was one `offload` job on hp-g6, 3 cores, `--no-fallback`. It started at 17:27Z, after 4c174bd, and finished in **4.1 h with exit 0**: the match took about 3.5 h, the calibration 16 min and the diagnostic 20 min. `bot-tune` is sha256 `19a2f5e3…2271e2c8`, built from origin/main 9ddff75.
+
+The output files are all in this directory:
+- `starts.csv` sha256 `deda3040…2f338397`, the same as pinned before the run;
+- `oc.csv` `fa85047f…3e849fbb7`, `bench-500k.csv` `df9c3890…78f6067`, `bench-2m.csv` `d395aef6…08206733`, `agree.csv` `c38730ef…7b60b71`;
+- plus `starts.out`, `elo.out`, `classes.out`, `bench-500k.out`, `bench-2m.out`, `agree.out` and `offload.out`.
+
+All 400 games were played on 200 seeds, with no degenerate seed and no game cut off. No pod was used, and nothing heavy ran on prodesk1.
+
+**Validity: both checks hold.**
+- (a) 131 clusters (at least 25).
+- (b) The largest class holds 14 games (3.5%), at most 5%.
+
+| bot | Elo vs plain level 5 | 95% CI, clusters (rule) | 95% CI, seeds | score |
+|---|---|---|---|---|
+| `search-learned-mlp:500000+open:10:2000000` | **+30** | **−5 … +66** | −2 … +65 | 217/400 (54%) |
+| `search-learned-mlp:500000` | 0 | — | — | 183/400 (46%) |
+
+**Verdict by the committed rule: rule 2, no opening clock.** L = −5 ≤ 0. U = +66 > 0, so the deep opening does not measurably lose either. The opening program stops at **"not proven"**. A deeper search in level 5's first 10 own moves has not been shown to win:
+- at 1M against 250k (S01b, S01c: pooled +17, −10 … +44);
+- nor at 2M against 500k, the owner's 4 s at the server's budget (this run: +30, −5 … +66).
+
+S02 (#268, the book) and S03 (#269) stay parked, and this note recommends closing them with E50. No further follow-up is proposed; another point is run only if the owner asks.
+
+Read alongside the rule (none of this changes the verdict):
+- **The point estimate is positive at every budget measured with differing games** (+44, −9, +30). The pooled 1M/250k point is +17 and this one +30. A real gain of about +20 to +30 Elo is plausible, but 400 games resolve about ±35, and it would take about 1 600 games in all at this point to separate +30 from 0. The rule was written so that a gain this small does not start a release.
+- **By seat.** The deep opening scores 99/200 when it moves first and 118/200 when plain level 5 moves first.
+- **By cluster.** The deep opening scores more than half in 45 of the 131 clusters, exactly half in 55, and less than half in 31.
+- **By game length** (complete moves < 30 / 30–44 / 45+): 16/18 (89%), 50/83 (60%), 151/299 (51%). As in S01c, the deep side wins most of the rare short games. In the long games, which are 75% of all games, it is even.
+- **Classes counted once:** 55 of 105 won (0.524), about +17 Elo.
+- **Time per move** (ms, avg / median / p95, 3 games at once on hp-g6): deep opening 2 426 / 918 / 7 064, of which its first 10 own moves 5 051 / 4 823 / 8 008; plain 933 / 834 / 1 992. On hp-g6, 500k nodes take about as long as a second does on the server, which is a coincidence of rates and does not matter at fixed nodes.
+
+### Calibration: a 500k budget plays like the server's 1 s
+
+The played iteration's cumulative nodes and its depth, on the 300 positions of the bench corpus, one position at a time:
+
+| | played iteration, nodes median | mean | depth mean | depth ≥ 6 |
+|---|---|---|---|---|
+| budget 250k (`bench/ref-search-learned-mlp-250000.csv`) | 110 229 | 127 021 | 4.02 | 49 (16%) |
+| **budget 500k** (`bench-500k.csv`) | **202 921** | **234 376** | **4.43** | 76 (25%) |
+| budget 2M (`bench-2m.csv`) | 800 677 | 839 184 | 5.23 | 142 (47%) |
+| server clock 1 s, E48-S08 (`l5-new`, match positions) | 180 139 | 234 308 | 4.29 | 22.8% |
+
+The expectation written down before the run holds: the 500k median, 203k, is above the clock's 180k. The 500k mean of 234 376 is almost exactly the clock's 234 308. By the like-for-like measure, **a 500k budget plays like level 5 on the server's 1 s clock**. A 250k budget plays well below it. S01c's reading (≈250k) compared the budget with the played iteration's nodes, so it understated the server's budget by about half. The 2M budget, the 4 s of the opening, gains about 0.8 of a ply on average over 500k.
+
+### Diversity
+
+| | S01 | S01b (2 moves) | S01c (3 moves) | S01d (3 moves, this run) |
+|---|---|---|---|---|
+| D1 starts / clusters (200 seeds) | 1 / 1 | 54 / 29 | 163 / 127 | **154 / 131** |
+| D2 plain side's positions before k = 20, distinct | 40 of 1 200 (120 games) | 811 of 1 199 (120 games) | — | **558 of 600 (60 games)** |
+| D3 (seat, winner, length) classes in 400 games | 38, largest 31% | 94, largest 3.8% | 97, largest 4.0% | **105, largest 3.5%** |
+
+### Diagnostic: 2M against 500k on the plain side's positions
+
+The positions are those of seeds 10001–10030, k < 20 after the start: 558 distinct positions. The two searches choose different moves on **47.5%** of them (47.3% weighted by games). That is the same share as S01b's 1M against 250k (47.5%). By k it is 28–63% with no clear trend: lowest at k = 10 (28%), 48–63% from k = 12 on (`agree.out`). So the 4× deeper search still changes about every second move in the opening. Over 400 games, that bought +30 Elo with an interval that includes 0.
+
+### What this means for the owner (not part of the rule)
+
+- **The opening program stops at "not proven".** Three runs with differing games (S01b, S01c, S01d) put a deeper opening search at about +17 to +30 Elo, and none of them excludes zero. This includes the owner's 4 s at the server's real budget. Neither a book (S02) nor an opening clock is justified by this evidence. The recommendation is to close S02 (#268), S03 (#269) and E50 (#266) as answered, unless the owner wants more games at this point.
+- **If the owner wants to resolve a ~+30 gain**, it would take about 1 200 more games at 2M/500k (about 11 h on hp-g6, 1 600 in all), or a timed match on the server itself. This note does not recommend it: by measurement 2b, a perfect opening would recover at most about a third of level 5's early deficit, and +30 is within that.
+- **A correction for S01c's note** (PR #277, still open): the server's level 5 is at about 500k nodes per move, not 250k (calibration above). S01c's verdict does not change, because it measured 1M against 250k, whatever the server's budget is.
+- **No release story is proposed.** Rule 1 did not pass. For the record, the change it would have needed is small. `Api.botRequest` (and `matchRequest`) would pass level 5 a `scTimeMs` of 4000 instead of 1000 while the bot's own move index, ``grMove g `div` 2``, is below 10. A `SearchConfig` field such as `scOpening = Just (10, 4000)` would carry that. The `Thinker` type and `chooseMoveTimedWith` stay unchanged, since 4 s is below the 10 s cap.
