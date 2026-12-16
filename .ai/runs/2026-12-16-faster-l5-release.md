@@ -54,20 +54,20 @@ the runtime settings (`-A64m` is already live); no deploy; no pod hours.
 
 ## Progress
 
-PR: (pending)
+PR: #276
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: the rule
 
-- [ ] 1.1 Research note with the release rule and the methods, committed and pushed before the match
-- [ ] 1.2 The referee `l5match`, built on prodesk1 from main and 9ecd7cc, smoke-tested off the match's seeds
+- [x] 1.1 Research note with the release rule and the methods, committed and pushed before the match — eed745c
+- [x] 1.2 The referee `l5match`, built on prodesk1 from main and 9ecd7cc, smoke-tested off the match's seeds — eed745c
 
 ### Phase 2: evidence
 
-- [ ] 2.1 Combined benchmark
-- [ ] 2.2 Timed match
-- [ ] 2.3 Elo, nodes per move, verdict
+- [x] 2.1 Combined benchmark — RESULTS
+- [x] 2.2 Timed match — RESULTS
+- [x] 2.3 Elo, nodes per move, verdict — RESULTS
 
 ### Phase 3: hand-off
 

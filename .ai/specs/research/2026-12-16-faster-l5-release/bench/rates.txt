@@ -1,0 +1,64 @@
+== before-A64-1
+nodes/s: median per position 341066, total 252010
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== before-A64-2
+nodes/s: median per position 344546, total 253097
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== before-A64-3
+nodes/s: median per position 347361, total 253114
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-A64-1
+nodes/s: median per position 622398, total 518479
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-A64-2
+nodes/s: median per position 626227, total 519085
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-A64-3
+nodes/s: median per position 623154, total 519544
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== before-N-1
+nodes/s: median per position 295987, total 218561
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== before-N-2
+nodes/s: median per position 295987, total 218869
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== before-N-3
+nodes/s: median per position 295944, total 218650
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-N-1
+nodes/s: median per position 526174, total 435973
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-N-2
+nodes/s: median per position 527134, total 436050
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== after-N-3
+nodes/s: median per position 528741, total 436355
+checksum b91caeb2cb8e9026
+identical to the reference bench/ref-search-learned-mlp-250000.csv
+== id-access
+nodes/s: median per position 625438, total 514562
+checksum ae3b6f51132c9d18
+identical to the reference bench/ref-search-access-250000.csv
+== id-g3
+nodes/s: median per position 656094, total 631433
+checksum 669223ac8b4225ea
+identical to the reference bench/ref-search-learned-g3-250000.csv
+0d1cc209f9d0083b75701e75594312afb9d3a769b7d8ab1277b6fba23263f241  before
+ac4f8bf1258694d55580cbf13db66772fdc6088e5e5d61266b2a5f953a0727f1  after
+79d5ad8bb8aa2778105ee9003a090f40326a2ddba0be34540dc6bc6bc71d928f  ../match/l5match
+bench/corpus.csv: 300 positions at search-learned-mlp:250000, one at a time, on 4 capabilities
+p001 k 22 depth  4 nodes    73461 spent   250000     977 ms   255776 nodes/s
+p002 k 31 depth  2 nodes    20404 spent    20404      40 ms   508383 nodes/s
+p003 k 22 depth  4 nodes    70858 spent   250000     659 ms   379582 nodes/s
+p004 k  1 depth  7 nodes   188562 spent   250000    2526 ms    98976 nodes/s

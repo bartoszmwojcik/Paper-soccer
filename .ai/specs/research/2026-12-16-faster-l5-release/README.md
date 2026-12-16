@@ -58,3 +58,64 @@ Decided by the owner on 2026-12-15 (the brief's phase 3 and Resolved unknowns). 
   ```bash
   ./l5match match.csv nodes.csv 9401 200 +RTS -N -A64m -RTS
   ```
+
+## Results: the benchmark
+
+Run on prodesk1 from 07:17Z to 08:10Z on 2026-12-16 (`bench/runs.txt`, the per-run rate, checksum and verdict in `bench/rates.txt`, the scripts in `bench/`). Binaries: before (09ac626) `bot-tune` sha256 `0d1cc209…3263f241`, after (a039b74) `ac4f8bf1…a0727f1`. Rate = the bench's total nodes/s (all nodes over the summed search time of the 300 positions). Spread = (max − min) / median.
+
+| `+RTS` | build | run 1 | run 2 | run 3 | **median** | spread | ratio after/before |
+|---|---|---|---|---|---|---|---|
+| `-N -A64m` (server today, **decides**) | before 09ac626 | 252 010 | 253 097 | 253 114 | **253 097** | 0.44% | |
+| | after a039b74 | 518 479 | 519 085 | 519 544 | **519 085** | 0.21% | **2.051×** |
+| `-N` (reference only) | before 09ac626 | 218 561 | 218 869 | 218 650 | **218 650** | 0.14% | |
+| | after a039b74 | 435 973 | 436 050 | 436 355 | **436 050** | 0.09% | **1.994×** |
+
+- **Range of the ratio** (worst and best pairing of runs): `-N -A64m` 2.048 … 2.062×; `-N` 1.992 … 1.996×.
+- **Median per position** (the other statistic the bench prints, not the rule's): `-N -A64m` 344 546 → 623 154 (1.81×); `-N` 295 987 → 527 134 (1.78×).
+- **`-A64m` alone:** 1.158× on the old build and 1.190× on the new one, against plain `-N`.
+- **Checksums.** All 12 runs of `search-learned-mlp:250000` (6 before, 6 after) report `b91caeb2cb8e9026` and "identical to the reference". Main's binary at `-N -A64m`: `search-access:250000` `ae3b6f51132c9d18` and `search-learned-g3:250000` `669223ac8b4225ea`, both "identical to the reference".
+- **Idle machine.** Before every run no build, test or match process ran. The 1-minute load at the start was 1.1–2.0, except for the very first run (before `-N -A64m` run 1, load 3.29), which started right after the validation gate ended. That run is 0.4% below the other two before runs and is not the median. The `others` counter in `runs.txt` reads 1 for every run, the last ones at load 1.2 included, so it counts one of the scripts' own processes, not a build.
+- The series reproduces S07's after figures (#273: 518 292 at `-N -A64m` and 434 599 at `-N`).
+
+## Results: the timed match
+
+Played on prodesk1 from 08:09:48Z to 09:19:05Z (69 min), `./l5match match.csv nodes.csv 9401 200 +RTS -N -A64m -RTS`, the same `l5match` binary as the smoke test (sha256 `79d5ad8b…71d928f`). Files in `match/`: `match.csv` (the tournament file), `nodes.csv` (one line per move), `match.log` (the referee's output), `watch.log` (the minute-by-minute watcher), `elo.txt` (the `elo` output), `run-match.sh` (the launcher with the watcher).
+
+**Validity.** All 400 games finished (`match.csv` has 400 rows, the referee exited 0), none was resumed, and the referee never stopped on a position mismatch (`match.log` has no error line). The match is valid.
+
+**Elo** (`bot-tune elo match/match.csv --anchor l5-old --boot 1000`, main's binary):
+
+| bot | Elo | 95% interval | score |
+|---|---|---|---|
+| `l5-new` | **+60** | **+28 … +98** | 220/376 (59%) |
+| `l5-old` | 0 (anchor) | — | 156/376 (41%) |
+
+- `elo` dropped 12 seeds (24 games) whose every game ended after one move: 9401, 9408, 9415, 9457, 9464, 9471, 9513, 9520, 9527, 9569, 9576, 9583. Their seeded passes end in a position where the first move decides the game at once. That leaves 376 games on 188 seeds.
+- No game reached the 300-move cut-off. Game length: median 50, range 23–61 complete moves.
+- The interval lies wholly above 0. The expectation from the brief was about 119 × log2(2.05) ≈ +123 Elo; the point estimate is lower, and +123 lies outside the interval. That expectation was not a criterion.
+
+**Nodes per move and depth on the clock** (`nodes.csv`, the `searched` moves of the 376 games `elo` keeps; the nodes are the cumulative nodes of the iteration played):
+
+| side | moves | nodes median | nodes mean | depth median | depth mean | depth ≥ 6 |
+|---|---|---|---|---|---|---|
+| `l5-old` | 8 971 | 83 220 | 114 615 | 4 | 3.88 | 1 025 (11.4%) |
+| `l5-new` | 8 997 | 180 139 | 234 308 | 4 | 4.29 | 2 050 (22.8%) |
+
+- New over old: 2.16× the median and 2.04× the mean nodes per move, in line with the benchmark's 2.05×.
+- Depth distribution, old: 1: 564, 2: 1 110, 3: 1 504, 4: 2 579, 5: 2 189, 6: 936, 7: 79, 8: 10. New: 1: 503, 2: 805, 3: 1 082, 4: 2 289, 5: 2 268, 6: 1 595, 7: 434, 8: 18, 9: 3.
+- **Fallbacks.** The old side took the `nothreat` path 4 times (seeds 9413, 9492, 9548 and 9590, at moves 42–49): the first iteration ran past half of the 10 s cap, and the depth-1 search without the threat check was played after 5.6–6.3 s. The new side never fell back. Neither side played `quickMove`.
+- **Time per move** (`elo`): new 913 ms average, 1 002 median, 1 007 p95, 3 191 max; old 927, 1 002, 1 007, 6 305 (one of the `nothreat` moves).
+- **Score by game length** (complete moves): < 30: new 18/21 (86%); 30–44: 63/90 (70%); 45+: 139/265 (52%).
+
+**Disturbances.** None that touches the result:
+- **Human games:** the watcher sampled the server's established connections on port 8090 every minute (71 samples): 0 in every sample, and the server's CPU was 0.0% in every sample. No human game ran during the match.
+- **Other heavy processes:** no `ghc`, `cabal`, `bot-tune` or `paper-soccer-test` process appeared in any sample; one sample (08:20:49Z) caught a passing `bash`/`pgrep`. The day's other agent (E50) worked on the laptop, not on prodesk1.
+- **Load:** about 5 throughout (4.4–5.7 one-minute average once the match ran). `sar` gives 96.8–97.0% user CPU on all 4 cores and a run queue of 5–8 for the whole match. That is the match itself: 4 games at once, one per capability, plus the runtime's GC and timer threads. netdata (about 2.5% of one core) is the only other steady process. Both sides ran under this load alike, as the method says: every core busy, more than the server's usual load.
+
+## Verdict
+
+1. **Bar: met.** s = 519 085 / 253 097 = **2.05×** at `-N -A64m` (≥ 1.1×). Every run of both builds gave `b91caeb2cb8e9026` and "identical to the reference"; main's binary gave `ae3b6f51132c9d18` (access) and `669223ac8b4225ea` (g3).
+2. **Guard: passed.** The new level's Elo is **+60, 95% interval +28 … +98**. The upper end is not below 0; the whole interval is above it.
+3. **Validity: valid.** 400 of 400 games, no position mismatch.
+
+**Release.** By the rule fixed above, main's level 5 (a039b74) goes to the server. The deploy is not part of this note's PR: the coordinator runs it after the merge, with the plan in the PR.
