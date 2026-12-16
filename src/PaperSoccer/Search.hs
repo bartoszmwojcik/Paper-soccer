@@ -14,6 +14,7 @@ module PaperSoccer.Search
   ( -- * Move generation
     Gen (..)
   , moves
+  , movesUntilCap
   , safetyCap
   , scoresWithin
   , stuckTrap
@@ -34,10 +35,13 @@ module PaperSoccer.Search
   , solve
   ) where
 
+import Control.Monad (foldM, forM_, void, when)
+import Control.Monad.ST (ST, runST)
+import Data.Bits (countTrailingZeros, (.&.))
 import Data.IntMap.Strict qualified as IM
-import Data.IntSet qualified as IS
 import Data.List (sortOn)
 import Data.Maybe (isJust)
+import Data.Vector.Unboxed.Mutable qualified as VUM
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 
@@ -86,26 +90,57 @@ scoresWithin cap root
     g = movesUntilCap cap (\q -> fmap winner (B.ending q) == Just (B.toMove root)) root
 
 -- | 'movesUntil' with the cap on expanded positions as an argument.
+--
+-- A depth-first search over the legal-pass bits of each intermediate
+-- position (E48-S06). The open positions sit on a strict stack, first legal
+-- pass on top; the hashes of positions already queued sit in an unboxed
+-- open-addressing table ('Seen'), checked before the expansion's open kids
+-- are added; the finished moves go straight into an 'IM.IntMap' keyed by
+-- the hash of their end position. The list is that map's elements: the
+-- moves in ascending order of the end position's hash as an 'Int'. For an
+-- end hash reached more than once the move kept is the old generator's:
+-- the earliest expansion's; within one expansion the later pass (siblings
+-- differ in the ball, so this only matters for a hash collision); at the
+-- cap, the moves found before the open branches finished greedily, the
+-- bottom of the stack first.
 movesUntilCap :: Int -> (B.Position -> Bool) -> B.Position -> Gen
 movesUntilCap cap wins root
   | isJust (B.ending root) = Gen [] 0 False False
-  | otherwise = go 0 IS.empty [([], root)] []
+  | otherwise = runST $ do
+      t0 <- VUM.replicate 64 0
+      go (Seen t0 0 False) 0 (Open [] root Done) IM.empty
   where
     me = B.toMove root
     finished q = isJust (B.ending q) || B.toMove q /= me
     key = fromIntegral . B.hash
-    go !n _ [] acc = Gen (dedupe acc) n False False
-    go !n seen stack@((path, p) : rest) acc
-      | n >= cap = Gen (dedupe (map (uncurry greedy) stack ++ acc)) n True False
-      | otherwise =
-          let kids = [(d : path, B.passUnchecked d p) | d <- B.legalPasses p]
-              done = [k | k@(_, q) <- kids, finished q]
-              open = [k | k@(_, q) <- kids, not (finished q), not (IS.member (key q) seen)]
-              seen' = foldl' (\s (_, q) -> IS.insert (key q) s) seen open
-           in case [k | k@(_, q) <- done, wins q] of
-                ((path', q) : _) -> Gen [(reverse path', q)] (n + 1) False True
-                [] -> go (n + 1) seen' (open ++ rest) (done ++ acc)
-    dedupe ms = IM.elems (IM.fromListWith (\_ old -> old) [(key q, (reverse path, q)) | (path, q) <- reverse ms])
+    found m (path, q)
+      | IM.member k m = m
+      | otherwise = IM.insert k (reverse path, q) m
+      where
+        k = key q
+    go :: Seen s -> Int -> Stack -> IM.IntMap (Move, B.Position) -> ST s Gen
+    go _ !n Done !acc = pure (Gen (IM.elems acc) n False False)
+    go !seen !n stack@(Open path p rest) !acc
+      | n >= cap = pure (Gen (IM.elems (foldl' found acc (map (uncurry greedy) (reverse (openList stack))))) n True False)
+      | otherwise = expand (B.legalMask p) [] []
+      where
+        expand 0 done open = do
+          seen' <- foldM (\sn (_, q) -> seenInsert sn (key q)) seen open
+          let stack' = foldl' (\st (path', q) -> Open path' q st) rest open
+          go seen' (n + 1) stack' (foldl' found acc done)
+        expand m done open
+          | finished q =
+              if wins q
+                then pure (Gen [(reverse path', q)] (n + 1) False True)
+                else expand m' ((path', q) : done) open
+          | otherwise = do
+              hit <- seenMember seen (key q)
+              if hit then expand m' done open else expand m' done ((path', q) : open)
+          where
+            d = directionFromIndex (countTrailingZeros m)
+            q = B.passUnchecked d p
+            path' = d : path
+            m' = m .&. (m - 1)
     greedy path p
       | finished p = (path, p)
       | otherwise =
@@ -115,6 +150,59 @@ movesUntilCap cap wins root
            in case [o | o@(_, q) <- options, safeEnd q] ++ [o | o@(_, q) <- options, not (finished q)] ++ options of
                 ((d, q) : _) -> greedy (d : path) q
                 [] -> (path, p)
+
+-- | The generator's stack of open positions, each with its passes so far in
+-- reverse.
+data Stack = Done | Open Move !B.Position Stack
+
+-- | The generator's set of queued hashes: an unboxed table of a power-of-two
+-- size, 0 for an empty slot (the hash 0 has its own flag), the slot from the
+-- low bits of the hash (Zobrist hashes are uniform), linear probing, doubled
+-- before it is half full. Replaces an 'Data.IntSet.IntSet', whose inserts
+-- allocated a path of tree nodes each.
+data Seen s = Seen !(VUM.MVector s Int) !Int !Bool
+
+seenMember :: Seen s -> Int -> ST s Bool
+seenMember (Seen t _ z) k
+  | k == 0 = pure z
+  | otherwise = probe (k .&. mask)
+  where
+    mask = VUM.length t - 1
+    probe i = do
+      x <- VUM.unsafeRead t i
+      if x == k then pure True else if x == 0 then pure False else probe ((i + 1) .&. mask)
+
+seenInsert :: Seen s -> Int -> ST s (Seen s)
+seenInsert (Seen t c z) k
+  | k == 0 = pure (Seen t c True)
+  | 2 * (c + 1) > VUM.length t = do
+      t' <- VUM.replicate (2 * VUM.length t) 0
+      forM_ [0 .. VUM.length t - 1] $ \i -> do
+        x <- VUM.unsafeRead t i
+        when (x /= 0) (void (place t' x))
+      new <- place t' k
+      pure (Seen t' (if new then c + 1 else c) z)
+  | otherwise = do
+      new <- place t k
+      pure (Seen t (if new then c + 1 else c) z)
+
+-- | Puts a nonzero key in the table; False when it was there already.
+place :: VUM.MVector s Int -> Int -> ST s Bool
+place t k = probe (k .&. mask)
+  where
+    mask = VUM.length t - 1
+    probe i = do
+      x <- VUM.unsafeRead t i
+      if x == k
+        then pure False
+        else
+          if x == 0
+            then VUM.unsafeWrite t i k >> pure True
+            else probe ((i + 1) .&. mask)
+
+openList :: Stack -> [(Move, B.Position)]
+openList Done = []
+openList (Open path p rest) = (path, p) : openList rest
 
 -- Search -----------------------------------------------------------------------------
 
