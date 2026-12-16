@@ -91,3 +91,48 @@ python3 classes.py oc.csv
 ```
 
 `classes.py` (in this directory, standard library only) counts D3 from the match file.
+
+## Results
+
+### Run (2026-12-16)
+
+The run was one `offload` job on hp-g6 with 3 cores, finished in 5.9 h with exit 0: the match took 4.0 h and the diagnostic 1.9 h. `bot-tune` is sha256 `ea49be62…f7b1c2`, built from dff86df on origin/main 7fea2dd. E48-S07 (#273), merged into this branch later, changes speed only, so the moves at a fixed node count are the same. The output files are all in this directory: `starts.csv` sha256 `ff2d13c3…10df0`, `oc.csv` `23336b65…12d14e`, `agree.csv` `80041beb…300307`, plus `starts.out`, `elo.out`, `agree.out` and `classes.out`. All 400 games were played on 200 seeds, with no degenerate seed and no game cut off. No pod was used.
+
+**Validity: both checks hold.**
+- (a) 29 clusters.
+- (b) The largest class holds 15 games (3.8%), at most 5%.
+
+| bot | Elo vs plain level 5 | 95% CI, clusters (rule) | 95% CI, seeds | score |
+|---|---|---|---|---|
+| `search-learned-mlp:250000+open:10:1000000` | **+44** | **−2 … +86** | +5 … +79 | 225/400 (56%) |
+| `search-learned-mlp:250000` | 0 | — | — | 175/400 (44%) |
+
+**Verdict by the committed rule: rule 3, not settled.** L = −2 ≤ 0 and E = +44 ≥ +35. The deep opening is ahead in games that differ, by less than S01's +63, and the evidence of 29 opening clusters does not exclude zero. The rule recommends 400 more games with 3 random moves (`--random 3`, seeds 9401–9600, about 6 h on hp-g6), pooled with these under the same rule, before S02. Nothing is built meanwhile.
+
+Read alongside the rule (none of this changes the verdict):
+- **By seat.** With the first move the deep opening scores 121/200. When plain level 5 moves first it scores 104/200.
+- **By cluster.** The deep opening scores more than half in 18 of the 29 clusters, exactly half in 1 and less than half in 10.
+- **By game length** (complete moves < 30 / 30–44 / 45+): 19/30, 55/90, 151/280. Unlike S01 (5/83 in 30–44), the deep side is ahead in short games too.
+- **Classes counted once:** 48 of 94 won, a share of 0.511, about +7 Elo. Counting a class once throws away repeats that are now real games, so this undercounts when games differ. In S01 it was the right warning; here it is only a lower bound.
+- **Sensitivity, not committed.** With each of the 54 starts as its own cluster (no mirror), the interval is −16 … +104.
+- **Time per move** (ms, avg / median / p95, 3 games at once on hp-g6): deep opening 3 757 / 566 / 17 213, plain 718 / 473 / 2 253.
+
+### Diversity: the games now differ
+
+| | S01 (empty board) | S01b (2 random moves) |
+|---|---|---|
+| D1 starts / clusters | 1 / 1 | 54 / 29 |
+| D2 plain side's positions before k = 20 (120 games), distinct | 40 of 1 200 | **811 of 1 199** |
+| D3 (seat, winner, length) classes in 400 games | 38 (largest 123 games, 31%) | **94** (largest 15, 3.8%) |
+
+### Diagnostic: 1M against 250k on the plain side's positions
+
+The positions are those of seeds 9201–9260, k < 20 after the start: 811 distinct positions. The two searches choose different moves on **47.5%** of them (45.0% weighted by games), with no trend in k: 34–59% at every k from 0 to 19 (per k in `agree.out`). In S01 the two agreed on every position from k = 1 to 8. Once games differ, the 1M search disagrees with the 250k search on about every second move of the opening. The deep opening's moves are therefore not a few memorable lines but a different choice in half of all positions. A book would have to cover them position by position.
+
+### What this means for the next step (not part of the rule)
+
+- The gain looks real but smaller than S01 said: about +44 rather than +63, and not yet resolved. The follow-up named by rule 3 would settle it.
+- The disagreement is spread over every opening position, not concentrated on a few lines. That favours a **longer opening clock** over a **book**:
+  - A clock searches deeper in whatever position arises, human openings included.
+  - A book helps only in the positions it stores. Here, two random moves already gave 811 distinct positions in 120 games.
+- The match measured node counts at 250k. The server's level 5 is now faster (E48), so the follow-up or a timed match should measure at the server's present budget (see the PR).

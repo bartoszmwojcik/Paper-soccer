@@ -67,5 +67,5 @@ benchmarks; the game server is untouched).
 
 ### Phase 3: the run
 
-- [ ] 3.1 The starts, the match, the diagnostic and the Elo through `offload` on hp-g6 (3 cores)
+- [x] 3.1 The starts, the match, the diagnostic and the Elo through `offload` on hp-g6 (3 cores) — 5.9 h, exit 0
 - [ ] 3.2 Results and verdict in the note
