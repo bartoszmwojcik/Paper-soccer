@@ -118,7 +118,7 @@ def _():
     u = b + feats + seal_w
     w2 = m["layers"][1]["weights"][0][j]
     out = [("bias", f"{b:.4f}")]
-    out += [(f"{n}: weight", fx(w)) for n, x, w, p in terms]
+    out += [(f"{n}: weight", f"{w:.4g}") for n, x, w, p in terms]
     out += [(f"{n}: {x} x weight", fx(p)) for n, x, w, p in terms]
     out += [
         ("sum of the feature products", f"{feats:.4f}"),

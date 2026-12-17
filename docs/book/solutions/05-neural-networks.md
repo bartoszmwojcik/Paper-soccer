@@ -18,7 +18,7 @@ So the fallback has about 380 more parameters than the 19 → 64 → 1 network (
 
 **Multiplications.** One per weight: $19 \times 32 + 32 \times 32 + 32 = 608 + 1024 + 32 = 1664$ for the plain pass. With the one-hot shortcut the first layer needs only the 15 feature columns: $15 \times 32 + 1024 + 32 = 1536$. The 19 → 64 → 1 network needs 1280 and 1024.
 
-**Against the measurement.** The fallback does about 30% more multiplications per call, and its call was indeed a little dearer: 18.3 µs against 17.5 µs (section 5.8.3). Both are small next to the 13.7 µs of the features. Per *node*, however, the fallback's search was cheaper (10.66 µs against 13.26 µs), because a different network gives different leaf scores and so a different search tree. The cost per node is a property of the whole search, not of the forward pass alone.
+**Against the measurement.** The fallback does about 30% more multiplications per call, and its call was indeed a little dearer: 18.3 µs against 17.5 µs (section 5.8.3). Both are small next to the 13.7 µs of a linear call, which is almost all the features' cost. Per *node*, however, the fallback's search was cheaper (10.66 µs against 13.26 µs), because a different network gives different leaf scores and so a different search tree. The cost per node is a property of the whole search, not of the forward pass alone.
 
 ## Exercise 5.7
 
@@ -27,27 +27,27 @@ Forward: as in the chapter, $u_1 = 1$, $u_2 = -0.5$, $h = (1, 0)$, $z = 0.5$ and
 Backward:
 
 - $\delta_z = p - y = 0.6225$;
-- $\partial L / \partial v_1 = \delta_z h_1 = 0.6225$, $\partial L / \partial v_2 = 0$, $\partial L / \partial c = 0.6225$;
-- $\delta_{h_1} = \delta_z v_1 = 0.3112$, $\delta_{h_2} = 0.3112$;
+- $\partial L / \partial o_1 = \delta_z h_1 = 0.6225$, $\partial L / \partial o_2 = 0$, $\partial L / \partial c = 0.6225$;
+- $\delta_{h_1} = \delta_z o_1 = 0.3112$, $\delta_{h_2} = 0.3112$;
 - $\delta_{u_1} = 0.3112$ (unit 1 active), $\delta_{u_2} = 0$ (unit 2 inactive);
 - $\partial L / \partial w_{11} = \delta_{u_1} x_1 = 0.3112$, $\partial L / \partial w_{12} = \delta_{u_1} x_2 = 0.6225$, $\partial L / \partial b_1 = 0.3112$;
 - $\partial L / \partial w_{21} = \partial L / \partial w_{22} = \partial L / \partial b_2 = 0$.
 
 Every gradient has the opposite sign of the chapter's, because $\delta_z = p - y$ changed sign: the model now predicted too high, so the step pushes the logit down.
 
-One step with $\eta = 0.5$: $w_{11} = 0.5 - 0.1556 = 0.3444$, $w_{12} = 0.25 - 0.3112 = -0.0612$, $b_1 = -0.1556$, $v_1 = 0.5 - 0.3112 = 0.1888$, $c = -0.3112$; $w_{21}$, $w_{22}$, $b_2$ and $v_2$ unchanged.
+One step with $\eta = 0.5$: $w_{11} = 0.5 - 0.1556 = 0.3444$, $w_{12} = 0.25 - 0.3112 = -0.0612$, $b_1 = -0.1556$, $o_1 = 0.5 - 0.3112 = 0.1888$, $c = -0.3112$; $w_{21}$, $w_{22}$, $b_2$ and $o_2$ unchanged.
 
 Forward again: $u_1 = 0.3444 \cdot 1 + (-0.0612) \cdot 2 - 0.1556 = 0.0663$, still active; $u_2 = -0.5$; $z = 0.1888 \cdot 0.0663 + 0.5 \cdot 0 - 0.3112 = -0.2987$; $p = \sigma(-0.2987) = 0.4259$; the loss falls from 0.9741 to $-\ln(1 - 0.4259) = 0.5549$.
 
-Which parameters move: everything on the path through the active unit 1 ($w_{11}, w_{12}, b_1, v_1$) and the output bias $c$, all downwards. Nothing of unit 2 moves.
+Which parameters move: everything on the path through the active unit 1 ($w_{11}, w_{12}, b_1, o_1$) and the output bias $c$, all downwards. Nothing of unit 2 moves.
 
-**Finite difference.** With $w_{11} = 0.501$: $u_1 = 1.001$, $z = 0.5005$, $p = 0.62258$, $L = 0.97439$. With $w_{11} = 0.499$: $u_1 = 0.999$, $z = 0.4995$, $p = 0.62234$, $L = 0.97377$. The quotient is $(0.97439 - 0.97377) / 0.002 = 0.3112$ (to four decimals, computed with more digits: $(0.9743882 - 0.9737658)/0.002 = 0.3112$), the backpropagated value.
+**Finite difference.** With $w_{11} = 0.501$: $u_1 = 1.001$, $z = 0.5005$, $p = 0.6225768$, $L = -\ln(1 - p) = 0.9743882$. With $w_{11} = 0.499$: $u_1 = 0.999$, $z = 0.4995$, $p = 0.6223418$, $L = 0.9737658$. The quotient is $(0.9743882 - 0.9737658) / 0.002 = 0.3112$, the backpropagated value. With the losses rounded to four decimals, $(0.9744 - 0.9738)/0.002 = 0.30$: the difference of two nearly equal numbers keeps only the digits they do not share, which is why the exercise asks for seven.
 
 ## Exercise 5.8
 
-**The claim.** In a position where a complete move starts (and the game is not over), the ball has exactly 7 legal passes.
+**The claim.** In a position where a complete move starts, other than the empty board, the ball has exactly 7 legal passes. (On the empty board the ball is on the centre, no segment is drawn, and it has 8.)
 
-**Proof.** Let $P$ be the ball's point. The previous move ended with a pass onto $P$, and a move ends only when a pass lands on a point that was *not occupied* before that pass (rule R03). So before that pass no drawn segment touched $P$, and $P$ is not a side point. (The middle of a goal line is the one non-side point on a goal line, unoccupied at the start by rule R12; it is covered below.)
+**Proof.** Let $P$ be the ball's point. The position is not the empty board, so there was a previous move, and it ended with a pass onto $P$, and a move ends only when a pass lands on a point that was *not occupied* before that pass (rule R03). So before that pass no drawn segment touched $P$, and $P$ is not a side point. (The middle of a goal line is the one point of a goal line that is not occupied at the start, by rule R12; it is covered below.)
 
 - **Drawn segments.** Before the last pass none of the 8 segments at $P$ was drawn; the last pass drew exactly one. So 7 are undrawn.
 - **Side segments.** A side segment joins two neighbouring points of the same side. $P$ is not a side point, so none of its segments is a side segment. At the middle of a goal line, the two segments along the goal line are side segments but the rules allow them (R12).
@@ -55,10 +55,10 @@ Which parameters move: everything on the path through the active unit 1 ($w_{11}
 
 So all 8 segments are allowed except the one just drawn: 7 legal passes. (In the middle of a move mobility can be anything from 0 to 8, but the training rows are positions where a move starts.)
 
-**Why the weights.** Mobility is 7 in every training row, so its standard deviation is 0.
+**Why the weights.** The exactly-zero linear weight says that mobility had zero spread in the training rows of every seal state: every row had mobility 7. So no training row was the empty board; by the claim, every other position where a move starts has mobility 7.
 
 - *Linear part.* The trainer marks a feature whose spread is at most $10^{-9}$ as not live (`live` = 0, `learn/train_mlp.py`, lines 152–158): its standardised weight is multiplied by 0 in the model and in the export, so the exported weight is exactly 0.0 in all four seal states.
-- *Network.* For the network the trainer replaces a zero spread by 1, so the standardised input is $(7 - 7)/1 = 0$ in every row. By section 5.4.2, $\partial L / \partial W^{(1)}_{jk} = \delta_{u_j} a_k = 0$: the data never pushes these 64 weights. Their only gradient is the weight decay, $10^{-4} \theta$, which pulls them towards zero at every one of about 14 730 Adam steps. They start at random values of size about 0.2 and end, in the file, below $10^{-270}$: tiny, but not exactly zero, because a pull towards zero shrinks a number without ever making it exactly zero in a finite number of steps. At export they are divided by the replaced spread 1, and the bias absorbs $-W \times 7$, which is negligible.
+- *Network.* For the network the trainer replaces a zero spread by 1, so the standardised input is $(7 - 7)/1 = 0$ in every row. By section 5.4.2, $\partial L / \partial W^{(1)}_{jk} = \delta_{u_j} a_k = 0$: the data never pushes these 64 weights. Their only gradient is the weight decay, $10^{-4} \theta$. With plain gradient descent that would shrink a weight by a factor $(1 - \eta \lambda')^{t}$, only about 0.13% in the roughly 12 770 steps ($26 \times 491$) up to the chosen epoch 26. Adam behaves differently. At first $\hat m_t / \sqrt{\hat v_t} \approx 1$, so the weight moves towards zero by about $\eta = 10^{-3}$ per step and reaches the neighbourhood of zero after a few hundred steps. From then on its gradient $\lambda' \theta$ is tiny next to the larger gradients that $v_t$ still remembers (it forgets them only slowly, $\beta_2 = 0.999$), so the step is about $\eta \lambda' \theta / \sqrt{\hat v_t}$: proportional to $\theta$, a geometric shrinkage whose rate grows as $\sqrt{\hat v_t}$ itself decays with $\theta$. A simulation of one such weight (illustration, a few lines of Python with the update of section 5.5.2) from 0.2 gives about 0.11 after 100 steps, $9.3 \times 10^{-9}$ after 1 000 and $5.7 \times 10^{-99}$ after 5 000. The weights in the file, below $10^{-270}$, are of this kind: tiny, and not exactly zero, because a geometric shrinkage never reaches zero exactly (until it underflows). At export they are divided by the replaced spread 1, and the bias absorbs $-W \times 7$, which is negligible.
 
 The lesson: a feature that never varies costs computation and teaches the model nothing; the trainer recognised it, and the network let it fade.
 
@@ -78,7 +78,7 @@ If $\sigma_k = 0$ the formula divides by zero. The feature is then constant, $x_
 
 ## Exercise 5.10
 
-**First step.** With $m_0 = v_0 = 0$: $m_1 = (1 - \beta_1) g_1$ and $v_1 = (1 - \beta_2) g_1^2$. The bias corrections give $\hat m_1 = m_1 / (1 - \beta_1) = g_1$ and $\hat v_1 = v_1 / (1 - \beta_2) = g_1^2$, so $\sqrt{\hat v_1} = \lvert g_1 \rvert$ and
+**First step.** With $m_0 = v_0 = 0$: $m_1 = (1 - \beta_1) g_1$ and $o_1 = (1 - \beta_2) g_1^2$. The bias corrections give $\hat m_1 = m_1 / (1 - \beta_1) = g_1$ and $\hat o_1 = o_1 / (1 - \beta_2) = g_1^2$, so $\sqrt{\hat o_1} = \lvert g_1 \rvert$ and
 
 $$
 \lvert \theta_1 - \theta_0 \rvert = \eta \frac{\lvert g_1 \rvert}{\lvert g_1 \rvert + \epsilon}.

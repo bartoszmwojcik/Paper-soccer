@@ -7,18 +7,18 @@
 
 After this chapter you can:
 
-- explain why a linear model cannot represent some functions (XOR) and how one hidden layer of ReLU units can;
-- write the forward pass of a multilayer perceptron, count its parameters, and compute it by hand for one hidden unit of the released network on the running example;
-- draw the computational graph of a small network and derive every gradient of its loss by backpropagation, then check one gradient by finite differences;
-- state the update rules of stochastic and mini-batch gradient descent and of Adam, and compute their first steps;
-- explain why a network's hidden weights must start random, why the project's output layer starts at zero, and how a standardisation is folded into the first layer;
-- tell regularisation by weight decay from early stopping, and say why the held-out loss did not choose the released network;
-- estimate the cost of a forward pass per search node and relate it to the measured leaf cost;
-- explain why the same data gives the same model only if every sum is done in the same order, and how the project made sure of it.
+- explain why a linear model cannot represent XOR and how one hidden layer of ReLU units can;
+- compute the forward pass of a multilayer perceptron, count its parameters, and compute one hidden unit of the released network by hand;
+- derive every gradient of a small network by backpropagation and check one by finite differences;
+- state and apply the updates of mini-batch gradient descent and Adam;
+- explain random initialisation, the zero output layer, and folding a standardisation into the first layer;
+- tell weight decay from early stopping, and say why the held-out loss did not choose the released network;
+- relate the cost of a forward pass to the measured cost per search node;
+- explain why bit-for-bit reproducible training needs every sum in the same order.
 
 ## Summary
 
-A linear evaluation scores a position by a weighted sum of its features, so it can only say "more of this feature is better" or "worse", the same everywhere. Many truths of a game are not like that: a feature can help in one kind of position and hurt in another. A *neural network* is a model built from layers of weighted sums, each followed by a simple non-linear function, and such a model can learn those interactions from data. This chapter builds the idea from the single *perceptron* to the *multilayer perceptron* with ReLU units, derives *backpropagation*, the chain rule organised so that a computer obtains every gradient for about the price of one more pass, and teaches the optimisers (*mini-batch gradient descent* and *Adam*), the *initialisation*, and the *regularisation* of a network. The case is the project's released network: 19 inputs, 64 hidden units, 1 output, added to the linear model of chapter 4, about 1 400 parameters in all. We follow it from its training in Python to its forward pass written by hand in Haskell, compute its opinion of the running example (a 7% chance for the bot), measure what it costs per search node (about 13% more than a linear evaluation) and what it gained (about 110 Elo over the best linear model), and see why the project insisted that the same data must give the same model, bit for bit.
+A linear evaluation gives each feature one fixed effect, everywhere; but a feature can help in one kind of position and hurt in another. A *neural network*, layers of weighted sums each followed by a simple non-linear function, can learn such interactions from data. This chapter goes from the *perceptron* to the *multilayer perceptron* with ReLU units, derives *backpropagation*, and teaches *mini-batch gradient descent*, *Adam*, *initialisation* and *regularisation*. The case is the project's released network: 19 inputs, 64 hidden units, 1 output, added to a linear part, about 1 400 parameters. We follow it from training in Python to a forward pass written by hand in Haskell, compute its verdict on the running example (a 7% chance for the bot), its cost per search node (about 13% more than a linear evaluation) and its gain (about 110 Elo over the best linear model), and see why the project required that the same data give the same model, bit for bit.
 
 ## 5.1 From a weighted sum to a perceptron
 
@@ -48,7 +48,7 @@ XOR is the simplest *interaction*: the effect of $x_1$ depends on the value of $
 
 ### 5.1.3 Case study: a hand-made interaction, the seal states
 
-**The question.** The project's first learned evaluations were linear (chapter 4). How did it express an interaction before it had a network?
+**The question.** The project's first learned evaluations were linear (chapter 4). They were learned by *self-play*, which chapter 6 teaches: in each *iteration* the current best model, the *champion*, plays thousands of games against itself; every position where a move starts becomes a training *row*, labelled with the game's result; a new model is fitted to the rows of the last three iterations (the *window*), and it becomes champion only if it beats the old one in a match. How did the linear models express an interaction?
 
 **The method.** It split the positions by hand. Chapter 2 introduced the *sealed* goal: a goal that no path of undrawn segments can reach from the ball any more, so that it stays unreachable for the rest of the game ([section 2.5](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)). From the side to move's view a position is in one of four *seal states*: neither goal sealed, only its own goal sealed, only the goal it attacks sealed, or both. The linear model keeps one weight set per seal state, so a feature's weight can differ between, say, "neither sealed" and "the goal I attack is sealed". Chapter 4 teaches this piecewise model; the engine computes it in `modelLogit`:
 
@@ -72,7 +72,7 @@ modelLogit m s xs = case mdNet m of
 6. Pick the weight set of the seal state: its bias `b` and its weights `ws`.
 7. The linear part: the bias plus the sum of weight times feature, the feature converted to a `Double` by `fromIntegral`. `zipWith` pairs the two lists element by element and applies the function written after the backslash (a lambda, an unnamed function).
 
-**The result.** Four weight sets let a feature's weight change with the seal state: one interaction, with a variable chosen by hand. Inside a seal state the model is still one weighted sum. Section 5.10 shows how far this went: the linear champions stopped improving, and a network on *the same* inputs finished about 110 Elo above the best of them.
+**The result.** Four weight sets let a feature's weight change with the seal state: one interaction, with a variable chosen by hand. Inside a seal state the model is still one weighted sum. Section 5.10 shows how far this went: the linear champions stopped improving, and a network on *the same* inputs finished about 110 Elo above the best linear model.
 
 **What it means.** Splitting by hand is the cheapest non-linearity, when you know which variable matters. A network finds such splits itself, for any combination of features.
 
@@ -125,7 +125,7 @@ The second unit switches on only when both inputs are 1, and its weight of −2 
 
 **Piecewise linear functions.** A ReLU network is linear on each region of input space where the same units are active, and bends where a unit switches on or off. With enough units it can follow any continuous function on a bounded region as closely as you like (the *universal approximation theorem*); the theorem says such weights exist, not that training finds them, nor how many units, the *width*, are enough.
 
-**Counting parameters.** A dense layer with $n$ inputs and $H$ outputs has $nH$ weights and $H$ biases. The project's network has 19 inputs, 64 hidden units and 1 output, which we write 19 → 64 → 1 (`worked.py` example 5.2):
+**Counting parameters.** A *dense* (fully connected) layer, in which every output unit sees every input, with $n$ inputs and $H$ outputs has $nH$ weights and $H$ biases. The project's network has 19 inputs, 64 hidden units and 1 output, which we write 19 → 64 → 1 (`worked.py` example 5.2):
 
 | Part | Count |
 |---|---|
@@ -145,7 +145,7 @@ That is the "about 1 400 parameters" of the project's README. A forward pass cos
 
 1. **The inputs.** The 15 features of the linear model, raw (not rescaled), followed by the seal state *one-hot*: four numbers, all 0 except a 1 for the position's state, so $15 + 4 = 19$ inputs. One-hot coding treats the states as unrelated categories; one number 0–3 would wrongly suggest that "both sealed" is three times "own sealed".
 2. **The size.** One hidden layer of 64 ReLU units, 19 → 64 → 1. Two layers of 32 were the fallback if one layer underfitted; the runs used one layer of 64.
-3. **A linear part plus a network,** in the formula below, with the leaf score $\mathrm{round}(1000\,z)$ clamped to $\pm 100\,000$.
+3. **A linear part plus a network,** in the formula below. The search wants whole-number scores, so the leaf score is $\mathrm{round}(1000\,z)$, clamped to $\pm 100\,000$, far below the search's score for a won game.
 4. **No raw board.** The network sees only the features, so "the only difference between the linear and the MLP models is capacity". Chapter 7 asks what a richer input would have done.
 
 The logit for the side to move, with $s$ the seal state, $b_s$ and $\mathbf{w}_s$ its weight set and $\mathbf{x}$ the 15 features, is
@@ -169,11 +169,11 @@ flowchart LR
   Z --> P["p = σ(z)<br/>leaf score round(1000 z)"]
 ```
 
-*Figure 5.1.* The released model: the linear model of chapter 4 (top) and the 19 → 64 → 1 network (bottom) add their outputs into one logit $z$.
+*Figure 5.1.* The released model: a linear part of the form of chapter 4's model (top) and the 19 → 64 → 1 network (bottom) add their outputs into one logit $z$.
 
-Why keep the linear part? When the network's output layer is zero, $\mathrm{net} = 0$ everywhere and the model *is* the linear model. That gives each training run an exact, known start (section 5.6), and leaves the network to learn only "what the linear model cannot": it is a *residual*, a correction added to a simpler model.
+Why keep the linear part? When the network's output layer is zero, $\mathrm{net} = 0$ everywhere and the model *is* the linear model. That gives each training run an exact, known start (section 5.6), and leaves the network to learn mainly "what the linear model cannot": it is a *residual*, a correction added to a simpler model. The two parts are trained together, by one fit.
 
-The 15 features are those of chapter 4's linear model: the nine hand-written features of [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example) without tempo (which becomes the bias), the goal access of each goal ([section 2.5](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)) as the number $k$ of edge-disjoint paths from the ball, capped at 3, and the pass distance $d$, capped at 20 and 0 when sealed, and finally *space*, the number of undrawn segments the ball can still reach (capped at 255), and its parity. Section 5.3.3 lists them with their values.
+The 15 features are those of chapter 4's linear model: the nine hand-written features of [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example) without tempo (which becomes the bias), the goal access of each goal ([section 2.5](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)) as the number of edge-disjoint paths from the ball (chapter 2's $\kappa$, here `k_own` and `k_attacked`, capped at 3) and the pass distance (chapter 2's $\delta$, here `d_own` and `d_attacked`, capped at 20, and 0 instead of $\infty$ when sealed), and finally *space*, the number of undrawn segments the ball can still reach (capped at 255), and its parity (0 if space is even, 1 if odd). Section 5.3.3 lists them with their values.
 
 The file the trainer writes and the engine reads lists the layers in order, each with its rows of weights (one row per output, one number per input) and its biases. The reference forward pass, in Python with numpy, is short enough to read whole:
 
@@ -198,15 +198,12 @@ def logits(model: dict, seal: np.ndarray, x: np.ndarray) -> np.ndarray:
 
 | Lines | What they do |
 |---|---|
-| 1–2 | The function computes the logits of many positions at once: `seal` holds one seal state per position (0–3), `x` one row of 15 features per position. |
-| 3 | `check` validates the file (shapes, finite numbers) and returns the layers as pairs (weight matrix, bias vector). |
-| 4–5 | Convert the inputs to arrays of 64-bit integers and 64-bit floating-point numbers. |
-| 6–7 | Stack the four seal states' biases into a vector and their weights into a $4 \times 15$ matrix. |
-| 8 | The linear part of every row: pick each row's bias and weight set by its seal state, and take the dot product of the weights with the features (`einsum("ij,ij->i")` multiplies two matrices element by element and sums each row). |
-| 9 | Build the 19 inputs: the features, then the one-hot seal state (`np.eye(4)` is the identity matrix; row $s$ of it is the one-hot vector of state $s$). |
-| 10–11 | For each layer: $\mathbf{h} \leftarrow \mathbf{h}\mathbf{W}^\top + \mathbf{b}$. Positions are rows here, so the matrix is applied from the right, transposed. |
-| 12–13 | ReLU after every layer except the last. |
-| 14 | The logit: the linear part plus the single output of the last layer. |
+| 1–2 | The logits of many positions at once: `seal` holds one seal state (0–3) per position, `x` one row of 15 features. |
+| 3–5 | `check` validates the file and returns the layers as (weight matrix, bias vector) pairs; the inputs become numpy arrays. |
+| 6–8 | The linear part: each row's bias and weight set chosen by its seal state, dotted with its features (`einsum("ij,ij->i")` multiplies element by element and sums each row). |
+| 9 | The 19 inputs: the features, then row $s$ of the $4 \times 4$ identity matrix, the one-hot code. |
+| 10–13 | Each layer: $\mathbf{h} \leftarrow \mathbf{h}\mathbf{W}^\top + \mathbf{b}$ (positions are rows, so the matrix is applied from the right; `@` is the matrix product), then ReLU except after the last. |
+| 14 | The logit: linear part plus the last layer's single output. |
 
 **What it means.** The project's network is a textbook MLP whose whole forward pass is fourteen lines. Its one unusual feature, the linear part beside it, is a design for *training*: a start that plays exactly like a known model.
 
@@ -214,7 +211,7 @@ def logits(model: dict, seal: np.ndarray, x: np.ndarray) -> np.ndarray:
 
 ### 5.3.1 Intuition: asking the expert
 
-The network is now a function: give it a position's 15 features and seal state, and it answers with a number. Before we learn how it was trained, let us ask it about the book's running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)): the position after 148 passes of the owner's game against the Monte Carlo bot, with the bot to move, 185 possible moves and only 15 safe ones. The bot then chose a losing move. What does the released network think of the bot's chances before it moves?
+Before we see how the network was trained, let us ask it about the book's running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)): the position after 148 passes of the owner's game against the Monte Carlo bot, with the bot to move, 185 possible moves and only 15 safe ones. The bot then chose a losing move. What does the released network think of the bot's chances before it moves?
 
 ### 5.3.2 The mathematics: the forward pass, step by step
 
@@ -229,10 +226,10 @@ The forward pass on one position has five steps:
 Step 3 simplifies because of the one-hot code: of the four seal inputs only one is 1, so the sum over them is just one weight, the column of the position's seal state:
 
 $$
-u_j = b^{(1)}_j + \sum_{k=1}^{15} W^{(1)}_{jk}\, x_k + W^{(1)}_{j,\,15+s} .
+u_j = b^{(1)}_j + \sum_{k=1}^{15} W^{(1)}_{jk}\, x_k + W^{(1)}_{j,\,16+s} .
 $$
 
-Here $s \in \{1, 2, 3, 4\}$ numbers the states in the order neither, own, attacked, both.
+Here the features are columns 1 to 15 and the seal inputs columns 16 to 19, and $s \in \{0, 1, 2, 3\}$ numbers the states in the order neither, own, attacked, both, as the code and the model file do.
 
 ### 5.3.3 Case study: the released network's verdict on the running example
 
@@ -250,29 +247,29 @@ The first nine are the values chapter 2 computed by hand for the same position. 
 
 **Step 2: the linear part.** With the "attacked" weight set the linear part is $z_{\text{lin}} = -0.6937$ (`worked.py` example 5.3). Alone, it would give the bot a probability of $\sigma(-0.6937) = 0.3332$, about one chance in three.
 
-**Step 3: the hidden layer.** Of the 64 hidden units, **36 of 64** are active (positive pre-activation); the other 28 output 0. Here is one active unit in full, unit 44 (numbered from 0, as in the file), the one that pushes the logit down the most (`worked.py` example 5.4). Only the non-zero features contribute:
+**Step 3: the hidden layer.** Of the 64 hidden units, **36 of 64** are active (positive pre-activation); the other 28 output 0. Here is one active unit in full, unit 44 (numbered from 0, as in the file), the one that pushes the logit down the most (`worked.py` example 5.4). Only the non-zero features contribute. The weights are shown to four significant digits and the products to four decimals; every product and sum is computed with the file's full weights, so a product of rounded numbers can differ in the last digit (the same holds for every worked example of this chapter):
 
 | Feature | Value | Weight $W^{(1)}_{44,k}$ | Product |
 |---|---|---|---|
 | bias $b^{(1)}_{44}$ | | | 4.2012 |
-| centre | −2 | 0.0530 | -0.1060 |
-| mobility | 7 | 0.0000 | 0.0000 |
-| best end | 5 | -0.0983 | -0.4913 |
-| average end | 9 | -0.0065 | -0.0584 |
-| own-goal density | 7 | -0.0165 | -0.1158 |
-| their-goal density | 15 | -0.0128 | -0.1916 |
+| centre | −2 | 0.053 | -0.1060 |
+| mobility | 7 | 4.04e-277 | 0.0000 |
+| best end | 5 | -0.09825 | -0.4913 |
+| average end | 9 | -0.006489 | -0.0584 |
+| own-goal density | 7 | -0.01654 | -0.1158 |
+| their-goal density | 15 | -0.01278 | -0.1916 |
 | `k_own` | 3 | -0.1771 | -0.5312 |
-| `d_own` | 6 | 0.0236 | 0.1413 |
-| space | 156 | -0.0073 | -1.1461 |
+| `d_own` | 6 | 0.02355 | 0.1413 |
+| space | 156 | -0.007347 | -1.1461 |
 | sum of the feature products | | | -2.4992 |
 | seal weight, state "attacked" | | | 0.0892 |
 | pre-activation $u_{44}$ | | | 1.7912 |
 
-So $u_{44} = 4.2012 - 2.4992 + 0.0892 = 1.7912$, positive, and $h_{44} = \mathrm{ReLU}(1.7912) = 1.7912$, the largest activation of all 64 units. Its output weight is $W^{(2)}_{44} = -0.3713$, so this unit contributes $-0.3713 \times 1.7912 = -0.6650$ to the network's output. The mobility weight prints as 0.0000 because it is about $10^{-271}$; section 5.7.3 explains why.
+So $u_{44} = 4.2012 - 2.4992 + 0.0892 = 1.7912$, positive, and $h_{44} = \mathrm{ReLU}(1.7912) = 1.7912$, the largest activation of all 64 units. Its output weight is $W^{(2)}_{44} = -0.3713$, so this unit contributes $-0.3713 \times 1.7912 = -0.6650$ to the network's output. The mobility weight, $4.04 \times 10^{-277}$, is in effect zero; section 5.7.3 explains why.
 
 **Step 4: the output.** The active units' contributions $W^{(2)}_j h_j$ add up to 3.1966 from the units with a positive output weight and -5.0729 from those with a negative one; the most positive is unit 7, with 1.2398. With the output bias 0.0097, the network's output is $\mathrm{net} = 0.0097 + 3.1966 - 5.0729 = -1.8666$.
 
-**Step 5: the verdict.** The logit is $z = -0.6937 + (-1.8666) = -2.5604$, so
+**Step 5: the verdict.** The logit is $z = -0.6937 + (-1.8666) = -2.5604$ (computed from the unrounded parts), so
 
 $$
 p = \sigma(-2.5604) = \frac{1}{1 + e^{2.5604}} = 0.0717 .
@@ -297,7 +294,7 @@ The network gives the bot about a **7% chance** of winning from here, against th
 > modelLogit Mlp.releaseModel s xs
 > ```
 >
-> After two warnings about optimisation flags it prints `(SealAttacked,[0,-2,7,5,9,0,0,7,15,3,0,6,0,156,0])` and `-2.560375921577421`. The same logit from the model file, with numpy (the seal state "attacked" is 2):
+> The lines replay the first 148 passes of the game record and compute the features, as in chapter 2's session; you need not follow their syntax. After two warnings about optimisation flags it prints `(SealAttacked,[0,-2,7,5,9,0,0,7,15,3,0,6,0,156,0])` and `-2.560375921577421`. The same logit from the model file, with numpy (the seal state "attacked" is 2):
 >
 > ```bash
 > python3 learn/mlp.py logit learn/runs/mlp-a/models/it08.json 2 0 -2 7 5 9 0 0 7 15 3 0 6 0 156 0
@@ -305,7 +302,7 @@ The network gives the bot about a **7% chance** of winning from here, against th
 >
 > prints `-2.560375921577421 -2560`: the logit and the leaf score. The two implementations agree to the last digit.
 
-**What it means, and what it does not.** The network's judgement is much gloomier than the linear part's, and the game agrees with it: the owner won. That is one position, not evidence that the network is right in general; chapter 8 asks how well its probabilities match what happens when such positions are played out. Notice also *how* the network disagrees. No single unit decides; 36 units each nudge the logit, some up and some down, and the net effect is −1.8666. The network has no "rule" you can read off, which is the price of letting it find its own detectors.
+**What it means, and what it does not.** The network's judgement is much gloomier than the linear part's, and the game agrees with it: the owner won. That is one position, not evidence that the network is right in general; chapter 8 asks how well its probabilities match what happens when such positions are played out. No single unit decides: 36 units nudge the logit up and down, with no "rule" you can read off.
 
 ## 5.4 Backpropagation and the computational graph
 
@@ -325,7 +322,7 @@ flowchart LR
   x2 --> u2
   u1 --> h1["h1 = ReLU(u1)"]
   u2 --> h2["h2 = ReLU(u2)"]
-  h1 --> z["z = v1 h1 + v2 h2 + c"]
+  h1 --> z["z = o1 h1 + o2 h2 + c"]
   h2 --> z
   z --> p["p = σ(z)"]
   p --> L["L = −y ln p − (1−y) ln(1−p)"]
@@ -355,10 +352,10 @@ $$
 
 The error signal at the logit is simply *prediction minus label*. This is why the project computes the sigmoid and the log-loss together from the logit (section 5.4.3).
 
-**The output layer.** $z = \sum_j v_j h_j + c$, so $\partial z / \partial v_j = h_j$, $\partial z / \partial c = 1$ and $\partial z / \partial h_j = v_j$:
+**The output layer.** $z = \sum_j o_j h_j + c$, so $\partial z / \partial o_j = h_j$, $\partial z / \partial c = 1$ and $\partial z / \partial h_j = o_j$:
 
 $$
-\frac{\partial L}{\partial v_j} = \delta_z\, h_j, \qquad \frac{\partial L}{\partial c} = \delta_z, \qquad \delta_{h_j} = \delta_z\, v_j .
+\frac{\partial L}{\partial o_j} = \delta_z\, h_j, \qquad \frac{\partial L}{\partial c} = \delta_z, \qquad \delta_{h_j} = \delta_z\, o_j .
 $$
 
 **Through the ReLU.** $h_j = \mathrm{ReLU}(u_j)$ has derivative $\mathbf{1}[u_j > 0]$, which is 1 when the unit is active and 0 otherwise:
@@ -389,9 +386,9 @@ $$
 
 For a batch of positions the loss is the mean of the per-position losses, so each gradient is the mean of the per-position gradients.
 
-Three things are worth seeing. A first-layer weight learns only from positions where its unit is active *and* its input is non-zero. The linear part's gradient is that of chapter 4's logistic regression, driven by the error of the whole model. And the backward pass touches each weight once, so it costs a small constant times the forward pass, where finite differences would need 1409 extra forward passes per position.
+So a first-layer weight learns only from positions where its unit is active *and* its input is non-zero, and the backward pass touches each weight once, costing a small multiple of the forward pass (finite differences would need 1409 extra forward passes per position).
 
-**A worked step.** Take the tiny network of Figure 5.2 with input $\mathbf{x} = (1, 2)$, label $y = 1$ and the weights $w_{11} = 0.5$, $w_{12} = 0.25$, $w_{21} = -1$, $w_{22} = 0.25$, $b_1 = b_2 = 0$, $v_1 = v_2 = 0.5$, $c = 0$ (an illustration, not project data; `worked.py` example 5.5).
+**A worked step.** Take the tiny network of Figure 5.2 with input $\mathbf{x} = (1, 2)$, label $y = 1$ and the weights $w_{11} = 0.5$, $w_{12} = 0.25$, $w_{21} = -1$, $w_{22} = 0.25$, $b_1 = b_2 = 0$, $o_1 = o_2 = 0.5$, $c = 0$ (an illustration, not project data; `worked.py` example 5.5).
 
 *Forward.*
 
@@ -404,15 +401,15 @@ Three things are worth seeing. A first-layer weight learns only from positions w
 *Backward.*
 
 - $\delta_z = p - y = 0.6225 - 1 = -0.3775$;
-- $\partial L / \partial v_1 = \delta_z h_1 = -0.3775$, $\partial L / \partial v_2 = \delta_z h_2 = 0.0000$, $\partial L / \partial c = -0.3775$;
-- $\delta_{h_1} = \delta_z v_1 = -0.1888$ and $\delta_{h_2} = \delta_z v_2 = -0.1888$;
+- $\partial L / \partial o_1 = \delta_z h_1 = -0.3775$, $\partial L / \partial o_2 = \delta_z h_2 = 0.0000$, $\partial L / \partial c = -0.3775$;
+- $\delta_{h_1} = \delta_z o_1 = -0.1888$ and $\delta_{h_2} = \delta_z o_2 = -0.1888$;
 - $\delta_{u_1} = -0.1888 \cdot 1 = -0.1888$ (active), $\delta_{u_2} = -0.1888 \cdot 0 = 0.0000$ (inactive);
 - $\partial L / \partial w_{11} = \delta_{u_1} x_1 = -0.1888$, $\partial L / \partial w_{12} = \delta_{u_1} x_2 = -0.3775$, $\partial L / \partial b_1 = -0.1888$;
 - $\partial L / \partial w_{21} = \partial L / \partial w_{22} = \partial L / \partial b_2 = 0.0000$.
 
 *Check.* A finite difference confirms one of them: change $w_{12}$ by $\pm 10^{-6}$, recompute $L$ both times, and divide the difference by $2 \times 10^{-6}$. It gives -0.3775, the backpropagated value. This *gradient check* is the standard test of a hand-written backward pass.
 
-*Update.* One step of gradient descent with $\eta = 0.5$ moves each parameter against its gradient: $w_{11} = 0.5 + 0.5 \cdot 0.1888 = 0.5944$, $w_{12} = 0.4388$, $b_1 = 0.0944$, $v_1 = 0.6888$, $c = 0.1888$; $w_{21}$, $w_{22}$, $b_2$ and $v_2$ stay at -1.0000, 0.2500, 0.0000 and 0.5000. Run forward again: $z$ rises from 0.5 to 1.2676, $p$ to 0.7803, and the loss falls from 0.4741 to 0.2480. Notice that the inactive unit learned nothing, not even its output weight $v_2$: from this example its gradient is zero everywhere.
+*Update.* One step of gradient descent with $\eta = 0.5$ moves each parameter against its gradient: $w_{11} = 0.5 + 0.5 \cdot 0.1888 = 0.5944$, $w_{12} = 0.4388$, $b_1 = 0.0944$, $o_1 = 0.6888$, $c = 0.1888$; $w_{21}$, $w_{22}$, $b_2$ and $o_2$ stay at -1.0000, 0.2500, 0.0000 and 0.5000. Run forward again: $z$ rises from 0.5 to 1.2676, $p$ to 0.7803, and the loss falls from 0.4741 to 0.2480. Notice that the inactive unit learned nothing, not even its output weight $o_2$: from this example its gradient is zero everywhere.
 
 > [!WARNING]
 > **Pitfall: dead units.** A ReLU unit whose pre-activation is negative on *every* training example gets no gradient from any of them, so it can never switch on again: it is *dead*. Large learning rates and bad initial weights can kill many units at once. The project's start (section 5.6) and its small learning rate keep this rare, and the running example shows the healthy case: 36 of the 64 units active on one position.
@@ -461,7 +458,7 @@ The usual constants, which the project's trainer leaves unchanged, are $\beta_1 
 - $v_t$ estimates the gradient's typical square; dividing by $\sqrt{\hat v_t}$ makes the step size roughly independent of the gradient's scale.
 - The *bias corrections* undo the start at zero: $m_1 = (1 - \beta_1) g_1$ is ten times too small, and dividing by $1 - \beta_1^1 = 0.1$ restores it.
 
-**A worked step.** Take one parameter $\theta$, the output weight $v_1$ of the tiny network, whose gradient was $g_1 = -0.3775$, and a learning rate of $10^{-3}$ (`worked.py` example 5.6). Below, $m_t$ and $v_t$ are Adam's averages, not network weights.
+**A worked step.** Take one parameter $\theta$, the output weight $o_1$ of the tiny network, whose gradient was $g_1 = -0.3775$, and a learning rate of $10^{-3}$ (`worked.py` example 5.6). Below, $m_t$ and $v_t$ are Adam's averages, not network weights.
 
 - Step 1: $m_1 = 0.1 \times (-0.3775) = -0.037750$, $v_1 = 0.001 \times 0.3775^2 = 0.00014251$; corrected, $\hat m_1 = -0.3775$ and $\hat v_1 = 0.142506$. The change is $-10^{-3} \times (-0.3775) / (\sqrt{0.142506} + 10^{-8}) = +0.001000$. On its first step Adam moves every parameter by almost exactly the learning rate, against its gradient, whatever the gradient's size.
 - Step 2, with a gradient ten times smaller, $g_2 = -0.03775$: $m_2 = 0.9 \times (-0.037750) + 0.1 \times (-0.03775) = -0.037750$, $v_2 = 0.00014379$, $\hat m_2 = -0.1987$, $\hat v_2 = 0.071930$, and the change is $+0.000741$. The momentum keeps the step large although the new gradient is small.
@@ -513,17 +510,14 @@ Excerpt: `learn/train_mlp.py@84a9a61:297-317`
 
 | Lines | What they do |
 |---|---|
-| 1–3 | Before any training, measure the held-out loss of the start model and keep it as the best so far (epoch 0). Line 3 concerns the extra targets of chapter 8 and is unused in the released network's fit. |
-| 4–5 | For each of the 30 epochs, a random permutation of the `n` training rows ($N$ in the text), drawn from the seeded generator. |
-| 6–7 | Cut the permutation into consecutive batches of `BATCH` = 1024 rows. |
-| 8 | Clear the gradients of the previous step (PyTorch adds gradients up until told to clear them). |
-| 9–11 | The extra targets of chapter 8; skipped for the released network. |
-| 12–13 | The batch loss: the mean log-loss of the batch plus the L2 penalty of the linear part (section 5.7). |
-| 14–15 | Backpropagation, then one Adam step. |
-| 16–20 | After each epoch, measure the held-out log-loss; if it is the best so far, remember the epoch and a copy of all the parameters (`snapshot`). |
+| 1–3 | Measure the start model's held-out loss and keep it as the best so far (epoch 0). Line 3, and lines 9–11 below, concern the extra targets of chapter 8, unused here. |
+| 4–7 | Each epoch: a random permutation of the `n` training rows ($N$ in the text) from the seeded generator, cut into batches of `BATCH` = 1024. `ts`, `tx`, `ty` are the training rows' seal states, features and labels. |
+| 8 | Clear the previous step's gradients (PyTorch accumulates them). |
+| 12–15 | The batch loss (mean log-loss plus the linear part's L2, section 5.7), backpropagation, one Adam step. |
+| 16–20 | After each epoch, the held-out log-loss; if it is the best so far (or there are no held-out labels, `len(hy) == 0`), keep the epoch and a copy of all parameters. |
 | 21 | At the end, restore the parameters of the best epoch. |
 
-**The result.** The released network's fit used the rows of three iterations of self-play, 13 816 games and 557 749 positions, of which about 10% of the games were held out. That leaves about 501 974 training rows, so about 491 batches per epoch and about 14 730 Adam steps in 30 epochs (`worked.py` example 5.7; approximate, because the held-out share depends on which games the seed hash picked). The best held-out loss came at epoch 26. In the project's first test of the tools, on 500-game iterations, a fit took about 4 seconds. A network this small needs no graphics card; chapter 6 accounts for the compute.
+**The result.** The released network's fit used the rows of three iterations of self-play, 13 816 games and 557 749 positions, of which about 10% of the games were held out. (The log counts only games that gave rows; the held-out games are picked by a fixed hash of each game's seed, the *seed hash*, so the same games are always held out.) That leaves about 501 974 training rows, so about 491 batches per epoch and about 14 730 Adam steps in 30 epochs (`worked.py` example 5.7; approximate, because the held-out share depends on which games the seed hash picked). The best held-out loss came at epoch 26. In the project's first test of the tools, on 500-game iterations, a fit took about 4 seconds. A network this small needs no graphics card; chapter 6 accounts for the compute.
 
 **What it means.** The optimiser was not where this project's difficulty lay: default Adam trained a 1409-parameter model on half a million rows without trouble. The hard parts, what data to train on and how to tell a better model from a worse one, are chapter 6's.
 
@@ -539,11 +533,11 @@ The project added one twist: its output layer starts at exactly zero, so the ran
 
 **Symmetry.** Suppose units $j$ and $j'$ have equal incoming weights, equal biases and equal output weights. Then $u_j = u_{j'}$ on every input, so $h_j = h_{j'}$, and by the formulas of section 5.4.2 $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = \delta_{u_{j'}}$. Their gradients are equal, so after the update their weights are equal again, and by induction at every step. Random initialisation breaks this symmetry.
 
-**Zero output layer, random hidden layer.** The project starts the output layer at $\mathbf{W}^{(2)} = \mathbf{0}$, $b^{(2)} = 0$. At the first step $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = 0$, so the hidden weights get no gradient. But $\partial L / \partial W^{(2)}_j = \delta_z h_j$ is not zero, because the random hidden layer gives non-zero $h_j$ that differ from unit to unit. After the first step the output weights differ, and from then on the hidden units get different error signals. (Had the hidden layer also started at zero, every $h_j$ and every gradient of the network would be 0, and it would never learn.)
+**Zero output layer, random hidden layer.** The project starts the output layer at $\mathbf{W}^{(2)} = \mathbf{0}$, $b^{(2)} = 0$. At the first step $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = 0$, so the hidden weights get no gradient. But $\partial L / \partial W^{(2)}_j = \delta_z h_j$ is not zero, because the random hidden layer gives non-zero $h_j$ that differ from unit to unit. So the output weights receive different gradients, and once they are non-zero, the hidden units' different activations give them different error signals: the symmetry is broken by the random hidden layer. (Had the hidden layer also started at zero, every $h_j$ and every gradient of the network would be 0, and it would never learn.)
 
 **Scale.** A common default draws each weight of a layer with $n$ inputs uniformly from $[-1/\sqrt{n}, 1/\sqrt{n}]$. A uniform variable on $[-a, a]$ has variance $a^2/3$, so each weight has variance $1/(3n)$. If the $n$ inputs are independent with mean 0 and variance 1, the sum $\sum_k W_{jk} a_k$ has variance $n \times \frac{1}{3n} = \frac{1}{3}$, whatever $n$ is: the scale of a unit's input does not grow with the number of inputs. For the project's first layer, $n = 19$: the bound is $1/\sqrt{19} = 0.2294$, a weight's variance $1/57 = 0.0175$, and the sum's variance $19/57 = 0.3333$ (`worked.py` example 5.8). (Deep ReLU networks usually use the *He initialisation*, variance $2/n$, because ReLU zeroes about half of the units.)
 
-**Standardisation.** The variance argument assumes inputs of about unit size. The project's raw features are not: `space` runs to 255 and `k_own` only to 3. So the trainer *standardises* each feature, $a_k = (x_k - \mu_k)/\sigma_k$, with the mean $\mu_k$ and standard deviation $\sigma_k$ of the training rows (chapter 4 explains why scaling also speeds up gradient descent).
+**Standardisation.** The variance argument assumes inputs of about unit size. The project's raw features are not: `space` runs to 255 and `k_own` only to 3. So the trainer *standardises* each feature, $a_k = (x_k - \mu_k)/\sigma_k$, with the mean $\mu_k$ and standard deviation $\sigma_k$ of the training rows (a subscripted $\sigma_k$ is a standard deviation; $\sigma(z)$ with an argument stays the sigmoid; chapter 4 explains why scaling also speeds up gradient descent).
 
 **Folding the scaling into the weights.** The engine should not have to standardise. Since a unit's sum is linear in its inputs, the scaling can be moved into its weights and bias:
 
@@ -559,7 +553,7 @@ So the exported first layer has weights $W'_{jk} = W_{jk}/\sigma_k$ and biases $
 
 **The method.** Each training run starts from a *start model*, written once by `learn/mlp.py start` (`learn/mlp.py`, lines 132–146). Its hidden weights and biases are drawn uniformly from $[-1/\sqrt{n}, 1/\sqrt{n}]$ with a seeded generator, as in section 5.6.2; because the file takes raw features, the first layer's weights are also divided by rough spreads of the features (from 1 to 100), so that a random unit sees inputs of about unit size. The output layer is zero. The start of the run that produced the released network, the *variant from zero*, also has every linear weight 0, so its first model scores every position 0, and its first games are played by a search whose leaves all look equal. The specification says why the hidden layer is random all the same: "ReLU units that all start equal never become different".
 
-That random hidden layer matters only for the first iteration's games. Every fit starts again from the start model's linear part, a *fresh* random hidden layer drawn by PyTorch (its default draws from the same interval $\pm 1/\sqrt{n}$) from a seed equal to the iteration number, in the standardised space, and an output layer of 0. Starting each fit from the same place, not from the previous champion, makes a model depend only on its data and its seed (section 5.9).
+That random hidden layer never changes play: with the output layer at zero it adds nothing, so the first iteration's games are played by the linear part alone. Every fit starts again from the start model's linear part, a *fresh* random hidden layer drawn by PyTorch (its default draws from the same interval $\pm 1/\sqrt{n}$) from a seed equal to the iteration number, in the standardised space, and an output layer of 0. Starting each fit from the same place, not from the previous champion, makes a model depend only on its data and its seed (section 5.9).
 
 At the end of a fit, `export` writes the model over raw features:
 
@@ -587,17 +581,14 @@ Excerpt: `learn/train_mlp.py@84a9a61:214-230`
 
 | Lines | What they do |
 |---|---|
-| 3 | Round every number to ten significant digits (`train.tidy`), so the file is the same text on every machine (section 5.9). |
-| 4 | No gradients are needed while exporting. |
-| 5–6 | The linear part, folded per seal state: raw weight $\tilde w/\sigma$, where $\tilde w$ is a standardised weight (the code's `v`; 0 for a feature that does not vary), plus any weight kept from the start; raw bias $b - \sum \tilde w \mu/\sigma$. |
-| 7 | The four weight sets, named by seal state. |
-| 9–10 | For each layer of the network, copy its weights and biases. |
-| 11–15 | For the first layer only, fold the standardisation of the 15 features: $b' = b - W\,(\mu/\sigma)$ and $W' = W/\sigma$, the formulas of section 5.6.2 in matrix form. The four seal columns are not standardised and are left alone. |
-| 16 | Write the layer as rows of weights and a bias list, as the file format asks. |
+| 3–4 | Round every number to ten significant digits (`train.tidy`), so the file is the same text on every machine; no gradients are needed. |
+| 5–7 | The linear part, folded per seal state: raw weight $\tilde w_k/\sigma_k$, where $\tilde w$ is the standardised weight (the code's `v`, times `live`, 0 for a feature that does not vary), plus `fixed` (raw weights kept from the start model by a seal state without training rows); raw bias $b - \sum_k \tilde w_k \mu_k/\sigma_k$. The suffix `_s` marks per-seal-state means and spreads; `mu` and `sd` are the network's, over all rows; `.sum(1)` sums each row. |
+| 9–15 | For each layer, copy its weights and biases; for the first only, fold the standardisation of the 15 feature columns, $b' = b - W(\mu/\sigma)$, then $W' = W/\sigma$ (section 5.6.2). The seal columns are left alone. |
+| 16 | Write the layer as rows of weights and a bias list. |
 
-**The result.** The exported file is exactly the model the trainer evaluated, up to the rounding to ten digits; a test (`test_the_fold_gives_the_torch_logits`) checks that the logits of the file equal the trainer's. Another (`test_a_start_with_output_0_scores_its_linear_part`) checks that a start with a zero output layer scores exactly its linear part.
+**The result.** Tests check that the file's logits equal the trainer's (`test_the_fold_gives_the_torch_logits`) and that a start with a zero output layer scores exactly its linear part (`test_a_start_with_output_0_scores_its_linear_part`).
 
-**What it means.** A zero output layer and a fold at export bought two properties a research project needs: each run starts from a model whose play is known exactly, and the engine reads raw weights with no knowledge of the trainer's scaling.
+**What it means.** Each run starts from a model whose play is known exactly, and the engine reads raw weights without knowing the trainer's scaling.
 
 ## 5.7 Regularisation and early stopping
 
@@ -615,7 +606,7 @@ $$
 
 That is why the training step of section 5.5.3 adds `l2 / (2 * n) * model.penalty()` to the batch's mean loss: the same L2 as the linear model, on the scale of a mean.
 
-**Weight decay on the network.** For the network's weight matrices the trainer uses Adam's `weight_decay` of $10^{-4}$, which adds $10^{-4} \theta$ to each weight's gradient (section 5.5.2): a steady pull towards zero, opposed by the data's gradient. A weight whose input never varies has nothing opposing the pull and shrinks towards zero step after step. The biases are not decayed, as is usual.
+**Weight decay on the network.** For the network's weight matrices the trainer uses Adam's `weight_decay` of $10^{-4}$, which adds $10^{-4} \theta$ to each weight's gradient (section 5.5.2): a steady pull towards zero, opposed by the data's gradient. A weight whose input never varies has nothing opposing the pull. With Adam such a weight first steps towards zero by about $\eta$ per step; once its gradient is small next to the larger gradients Adam remembers in $v_t$, its step becomes proportional to its size, and it shrinks geometrically (exercise 5.8). The biases are not decayed, as is usual.
 
 **Early stopping.** Let $L_{\text{held}}(e)$ be the held-out loss after epoch $e$, with $e = 0$ the start. Early stopping keeps the parameters of $e^* = \arg\min_e L_{\text{held}}(e)$. It regularises because the parameters move away from the simple start a little each epoch, and stopping limits how far, much as a penalty would. The chosen epoch is itself fitted to the held-out data, so its held-out loss is slightly optimistic; an untouched *test set* (chapter 4) gives an unbiased estimate.
 
@@ -627,11 +618,11 @@ That is why the training step of section 5.5.3 adds `l2 / (2 * n) * model.penalt
 
 **The method.** The trainer writes one line per iteration to `learn/runs/mlp-a/log.csv`: the number of games and rows, the training and held-out log-loss, the epoch chosen and the length of the network's weight vector.
 
-**The result.** Over the run's 23 iterations (0–22) the chosen epoch was between 24 and 30 of 30, and 26 for the released network. The training and held-out losses stay close: for the released network 0.62789 on the training rows and 0.63251 on the held-out games. A network of 1409 parameters on about half a million rows has little room to memorise, and the curves say it did not. Early stopping trimmed the last few epochs, where the held-out loss had begun to level off, and the decay kept the weights small; neither was dramatic.
+**The result.** Over the run's 23 iterations (0–22) the chosen epoch was between 24 and 30 of 30, and 26 for the released network. The training and held-out losses stay close: for the released network 0.62789 on the training rows and 0.63251 on the held-out games. A network of 1409 parameters on about half a million rows has little room to memorise, and the small gap between the two losses agrees. The log keeps only the chosen epoch, not the whole curve, so it does not show how much early stopping changed.
 
-The held-out loss did *not* pick the released network. By held-out loss the best fits were iterations 4 and 5 (0.62099 and 0.62054); the released iteration 8 is worse, 0.63251. The research record explains why this says little: after iteration 6 the window of three iterations holds the games of stronger champions, which are harder to predict. A loss is comparable only on the same data, and each iteration's held-out games are new. The project chose its model by playing it (section 5.10 and chapter 6).
+The held-out loss did *not* pick the released network. By held-out loss the best fits were iterations 5 and 6 (0.62054 and 0.62095); the released iteration 8 is worse, 0.63251, as are nine other iterations. The research record explains why this says little: after iteration 6 the window of three iterations holds the games of stronger champions, which are harder to predict. A loss is comparable only on the same data, and each iteration's held-out games are new. The project chose its model by playing it (section 5.10 and chapter 6).
 
-One more thing in the file is worth seeing. The linear weight of *mobility* is exactly 0.0 in all four seal states, and its 64 first-layer weights are all smaller than $10^{-270}$. In the training rows, mobility never varied: at the start of a move it is always 7 (exercise 5.8 asks you to prove why). The trainer marks a feature with zero spread as not live, so its linear weight is fixed at 0; its column in the network gets no gradient from the data, since the standardised input is always 0, and the weight decay alone shrinks it, step after step, towards zero.
+One more thing in the file is worth seeing. The linear weight of *mobility* is exactly 0.0 in all four seal states, and its 64 first-layer weights are all smaller than $10^{-270}$ in size. In the training rows, mobility never varied: at the start of a move it is always 7 (exercise 5.8 asks you to prove why). The trainer marks a feature with zero spread as not live, so its linear weight is fixed at 0; its column in the network gets no gradient from the data, since the standardised input is always 0, and the weight decay, through Adam's normalised steps, shrinks it towards zero (exercise 5.8).
 
 > [!WARNING]
 > **Pitfall: the loss is not the goal.** The held-out log-loss measures how well a model predicts the results of *its own window's* games. Across iterations it compares models on different data, so a lower loss is not a stronger bot. The project measured strength by matches, as chapter 3 teaches, and the released network was chosen by them.
@@ -650,9 +641,9 @@ What matters to the search is the cost per *node*: a search on the clock examine
 
 ### 5.8.3 Case study: the leaf cost, and the forward pass in Haskell
 
-**The question.** Before spending any rented machine hours on training, the project asked whether a network at every leaf would slow the search too much. It fixed a bar in advance: an MLP search costing more than 1.5 times the linear one per 200 000 nodes would go to the owner for a decision.
+**The question.** Before paying for training, would a network at every leaf slow the search too much? The bar, fixed in advance: an MLP search costing more than 1.5 times the linear one per 200 000 nodes goes to the owner.
 
-**The method.** `bot-tune leafcost --nodes 200000` searched 64 positions (every 8th complete move of 10 games) with each evaluation at the leaves, on one core of the project's 4-core development machine with nothing else running. The networks measured were start models with random hidden layers and a random, non-zero output layer, so that both the network's cost and its effect on the tree were real.
+**The method.** `bot-tune leafcost --nodes 200000` searched 64 positions (every 8th complete move of 10 games) with each evaluation at the leaves, on one otherwise idle core. The networks were start models with random hidden layers and a random non-zero output layer, so that their cost and their effect on the tree were real.
 
 **The result.**
 
@@ -663,7 +654,7 @@ What matters to the search is the cost per *node*: a search on the clock examine
 | MLP 19 → 64 → 1 | 17.5 | 13.26 | 75 000 |
 | MLP 19 → 32 → 32 → 1 (the fallback) | 18.3 | 10.66 | 94 000 |
 
-A call with the network costs $17.5 / 13.7 = 1.28$ times a linear call: the network adds 3.8 µs (`worked.py` example 5.11). Per node, the network's search costs $13.26 / 11.72 = 1.13$ times that of its twin, the same linear weights without a network: the "about 13% dearer" of the project's README. Against the linear loop's last champion, whose weights lead to a different tree, it is 1.43 times. At 13.26 µs per node the search examines $10^6 / 13.26 = 75 415$ nodes per second, the table's 75 000. All are below the bar of 1.5, so training went ahead.
+A call with the network costs $17.5 / 13.7 = 1.28$ times a linear call: the network adds 3.8 µs (`worked.py` example 5.11). (A node costs less than a call because not every node calls the evaluation.) Per node, the network's search costs $13.26 / 11.72 = 1.13$ times that of its twin, the same linear weights without a network (the random network also changes the tree somewhat): the "about 13% dearer" of the project's README. Against the linear loop's last champion, whose weights lead to a different tree, it is 1.43 times (the record's ratio of the seconds per 200 000 nodes, 2.65 against 1.85). At 13.26 µs per node the search examines $10^6 / 13.26 = 75 415$ nodes per second, the table's 75 000. All are below the bar of 1.5, so training went ahead. These were start models with random networks, measured on 2026-12-05 before the speed work of chapter 10; the released network costs the same multiplications, but the absolute rates of today's engine are higher (chapter 1 gives them).
 
 The first version was too slow: a forward pass over Haskell's ordinary linked lists cost 23 µs per call. Rewritten with strict loops over *unboxed vectors* (arrays of raw machine numbers) and compiled with full optimisation, the network's part fell to about 4 µs.
 
@@ -697,18 +688,18 @@ dot (Layer n w b) i h = loop 0 (VU.unsafeIndex b i)
 
 | Lines | What they do |
 |---|---|
-| 1–2 | The network's output. `(Net layers)` unpacks the list of layers; `go` runs through them from the 19 inputs. |
+| 1–2 | The network's output. `(Net layers)` unpacks the list of layers; `go` runs through them from the 19 inputs. `VU` is the library of unboxed vectors (`Data.Vector.Unboxed`). |
 | 4 | The last layer (a one-element list `[l]`): its output 0, the network's single output. |
 | 5 | Any other layer: each unit's sum through `max 0` (ReLU), into a new vector (`VU.generate k f` builds a vector of length `k` whose element `i` is `f i`); then the remaining layers `ls`. |
 | 6 | No layers: cannot happen for a file the engine accepted. |
-| 10–11 | The 19 inputs: the features as `Double`s, then four zeros (`<>` joins two lists); `VU.//` then sets the seal state's element to 1. |
-| 14–17 | `dot l i h`, unit `i` of layer `l`: start at its bias; its weights are row `i`, stored from position `i * n` of one flat vector `w`. |
+| 10–11 | The 19 inputs (`netInputCount`): `VU.fromListN` makes a vector of the features as `Double`s followed by four zeros (`<>` joins two lists, `replicate 4 0` is four zeros); `VU.//` then sets element `featureCount + sealIndex s` to 1, where `sealIndex` numbers the seal states 0–3. |
+| 14–17 | `dot l i h`, unit `i` of layer `l`. The pattern `(Layer n w b)` names the layer's fields: its number of inputs `n`, its weights `w` and its biases `b` (`lyBias` in line 5 is the field `b`). Start at bias `i`; the weights are row `i`, stored from position `i * n` of the one flat vector `w`. |
 | 18–20 | Loop over the inputs `j = 0 … n-1`, adding weight times input to `acc`. The `!` marks make the loop *strict* ([Appendix B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)); `unsafeIndex` reads without a bounds check, safe because the shapes were checked at load time. |
 | 21 | Ask the compiler to inline `dot` into its callers. |
 
-The fast version, `netOutput`, does the same sums in the same order but skips the one-hot input (a first-layer unit adds its seal weight, as in section 5.3.2) and computes the output as the hidden units are produced, storing no hidden vector. Property tests check that the two agree bit for bit on random networks and inputs, and on the shipped networks; another test checks the Haskell pass against the numpy reference on 200 committed feature vectors per fixture model, to within a relative $10^{-9}$.
+The fast version, `netOutput`, does the same sums in the same order but skips the one-hot input (a first-layer unit adds its seal weight, as in section 5.3.2) and computes the output as the hidden units are produced, storing no hidden vector. Property tests check that the two agree bit for bit on random networks and inputs, and on the shipped networks; another test checks the Haskell pass against the numpy reference on 200 committed feature vectors per fixture model, to within $10^{-9}$ (relative to the logit's size when it exceeds 1).
 
-**What it means.** The network is cheap because it is small and reads features already computed for the linear part; its 13% per node bought about 110 Elo (section 5.10). The method is the lesson: measure the cost before paying for training, against a bar fixed in advance, and test the fast version against a slow reference.
+**What it means.** The network is cheap because it is small and reads features already computed for the linear part; a network of its shape, about 13% dearer per node, bought about 110 Elo (section 5.10). The method is the lesson: measure the cost before paying for training, against a bar fixed in advance, and test the fast version against a slow reference.
 
 ## 5.9 Floating-point determinism
 
@@ -727,15 +718,15 @@ A `Double` (IEEE 754 double precision) stores a number as a sign, a 53-bit signi
 | $(10^{16} + 1) - 10^{16}$ | 0.0 |
 | $(10^{16} - 10^{16}) + 1$ | 1.0 |
 
-In the first pair, $0.1 + 0.2$ rounds up and the error survives. In the second, near $10^{16}$ the spacing of `Double`s is 2, so the 1 is lost. A long sum therefore depends on the order of its terms, and a parallel sum, which adds partial sums from several threads, can depend on the number of threads.
+In the first pair, $0.1 + 0.2$ rounds up and the error survives. In the second, $2^{53} < 10^{16} < 2^{54}$, so numbers near $10^{16}$ have 53 significant bits spread over 54 bits of magnitude: their spacing is $2^{54-53} = 2$, and the 1 is lost. A long sum therefore depends on the order of its terms, and a parallel sum, which adds partial sums from several threads, can depend on the number of threads.
 
 There is also a *signed zero*: IEEE 754 has both $+0$ and $-0$, equal when compared but distinguishable (for example $1/{+0} = +\infty$ and $1/{-0} = -\infty$). $w \times 0$ is $-0$ when $w < 0$. $\max(0, x)$ for $x = -0$ may return either zero, depending on how the function compares, and so on the order of its arguments.
 
-**Determinism** in this chapter's sense means: the same inputs, run again, give the same bits. It requires the same operations in the same order, on the same kind of arithmetic. Seeds fix the random choices ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)); the order of the sums must be fixed too.
+**Determinism** here means: the same inputs give the same bits. Seeds fix the random choices ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)); the order of the sums must be fixed too.
 
 ### 5.9.3 Case study: the same data gives the same model
 
-**The question.** The project's specification required that training the same window of data twice gives the same bytes, and that the first iteration of each run checks it. Why, and how?
+**The question.** The specification required that training on the same window twice gives the same bytes. Why, and how?
 
 **Why.** A self-play run is a chain: each model plays the games from which the next is trained. Without reproducible fits nobody can rebuild a model from the data and seeds, or tell a change of method from noise in the arithmetic.
 
@@ -751,11 +742,11 @@ Excerpt: `learn/train_mlp.py@84a9a61:258-259`
 1. One thread, so every sum is done in one fixed order.
 2. Ask PyTorch to refuse any operation that has no deterministic implementation, rather than silently use one.
 
-Beyond these lines, the linear-algebra libraries are limited to one thread before they load; the hidden layer's start and the shuffles come from generators seeded with the iteration; the rows are sorted by their game's seed, so the order in which files were read does not matter; all arithmetic is 64-bit; and the exported numbers are rounded to ten significant digits. A test (`test_two_runs_give_the_same_bytes`) trains twice, once on the rows split over files in another order, and compares the files byte for byte; a third run with another iteration number must give other weights. The README states the result: "the same data gives the same model, byte for byte".
+Beyond these lines, the linear-algebra libraries are limited to one thread before they load; the hidden layer's start and the shuffles come from generators seeded with the iteration; the rows are sorted by their game's seed, so the order in which files were read does not matter; all arithmetic is 64-bit; and the exported numbers are rounded to ten significant digits. A test (`test_two_runs_give_the_same_bytes`) trains twice, once on the rows split over files in another order, and compares the files byte for byte. The README states the result: "the same data gives the same model, byte for byte".
 
-**In the engine.** The fast forward pass had to give exactly the reference's bits, because the project's speed work checked that a faster engine plays exactly the same moves (chapter 10). The comment above `netOutput` gives the argument. Every sum keeps the reference's order. The shortcut that adds the seal weight $w_s$ instead of four one-hot products $w_k \times 0$ and $w_s \times 1$ is exact: each $w_k \times 0$ is a signed zero, and adding a zero to a non-zero sum leaves it unchanged, while $w_s \times 1 = w_s$ exactly. Only when $w_s$ is itself zero could the sign of a zero differ, so such a unit takes the reference path. Even the ReLU is written `max 0 v`, with its arguments in the reference's order, because for zeros of opposite sign the result of `max` depends on the order.
+**In the engine.** The fast forward pass had to give exactly the reference's bits, because the project's speed work checked that a faster engine plays exactly the same moves (chapter 10). The comment above `netOutput` gives the argument. Every sum keeps the reference's order. The shortcut that adds the seal weight $w_s$ instead of four one-hot products $w_k \times 0$ and $w_s \times 1$ is exact: each $w_k \times 0$ is a signed zero, and adding a zero to a non-zero sum leaves it unchanged, while $w_s \times 1 = w_s$ exactly. (The comment also covers the corner cases: a zero sum before $w_s$ is absorbed when $w_s \neq 0$, and a sum that cancels to zero at $w_s$ is $+0$, which later zeros keep.) Only when $w_s$ is itself zero could the sign of a zero differ, so such a unit takes the reference path. Even the ReLU is written `max 0 v`, with its arguments in the reference's order, because for zeros of opposite sign the result of `max` depends on the order.
 
-**What it means.** Bit-for-bit reproducibility is not free: one thread is slower than many, and the shortcut needed an argument about signed zeros. The project paid it because its claims rest on rebuilding every model and replaying every game. Projects that train in parallel usually accept small differences and compare models only by statistics.
+**What it means.** Reproducibility cost a single thread and an argument about signed zeros; the project paid it because its claims rest on rebuilding every model and replaying every game.
 
 > [!WARNING]
 > **Pitfall: a seed is not enough.** Fixing the random seed fixes the random numbers, not the order of the arithmetic. A run on 8 threads and a run on 1 thread, with the same seed, can give different models. If you need identical results, fix the threads, the library versions and the order of the data too, and test it by running twice.
@@ -774,9 +765,9 @@ The model class of section 5.2.3 contains the linear model (output layer zero), 
 
 **The question.** Does a network on the same 15 features beat the linear models, and by how much?
 
-**The method.** The from-scratch run (`mlp-a`) trained by self-play, as chapter 6 describes: each iteration played 5 000 games of the champion against itself at 10 000 nodes per move, fitted a new model on the last three iterations' rows, and kept it only if it beat the champion in a 100-game match. A second run (`mlp-b`) started from the first linear learned evaluation's weights. The released network is the champion of iteration 8 of the from-scratch run (counted from 0), after about 45 000 games. In a *control match* against a fixed panel of five bots it rated +412 (95% interval +359 to +467), against +282 for the best linear loop champion and +314 for the first linear learned evaluation.
+**The method.** The from-scratch run (`mlp-a`) trained by self-play, as chapter 6 describes: each iteration played 5 000 games of the champion against itself at 10 000 nodes per move, fitted a new model on the last three iterations' rows, and kept it only if it won at least 55% of a 100-game match against the champion. A second run (`mlp-b`) started from the first linear learned evaluation's weights. The released network is the champion of iteration 8 of the from-scratch run (counted from 0), after about 45 000 games. In a *control match* against a fixed panel of five bots (60 games each, rated on the scale of the project's reference tournament, on which the guard-only bot is 0) it rated +412 (95% interval +359 to +467), the best of the run's champions measured (iteration 1 had +332, iteration 16 +298), against +282 for the best champion of the linear loop and +314 for the first linear learned evaluation (these two measured against three of the five panel bots).
 
-The verdict came from a final tournament of ten bots: 16 740 games by node count (200 000 nodes per move) on 186 openings, and 2 850 counted games on the one-second clock, rated by Elo with bootstrap intervals over the openings (chapter 3).
+The verdict came from a final tournament: ten bots in 16 740 games by node count (200 000 nodes per move) on 186 openings, and six of them in 2 850 counted games on the one-second clock, rated by Elo with bootstrap intervals over the openings' seeds (chapter 3).
 
 **The result.**
 
@@ -796,18 +787,17 @@ The two columns have different zero points (the guard-only bot by node count, th
 
 **What it means.** The network gained about 110 Elo over the best linear model, with intervals far from zero, by node count and on the clock. The clock column includes the dearer leaf (section 5.8.3), which "cost it nothing measurable". The research record concludes: "The linear models' plateau was a limit of the linear form, not of the features." The two networks cannot be told apart. On 2026-12-07 the released network became level 5.
 
-What it does not mean: that a network is always worth it, or that 64 units is the right width; the project tried one shape on one game. Nor that training longer helps: the from-scratch run went on to iteration 22, and its later champions were weaker in their control matches. Chapter 6 tells why a self-play loop can go backwards.
+What it does not mean: that a network is always worth it, or that 64 units is the right width (one shape, one game); nor that training longer helps: the from-scratch run went on to iteration 22, and its later champions measured, iterations 10 and 16 (+337 and +298), were weaker. Chapter 6 tells why a self-play loop can go backwards.
 
 ## Key takeaways
 
-- A perceptron or a logistic regression is one weighted sum and cannot represent interactions such as XOR; one weight set per seal state is a hand-made partial remedy.
-- A multilayer perceptron stacks weighted sums with non-linear activations; without them the layers collapse into one. ReLU is cheap and passes gradients undiminished when active.
-- The released model is a linear part plus a 19 → 64 → 1 ReLU network on the same 15 features and one-hot seal state, 1409 parameters. On the running example it gives the bot a 7% chance (logit −2.5604; 36 of 64 units active).
-- Backpropagation is the chain rule run backwards through the computational graph; the error at the logit is $p - y$, and an inactive ReLU passes no gradient. Check a backward pass with finite differences.
-- Mini-batches give a cheap, unbiased gradient estimate; Adam adds momentum and per-parameter step sizes. Default Adam was enough for the project.
-- Hidden weights start random to break symmetry; the zero output layer makes every fit start as its linear part. The standardisation is folded into the first layer at export.
-- Weight decay and early stopping regularise the network; held-out losses compare fits only on the same data, so the released network was chosen by matches.
-- The Haskell forward pass makes a search node about 13% dearer, measured against a bar fixed before training, and is tested against references to $10^{-9}$ and bit for bit.
+- One weighted sum cannot represent interactions such as XOR; a hidden layer of non-linear units can. Without activations, layers collapse into one.
+- The released model is a linear part plus a 19 → 64 → 1 ReLU network on the same 15 features and one-hot seal state, 1409 parameters. On the running example it gives the bot 7% (logit −2.5604; 36 of 64 units active).
+- Backpropagation is the chain rule run backwards through the computational graph; the error at the logit is $p - y$, and an inactive ReLU passes no gradient. Check it with finite differences.
+- Mini-batches give a cheap, unbiased gradient; Adam adds momentum and per-parameter step sizes.
+- Hidden weights start random to break symmetry; a zero output layer makes every fit start as its linear part; the standardisation is folded into the first layer at export.
+- Held-out losses compare fits only on the same data; the released network was chosen by matches.
+- The network makes a search node about 13% dearer, measured against a bar fixed before training, and its Haskell forward pass is tested against references.
 - The same data gives the same model only if every sum is done in the same order.
 - On the same features the network finished about 110 Elo above the best linear model: the linear plateau was a limit of the model's form.
 
@@ -839,11 +829,11 @@ Zero. For an inactive unit $\mathbf{1}[u_j > 0] = 0$, so $\delta_{u_j} = 0$ and 
 
 </details>
 
-**Exercise 5.4.** By held-out log-loss, iterations 4 and 5 of the from-scratch run were better than iteration 8. Why did the project release iteration 8 anyway?
+**Exercise 5.4.** By held-out log-loss, iterations 5 and 6 of the from-scratch run were better than iteration 8. Why did the project release iteration 8 anyway?
 
 <details><summary>Answer</summary>
 
-Because each iteration's held-out loss is measured on different games, from a different window of self-play; later windows hold stronger champions' games, which are harder to predict. A loss compares models only on the same data. The project measured strength by matches, and iteration 8 had the best control match and then won the final tournament (sections 5.7.3 and 5.10.3).
+Because each iteration's held-out loss is measured on different games, from a different window of self-play; later windows hold stronger champions' games, which are harder to predict. A loss compares models only on the same data. The project measured strength by matches, and iteration 8 had the best control match of the run's champions and then tied with the other network at the top of the final tournament (sections 5.7.3 and 5.10.3).
 
 </details>
 
@@ -859,9 +849,9 @@ Because the search turns the logit into a whole-number leaf score and compares s
 
 **Exercise 5.6.** The fallback shape of the network was 19 → 32 → 32 → 1. Count its parameters, with and without the four linear weight sets, and the multiplications of one forward pass, plain and with the one-hot shortcut of section 5.3.2. Compare with the 19 → 64 → 1 network, and with the measured cost per call in section 5.8.3.
 
-**Exercise 5.7.** Repeat the worked backpropagation step of section 5.4.2 with the label $y = 0$ instead of $y = 1$ (same input and weights, $\eta = 0.5$). Give $\delta_z$, every gradient, the parameters after one step, and the new loss. Which parameters move, and in which direction? Then verify $\partial L / \partial w_{11}$ by a finite difference with step $10^{-3}$, by hand to four decimals.
+**Exercise 5.7.** Repeat the worked backpropagation step of section 5.4.2 with the label $y = 0$ instead of $y = 1$ (same input and weights, $\eta = 0.5$). Give $\delta_z$, every gradient, the parameters after one step, and the new loss. Which parameters move, and in which direction? Then verify $\partial L / \partial w_{11}$ by a finite difference with step $10^{-3}$ (keep seven decimals in the two losses, or the difference drowns in rounding).
 
-**Exercise 5.8.** Prove that the feature *mobility* (the number of legal passes from the ball) equals 7 in every position where a complete move starts, unless the game is over. Use the rules of [section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely). Then explain, using the formulas of sections 5.4.2 and 5.7.2, why the released model's linear mobility weight is exactly 0 and its first-layer mobility weights are tiny but not zero.
+**Exercise 5.8.** Prove that the feature *mobility* (the number of legal passes from the ball) equals 7 in every position where a complete move starts, except the empty board at the start of the game. Use the rules of [section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely). Then explain, using the formulas of sections 5.4.2 and 5.7.2, why the released model's linear mobility weight is exactly 0 and its first-layer mobility weights are tiny but not zero. (The trainer replaces a zero spread by 1 when it standardises the network's inputs.) What does the exactly-zero weight tell you about the training rows?
 
 **Exercise 5.9.** Write the fold of section 5.6.2 for a whole layer in matrix form: given $\mathbf{u} = \mathbf{W} \mathbf{D}^{-1} (\mathbf{x} - \boldsymbol{\mu}) + \mathbf{b}$, with $\mathbf{D} = \mathrm{diag}(\sigma_1, \dots, \sigma_{15})$, find $\mathbf{W}'$ and $\mathbf{b}'$ with $\mathbf{u} = \mathbf{W}' \mathbf{x} + \mathbf{b}'$, and match them to lines 14–15 of the `export` excerpt. What goes wrong if a feature has $\sigma_k = 0$, and what does the trainer do about it?
 
@@ -881,10 +871,10 @@ Turn each logit into a probability. Which seal state is the real one, and which 
 
 **Exercise 5.12.** Write a short Python script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` and `mlp.logits` from `learn/mlp.py`, and on the running example (seal state 2, the features above) prints (a) the number of active hidden units, and (b) for each of the 15 features, the change in the logit when that feature alone is raised by 1. Which three features move the logit most? Is the network's response to a change in `k_own` trustworthy here? Then run `python3 learn/test_mlp.py` and say what its first test checks.
 
-**Exercise 5.13.** Run the test that compares the Haskell forward pass with numpy (it needs the build of Appendix E; the test suite compiles in a few minutes the first time, and the selected tests run in seconds):
+**Exercise 5.13.** Run the test that compares the Haskell forward pass with numpy (it needs the build of Appendix E, or chapter 2's build command `cabal build lib:paper-soccer exe:bot-tune`; the test suite compiles in about a minute the first time, and the selected tests run in seconds). The option `-p '/forward pass/'` runs only the tests whose name, or whose group's name, contains "forward pass":
 
 ```bash
-cabal test --test-options='-p "forward pass"'
+cabal test --test-options='-p "/forward pass/"'
 ```
 
 Read `test/fixtures/mlp-1x64-logits.csv`: what does one row hold? Then, in the GHCi session of section 5.3.3, compare `netOutput` and `netOutputReference` (both exported by `PaperSoccer.Learned`) on the running example for the released network, `let Just net = mdNet Mlp.releaseModel`. Are they equal?
@@ -893,35 +883,25 @@ Read `test/fixtures/mlp-1x64-logits.csv`: what does one row hold? Then, in the G
 
 | Claim | Source |
 |---|---|
-| The model: linear part plus network; 19 inputs (15 raw features, seal one-hot); 64 ReLU units, 19 → 32 → 32 → 1 the fallback; no raw board; leaf score round(1000 z), clamped | `.ai/specs/2026-12-01-learned-eval-bot.md:212-221`, `.ai/specs/2026-12-01-learned-eval-bot.md:254`, `learn/mlp.py:11-17` |
-| The file format and the shapes the engine accepts | `.ai/specs/2026-12-01-learned-eval-bot.md:222-246`, `src/PaperSoccer/Learned.hs:379-395` |
-| About 1 400 parameters; about 13% dearer per node; same data, same model | `README.md:95`, `README.md:102` |
-| 1345 + 64 = 1409 parameters; 1280 and 1024 multiplications | derived: `worked.py` example 5.2 |
-| The 15 features, their caps, the seal states | `src/PaperSoccer/Features.hs:7-15`, `src/PaperSoccer/Features.hs:36-46`, `src/PaperSoccer/Features.hs:96-111`, `src/PaperSoccer/Bitboard.hs:734-742` |
-| `modelLogit` | `src/PaperSoccer/Learned.hs:185-191` |
-| The released network is `learn/runs/mlp-a/models/it08.json`, iteration 8, compiled into level 5 | `src/PaperSoccer/Ladder.hs:393-395`, `src/PaperSoccer/Learned/Mlp.hs:1-7`, `src/PaperSoccer/Learned/Mlp.hs:333` |
-| The running example's seal state, features, logit −2.560375921577421 and leaf −2560 | derived: GHCi session of section 5.3.3 at the pin; `python3 learn/mlp.py logit …` with the same inputs |
-| Linear part, active units, unit 44, contributions, network output, p = 0.0717 | derived: `worked.py` examples 5.3, 5.4 from the model file |
-| The first nine features; seven paths to the own goal | derived: chapter 2, section 2.2.2 and its GHCi session |
-| The game was won by the owner | `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` |
-| XOR; the tiny network's step (an illustration); Adam's first steps; the initialisation bound; the fold; ln 2; floating-point sums | derived: `worked.py` examples 5.1, 5.5, 5.6, 5.8, 5.9, 5.10, 5.12 |
-| Adam's defaults $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$; weight decay adds $\lambda'\theta$; a dense layer's default bound $1/\sqrt{n}$ | derived: PyTorch's documentation of `torch.optim.Adam` and `torch.nn.Linear`; `learn/train_mlp.py:281` sets only the learning rate and the decay |
-| Fit settings: Adam $10^{-3}$, batches of 1024, 30 epochs, decay $10^{-4}$, L2 10, best held-out epoch; about 10% of games held out | `learn/train_mlp.py:16-27`, `learn/train_mlp.py:80`, `.ai/specs/2026-12-01-learned-eval-bot.md:261-266` |
-| The optimiser, the training loop, the L2 term, the trainer's model | `learn/train_mlp.py:281-282`, `learn/train_mlp.py:297-317`, `learn/train_mlp.py:202-204`, `learn/train_mlp.py:180-195` |
-| The released fit: 13 816 games, 557 749 rows, losses 0.62789 and 0.63251, epoch 26; other iterations | `learn/runs/mlp-a/log.csv:1-24` |
-| About 501 974 rows, 491 batches, 14 730 steps | derived: `worked.py` example 5.7 (approximate) |
-| A fit took about 4 s on 500-game iterations | `.ai/specs/research/2026-12-learned-eval/README.md:489` |
-| Every fit starts from the start model, hidden layers from the iteration's seed, output 0; the variant from zero; "ReLU units that all start equal never become different" | `.ai/specs/2026-12-01-learned-eval-bot.md:267-270`, `.ai/specs/2026-12-01-learned-eval-bot.md:276-278`, `learn/train_mlp.py:170-176`, `learn/mlp.py:132-146` |
-| The export fold | `learn/train_mlp.py:214-230` |
-| The tests of the trainer | `learn/test_train_mlp.py:102`, `learn/test_train_mlp.py:124-146`, `learn/test_train_mlp.py:178` |
-| The held-out loss rose after iteration 6 and says little about strength | `.ai/specs/research/2026-12-learned-eval/README.md:522` |
-| Mobility's weights; a feature with zero spread is not live | `src/PaperSoccer/Learned/Mlp.hs:21-46`, `learn/train_mlp.py:152-158` |
-| Leaf cost: the 1.5× bar, the method, the table, 1.28×, about 4 µs, 1.13×, 1.43×, the first version | `.ai/specs/2026-12-01-learned-eval-bot.md:251-253`, `.ai/specs/research/2026-12-learned-eval/README.md:461-478` |
-| 1.28, 3.8 µs, 1.13, 75 415 nodes per second | derived: `worked.py` example 5.11 |
-| The two forward passes; the signed-zero argument | `src/PaperSoccer/Learned.hs:193-286` |
-| The fixture test within 1e-9 on 200 rows | `.ai/specs/2026-12-01-learned-eval-bot.md:247-250`, `test/LearnedSpec.hs:274`, `learn/test_mlp.py:39` |
-| Determinism | `learn/train_mlp.py:29-31`, `learn/train_mlp.py:63-64`, `learn/train_mlp.py:258-259`, `learn/train_mlp.py:336-337`, `.ai/specs/2026-12-01-learned-eval-bot.md:271` |
-| Self-play settings | `README.md:100`, `.ai/specs/2026-12-01-learned-eval-bot.md:293-295` |
-| Control matches +412, +282, +314; iteration 8 after about 45 000 games | `.ai/specs/research/2026-12-learned-eval/README.md:514-518`, `.ai/specs/research/2026-12-learned-eval/README.md:641` |
-| The final tournament: games, ratings, differences, conclusions; level 5 since 2026-12-07 | `.ai/specs/research/2026-12-learned-eval/README.md:572-641`, `docs/engine.md:55` |
+| The model, its inputs, size, fallback, no raw board, leaf score; the file format | `.ai/specs/2026-12-01-learned-eval-bot.md:212-246`, `.ai/specs/2026-12-01-learned-eval-bot.md:254`, `learn/mlp.py:11-17`, `src/PaperSoccer/Learned.hs:379-395` |
+| About 1 400 parameters, 13% dearer per node, same data same model; promotion at 55% of 100 games; self-play settings | `README.md:95`, `README.md:100-102`, `.ai/specs/2026-12-01-learned-eval-bot.md:293-295` |
+| The features, caps, seal states, space | `src/PaperSoccer/Features.hs:7-15`, `src/PaperSoccer/Features.hs:36-46`, `src/PaperSoccer/Features.hs:96-111`, `src/PaperSoccer/Bitboard.hs:734-742` |
+| The released network is `it08.json`, level 5 | `docs/engine.md:53`, `src/PaperSoccer/Ladder.hs:393-395`, `src/PaperSoccer/Ladder.hs:428`, `src/PaperSoccer/Learned/Mlp.hs:333` |
+| The running example: 148 passes, 185 moves, 15 safe; the owner won; chapter 2's features and seven paths | `test/fixtures/tactics.txt:3`, `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`; derived: chapter 2, section 2.2.2 |
+| Its seal state, features, logit and leaf | derived: GHCi session of section 5.3.3; `python3 learn/mlp.py logit …` |
+| Every worked number (parameters, forward pass, unit 44 and its mobility weight, XOR, backpropagation, Adam, batches, initialisation, fold, ln 2, leaf-cost ratios, floating point) | derived: `worked.py` examples 5.1–5.12, on `learn/runs/mlp-a/models/it08.json` where needed |
+| Batch 1024: standard deviation 1/32, about 1/500 of a pass; the $2^{53}$ spacing | derived: $\sqrt{1024} = 32$, $1024/501\,974$; IEEE 754 |
+| PyTorch: Adam's defaults, coupled weight decay, `nn.Linear`'s bound $1/\sqrt n$ | derived: PyTorch's documentation; `learn/train_mlp.py:281` sets only the rate and the decay |
+| Fit settings, the trainer's model, loop, L2, optimiser, export, determinism | `learn/train_mlp.py:16-31`, `learn/train_mlp.py:63-64`, `learn/train_mlp.py:80`, `learn/train_mlp.py:152-176`, `learn/train_mlp.py:180-230`, `learn/train_mlp.py:258-259`, `learn/train_mlp.py:281-317`, `learn/train_mlp.py:336-337`, `.ai/specs/2026-12-01-learned-eval-bot.md:261-271` |
+| Held-out games by seed hash; games with rows | `learn/train.py:11-12`, `learn/load.py:30` |
+| The released fit and the other iterations | `learn/runs/mlp-a/log.csv:1-24` |
+| Start models; the variant from zero; spreads 1 to 100 | `learn/mlp.py:43-45`, `learn/mlp.py:132-146`, `.ai/specs/2026-12-01-learned-eval-bot.md:276-278` |
+| Tests of the trainer, the fixture and the forward passes | `learn/test_train_mlp.py:102`, `learn/test_train_mlp.py:124-146`, `learn/test_train_mlp.py:178`, `learn/test_mlp.py:39`, `test/LearnedSpec.hs:274`, `.ai/specs/2026-12-01-learned-eval-bot.md:247-250` |
+| A 4 s fit; the held-out loss after iteration 6 | `.ai/specs/research/2026-12-learned-eval/README.md:489`, `.ai/specs/research/2026-12-learned-eval/README.md:522` |
+| Mobility's linear weights 0.0 | `src/PaperSoccer/Learned/Mlp.hs:21-46` |
+| Adam decay of a weight without data gradient | derived: simulation of section 5.5.2's update (solution 5.8) |
+| Leaf cost: bar, method, table, ratios, first version | `.ai/specs/2026-12-01-learned-eval-bot.md:251-253`, `.ai/specs/research/2026-12-learned-eval/README.md:461-478` |
+| The forward passes and the signed-zero argument | `src/PaperSoccer/Learned.hs:185-191`, `src/PaperSoccer/Learned.hs:193-286` |
+| Control matches (+332, +412, +282, +314, +298, +337); about 45 000 games | `.ai/specs/research/2026-12-learned-eval/README.md:513-516`, `.ai/specs/research/2026-12-learned-eval/README.md:558`, `.ai/specs/research/2026-12-learned-eval/README.md:641`, `.ai/specs/research/2026-12-learned-eval/README.md:668` |
+| Final tournament, panels, ratings, differences, conclusions; level 5 on 2026-12-07 | `.ai/specs/research/2026-12-learned-eval/README.md:572-641`, `.ai/specs/research/2026-12-learned-eval/e34/final/counts-elo.md:3-5`, `docs/engine.md:55` |
 | Later champions weaker | `.ai/specs/research/2026-12-learned-eval/README.md:560`, `README.md:105` |
