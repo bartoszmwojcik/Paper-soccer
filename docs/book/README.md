@@ -17,7 +17,7 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 0 | [Preface and the game](00-preface-and-the-game.md) | How to read the book, the rules of paper soccer, the project in one page, and the position that recurs through the book. | 45 min |
 | 1 | Games as search | Game trees, minimax and alpha-beta, iterative deepening, transposition tables, node budgets and clocks; the engine's search. | about 1 h |
 | 2 | Evaluation functions by hand | Features and heuristics, phases, and fitting the weights of a hand-written evaluation to game results. | about 1 h |
-| 3 | Measuring strength | Win rates, Elo and Bradley–Terry, confidence intervals, the bootstrap and the clustered bootstrap, sample size, rules committed before results. | about 1 h |
+| 3 | [Measuring strength](03-measuring-strength.md) | Win rates, Elo and Bradley–Terry, confidence intervals, the bootstrap and the clustered bootstrap, sample size, rules committed before results. | about 1 h |
 | 4 | Supervised learning | Logistic regression, log-loss, gradient descent, calibration, train/validation/test, cross-validation, overfitting, bias and variance; the linear learned evaluation. | about 1 h |
 | 5 | Neural networks | From the perceptron to the multilayer perceptron, backpropagation, SGD and Adam, initialisation, regularisation; the 19 → 64 → 1 network and its forward pass in Haskell. | about 1 h |
 | 6 | Self-play and reinforcement learning | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h |
