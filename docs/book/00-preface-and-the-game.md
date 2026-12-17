@@ -22,17 +22,17 @@ This book teaches machine learning through one small, real project: a web app fo
 
 ### 0.1.1 Why a game
 
-Machine learning is easiest to learn where you can see the answer. In a game you can: a program either wins or loses, and you can make two programs play a thousand games and count. Games have served artificial intelligence this way since its beginnings. Programs for chess, checkers, backgammon and Go each taught the field something: how to search, how to learn an evaluation from experience, how to combine the two. The pioneers called chess the field's *Drosophila*, after the fruit fly that genetics studied because it breeds fast.
+Machine learning is easiest to learn where you can see the answer. In a game you can: a program either wins or loses, and you can make two programs play a thousand games and count. Games have served artificial intelligence this way since its beginnings (Russell and Norvig's textbook, chapter on games, tells the story). Programs for chess, checkers, backgammon and Go each taught the field something: how to search, how to learn an evaluation from experience, how to combine the two. The pioneers called chess the field's *Drosophila*, after the fruit fly that genetics studied because it breeds fast.
 
-Paper soccer is a good fly. Its rules fit on a postcard, so you can hold the whole game in your head. Yet it is far from trivial: one turn can carry the ball across the whole board in a chain of bounces, so the number of possible turns in a position runs from a handful to tens of thousands. A naive program plays it badly, and a good one has to search, evaluate and learn, which is exactly what this book is about.
+Paper soccer is a good fly. Its rules fit on a postcard, so you can hold the whole game in your head. Yet it is far from trivial: one turn can carry the ball across the whole board in a chain of bounces, so the number of possible turns in a position runs from a handful to hundreds of thousands. A naive program plays it badly, and a good one has to search, evaluate and learn, which is exactly what this book is about.
 
 ### 0.1.2 Why this project
 
-This book is built on one repository. Over about four weeks its owner and a set of AI coding agents built a web app for paper soccer, wrote bots of increasing strength, trained a small neural network by self-play to evaluate positions, measured everything in thousands of bot-against-bot games, and recorded each experiment in a research note, including the many that failed. The repository holds the code, the data, the notes and the decisions.
+This book is built on one repository. Over about three weeks its owner and a set of AI coding agents built a web app for paper soccer, wrote bots of increasing strength, trained a small neural network by self-play to evaluate positions, measured everything in thousands of bot-against-bot games, and recorded each experiment in a research note, including the many that failed. The repository holds the code, the data, the notes and the decisions.
 
 That gives a student something textbooks rarely can: **the whole story of real machine-learning work**, with its numbers, its dead ends and its reasons. You will see a hand-written evaluation lose to a fitted one, a linear model lose to a small network, a promising idea end in "not proven", and a pure speed-up turn into a measurable gain in strength. Every number in the book comes from a file in the repository, and the end of each chapter tells you which.
 
-The project is also small. Its experiments have hundreds to a few thousand games, its network has about 1 400 parameters, and its training ran on ordinary processors. That is a strength for learning, because you can read all of it, but it means its results are facts about this game and this code, not general laws of machine learning. The book says so where it matters.
+The project is also small. Its experiments have hundreds to tens of thousands of games, its network has about 1 400 parameters, and its training ran on ordinary processors. That is a strength for learning, because you can read all of it, but it means its results are facts about this game and this code, not general laws of machine learning. The book says so where it matters.
 
 ### 0.1.3 Who you are
 
@@ -72,7 +72,7 @@ Take a sheet of squared paper and draw a rectangle eight squares wide and ten lo
 
 Two players take turns to move the ball. On your turn you draw a line from the ball to one of the eight neighbouring grid points: up, down, left, right, or diagonally. The ball is now at the end of your line. Lines can never be drawn twice, and you cannot draw along the edge of the pitch. If the ball lands on a point that some line already touches, or on the edge, it *bounces*: you must draw again. Your turn ends when the ball lands on a fresh point.
 
-You win by putting the ball into your opponent's goal. You lose if you put it into your own, and you also lose if, on your turn, every line from the ball is already drawn: you are *stuck*.
+You win by putting the ball into your opponent's goal. You lose if you put it into your own, and you also lose if, when you must draw, no line from the ball is allowed: you are *stuck*.
 
 That is the whole game. What makes it interesting is the bounce. Early in a game few points are touched, so a turn is usually a single line. Later the middle of the board fills with lines, and a clever player can string together a long chain of bounces that carries the ball across the board, ideally into the opponent's goal, or into a corner where the opponent has nowhere to go.
 
@@ -82,9 +82,9 @@ That is the whole game. What makes it interesting is the bounce. Early in a game
 
 ### 0.2.2 The rules, precisely
 
-A program cannot play "roughly" by the rules, so the project wrote them down exactly, as numbered rules in its product brief. This section restates them in the form the code uses. Figure 0.1 shows the board.
+A program cannot play "roughly" by the rules, so the project wrote them down exactly, as numbered rules R01, R02, … in its product brief (`.ai/specs/product-brief.md`). This section restates them in the form the code uses, and gives the rule numbers in parentheses so you can find them in the brief and in the code's comments. Figure 0.1 shows the board.
 
-**The board.** The project allows two sizes, 10 × 8 and 8 × 8 squares; the first number is the *length*, from goal to goal, the second the *width*. This book always uses 10 × 8 unless it says otherwise. A grid point is a pair $(x, y)$ of integers. $x$ runs across the board from 0 to the width (8); $y$ runs along it, from goal to goal, from 0 to the length (10). The line $y = 0$ is the top goal line and $y = 10$ the bottom one, so $y$ grows *downwards*, as on a computer screen. The centre is $(4, 5)$.
+**The board** (rule R05). The project allows two sizes, 10 × 8 and 8 × 8 squares; the first number is the *length*, from goal to goal, the second the *width*. This book always uses 10 × 8 unless it says otherwise. A grid point is a pair $(x, y)$ of integers. $x$ runs across the board from 0 to the width (8); $y$ runs along it, from goal to goal, from 0 to the length (10). The line $y = 0$ is the top goal line and $y = 10$ the bottom one, so $y$ grows *downwards*, as on a computer screen. The centre is $(4, 5)$.
 
 Each goal is two squares wide, centred on its goal line: its *posts* are the points $(3, 0)$ and $(5, 0)$ at the top, $(3, 10)$ and $(5, 10)$ at the bottom, and the middle of the goal line is $(4, 0)$ or $(4, 10)$. The goal itself is the three points just outside the field: $(3, -1)$, $(4, -1)$, $(5, -1)$ at the top and $(3, 11)$, $(4, 11)$, $(5, 11)$ at the bottom. Counting them is a first small exercise in describing the board as data. The field has $9 \times 11$ points, since $x$ takes 9 values and $y$ takes 11, and the goals add $2 \times 3$; on the 10 × 8 board that is **99 field points and 6 goal points** (on 8 × 8, 81 field points and 6 goal points; `worked.py` example 0.1).
 
@@ -92,28 +92,28 @@ Each goal is two squares wide, centred on its goal line: its *posts* are the poi
 
 - the segment has not been used before in this game;
 - the segment does not run along a side of the board. Every segment between two neighbouring points of the same side counts as used from the start. The exception is the goal line between the posts: a pass may run along it, from a post to the middle or back (rule R12);
-- the target is on the field, or is a goal point reached from that goal's line. A pass enters a goal only from a point of the goal line between the posts, that is a post or the middle point.
+- the target is on the field, or is a goal point reached from that goal's line. A pass enters a goal only from a point of the goal line between the posts, that is a post or the middle point. From the middle the ball can enter the goal in three directions (straight or diagonally); from a post in two (straight, or diagonally towards the middle), since the third diagonal would leave the goal. On the empty board that makes 7 ways into each goal.
 
 **Occupied points** (rule R03). A point is *occupied* if a used segment touches it, or if it lies on a side of the board. The middle of each goal line is not occupied at the start (R12), but the posts are, because they are side points.
 
 **A move** (R03) is one player's sequence of passes. After a pass, if the ball lands on a point that was occupied *before that pass*, it bounces and the same player must pass again. The move ends when a pass lands on a point that was not occupied before. We will call such a move a **complete move**, to keep it apart from a single pass.
 
-**Endings** (R04, R06, R07). The game ends at once when:
+**Endings** (R04 says what wins and loses, R06 that a goal ends the game at once, R07 that being stuck does too). The game ends at once when:
 
 - a pass enters the opponent's goal: the passer wins (a *goal*);
 - a pass enters the passer's own goal: the passer loses (an *own goal*);
 - the player who must pass has no legal pass: that player is *stuck* and loses.
 
-There are no draws. A subtle point follows from the rules: you can only be stuck in the middle of a move, or at the start of one if the opponent's last pass left the ball where nothing is free. The project's engines check after every pass, so a bounce that leaves the mover with no pass ends the game at that moment.
+There are no draws. A subtle point follows from the rules: you can only be stuck **in the middle of a move**. A move always ends on a point that was free, so the only segment touching it is the one just drawn, and the next player always has a pass. In the middle of a move, though, a bounce can bring the ball to a point whose every segment is already drawn. The project's engines check after every pass, so such a bounce ends the game at that moment.
 
 **Who moves first.** The first player attacks the top goal, $y = -1$; the second attacks the bottom goal, $y = 11$. In the app the human moves first by default, but may choose to let the bot start.
 
 > [!TIP]
-> **Key idea.** A position is decided completely by three things: which segments are drawn, where the ball is, and whose turn it is (plus, in the middle of a move, the fact that the mover must pass again). Everything else, such as the order in which the segments were drawn, does not matter for the rest of the game.
+> **Key idea.** A position is decided completely by which segments are drawn, where the ball is, and whose turn it is (and, in the middle of a move, the fact that the mover must pass again; between moves this is never the case). Everything else, such as the order in which the segments were drawn, does not matter for the rest of the game.
 
 ### 0.2.3 Two engines for one set of rules
 
-The project implements the rules twice. The *readable engine* stores the drawn segments as a set and has one function per rule; it is written to be checked by eye and is the reference. The *bitboard engine* stores the same information in a few 128-bit machine words and is many times faster; the bots search with it. A test suite plays random games on both and checks, after every pass, that they agree on the legal passes, the occupied points and the result. Only the empty-board geometry (where the sides and goals are) is shared code. Chapter 1 explains bitboards; for now the lesson is a habit you will meet again: **when you write a fast version of something, keep a slow, obviously correct version and test one against the other.**
+The project implements the rules twice. The *readable engine* stores the drawn segments as a set and has one function per rule; it is written to be checked by eye and is the reference. The *bitboard engine* stores the same information in a few 128-bit machine words and is built for speed; the bots search with it. A test suite plays random games on both and checks, after every pass, that they agree on the legal passes, the occupied points and the result. Only the empty-board geometry (where the sides and goals are) is shared code. Chapter 1 explains bitboards; for now the lesson is a habit you will meet again: **when you write a fast version of something, keep a slow, obviously correct version and test one against the other.**
 
 ## 0.3 Positions, moves and game records
 
@@ -121,22 +121,22 @@ The project implements the rules twice. The *readable engine* stores the drawn s
 
 Think of all the positions of paper soccer as places on a vast map. The empty board is the starting place. Each complete move takes you from one place to another, and a game is a path from the start to an ending. A player's decision is a choice of road at each place. Chapter 1 will turn this map into a *game tree* and search it; this section fixes the words.
 
-Two different roads can lead to the same place. Suppose that, in the middle of a move, the ball bounces on a point where two continuations are open, and both, after a few more bounces, end the move on the same point with the same set of drawn segments. These are two different *sequences of passes* but one *complete move*: they reach the same position, so for the rest of the game they are the same thing. A program that treated them as different would do the same work twice. The project's move generators therefore merge pass orders that reach the same position.
+Two different roads can lead to the same place. Suppose that, in the middle of a move, the ball bounces on a point where two continuations are open, and both, after a few more bounces, end the move on the same point with the same set of drawn segments. These are two different *sequences of passes* but one *complete move*: they reach the same position, so for the rest of the game they are the same thing. A program that treated them as different would do the same work twice. The project's *move generators*, the functions that list the complete moves of a position, therefore merge pass orders that reach the same position.
 
 ### 0.3.2 Positions and moves as mathematics
 
 We write $s$ for a position. On a board of a given size, $s$ consists of:
 
-- the set $E$ of drawn segments, each an unordered pair of neighbouring points;
+- the set $\mathcal{E}$ of drawn segments, each an unordered pair of neighbouring points;
 - the ball's point;
 - the side to move;
 - whether the side to move is in the middle of a move (must pass again after a bounce).
 
 We write $A(s)$ for the set of **distinct legal complete moves** in $s$, two moves being the same when they reach the same position, and $s \cdot a$ for the position after move $a \in A(s)$. A game is a sequence $s_0, s_1 = s_0 \cdot a_0, s_2 = s_1 \cdot a_1, \dots$ that stops at an ending. Notation is collected in [Appendix C](appendix-c-notation.md).
 
-**How big is $A(s)$?** On the empty board it is small: the ball is on the centre, all eight neighbours are free, so every pass ends the move and $\lvert A(s_0) \rvert = 8$. Later it can be enormous. Suppose a move reaches a run of bounce points where, at each, the ball has about $c$ free continuations, and the chain can be $L$ passes long. The number of pass sequences then grows like $c^L$: with $c = 3$ and $L = 10$ that is $3^{10} = 59\,049$ sequences. Many of them reach the same position, which is why merging matters, but the number of distinct complete moves can still be large. The project measured a dense random position with about 16 000 distinct complete moves, and in the densest random positions hundreds of thousands. Generating all the moves of such a position takes the bot seconds before it has looked even one move ahead. Chapter 1 shows how the search copes.
+**How big is $A(s)$?** On the empty board it is small: the ball is on the centre, all eight neighbours are free, so every pass ends the move and $\lvert A(s_0) \rvert = 8$. Later it can be enormous. Suppose a move reaches a run of bounce points where, at each, the ball has about $c$ free continuations, and the chain can be $r$ passes long. The number of pass sequences then grows like $c^r$: with $c = 3$ and $r = 10$ that is $3^{10} = 59\,049$ sequences. Many of them reach the same position, which is why merging matters, but the number of distinct complete moves can still be large. The project measured a dense random position with about 16 000 distinct complete moves, and in the densest random positions hundreds of thousands, that is more than 100 000. In such a position even the search's first, shallowest pass over the moves took about 18 seconds. Chapter 1 shows how the search copes.
 
-This is the first way paper soccer differs from chess. In chess a position has about 35 legal moves on average and never more than a few hundred. In paper soccer the number of moves varies by four orders of magnitude from position to position. A program cannot afford to treat every position alike.
+This is the first way paper soccer differs from chess. In chess, by the usual textbook estimate, a position has about 35 legal moves on average, and a few hundred at the very most. In paper soccer the number of moves varies from 8 to more than 100 000, by four orders of magnitude, from position to position. A program cannot afford to treat every position alike.
 
 ### 0.3.3 Game records
 
@@ -152,7 +152,7 @@ The test fixtures and the research tools use a shorter form: the board size, the
 
 ### 0.3.4 Determinism and seeds
 
-Every bot in the project is a **deterministic** function: the same position and the same settings give the same move. Where a bot or an experiment needs randomness, for instance to open games with a few random passes so that two bots do not play the same game over and over, it draws its random numbers from a pseudo-random generator started from a **seed**, a number written down with the experiment. The same seed gives the same "random" choices, so the whole experiment can be repeated exactly, game for game.
+Every bot in the project is **deterministic** when it searches by a node budget (defined below): the same position and the same settings give the same move. Where a bot or an experiment needs randomness, for instance to open games with a few random passes so that two bots do not play the same game over and over, it draws its random numbers from a pseudo-random generator started from a **seed**, a number written down with the experiment. The same seed gives the same "random" choices, so the whole experiment can be repeated exactly, game for game.
 
 There is one important exception. A bot can be limited in two ways: by a **node budget** (it may examine a fixed number of positions) or by a **clock** (it may think for a fixed time, such as one second). A run by node budget is reproducible on any computer. A run on the clock is not: a faster computer examines more positions in a second, and so may choose a different move. The app plays on the clock, because a human will not wait; the experiments mostly use node budgets, because they must be repeatable. Chapter 1 returns to this, and chapter 10 measures what a faster computer is worth.
 
@@ -175,17 +175,17 @@ flowchart LR
 
 *Figure 0.2.* The project's story, with the chapters that tell each part. Dates are in 2026.
 
-**The game and its engines (late November).** On 2026-11-27 the first playable version was in place: the rules as two engines (section 0.2.3), a web server, a browser front end, and the first bots. The weakest bots look a fixed number of complete moves ahead with *alpha-beta search* and score positions with a hand-written formula; another uses *Monte Carlo tree search*, which plays many quick random games from a position and prefers the moves whose games went well. Chapter 1 teaches both.
+**The game and its engines (late November).** On 2026-11-27 the first playable version was in place: the rules as two engines (section 0.2.3), a web server, a browser front end, and the first bots. The weakest bots look a fixed number of complete moves ahead with *alpha-beta search* and score the positions they reach with a hand-written formula, an *evaluation*: a function that says how good a position looks without looking further ahead; another uses *Monte Carlo tree search*, which plays many quick random games from a position and prefers the moves whose games went well. Chapter 1 teaches both.
 
 **Hand-written knowledge.** The project then wrote better evaluations by hand: one that prefers to keep the ball near its own goal early in the game (the *retreat* evaluation), one that changes its mind as the board fills (*phase-aware*), one that counts how many ways the ball still has into each goal (*goal access*). It also fitted the weights of one evaluation to the results of games, the first appearance of learning in the project. Chapter 2 teaches these.
 
-**Measuring strength (end of November).** To know which bot is stronger you must make them play, many times, and count. The project built a suite of 44 tactical positions with proved safe moves, a tool that plays matches and tournaments, and a way to turn results into *Elo ratings* with confidence intervals. A tournament on 2026-11-30 put the strongest bots on one scale. Chapter 3 teaches the statistics.
+**Measuring strength (end of November).** To know which bot is stronger you must make them play, many times, and count. The project built a suite of 44 tactical positions in which a program had proved which moves are safe (section 0.5.4 defines "safe"), a tool that plays matches and tournaments, and a way to turn results into *Elo ratings*, a scale on which a difference in points predicts the share of games the stronger side wins, with *confidence intervals*, ranges that show how precisely a result was measured. A tournament on 2026-11-30 put the strongest bots on one scale. Chapter 3 teaches the statistics.
 
-**A learned evaluation (early December).** Instead of writing the evaluation by hand, the project learned it from games the bot played against itself. First a linear model on hand-designed features, then a small neural network, 19 inputs, 64 hidden units, 1 output, trained from zero by *self-play*: play thousands of games, fit a model to their results, keep the new model only if it beats the old one. The network became **level 5**, the strongest level of the app, on 2026-12-07; in a final tournament it finished about 110 Elo above the linear model it replaced. Chapters 4, 5 and 6 teach supervised learning, neural networks and self-play from this case.
+**A learned evaluation (early December).** Instead of writing the evaluation by hand, the project learned it from games the bot played against itself. First a linear model (a weighted sum of numbers that describe the position), then a small neural network (chapter 5 explains its shape: 19 inputs, 64 hidden units, 1 output), trained from zero by *self-play*: play thousands of games, fit a model to their results, keep the new model only if it beats the old one. The network became **level 5**, the strongest of the app's five levels (section 0.4.1), on 2026-12-07; in a final tournament it finished about 110 Elo above the linear model it replaced. Chapters 4, 5 and 6 teach supervised learning, neural networks and self-play from this case.
 
-**Diagnosis (mid-December).** Could the network be improved? The project asked several precise questions: would a richer input help, more data, extra training targets, a target taken from the search's own choices? Each question had a decision rule written down before the experiment ran. Most answers were "no gain" or "worse": more data helped a little, richer inputs and extra targets did not. A separate study asked *where* level 5 loses its games. Chapters 7, 8 and 9 teach representation, diagnosis and experimental design from these studies, and treat the negative results as results.
+**Diagnosis (mid-December).** Could the network be improved? The project asked several precise questions: would a richer description of the position help, or more data, or training the network to predict more than the game's result, or training it on the moves the search itself chose? Each question had a decision rule written down before the experiment ran. Most answers were "no gain" or "worse": more data helped a little, richer inputs and extra targets did not. A separate study asked *where* level 5 loses its games. Chapters 7, 8 and 9 teach representation, diagnosis and experimental design from these studies, and treat the negative results as results.
 
-**Speed and openings (mid-December).** Two last programmes asked about search rather than knowledge. Making the search faster without changing a single move it plays (checked by a checksum over 300 positions) gave a 2.05 times faster level 5, which won its match against the old one by about +60 Elo (95% interval +28 to +98). Giving level 5 more time for its first ten moves, on the other hand, was tested three times and ended "not proven". Chapters 10 and 11 tell these stories, and chapter 12 draws the lessons on method.
+**Speed and openings (mid-December).** Two last programmes asked about search rather than knowledge. Making the search faster without changing a single move it plays (checked by a *checksum*, a short fingerprint of the moves chosen in 300 test positions, which must not change) gave a 2.05 times faster level 5. It won 59% of a 400-game match against the old one, which is about +60 Elo; the 95% interval, the range of values consistent with the games, was +28 to +98, so the gain is real. Chapter 3 teaches how these numbers are computed. Giving level 5 more time for its first ten moves, on the other hand, looked like a clear gain in a first match, but that match turned out to repeat too few distinct games; three follow-up runs designed to fix this did not confirm the gain, and the programme ended "not proven". Chapters 10 and 11 tell these stories, and chapter 12 draws the lessons on method.
 
 **How the work was organised.** The owner decided what to build and accepted or rejected results; AI coding agents wrote most of the code, ran the experiments and wrote the notes. Work was planned as numbered *epics* and *stories*, which is why the repository's files are full of names like E43 and S01. The book uses descriptive names instead and maps the project's names in [Appendix D](appendix-d-glossary.md#index-of-project-terms).
 
@@ -193,13 +193,15 @@ flowchart LR
 
 At the book pin, the app offers five bot levels, weakest first:
 
-| Level | What it is | Chapter |
-|---|---|---|
-| 1 | alpha-beta search, 2 complete moves deep, with a simple evaluation | 1 |
-| 2 | the same, 4 complete moves deep | 1 |
-| 3 | alpha-beta, 4 deep, with the retreat evaluation and a guard against conceding a goal | 2 |
-| 4 | the full search of chapter 1 with the goal-access evaluation, up to 1 s per move | 2 |
-| 5 | the same search with the learned evaluation (the released network), up to 1 s per move | 5 |
+| Level | Its id in the code | What it is | Chapter |
+|---|---|---|---|
+| 1 | `ab2` | alpha-beta search, 2 complete moves deep, with a simple evaluation | 1 |
+| 2 | `ab4` | the same, 4 complete moves deep | 1 |
+| 3 | `ab-retreat4` | alpha-beta, 4 deep, with the retreat evaluation and a guard against conceding a goal | 2 |
+| 4 | `search-access` | the engine's full search (chapter 1) with the goal-access evaluation, up to 1 s per move | 2 |
+| 5 | `search-learned-mlp` | the same search with the learned evaluation (the released network), up to 1 s per move | 5 |
+
+The Monte Carlo tree search bot (`mcts`), level 3 when the running example was played, was later replaced by the retreat bot.
 
 A test in the repository checks that each level beats the one below it in a seeded series of games, so the order is measured, not assumed.
 
@@ -207,7 +209,7 @@ A test in the repository checks that each level beats the one below it in a seed
 
 ### 0.5.1 The game
 
-On 2026-11-28 the project's owner played a game against the Monte Carlo tree search bot, which was then level 3. The bot moved first and so attacked the top goal; the owner attacked the bottom one. The game is committed as `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, and the same passes, as directions, as `test/fixtures/owner-trap-1.txt`.
+On 2026-11-28 the project's owner played a game against the Monte Carlo tree search bot (`mcts`), which was then level 3. The bot moved first and so attacked the top goal; the owner attacked the bottom one. The game is committed as `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, and the same passes, as directions, as `test/fixtures/owner-trap-1.txt`.
 
 The game had **158 passes in 52 moves**, an average of **3.04 passes per move**. The bot made 92 passes in 26 moves, 3.54 per move; the owner made 66 passes in 26 moves, 2.54 per move. The longest move had 11 passes (`worked.py` example 0.2). The owner won with a goal.
 
@@ -231,11 +233,11 @@ The bot played two passes: north to $(2, 4)$, a point already touched, so it bou
 
 ### 0.5.4 Was it avoidable?
 
-Yes, and the project proved it. Its tactical suite (chapter 1) contains this position under the name `owner-trap-1-148`. For every case in the suite, a program enumerated *every* distinct complete move and, for each, every reply of the opponent, and called a move **safe** if it wins, or if no reply of the opponent scores or leaves the mover with nothing but losing moves. In the running example the bot had **185 distinct complete moves**, and **15** of them were safe. Fifteen out of 185 is $15/185 = 0.081$, that is **8.1%**; the other **170 unsafe moves, 91.9%**, all allow the owner a winning reply (`worked.py` example 0.3).
+Yes, and the project proved it. Its tactical suite (chapter 1) contains this position under the name `owner-trap-1-148`. Say that a move *loses at once* if it ends the game against the mover: an own goal, or getting stuck. For every case in the suite, a program enumerated *every* distinct complete move and, for each, every reply of the opponent, and called a move **safe** if it wins, or if it does not lose at once and the opponent has no reply that scores, and no reply after which every one of the mover's moves loses at once. In the running example the bot had **185 distinct complete moves** (all of them, safe or not), and **15** of them were safe. Fifteen out of 185 is $15/185 = 0.081$, that is **8.1%**; the other **170 unsafe moves, 91.9%**, each either loses at once or allows the owner a winning reply (`worked.py` example 0.3).
 
-So a bot choosing at random would lose this position at once more than nine times in ten. The Monte Carlo bot did a little better than random in general, but here it did not find one of the fifteen. Why not, and what a stronger bot does instead, is the question of the next chapters:
+So a bot choosing at random would leave the opponent a winning reply more than nine times in ten. The Monte Carlo bot did not find one of the fifteen. Why not, and what a stronger bot does instead, is the question of the next chapters:
 
-- **Chapter 1** builds the search tree of this position and shows how alpha-beta search, looking just one reply ahead, rejects every one of the 170 losing moves.
+- **Chapter 1** builds the search tree of this position and shows how the engine's full search, with a filter that examines the opponent's replies (and, for the second kind of trap, our answers to them), rejects every one of the 170 unsafe moves, while the plain alpha-beta and Monte Carlo bots played the safe move in only 2 of the 44 cases of the tactical suite each.
 - **Chapter 2** computes the hand-written features of the position: how far the ball is from each goal, how many free points the mover can reach, how crowded the area near each goal is.
 - **Chapters 4 and 5** feed those features to the linear model and to the network, and compute by hand the probability each gives that the side to move wins.
 - **Chapter 8** asks whether the network's opinion of such positions agrees with what actually happens when they are played out.
@@ -251,7 +253,7 @@ So a bot choosing at random would lose this position at once more than nine time
 > Open `/tmp/position.svg` in a browser. Change `--passes` to see other moments; add `--then K` to show the next `K` passes dashed. The tool only draws a recorded game; it does not check the rules.
 
 > [!NOTE]
-> **How this was produced.** The game was played in the app by the owner on 2026-11-28 and saved by the server. The tactical case was mined from it by `bot-tune mine` and proved by an exhaustive enumeration with a budget of $10^7$ positions; it is the third line of `test/fixtures/tactics.txt`, which lists the 148 passes before the position, the 15 safe moves and the total of 185 moves. The test suite re-proves every case on each run.
+> **How this was produced.** The game was played in the app by the owner on 2026-11-28 and saved by the server. The tactical case was mined from it by `bot-tune mine` (`bot-tune` is the project's offline tool for matches and analysis) and proved by an exhaustive enumeration with a budget of $10^7$ positions; it is the third line of `test/fixtures/tactics.txt`, which lists the 148 passes before the position, the 15 safe moves and the total of 185 moves. The test suite re-proves every case on each run.
 
 ### 0.5.5 Reproducing the position
 
@@ -272,7 +274,7 @@ Three habits of the project recur throughout, and are worth naming now:
 - Paper soccer is played on a grid: a pass moves the ball to a neighbouring point along an unused segment; landing on an occupied point bounces the ball and the same player passes again; a goal wins, an own goal or being stuck loses. There are no draws.
 - A **complete move** is all the passes of one turn. Different pass orders that reach the same position are the same complete move.
 - The number of complete moves in a position ranges from 8 on the empty board to tens of thousands or more in crowded positions, which shapes everything a paper-soccer program does.
-- A **position** is the drawn segments, the ball's point and the side to move; a **game record** of passes reproduces every position of a game.
+- A **position** is the drawn segments, the ball's point and the side to move (and, mid-move, that the mover must pass again); a **game record** of passes reproduces every position of a game.
 - Experiments are made repeatable by deterministic bots and **seeds**. Runs by node budget are repeatable on any machine; runs on the clock are not.
 - The project went from hand-written bots to a learned evaluation trained by self-play, then studied why it loses, made it faster (+60 Elo) and tested better openings ("not proven").
 - The running example is the position after 148 passes of the owner's game against the Monte Carlo bot: 185 moves, 15 safe, and the bot chose a losing one.
@@ -325,7 +327,7 @@ As a reference. The readable engine follows the rules one function at a time and
 
 **Exercise 0.6.** On the empty 10 × 8 board, list the legal passes from the centre and say which of them end the move. Then do the same from the point $(4, 4)$ after the single pass `N` has been played by the first player (so it is now the second player's turn, with the ball on $(4, 4)$).
 
-**Exercise 0.7.** Count the field points, the goal points and the side points (the points that lie on a side of the board and are occupied from the start) of the 10 × 8 and the 8 × 8 boards. Use the rules of section 0.2.2: the middle of each goal line is not occupied, the posts are.
+**Exercise 0.7.** Count the field points, the goal points and the side points (the points that lie on a side of the board and are occupied from the start) of the 10 × 8 and the 8 × 8 boards. Use the rules of section 0.2.2: a side point is any field point with $x = 0$, $x = 8$, $y = 0$ or $y = $ the length; the middle of each goal line is such a point but is not occupied, the posts are.
 
 **Exercise 0.8.** A move reaches a point from which a chain of bounces can continue. Suppose that at each bounce point there are exactly 3 free continuations, and that every chain ends after exactly 6 passes.
 
@@ -335,9 +337,9 @@ As a reference. The readable engine follows the rules one function at a time and
 
 ### With the code
 
-**Exercise 0.9.** Use `docs/book/tools/board.py` to draw the position after 144 passes of the running example's game, the moment before the owner's move that led to the running example. Then draw the whole game (`--passes 158`). Describe in two sentences what the owner's move after pass 144 did.
+**Exercise 0.9.** Use `docs/book/tools/board.py` to draw the position after 145 passes of the running example's game, the moment before the owner's move that led to the running example. Then draw the whole game (`--passes 158`). Describe in two sentences what the owner's move after pass 145 did.
 
-**Exercise 0.10.** Write a short Python script (standard library only) that reads `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` and prints, for each player, the number of moves, the number of passes and the number of passes that bounced. Check your totals against section 0.5.1.
+**Exercise 0.10.** Write a short Python script (standard library only) that reads `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` and prints, for each player, the number of moves, the number of passes and the number of passes that bounced. Each pass has the fields shown in section 0.3.3; the field `by` is `"bot"` or `"human"` (the owner). Check your totals against section 0.5.1.
 
 ## Sources
 
@@ -350,17 +352,24 @@ As a reference. The readable engine follows the rules one function at a time and
 | The goal posts at width/2 ± 1; the centre | `src/PaperSoccer/Board.hs:142-149` |
 | Side segments, with the goal-line exception | `src/PaperSoccer/Board.hs:176-184` |
 | 10 × 8: 99 field points and 6 goal points; 8 × 8: 81 and 6 | derived: `worked.py` example 0.1 |
-| Entering a goal only from the goal line; being stuck only in the middle of a move; the engines check after every pass; who moves first | `docs/engine.md:30-36` |
+| Entering a goal only from the goal line (7 ways on the empty board); being stuck only in the middle of a move; the engines check after every pass; who moves first | `docs/engine.md:322`,  `docs/engine.md:30-36` |
 | Two engines, pure, sharing only the empty-board geometry, compared by the agreement suite | `docs/engine.md:9-12`, `docs/engine.md:28` |
-| A dense random position with about 16 000 complete moves; hundreds of thousands in the densest | `docs/engine.md:90` |
+| A dense random position with about 16 000 complete moves, its first iteration about 18 s; hundreds of thousands in the densest | `docs/engine.md:90` |
 | Determinism: same position and seed, same answer; on the clock the answer depends on the machine | `docs/engine.md:67` |
 | The five public levels and their algorithms | `docs/engine.md:47-53` |
-| Level 5 is the network since 2026-12-07 (D38), about 110 Elo above the linear model | `docs/engine.md:55` |
+| Level 5 is the network since 2026-12-07 (the owner's decision D38), about 110 Elo above the linear model | `docs/engine.md:55` |
 | The network: 19 → 64 → 1, about 1 400 parameters; the self-play loop; 110 Elo above the previous top level | `README.md:95`, `README.md:100-104` |
-| The tactical suite has 44 cases | `docs/engine.md:74` |
+| The tactical suite has 44 cases; the plain alpha-beta and Monte Carlo bots play the safe move in 2 each | `docs/engine.md:74` |
+| The Monte Carlo bot was level 3 until it left the public list | `docs/engine.md:59` |
+| The hand-written evaluations (retreat, phase-aware, goal access) and the fitted weights | `docs/engine.md:93`, `docs/engine.md:111` |
+| A test checks that each level beats the one below it | `docs/engine.md:57`, `docs/engine.md:72-73` |
+| Move generators merge pass orders that reach the same position | `docs/engine.md:64`, `docs/engine.md:85` |
+| The root trap filter | `docs/engine.md:116` |
+| The first opening match (+63, rule 1) and its few distinct games | `.ai/specs/research/2026-12-15-opening-ceiling/README.md:84-92` |
+| The project ran from 2026-11-27 to the book pin, 2026-12-17; 45 000 self-play games, a 16 740-game tournament | `AGENTS.md:11`, `README.md:101`, `README.md:104` |
 | The tournament of 2026-11-30 | `.ai/specs/research/2026-11-30-bot-tournament/README.md:1-5` |
-| More data helped a little; extra targets made the model worse; move ranking found a gap | `.ai/specs/research/2026-12-13-a-more/README.md:161`, `.ai/specs/research/2026-12-13-extra-targets/README.md:108`, `.ai/specs/research/2026-12-13-move-ranking/README.md:80` |
-| Richer inputs (the node matrix) were reliably worse | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:144` |
+| More data helped a little; extra targets made the model worse; the search's chosen moves were not a better target (the move-ranking study) | `.ai/specs/research/2026-12-13-a-more/README.md:161`, `.ai/specs/research/2026-12-13-extra-targets/README.md:108`, `.ai/specs/research/2026-12-13-move-ranking/README.md:80` |
+| A richer description of the position (the project's "node matrix") was reliably worse | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:144` |
 | The faster level 5: 2.05 times the speed, +60 Elo, 95% interval +28 to +98; identical moves on 300 positions | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:119-120`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:9` |
 | The opening clock: "not proven" | `.ai/specs/research/2026-12-16-opening-clock4/README.md:148` |
 | The running example's game: owner (second) against the Monte Carlo bot (first), won by the owner with a goal at $(4, 11)$; 158 passes | `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` |

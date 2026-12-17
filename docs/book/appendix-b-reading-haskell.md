@@ -10,7 +10,7 @@ A Haskell file is a **module**. Its first lines name it and list what it exports
 
 - `-- text` is a comment to the end of the line. `-- | text` is a documentation comment for the definition below it; `-- ^ text` documents the field or argument just before it. `{- … -}` is a block comment.
 - Indentation matters, as in Python: the lines of one definition are indented further than its first line.
-- `import qualified PaperSoccer.Bitboard as B` makes the module's names available as `B.name`. When you see `B.reachableEndRows`, it is the function `reachableEndRows` from the module imported as `B`.
+- `import PaperSoccer.Bitboard qualified as B` makes the module's names available as `B.name` (older code writes the same thing as `import qualified PaperSoccer.Bitboard as B`). When you see `B.reachableEndRows`, it is the function `reachableEndRows` from the module imported as `B`.
 
 ## B.2 Types and type signatures
 
@@ -30,7 +30,9 @@ other Second = First
 
 Lines 2 and 3 are **equations**, tried from top to bottom; the first that matches the argument is used. This is called **pattern matching** (B.4).
 
-A function of two arguments has two arrows: `centre :: Size -> Point` takes one argument, while `onField :: Size -> Point -> Bool` takes a `Size` and a `Point` and returns a `Bool`. Read `A -> B -> C` as "takes an `A` and a `B`, returns a `C`".
+A function of two arguments has two arrows: `onField :: Size -> Point -> Bool` takes a `Size` and a `Point` and returns a `Bool`, while `centre :: Size -> Point` has one arrow and takes one argument. Read `A -> B -> C` as "takes an `A` and a `B`, returns a `C`". (Strictly, `A -> B -> C` is a function that takes an `A` and returns a function from `B` to `C`; so `onField s` alone is a valid expression, the function "is this point on the field of size `s`?". This is called *currying* or *partial application*, and you will see it when a function is passed fewer arguments than its signature has.)
+
+The excerpts also use names defined elsewhere in their module or in another module (`Size`, `sizeWidth`, `goalLow`, …). Their names say what they are; where a chapter needs one, it explains it. Comments in the code may use the project's shorthand (rule ids such as R04, epic ids such as E09); [Appendix D](appendix-d-glossary.md#index-of-project-terms) maps them.
 
 Common types in the excerpts:
 
@@ -69,6 +71,8 @@ data Direction = N | NE | E | SE | S | SW | W | NW
 1. A `Direction` is one of eight values. `|` reads "or".
 2. `deriving (…)` asks the compiler to write standard functions for the type: equality (`Eq`), ordering (`Ord`), printing (`Show`), counting through the values (`Enum`) and a first and last value (`Bounded`).
 
+Types and constructors live in separate name spaces, so the same word can be both: `Goal` is a type (`TopGoal` or `BottomGoal`, a goal of the board) and, below, a constructor of `Ending` (`Goal p`, "player `p` scored"). Which one is meant is clear from the position: types appear in signatures after `::`, constructors in expressions and patterns.
+
 Constructors may carry values. An `Ending` (how a game ended) names the player who caused it:
 
 Excerpt: `src/PaperSoccer/Board.hs@84a9a61:202-209`
@@ -85,7 +89,7 @@ data Ending
 ```
 
 1. An `Ending` is a `Goal`, an `OwnGoal` or a `Stuck`, each carrying a `Player`. `Goal First` is the value "the first player scored".
-2. The `-- |` lines are documentation for each constructor.
+2. The `-- |` lines are documentation for each constructor; a comment may sit between `=` or `|` and the constructor it describes.
 
 In Python this would be a small class hierarchy, or a tagged tuple such as `("goal", "first")`.
 
@@ -175,7 +179,7 @@ An `@` in a pattern names the whole value as well as its parts: in `onSide s p@(
 
 ## B.5 Applying functions, operators and precedence
 
-Function application is a space, not parentheses: `sizeWidth s` is `size_width(s)` in Python, and `onField s p` is `on_field(s, p)`. Application binds tighter than any operator, so `sizeWidth s `div` 2` means `(sizeWidth s) `div` 2`.
+Function application is a space, not parentheses: `sizeWidth s` is `size_width(s)` in Python, and `onField s p` is `on_field(s, p)`. Application binds tighter than any operator, so ``sizeWidth s `div` 2`` means ``(sizeWidth s) `div` 2``.
 
 Excerpt: `src/PaperSoccer/Board.hs@84a9a61:142-143`
 
@@ -185,7 +189,7 @@ centre s = (sizeWidth s `div` 2, sizeLength s `div` 2)
 ```
 
 1. The centre of a board of size `s`: half its width, half its length.
-2. A function name in backquotes is used as an operator: ``a `div` b`` is `div a b`, integer division (Python's `a // b` for non-negative numbers). ``a `mod` b`` is the remainder.
+2. A function name in backquotes is used as an operator: ``a `div` b`` is `div a b`, integer division rounding down (Python's `a // b`). ``a `mod` b`` is the remainder.
 
 Other operators you will meet:
 
@@ -197,8 +201,8 @@ Other operators you will meet:
 | `xs ++ ys` | two lists joined | `xs + ys` |
 | `f $ x` | `f x`; used to avoid parentheses: `f $ g $ h x` is `f (g (h x))` | |
 | `f . g` | function composition: `(f . g) x` is `f (g x)` | `lambda x: f(g(x))` |
-| `\x -> e` | an anonymous function (a lambda) | `lambda x: e` |
-| `<>` | joins two strings (or other "monoid" values) | `+` |
+| `\x -> e`, `\x y -> e` | an anonymous function (a lambda) of one or two arguments | `lambda x: e`, `lambda x, y: e` |
+| `<>` | joins two strings (or two lists) | `+` |
 | `fromIntegral n` | converts an integer to another number type, for example to `Double` | `float(n)` |
 
 ## B.6 `let`, `where` and local definitions
@@ -215,7 +219,7 @@ step d (x, y) = let (dx, dy) = delta d in (x + dx, y + dy)
 1. `step` moves a point one step in a direction.
 2. `let (dx, dy) = delta d` takes the step apart (a pattern again); `in (x + dx, y + dy)` is the result.
 
-`where` does the same after the expression, which reads "the result is …, where …". This excerpt computes the learned evaluation's linear part:
+`where` does the same after the expression, which reads "the result is …, where …". A `where` belongs to the whole equation, so its names can be used in every branch of a `case` or every guard above it. This excerpt computes the learned evaluation's *logit* (chapter 4 defines it: the score that becomes a win probability): the linear part plus, if the model has one, the network's output:
 
 Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:185-191`
 
@@ -229,7 +233,7 @@ modelLogit m s xs = case mdNet m of
     v = b + sum (zipWith (\w x -> w * fromIntegral x) ws xs)
 ```
 
-1. `modelLogit` takes a model `m`, a seal state `s` (chapter 4) and a list of integer features `xs`, and returns a `Double`.
+1. `modelLogit` takes a model `m`, a *seal state* `s` (one of four categories of position, by whether either goal can still be reached; chapter 2 explains sealed goals) and a list of integer features `xs`, and returns a `Double`.
 2. `mdNet m` is a `Maybe`: the model may or may not have a neural network. Without one, the result is `v`.
 3. With a network `net`, the result is `v` plus the network's output.
 4. `where` introduces the names used above.
@@ -272,7 +276,7 @@ Standard functions on lists:
 
 ## B.8 Laziness, strictness and the bang
 
-Haskell evaluates an expression only when its value is needed (**lazy evaluation**). The search uses this on purpose: the list of the search's iterations at depth 1, 2, 3, … is infinite, and only as many are computed as the budget allows (chapter 1).
+Haskell evaluates an expression only when its value is needed (**lazy evaluation**). The search uses this on purpose: the list of the search's iterations at depth 1, 2, 3, … (up to depth 64) is written as if all were computed, and only as many are computed as the budget allows (chapter 1).
 
 Laziness can also keep unevaluated work in memory. Code that must be fast forces evaluation:
 
@@ -294,7 +298,7 @@ main = do
 
 `x <- action` runs the action and names its result. In Python this is ordinary sequential code.
 
-`ST` is a cousin of `IO` that allows mutable arrays inside a function that is pure from outside; chapter 10 explains why the search's transposition table uses it.
+`ST` is a cousin of `IO` that allows mutable arrays inside a function that is pure from outside; chapter 10 explains why the search's transposition table (a cache of positions already searched, chapter 1) uses it.
 
 ## B.10 Bits and bitboards
 

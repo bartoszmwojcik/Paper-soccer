@@ -38,11 +38,11 @@ The commands:
 
 ```bash
 G=.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json
-python3 docs/book/tools/board.py $G --passes 144 --then 3 --labels --out /tmp/before.svg
+python3 docs/book/tools/board.py $G --passes 145 --then 3 --labels --out /tmp/before.svg
 python3 docs/book/tools/board.py $G --passes 158 --labels --out /tmp/whole.svg
 ```
 
-After 144 passes the bot has just finished its long move (ten passes, ending with $(0, 3) \to (1, 4)$), and the ball is on $(1, 4)$ with the owner to move. The owner's move then had three passes: to $(2, 4)$ (occupied, a bounce), to $(3, 5)$ (occupied, a bounce) and to $(2, 5)$, a fresh point, which ended the move. That left the ball on $(2, 5)$ with the bot to move: the running example. The owner moved the ball one column towards the middle and stopped on the edge of the crowded area, the spot from which the bot's careless move later allowed the winning chain.
+After 145 passes the bot has just finished a long move (eleven passes, ending with $(0, 3) \to (1, 4)$), and the ball is on $(1, 4)$ with the owner to move. (After 144 passes the bot would still be in the middle of that move, with the ball on $(0, 3)$.) The owner's move then had three passes: to $(2, 4)$ (occupied, a bounce), to $(3, 5)$ (occupied, a bounce) and to $(2, 5)$, a fresh point, which ended the move. That left the ball on $(2, 5)$ with the bot to move: the running example, after $145 + 3 = 148$ passes. The owner moved the ball one column right and one row down, and stopped on the edge of the crowded area, the spot from which the bot's careless move later allowed the winning chain.
 
 The whole game (`--passes 158`) shows the final chain ending in the bottom goal at $(4, 11)$.
 

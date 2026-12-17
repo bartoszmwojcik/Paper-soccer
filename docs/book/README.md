@@ -8,7 +8,7 @@ The game is **paper soccer**, a pencil-and-paper game for two. The project behin
 
 **Book pin:** `84a9a61de218ad75102a6cde36436ae627f3ac10`
 
-The book describes the project as it was at this commit on `main` (2026-12-17). Every code excerpt and every data file the book cites is read at the pin; later changes to the code do not change the book. To see the repository as the book sees it, run `git checkout 84a9a61` (see [Appendix E](#appendices)).
+The project's history is kept in git, where a *commit* is a saved version of the whole repository, named by a hash like the one above, and `main` is the project's main line of history. The book describes the project as it was at this commit on `main` (2026-12-17). Every code excerpt and every data file the book cites is read at the pin; later changes to the code do not change the book. To see the repository as the book sees it, run `git checkout 84a9a61` (see [Appendix E](#appendices)).
 
 ## Contents
 

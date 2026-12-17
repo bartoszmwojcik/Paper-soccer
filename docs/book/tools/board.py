@@ -67,7 +67,7 @@ def svg(length, width, passes, n, then, labels, title):
     cell = 40
     margin = 40
     w = width * cell + 2 * margin
-    h = (length + 2) * cell + 2 * margin
+    h = (length + 2) * cell + 2 * margin + 10
     X = lambda x: margin + x * cell
     Y = lambda y: margin + (y + 1) * cell
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h + (24 if title else 0)}" '
@@ -88,12 +88,13 @@ def svg(length, width, passes, n, then, labels, title):
     out.append(f'<polyline points="{pts}" fill="none" stroke="#2d3748" stroke-width="2.5"/>')
     out.append(f'<text x="{X(width / 2)}" y="{Y(-1) - 10}" text-anchor="middle" fill="{COLOURS["first"]}">'
                f'top goal: the first player scores here</text>')
-    out.append(f'<text x="{X(width / 2)}" y="{Y(length + 1) + 20}" text-anchor="middle" fill="{COLOURS["second"]}">'
+    out.append(f'<text x="{X(width / 2)}" y="{Y(length + 1) + (30 if labels else 20)}" text-anchor="middle" fill="{COLOURS["second"]}">'
                f'bottom goal: the second player scores here</text>')
     if labels:
         for x in range(0, width + 1):
-            out.append(f'<text x="{X(x)}" y="{Y(-1) + 8 if lo <= x <= hi else Y(0) - 8}" text-anchor="middle" fill="#718096" font-size="10">{"" if lo <= x <= hi else x}</text>')
-            out.append(f'<text x="{X(x)}" y="{Y(length) + 16}" text-anchor="middle" fill="#718096" font-size="10">{"" if lo <= x <= hi else x}</text>')
+            # Below the field, or below the bottom goal for the goal's columns.
+            ly = Y(length + 1) + 14 if lo <= x <= hi else Y(length) + 16
+            out.append(f'<text x="{X(x)}" y="{ly}" text-anchor="middle" fill="#718096" font-size="10">{x}</text>')
         for y in range(0, length + 1):
             out.append(f'<text x="{X(0) - 12}" y="{Y(y) + 4}" text-anchor="end" fill="#718096" font-size="10">{y}</text>')
     # Passes.

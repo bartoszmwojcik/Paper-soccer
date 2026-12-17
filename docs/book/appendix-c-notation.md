@@ -10,6 +10,8 @@ The symbols the book uses, with the chapter that defines each. A symbol means th
 | $a$ | a complete move (all the passes of one turn) | chapter 0 |
 | $A(s)$ | the set of distinct legal complete moves in position $s$ | chapter 0 |
 | $s \cdot a$ | the position after move $a$ is played in $s$ | chapter 0 |
+| $\mathcal{E}$ | the set of drawn segments of a position | chapter 0 |
+| $c$, $r$ | (chapter 0 only) free continuations at each bounce point, and the length of a chain | chapter 0 |
 | $b$ | the branching factor: the number of moves in a position, or its average | chapter 1 |
 | $d$ | the search depth, in complete moves | chapter 1 |
 | $V(s)$ | the true value of $s$ for the side to move: +1 a win, −1 a loss with best play | chapter 1 |
@@ -20,7 +22,7 @@ The symbols the book uses, with the chapter that defines each. A symbol means th
 
 | Symbol | Meaning | Defined in |
 |---|---|---|
-| $\mathbf{x} \in \mathbb{R}^n$ | the feature vector of a position, $n$ features | chapter 2 |
+| $\mathbf{x} \in \mathbb{R}^{n_f}$ | the feature vector of a position, $n_f$ features ($n$ alone is a number of games) | chapter 2 |
 | $\mathbf{w}$, $w_0$ | the weights and the bias of a linear model | chapter 2 |
 | $z$ | a logit: $z = \mathbf{w}^\top \mathbf{x} + w_0$, a score on the scale $(-\infty, \infty)$ | chapter 4 |
 | $\sigma(z)$ | the logistic (sigmoid) function, $1 / (1 + e^{-z})$ | chapter 4 |
