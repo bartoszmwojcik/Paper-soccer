@@ -6,11 +6,11 @@ Solutions to the pen-and-paper and code exercises of [chapter 6](../06-self-play
 
 Under $H_0$, $k$ has mean $np = n/2$ and standard deviation $\sqrt{n \cdot 0.5 \cdot 0.5} = \sqrt{n}/2$.
 
-**(a)** $n = 100$: mean 50, standard deviation 5. With the continuity correction, $P(k \ge 55) \approx P(Z > (54.5 - 50)/5) = P(Z > 0.9) = 1 - \Phi(0.9) = 0.1841$. The exact binomial tail of example 6.5 is 0.1841 as well: at $n = 100$ and $p = 0.5$ the corrected normal approximation is excellent.
+**(a)** $n = 100$: mean 50, standard deviation 5. With the continuity correction, $P(k \ge 55) \approx P(Z > (54.5 - 50)/5) = P(Z > 0.9) = 1 - \Phi(0.9) = 0.1841$. The exact binomial tail of example 6.3 is 0.1841 as well: at $n = 100$ and $p = 0.5$ the corrected normal approximation is excellent.
 
-**(b)** $n = 400$: mean 200, standard deviation 10. $P(k \ge 216) \approx P(Z > (215.5 - 200)/10) = P(Z > 1.55) = 0.0606$, against the exact 0.0605 of example 6.6.
+**(b)** $n = 400$: mean 200, standard deviation 10. $P(k \ge 216) \approx P(Z > (215.5 - 200)/10) = P(Z > 1.55) = 0.0606$, against the exact 0.0605 of example 6.4.
 
-**(c)** The standard error of the score is $0.5/\sqrt{n}$. The bar 0.54 lies 0.04 above 0.5, so we need $0.04 = 2 \times 0.5/\sqrt{n}$, that is $\sqrt{n} = 25$ and $n = 625$ games. The stricter gate's 400 games put the bar 1.6 standard errors above 0.5 (example 6.6); 625 would put it at 2.
+**(c)** The standard error of the score is $0.5/\sqrt{n}$. The bar 0.54 lies 0.04 above 0.5, so we need $0.04 = 2 \times 0.5/\sqrt{n}$, that is $\sqrt{n} = 25$ and $n = 625$ games. The stricter gate's 400 games put the bar 1.6 standard errors above 0.5 (example 6.4); 625 would put it at 2.
 
 ## Exercise 6.8
 
@@ -45,7 +45,7 @@ The chapter's conclusion stands on the control matches against a fixed panel, no
 
 **(b)** A block of 2.5 hours keeps 15 minutes of grace, leaving 2.25 hours, 135 minutes. At 9.9 minutes per iteration that is $135 / 9.9 = 13.6$, so 13 iterations, fewer if the block ends with a control match. Two such blocks would fit in the 6.444 hours left; a third would not.
 
-**(c)** By the record, both network runs flattened within a few iterations (the 100-game gate's run at iterations 4–8, the stricter gate's at 3–5), and later iterations either did not improve the control matches or fell back. The stricter gate only keeps the plateau from turning into a fall; "it does not lift the plateau". More iterations of the same loop, with the same features, network and labels, would most likely land on the same plateau. (This is a reading of the record, not a measurement.)
+**(c)** By the record, the two from-scratch network runs (100-game gate and stricter gate) flattened within a few iterations (the 100-game gate's run at iterations 4–8, the stricter gate's at 3–5), and later iterations either did not improve the control matches or fell back. The stricter gate only keeps the plateau from turning into a fall; "it does not lift the plateau". More iterations of the same loop, with the same features, network and labels, would most likely land on the same plateau. (This is a reading of the record, not a measurement.)
 
 ## Exercise 6.11
 
@@ -136,4 +136,4 @@ total 23.556 h, $11.21
 FT: $2.01, 17.9% of the total
 ```
 
-Grouping by the part of the block name before a hyphen puts the R0 tests (`R0-switch-1`, `R0-gpu`, …) together. R2–R5 add up to 9.360 h and A1, B1, A2 to 6.427 h, as in example 6.10. The network's final tournament (block FT) cost \$2.01, 17.9% of the total: one tournament of 15 200 games cost almost as much as the two network runs' self-play blocks A1 and A2 together.
+Grouping by the part of the block name before a hyphen puts the R0 tests (`R0-switch-1`, `R0-gpu`, …) together. R2–R5 add up to 9.360 h and A1, B1, A2 to 6.427 h, as in example 6.9. The network's final tournament (block FT) cost \$2.01, 17.9% of the total: one tournament (15 200 games played on the rented machine; 16 740 counted, with older games reused) cost almost as much as the two blocks of the network's run, A1 and A2, together.

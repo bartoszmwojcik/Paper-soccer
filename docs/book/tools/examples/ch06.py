@@ -73,7 +73,7 @@ def _():
     ]
 
 
-@example("6.3", CH, "TD(0) against Monte Carlo on a toy chain (theory)")
+@example("6.10", CH, "TD(0) against Monte Carlo on a toy chain (theory)")
 def _():
     eta = 0.1
     v = {"A": 0.5, "B": 0.5, "C": 0.5}
@@ -89,7 +89,7 @@ def _():
     return out
 
 
-@example("6.4", CH, "The two-player TD target")
+@example("6.11", CH, "The two-player TD target")
 def _():
     v_next, r = 0.60, 0
     target = r + (1 - v_next)
@@ -97,12 +97,12 @@ def _():
     delta = target - v_now
     return [
         ("target", f"{target:.2f}"),
-        ("TD error", f"{delta:.2f}"),
+        ("TD error", f"{delta:.2f}".replace("-", "\u2212")),
         ("new value", f"{v_now + eta * delta:.3f}"),
     ]
 
 
-@example("6.5", CH, "The gate of 100 games at 55% as a test")
+@example("6.3", CH, "The gate of 100 games at 55% as a test")
 def _():
     n, k = 100, need(100, 55)
     se = binomial_se(0.5, n)
@@ -116,6 +116,9 @@ def _():
         out.append((f"P(pass) at p = {p:.2f}", f"{binom_tail(n, k, p):.4f}"))
     lucky = binom_tail(n, k, 0.5)
     out.append(("lucky champions in 24 gates", f"{24 * lucky:.2f}"))
+    # from iteration 12 (13 gates) a candidate also needed 50 of 100 against the previous champion
+    older = binom_tail(100, need(100, 50), 0.5)
+    out.append(("with the older-champion rule", f"{11 * lucky + 13 * lucky * older:.2f}"))
     # promotions after iteration 0 in the linear run
     gates = read(os.path.join(RUNS, "linear/gates.csv"))
     promoted = [g["candidate"] for g in gates if g["promoted"] == "1" and g["iteration"] != "0"]
@@ -123,7 +126,7 @@ def _():
     return out
 
 
-@example("6.6", CH, "The stricter gate: 400 games at 54%, older champions at 50%")
+@example("6.4", CH, "The stricter gate: 400 games at 54%, older champions at 50%")
 def _():
     n, k, k_old = 400, need(400, 54), need(400, 50)
     se = binomial_se(0.5, n)
@@ -142,7 +145,7 @@ def _():
     return out
 
 
-@example("6.7", CH, "Three gate results that no Elo scale fits")
+@example("6.5", CH, "Three gate results that no Elo scale fits")
 def _():
     d1 = elo_from_score(0.57)  # it16 against it10 (mlp-a gate 16)
     d2 = elo_from_score(0.60)  # it18 against it16 (gate 18)
@@ -159,7 +162,7 @@ def _():
     ]
 
 
-@example("6.8", CH, "The fall from the eighth champion to the sixteenth")
+@example("6.6", CH, "The fall from the eighth champion to the sixteenth")
 def _():
     ctrl = {r["model"]: r for r in read(os.path.join(RUNS, "mlp-a/control.csv"))}
     a, b = float(ctrl["it08"]["elo"]), float(ctrl["it16"]["elo"])
@@ -170,7 +173,7 @@ def _():
     ]
 
 
-@example("6.9", CH, "How much of a window is different games")
+@example("6.7", CH, "How much of a window is different games")
 def _():
     out = []
     for label, played, different in (("2 random moves", 14645, 5783), ("4 random moves", 13856, 12970)):
@@ -178,7 +181,7 @@ def _():
     return out
 
 
-@example("6.10", CH, "The compute budget from the ledger")
+@example("6.9", CH, "The compute budget from the ledger")
 def _():
     rows = read(LEDGER)
     hours = sum(float(r["hours"]) for r in rows)
@@ -201,7 +204,7 @@ def _():
     ]
 
 
-@example("6.11", CH, "Self-play speed: the development machine against the rented machine")
+@example("6.8", CH, "Self-play speed: the development machine against the rented machine")
 def _():
     games = 5000
     home, pod = 7060, 63080  # split layout, 10 000 nodes, zero weights (README:131-135)
@@ -238,18 +241,21 @@ def figure_control(path):
     """Control Elo of each champion with its 95% interval, by iteration, three runs."""
     W, H, L, R, T, B = 680, 420, 60, 170, 20, 50
     x = lambda i: L + i / 25 * (W - L - R)
-    y = lambda e: T + (500 - e) / 350 * (H - T - B)
+    y = lambda e: T + (500 - e) / 400 * (H - T - B)
     body = [f'<line x1="{L}" y1="{H - B}" x2="{W - R}" y2="{H - B}" stroke="black"/>',
             f'<line x1="{L}" y1="{T}" x2="{L}" y2="{H - B}" stroke="black"/>']
     for i in range(0, 26, 5):
         body.append(f'<line x1="{x(i):.1f}" y1="{H - B}" x2="{x(i):.1f}" y2="{H - B + 5}" stroke="black"/>')
         body.append(f'<text x="{x(i):.1f}" y="{H - B + 20}" text-anchor="middle">{i}</text>')
-    for e in range(150, 501, 50):
+    for e in range(100, 501, 50):
         body.append(f'<line x1="{L - 5}" y1="{y(e):.1f}" x2="{L}" y2="{y(e):.1f}" stroke="black"/>')
         body.append(f'<text x="{L - 8}" y="{y(e) + 4:.1f}" text-anchor="end">{e:+d}</text>')
         body.append(f'<line x1="{L}" y1="{y(e):.1f}" x2="{W - R}" y2="{y(e):.1f}" stroke="#ddd"/>')
     body.append(f'<text x="{(L + W - R) / 2}" y="{H - 10}" text-anchor="middle">iteration of the champion</text>')
     body.append(f'<text x="15" y="{(T + H - B) / 2}" transform="rotate(-90 15 {(T + H - B) / 2})" text-anchor="middle">control Elo (guard-only bot = 0)</text>')
+    for e, name in ((237, "goal-access search"), (139, "trap-aware search")):  # README:261
+        body.append(f'<line x1="{L}" y1="{y(e):.1f}" x2="{W - R}" y2="{y(e):.1f}" stroke="#888" stroke-dasharray="6 4"/>')
+        body.append(f'<text x="{W - R + 5}" y="{y(e) + 4:.1f}" fill="#555">{name}</text>')
     runs = [("linear", "#1f77b4", -0.15, "linear model"), ("mlp-a", "#d62728", 0.0, "network, 100-game gate"),
             ("mlp-a-gate", "#2ca02c", 0.15, "network, stricter gate")]
     for k, (run, colour, dx, label) in enumerate(runs):
