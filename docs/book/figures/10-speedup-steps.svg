@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="284" viewBox="0 0 640 284" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<rect width="640" height="284" fill="white"/>
+<text x="162.0" y="45.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">before (09ac626)</text>
+<rect x="170" y="30" width="179.5" height="20" fill="#8a96a3"/>
+<text x="355.5" y="45.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">253 097</text>
+<text x="162.0" y="77.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">1 legal mask</text>
+<rect x="170" y="62" width="207.9" height="20" fill="#2a6fb0"/>
+<text x="383.9" y="77.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">293 178</text>
+<text x="162.0" y="109.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">2 forward pass</text>
+<rect x="170" y="94" width="211.7" height="20" fill="#2a6fb0"/>
+<text x="387.7" y="109.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">298 601</text>
+<text x="162.0" y="141.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">3 features</text>
+<rect x="170" y="126" width="249.0" height="20" fill="#2a6fb0"/>
+<text x="425.0" y="141.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">351 192</text>
+<text x="162.0" y="173.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">4 generator</text>
+<rect x="170" y="158" width="287.2" height="20" fill="#2a6fb0"/>
+<text x="463.2" y="173.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">405 075</text>
+<text x="162.0" y="205.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">5 table</text>
+<rect x="170" y="190" width="367.5" height="20" fill="#2a6fb0"/>
+<text x="543.5" y="205.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">518 292</text>
+<text x="162.0" y="237.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">after (a039b74)</text>
+<rect x="170" y="222" width="368.1" height="20" fill="#c8691c"/>
+<text x="544.1" y="237.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">519 085</text>
+<text x="170.0" y="274.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="normal">total nodes per second on the bench, +RTS -N -A64m, median of 3 runs</text>
+</svg>
