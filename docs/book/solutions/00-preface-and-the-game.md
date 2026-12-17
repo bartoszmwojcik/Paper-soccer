@@ -17,9 +17,9 @@ The only occupied points are $(4, 5)$ and $(4, 4)$, the ends of the drawn segmen
 
 **Field and goal points.** The field has one point for each pair $(x, y)$ with $0 \le x \le 8$ and $0 \le y \le$ length. On 10 × 8 that is $9 \times 11 = 99$ points; on 8 × 8, $9 \times 9 = 81$. Each goal has three points, $x = 3, 4, 5$, one row beyond its goal line, so both sizes have $2 \times 3 = 6$ goal points.
 
-**Side points.** The points on the boundary of a $9 \times 11$ grid are the two rows of 9 plus the two columns of 11, minus the four corners counted twice: $2 \cdot 9 + 2 \cdot 11 - 4 = 36$. The middle of each goal line, $(4, 0)$ and $(4, 10)$, is not occupied (rule R12), so **34 side points are occupied** at the start on 10 × 8. The posts $(3, 0)$, $(5, 0)$, $(3, 10)$ and $(5, 10)$ are side points and stay occupied.
+**Side points.** The points on the boundary of a $9 \times 11$ grid are the two rows of 9 plus the two columns of 11, minus the four corners counted twice: $2 \cdot 9 + 2 \cdot 11 - 4 = 36$. The middle of each goal line, $(4, 0)$ and $(4, 10)$, is not a side point (rule R12; in the code, `Board.onSide` excludes it), so there are **34 side points** on 10 × 8, and all of them are occupied at the start. The posts $(3, 0)$, $(5, 0)$, $(3, 10)$ and $(5, 10)$ are side points and stay occupied; the two goal-line middles are boundary points that start free.
 
-On 8 × 8: $2 \cdot 9 + 2 \cdot 9 - 4 = 32$ boundary points, minus the two goal-line middles, **30 occupied side points**.
+On 8 × 8: $2 \cdot 9 + 2 \cdot 9 - 4 = 32$ boundary points, minus the two goal-line middles, **30 side points**, all occupied.
 
 | Board | Field points | Goal points | Occupied side points at the start |
 |---|---|---|---|
@@ -30,7 +30,7 @@ On 8 × 8: $2 \cdot 9 + 2 \cdot 9 - 4 = 32$ boundary points, minus the two goal-
 
 1. Each of the 6 passes has 3 choices, independently, so there are $3^6 = 729$ pass sequences.
 2. $729 / 40 = 18.225$: on average each distinct position (each distinct complete move) is reached by about 18 different pass sequences. A move generator that did not merge them would generate and later search each complete move about 18 times.
-3. With 15 safe moves out of 185, a uniform choice is safe with probability $15/185 \approx 0.0811$. For two independent positions of the same kind the probabilities multiply: $(15/185)^2 \approx 0.00657$, less than 1 in 150. A bot that plays without looking ahead loses such positions almost every time, which is why chapter 1 starts with search.
+3. With 15 safe moves out of 185, a uniform choice is safe with probability $15/185 \approx 0.0811$. For two independent positions of the same kind the probabilities multiply: $(15/185)^2 \approx 0.00657$, less than 1 in 150. A bot that plays without looking ahead loses such positions almost every time, which is why [chapter 1](../01-games-as-search.md) starts with search.
 
 ## Exercise 0.9
 

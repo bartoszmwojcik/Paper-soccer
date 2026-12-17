@@ -30,7 +30,7 @@ A game played out is one path down this tree, to a dot where the game has ended.
 
 ### 1.1.2 The mathematics: trees, branching factor, depth
 
-A **game tree** has a **root**, the position $s$ we must move in. Each **node** is a position; the children of $s$ are the positions $s \cdot a$ for $a \in A(s)$ (chapter 0 defined $A(s)$, the distinct legal complete moves, and $s \cdot a$, the position after move $a$). A node with no children is a **leaf**. A leaf is **terminal** if the game is over there; other leaves are leaves only because we stopped drawing.
+A **game tree** has a **root**, the position $s$ we must move in. Each **node** is a position; the children of $s$ are the positions $s \cdot a$ for $a \in A(s)$ ([chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defined $A(s)$, the distinct legal complete moves, and $s \cdot a$, the position after move $a$). A node with no children is a **leaf**. A leaf is **terminal** if the game is over there; other leaves are leaves only because we stopped drawing.
 
 In this book, as in the project's code, one step down the tree is one **complete move**. Chess programmers call one move of one side a *ply*; here a ply is a complete move, and we count depth in plies. The **depth** of a node is the number of moves from the root to it; a search *to depth $d$* stops at depth $d$. The **branching factor** $b$ of a node is its number of children, $\lvert A(s) \rvert$; "the" branching factor of a game is an average.
 
@@ -90,16 +90,16 @@ One rule at every node. It agrees with minimax because of the identity $\min_i x
 
 **A worked example.** A root has moves $m_1$ and $m_2$. After $m_1$ the opponent's two replies lead to leaves worth $3$ and $-2$ to us; after $m_2$, $1$ and $4$. Minimax: `min(3, -2) = -2, min(1, 4) = 1, root = 1`, so we play $m_2$. Negamax scores each leaf for the side to move there, which is us again: $3, -2$ and $1, 4$. Each opponent node takes the maximum of their negations, `max(-3, 2) = 2, max(-1, -4) = -1`, and the root `max(-2, -(-1)) = 1`: the same value and move (`worked.py` example 1.2).
 
-**Faster wins.** With only $\pm 1$ a program cannot tell a win in two moves from a win in twenty. The project's search scores a game won at ply $k$ (counted from the root) as $\mathrm{winScore} - k$, with $\mathrm{winScore} = 1\,000\,000$, and a loss at ply $k$ as $k - \mathrm{winScore}$. A win at ply 1 scores `999 999` and at ply 3 `999 997` (`worked.py` example 1.3): quicker wins and slower losses score more. A score above $\mathrm{winScore} - 10\,000$ means "won at a known distance".
+**Faster wins.** With only $\pm 1$ a program cannot tell a win in two moves from a win in twenty. The project's search scores a game won at ply $t$ (counted from the root) as $\mathrm{winScore} - t$, with $\mathrm{winScore} = 1\,000\,000$, and a loss at ply $t$ as $t - \mathrm{winScore}$. A win at ply 1 scores `999 999` and at ply 3 `999 997` (`worked.py` example 1.3): quicker wins and slower losses score more. A score above $\mathrm{winScore} - 10\,000$ means "won at a known distance".
 
-**The horizon.** Since the search cannot reach the end of the game, it stops at depth $d$ and scores non-terminal leaves with a **static evaluation** $f(s)$: a number computed from the position alone, without looking ahead, larger the better the position is for the side to move. Chapter 2 is about writing good ones; here it is a guess. The **depth-limited negamax value** is
+**The horizon.** Since the search cannot reach the end of the game, it stops at depth $d$ and scores non-terminal leaves with a **static evaluation** $f(s)$: a number computed from the position alone, without looking ahead, larger the better the position is for the side to move. [Chapter 2](02-evaluation-by-hand.md#21-what-an-evaluation-function-does) is about writing good ones; here it is a guess. The **depth-limited negamax value** is
 
 $$
-N_d(s) =
+V_d(s) =
 \begin{cases}
 \text{the terminal score} & \text{if the game is over in } s,\\
 f(s) & \text{if } d = 0,\\
-\max_{a \in A(s)} \bigl(-N_{d-1}(s \cdot a)\bigr) & \text{otherwise.}
+\max_{a \in A(s)} \bigl(-V_{d-1}(s \cdot a)\bigr) & \text{otherwise.}
 \end{cases}
 $$
 
@@ -145,12 +145,12 @@ endValue pl ply e = if winner e == pl then winScore - ply else ply - winScore
 
 For the given player, $\mathrm{winScore} - \mathrm{ply}$ if that player won and $\mathrm{ply} - \mathrm{winScore}$ otherwise.
 
-A test checks on positions from real games that the real search, with depth fixed and reductions off, returns exactly this value: the habit of chapter 0 of checking a fast version against a slow, obviously correct one.
+A test checks on positions from real games that the real search, with depth fixed and reductions off, returns exactly this value: the habit of [chapter 0](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules) of checking a fast version against a slow, obviously correct one.
 
 **What it means.** Until section 1.9, this chapter is about computing this function (with the leaf value of section 1.8 in place of $f$) faster. Pruning, ordering and bitboards change the cost, never the value. Three tools change it a little, for speed: the transposition table can return a value from a deeper search (section 1.6), late-move reductions skip depth (section 1.4), and the root trap filter removes moves (section 1.8). That is why the test turns the table and reductions off, at the small depths it checks.
 
 > [!WARNING]
-> **Pitfall: odd and even depth.** Who is to move at a leaf depends on the parity of the depth: at even depth the root player, at odd depth the opponent. In paper soccer the ball's point at a leaf is where the side to move *starts* its next move. The project's alpha-beta bots score every leaf from the root player's view, by where the ball is. A score that likes the ball near our own goal therefore rewards, at depth 4, positions where *we* start our next move near our goal (safe: we can move it away), and at depth 3 positions where the *opponent* starts its move near our goal, a much worse idea. The project noted this reading its retreat experiment (chapter 2) and rejected an alpha-beta bot at depth 3 ("odd depth: the leaves score the opponent's start"). Changing the depth by one can change what the evaluation means.
+> **Pitfall: odd and even depth.** Who is to move at a leaf depends on the parity of the depth: at even depth the root player, at odd depth the opponent. In paper soccer the ball's point at a leaf is where the side to move *starts* its next move. The project's alpha-beta bots score every leaf from the root player's view, by where the ball is. A score that likes the ball near our own goal therefore rewards, at depth 4, positions where *we* start our next move near our goal (safe: we can move it away), and at depth 3 positions where the *opponent* starts its move near our goal, a much worse idea. The project noted this reading its retreat experiment ([chapter 2](02-evaluation-by-hand.md#233-case-study-the-retreat-experiment-of-2026-11-28)) and rejected an alpha-beta bot at depth 3 ("odd depth: the leaves score the opponent's start"). Changing the depth by one can change what the evaluation means.
 
 ## 1.3 Alpha-beta pruning and move ordering
 
@@ -234,9 +234,9 @@ searchMovesAt isRoot c pl p =
 
 1. Lines 1–2: the complete moves (`completeMoves`, the older generator), sorted best first by the static score `cEval c pl` of the position each reaches (`sortOn (Down . f)` sorts by `f`, largest first).
 2. Lines 4–8: alpha-beta looks at the **12 best moves per node**, its *beam*.
-3. Lines 15–25: a winning move alone if there is one; if every move ends the game, the first; otherwise the first 12 of the moves after which the game goes on (after a guard and a trap filter that only some later bots have, chapter 2).
+3. Lines 15–25: a winning move alone if there is one; if every move ends the game, the first; otherwise the first 12 of the moves after which the game goes on (after a guard and a trap filter that only some later bots have, [chapter 2](02-evaluation-by-hand.md#23-retreat-and-the-no-concede-guard)).
 
-Two more limits matter. `completeMoves` expands at most **1500** intermediate positions per generation and finishes branches still open greedily, so in crowded positions it may miss moves. And levels 1 and 2 sort by the simplest static score, `evaluate`: the ball's distance in rows from its own goal minus its distance from the goal it attacks, times 100, minus a small pull to the middle. For the first player (attacking the top goal, row $-1$; its own goal is row 11) on 10 × 8,
+Two more limits matter. `completeMoves` expands at most **1500** intermediate positions per generation and finishes branches still open greedily, so in crowded positions it may miss moves. And levels 1 and 2 sort by the simplest static score, `evaluate`, which [chapter 2](02-evaluation-by-hand.md#213-case-study-the-first-evaluation-progress) calls the *progress evaluation*: the ball's distance in rows from its own goal minus its distance from the goal it attacks, times 100, minus a small pull to the middle. For the first player (attacking the top goal, row $-1$; its own goal is row 11) on 10 × 8,
 
 $$
 f(x, y) = 100 \bigl( (11 - y) - (y + 1) \bigr) - 8\,\lvert x - 4 \rvert ,
@@ -439,13 +439,13 @@ iterations o p
 
 ### 1.5.1 Intuition: a set as a row of switches
 
-A search spends most of its time on small questions: is this segment drawn, is this point occupied, which passes are legal? The readable engine of chapter 0 answers them with set lookups, which walk a data structure. A **bitboard** stores a set of points as one machine word with bit $i$ set exactly when point $i$ is in the set. Testing a point takes an instruction or two, and so do the union, intersection and difference of two whole sets: bitwise *or*, *and*, *and not*, one per machine word. It is a row of light switches, one per point, compared with another row all at once.
+A search spends most of its time on small questions: is this segment drawn, is this point occupied, which passes are legal? The readable engine of [chapter 0](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules) answers them with set lookups, which walk a data structure. A **bitboard** stores a set of points as one machine word with bit $i$ set exactly when point $i$ is in the set. Testing a point takes an instruction or two, and so do the union, intersection and difference of two whole sets: bitwise *or*, *and*, *and not*, one per machine word. It is a row of light switches, one per point, compared with another row all at once.
 
 ### 1.5.2 The mathematics: points as bits
 
 The fast engine numbers the points of a grid that includes the goal rows: columns $x = 0, \dots, 8$ and rows $y = -1, \dots, 11$, so `9 x 13 = 117 points`. Point $(x, y)$ gets the index $i = (y + 1) \cdot 9 + x$; the running example's ball on $(2, 5)$ has `(5 + 1) x 9 + 2 = 56` (`worked.py` example 1.6). 117 bits fit in **two 64-bit words**, a 128-bit board.
 
-A segment can be named from either end (east from $p$ is west from $p$'s east neighbour), so the engine names each by the end from which it goes in one of four *forward* directions, E, SE, S or SW. Four boards, one per forward direction, hold every drawn segment as exactly one bit. A fifth holds the *touched* points; a point is occupied (chapter 0) if it is touched or on a side, and the side points are a fixed board per board size.
+A segment can be named from either end (east from $p$ is west from $p$'s east neighbour), so the engine names each by the end from which it goes in one of four *forward* directions, E, SE, S or SW. Four boards, one per forward direction, hold every drawn segment as exactly one bit. A fifth holds the *touched* points; a point is occupied ([chapter 0](00-preface-and-the-game.md#022-the-rules-precisely)) if it is touched or on a side, and the side points are a fixed board per board size.
 
 For each point a precomputed 8-bit **geometry mask** says which directions the board's shape allows (not off the field, not along a side, into a goal only from the goal line), and a *used mask* which of them are drawn. Then
 
@@ -497,7 +497,7 @@ legalMask p
     geomAt = tGeom (pTables p) ! i
 ```
 
-A finished game has no legal pass; otherwise the geometry mask at the ball (`geomAt`, read from a precomputed array with `!`, which between an array and an index reads an element, unlike the strictness mark of Appendix B.8), *and* the complement of the used directions: the formula of section 1.5.2.
+A finished game has no legal pass; otherwise the geometry mask at the ball (`geomAt`, read from a precomputed array with `!`, which between an array and an index reads an element, unlike the strictness mark of [Appendix B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)), *and* the complement of the used directions: the formula of section 1.5.2.
 
 **The result.** The two engines agree on every position of the agreement suite (chapter 0, [section 0.2.3](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules)), and the search runs on the fast one. How much bitboards alone sped up the search is not measured in the repository; chapter 10 measures how the project later made the bitboard engine itself faster without changing a single move.
 
@@ -516,10 +516,10 @@ Both uses need a fast test of "the same position". Comparing two 64-bit numbers 
 **Zobrist hashing.** Give every elementary fact a fixed random 64-bit key: one per possible segment, one per point the ball can be on, one for "the second player is to move". The hash is the exclusive or (XOR, $\oplus$, bit by bit) of the keys of the facts that hold:
 
 $$
-h(s) = K_{\text{ball}}(\text{ball}) \;\oplus \bigoplus_{e \in \mathcal{E}} K_{\text{seg}}(e) \;\oplus\; [\text{second to move}]\, K_{\text{side}},
+h(s) = Z_{\text{ball}}(\text{ball}) \;\oplus \bigoplus_{e \in \mathcal{E}} Z_{\text{seg}}(e) \;\oplus\; [\text{second to move}]\, Z_{\text{side}},
 $$
 
-with $\mathcal{E}$ the drawn segments (chapter 0) and $[\cdot]$ equal to 1 when the condition holds, 0 otherwise. XOR is commutative and associative, so **pass orders that reach the same position get the same hash**. And $x \oplus x = 0$, $x \oplus 0 = x$, so the hash is **updated incrementally**: a pass from point $i$ to point $j$ drawing segment $e$ does $h \leftarrow h \oplus K_{\text{ball}}(i) \oplus K_{\text{ball}}(j) \oplus K_{\text{seg}}(e)$, plus $\oplus K_{\text{side}}$ when the move ends and the side to move changes. A few XORs, whatever the size of the position.
+with $\mathcal{E}$ the drawn segments ([chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)) and $[\cdot]$ equal to 1 when the condition holds, 0 otherwise. XOR is commutative and associative, so **pass orders that reach the same position get the same hash**. And $x \oplus x = 0$, $x \oplus 0 = x$, so the hash is **updated incrementally**: a pass from point $i$ to point $j$ drawing segment $e$ does $h \leftarrow h \oplus Z_{\text{ball}}(i) \oplus Z_{\text{ball}}(j) \oplus Z_{\text{seg}}(e)$, plus $\oplus Z_{\text{side}}$ when the move ends and the side to move changes. A few XORs, whatever the size of the position.
 
 **Collisions.** Two different positions differ in at least one fact, so their hashes differ by the XOR of a non-empty set of keys. If the keys are independent and uniform, that XOR is uniform, and the hashes are equal with probability $2^{-64}$. Among $n$ positions there are $n(n-1)/2$ pairs, so by the union bound (the probability that at least one of several events happens is at most the sum of their probabilities) any collision has probability at most $\frac{n(n-1)}{2} \cdot 2^{-64}$: `2.98e-08` for a full table of $2^{20}$ positions, `1.08e-09` for a move generation of 200 000 positions (`worked.py` example 1.7). The project's keys come from a seeded pseudo-random generator, standard practice; the seed makes the hash the same on every run.
 
@@ -585,7 +585,7 @@ A search can be limited by the *work* it may do or by the *time* it may take. Th
 
 **The budget.** A search with a budget deepens until the nodes spent, counted over all iterations, would pass the budget; the iteration in progress is abandoned and the last finished one's move is played. Same position, budget and settings: same work in the same order, same move, on any machine.
 
-**The exchange rate.** At $\nu$ nodes per second, a budget of $B_n$ nodes takes about $B_n / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time), because the slow positions are also slow per node and dominate the total time; and it depends on the machine, its load and the program's version. After the speed work of chapter 10, the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
+**The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time), because the slow positions are also slow per node and dominate the total time; and it depends on the machine, its load and the program's version. After the speed work of chapter 10, the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
 
 **Spent and played.** A search on the clock reports the nodes of the iteration it *played*, but it also spent nodes on the next iteration, abandoned when time ran out. On the benchmark (run with budgets of 250 000 nodes), a budget of 250 000 nodes played iterations with a median of 110 229 nodes, `110 229 / 250 000 = 0.44` of the nodes spent (`worked.py` example 1.8). One project note read the clock's "nodes per move" as nodes spent and concluded that level 5 searched about 250 000 nodes per move on the server; a later note compared like with like and corrected this to about 500 000. The book uses the corrected figure.
 
@@ -645,13 +645,13 @@ Paper soccer's noisy event is the goal: one complete move can carry the ball acr
 
 ### 1.8.2 The mathematics: the leaf value, and cheap proofs
 
-**The leaf value.** At a leaf $s$ at ply $k$ with player $P$ to move:
+**The leaf value.** At a leaf $s$ at ply $t$ with player $P$ to move:
 
 $$
 \text{leaf}(s) =
 \begin{cases}
-\mathrm{winScore} - (k + 1) & \text{if } P \text{ has a complete move that scores},\\
-(k + 1) - \mathrm{winScore} & \text{if every complete move of } P \text{ loses at once},\\
+\mathrm{winScore} - (t + 1) & \text{if } P \text{ has a complete move that scores},\\
+(t + 1) - \mathrm{winScore} & \text{if every complete move of } P \text{ loses at once},\\
 f(s) & \text{otherwise.}
 \end{cases}
 $$
@@ -759,11 +759,11 @@ With the engine's generator and these definitions (the solutions file's script),
 | The owner has a reply that leaves the bot only losing moves | 0 | 0% |
 | Safe | 15 | `15/185 = 8.1%` |
 
-**The result.** The `51 + 119 = 170` unsafe moves are all of the simplest kinds: terminal positions, which any search sees, and scoring replies, which the threat check sees at depth 1. So **a search that looks one reply ahead with the threat check rejects all 170 unsafe moves**, even with the crudest static score and almost no budget. The engine confirms it: the search with the simple progress score and a budget of one node (`search-old:1`), which runs only its first iteration and whose filter gives up after its first check, plays a safe move; here the threat check does all the work. The trap-aware search at its normal budget plays `SE S SW SE SW NW`, six passes in the left half to $(1, 9)$, deep in its own half (Figure 1.2).
+**The result.** The `51 + 119 = 170` unsafe moves are all of the simplest kinds: terminal positions, which any search sees, and scoring replies, which the threat check sees at depth 1. So **a search that looks one reply ahead with the threat check rejects all 170 unsafe moves**, even with the crudest static score and almost no budget. The engine confirms it: the search with the progress evaluation and a budget of one node (`search-old:1`), which runs only its first iteration and whose filter gives up after its first check, plays a safe move; here the threat check does all the work. The trap-aware search at its normal budget plays `SE S SW SE SW NW`, six passes in the left half to $(1, 9)$, deep in its own half (Figure 1.2).
 
 ![The running example with the search's safe move](figures/01-running-example-safe-move.svg)
 
-*Figure 1.2.* The running example (chapter 0, Figure 0.3) with the trap-aware search's move at 200 000 nodes, dashed: six passes from $(2, 5)$ to $(1, 9)$. Compare chapter 0's Figure 0.4, where the Monte Carlo bot's `N SW` lets the owner score. Made with `python3 docs/book/tools/board.py docs/book/figures/01-running-example-safe-move.json --passes 148 --then 6 --labels --out docs/book/figures/01-running-example-safe-move.svg`, from a file that holds the game's first 148 passes and then the search's move (`SE S SW SE SW NW`, from the solutions file's script); only the drawing uses it.
+*Figure 1.2.* The running example ([chapter 0, Figure 0.3](00-preface-and-the-game.md#052-the-position)) with the trap-aware search's move at 200 000 nodes, dashed: six passes from $(2, 5)$ to $(1, 9)$. Compare [chapter 0's Figure 0.4](00-preface-and-the-game.md#053-what-happened), where the Monte Carlo bot's `N SW` lets the owner score. Made with `python3 docs/book/tools/board.py docs/book/figures/01-running-example-safe-move.json --passes 148 --then 6 --labels --out docs/book/figures/01-running-example-safe-move.svg`, from a file that holds the game's first 148 passes and then the search's move (`SE S SW SE SW NW`, from the solutions file's script); only the drawing uses it.
 
 On the 44 positions of the tactical suite, the project recorded these rates of safe moves, at the node budgets of its tests:
 
@@ -777,9 +777,9 @@ On the 44 positions of the tactical suite, the project recorded these rates of s
 The specification asked for 90%, `39.6` of 44 (`worked.py` example 1.12), so 40 cases. The jump from 2 to 43 is this section's story: the old bots' beams cut the safe moves (section 1.3.3); the new search searches every move and checks the threats at its leaves. When the search was first measured, 60 000 nodes gave 41 cases; at the book pin, 60 000 nodes give 43 and even 2000 give 42 (box below).
 
 > [!WARNING]
-> **Pitfall: a test that checks its own definition.** The root trap filter uses the suite's own definition of "safe", one reply deep, so a search with the filter passes the suite almost by construction: the suite mainly checks that the filter works, as the project noted, and deeper traps would need deeper cases. A benchmark that shares a definition with what it measures cannot tell you whether the definition was right; for that you need games (chapter 3).
+> **Pitfall: a test that checks its own definition.** The root trap filter uses the suite's own definition of "safe", one reply deep, so a search with the filter passes the suite almost by construction: the suite mainly checks that the filter works, as the project noted, and deeper traps would need deeper cases. A benchmark that shares a definition with what it measures cannot tell you whether the definition was right; for that you need games ([chapter 3](03-measuring-strength.md)).
 
-**What it means: search and knowledge.** Seeing every one-move threat is not playing well. In the tournament of 2026-11-30 (chapter 3) the trap-aware search won all 111 of its games shorter than 30 complete moves, but only `68/315 = 21.6%` of those of 45 moves or more (`worked.py` example 1.12): short games are decided by tactics, long ones by slow positional questions (chapter 2) that a two-move search with a weak evaluation misses. Search and evaluation complement each other; most of this book is about the evaluation.
+**What it means: search and knowledge.** Seeing every one-move threat is not playing well. In the tournament of 2026-11-30 ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30)) the trap-aware search won all 111 of its games shorter than 30 complete moves, but only `68/315 = 21.6%` of those of 45 moves or more (`worked.py` example 1.12): short games are decided by tactics, long ones by slow positional questions ([chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)) that a two-move search with a weak evaluation misses. Search and evaluation complement each other; most of this book is about the evaluation.
 
 > [!NOTE]
 > **Run it yourself.** The tactical suite at three budgets of the trap-aware search (`search:N`), about ten seconds after the build of Appendix E:
@@ -794,7 +794,7 @@ The specification asked for 90%, `39.6` of 44 (`worked.py` example 1.12), so 40 
 
 ### 1.9.1 Intuition: play it out many times
 
-Minimax needs a static evaluation, and good ones are hard to write (chapter 2). Monte Carlo methods avoid it: to judge a position, *play the game out* quickly, with some randomness, many times, and count the wins. Done only at the root, this wastes most playouts on bad moves. **Monte Carlo tree search** (MCTS) grows a tree and spends its playouts where they inform most, like a diner who mostly orders dishes that were good so far but now and then tries one not tasted often enough to judge. Each *iteration* has four steps:
+Minimax needs a static evaluation, and good ones are hard to write ([chapter 2](02-evaluation-by-hand.md)). Monte Carlo methods avoid it: to judge a position, *play the game out* quickly, with some randomness, many times, and count the wins. Done only at the root, this wastes most playouts on bad moves. **Monte Carlo tree search** (MCTS) grows a tree and spends its playouts where they inform most, like a diner who mostly orders dishes that were good so far but now and then tries one not tasted often enough to judge. Each *iteration* has four steps:
 
 1. **Selection.** From the root, walk down the tree, at each node choosing a child by a rule that balances "it did well" against "we know little about it".
 2. **Expansion.** At the end of the walk, add the node's children.
@@ -805,17 +805,17 @@ After the last iteration, play the root move visited most.
 
 ### 1.9.2 The mathematics: bandits, UCB1 and UCT
 
-At one node, choosing the next child to try is a *multi-armed bandit* problem: $K$ slot machines, each paying a win with unknown probability, and you want to win as often as possible over many pulls. Always pulling the best arm so far can lock onto a lucky bad arm; pulling uniformly wastes pulls on arms known to be bad.
+At one node, choosing the next child to try is a *multi-armed bandit* problem: a row of slot machines (*arms*), each paying a win with unknown probability, and you want to win as often as possible over many pulls. Always pulling the best arm so far can lock onto a lucky bad arm; pulling uniformly wastes pulls on arms known to be bad.
 
 **UCB1** (Auer, Cesa-Bianchi and Fischer, 2002) pulls the arm with the largest *upper confidence bound*
 
 $$
-\frac{w_i}{n_i} + c \sqrt{\frac{\ln N}{n_i}},
+\frac{W_i}{n_i} + c \sqrt{\frac{\ln N}{n_i}},
 $$
 
-with $n_i$ the pulls of arm $i$, $w_i$ its wins and $N = \sum_i n_i$; an arm never pulled goes first. The first term is the mean so far (*exploitation*); the second (*exploration*) is large when an arm was pulled rarely relative to the total, and grows with $N$ only like $\sqrt{\ln N}$, so every arm is pulled again eventually but a bad arm only about logarithmically often. Its analysis, for rewards between 0 and 1, uses $c = \sqrt 2$; in practice $c$ is tuned.
+with $n_i$ the pulls of arm $i$, $W_i$ its wins and $N = \sum_i n_i$; an arm never pulled goes first. The first term is the mean so far (*exploitation*); the second (*exploration*) is large when an arm was pulled rarely relative to the total, and grows with $N$ only like $\sqrt{\ln N}$, so every arm is pulled again eventually but a bad arm only about logarithmically often. Its analysis, for rewards between 0 and 1, uses $c = \sqrt 2$; in practice $c$ is tuned.
 
-**UCT** (Kocsis and Szepesvári, 2006, "upper confidence bounds applied to trees") uses UCB1 at every node during selection, with $w_i / n_i$ the child's win rate for the side to move at the parent and $N$ the parent's own visit count. As iterations grow, the most visited moves concentrate on the minimax-best ones.
+**UCT** (Kocsis and Szepesvári, 2006, "upper confidence bounds applied to trees") uses UCB1 at every node during selection, with $W_i / n_i$ the child's win rate for the side to move at the parent and $N$ the parent's own visit count. As iterations grow, the most visited moves concentrate on the minimax-best ones.
 
 **A worked example.** The project's bot uses $c = 0.7$. A parent visited $N = 300$ times has `ln 300` equal to `5.704`. Child $A$ won 20 of its 30 visits for the parent's mover, $B$ 2 of 3. Their scores: $A$, `0.667 + 0.305 = 0.972`; $B$, `0.667 + 0.965 = 1.632` (`worked.py` example 1.11). Same mean, but $B$ was tried ten times less, so it is visited next.
 
@@ -873,7 +873,7 @@ With 3000 iterations and 10 root children, each child gets about `3000 / 10 = 30
 
 **The result.** Its tree did see the danger. When it expanded `N SW`, its capped generator listed 1 544 complete moves for the owner, 18 of which score, and a scoring move is kept alone, so every later visit to `N SW` was a loss. The other nine children are of the same kind (the owner has a scoring reply after each), so the bot had only losing moves to choose from and played the one it had visited most. The engine reproduces this: at seeds 1, 2 and 3 the bot plays `N SW`, the move of the real game.
 
-The measured series against alpha-beta, on 10 × 8 with colours alternating (each bot moves first in half the games) and four random opening passes (chapter 3 reads such series):
+The measured series against alpha-beta, on 10 × 8 with colours alternating (each bot moves first in half the games) and four random opening passes ([chapter 3](03-measuring-strength.md#31-win-rates-and-their-noise) reads such series):
 
 | Match | Result |
 |---|---|
@@ -882,7 +882,7 @@ The measured series against alpha-beta, on 10 × 8 with colours alternating (eac
 | The trap-aware search (200 000 nodes) against the Monte Carlo bot | 15 of 20 in the ordering test, 33 of 40 in a longer run |
 | The same on the 1 s clock | 7 of 8 |
 
-More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second), so the bot stayed at 3000 and the new search went above it; later an alpha-beta bot with a better evaluation (chapter 2) replaced it at level 3.
+More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second), so the bot stayed at 3000 and the new search went above it; later an alpha-beta bot with a better evaluation ([chapter 2](02-evaluation-by-hand.md#23-retreat-and-the-no-concede-guard)) replaced it at level 3.
 
 **What it means.** The bot shared the old alpha-beta bots' fatal cut, and its greedy pass-by-pass playouts were, in the specification's words, a poor stand-in for a position's value "in a game of forced bounce lines". Strong Monte Carlo programs replace both with learned networks, AlphaZero's design (chapter 6, as theory); the project chose alpha-beta with a learned evaluation instead.
 
@@ -894,13 +894,13 @@ Late in a game the board is crowded and one side can often force a win in a few 
 
 ### 1.10.2 The mathematics: proof by search
 
-Run the same depth-limited negamax, but score every leaf that is neither terminal nor settled by the threat check as **0**, and turn the reductions off. Scores of the form $\pm(\mathrm{winScore} - k)$, *mate scores*, then come only from real endings and from the threat check, which are exact.
+Run the same depth-limited negamax, but score every leaf that is neither terminal nor settled by the threat check as **0**, and turn the reductions off. Scores of the form $\pm(\mathrm{winScore} - t)$, *mate scores*, then come only from real endings and from the threat check, which are exact.
 
-**Claim.** If the root's value is a positive mate score $W$, the side to move can force a win.
+**Claim.** If the root's value is a positive mate score $v$, the side to move can force a win.
 
-**Why.** The root's value is attained by one move at each of our nodes; at each opponent node every reply has a value, from our view, of at least $W$, or the opponent would choose a lower one. Follow our chosen moves and *every* reply down to the leaves: each leaf reached is worth at least $W > 0$ to us, so none is an unknown leaf (0) or a loss. All leaves of this *strategy tree* are exact wins, so the strategy wins against any defence. A negative mate score proves a loss the same way.
+**Why.** The root's value is attained by one move at each of our nodes; at each opponent node every reply has a value, from our view, of at least $v$, or the opponent would choose a lower one. Follow our chosen moves and *every* reply down to the leaves: each leaf reached is worth at least $v > 0$ to us, so none is an unknown leaf (0) or a loss. All leaves of this *strategy tree* are exact wins, so the strategy wins against any defence. A negative mate score proves a loss the same way.
 
-The solver deepens one complete move at a time and stops at the first depth with a mate score at the root, or when its node cap runs out ("unknown"). The first win found is therefore the fastest. A win at ply $k$ ($v = \mathrm{winScore} - k$) takes $\lfloor (k + 1)/2 \rfloor$ of our own moves, since we move at plies 1, 3, 5, …: for $k = 3$, `(1 000 000 - 999 997 + 1) div 2 = 2` (`worked.py` example 1.3). For a proven loss the maximum picks the least negative score, the move that holds out longest.
+The solver deepens one complete move at a time and stops at the first depth with a mate score at the root, or when its node cap runs out ("unknown"). The first win found is therefore the fastest. A win at ply $t$ ($v = \mathrm{winScore} - t$) takes $\lfloor (t + 1)/2 \rfloor$ of our own moves, since we move at plies 1, 3, 5, …: for $t = 3$, `(1 000 000 - 999 997 + 1) div 2 = 2` (`worked.py` example 1.3). For a proven loss the maximum picks the least negative score, the move that holds out longest.
 
 ### 1.10.3 Case study: the solver and the search with the solver
 
@@ -998,7 +998,7 @@ Only the beam. Alpha-beta skips a subtree only after proving that it cannot chan
 
 <details><summary>Answer</summary>
 
-Listing the complete moves is itself a search over passes, and in crowded positions it is a large part of the work (up to hundreds of thousands of moves, chapter 0). Charging one node per generation would let a 200 000-node search do wildly different amounts of work in different positions, and the budget would no longer track the time.
+Listing the complete moves is itself a search over passes, and in crowded positions it is a large part of the work (up to hundreds of thousands of moves, [chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)). Charging one node per generation would let a 200 000-node search do wildly different amounts of work in different positions, and the budget would no longer track the time.
 
 </details>
 
@@ -1010,7 +1010,7 @@ The hash is the XOR of the keys of the final facts: the ball's point, each drawn
 
 </details>
 
-**Exercise 1.5.** In the running example, the search with the simple progress score and a budget of one node (`search-old:1`) plays a safe move. Which part of the search does the work, and why is the budget irrelevant?
+**Exercise 1.5.** In the running example, the search with the progress evaluation and a budget of one node (`search-old:1`) plays a safe move. Which part of the search does the work, and why is the budget irrelevant?
 
 <details><summary>Answer</summary>
 

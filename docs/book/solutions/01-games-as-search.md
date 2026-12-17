@@ -35,20 +35,20 @@ The last iteration alone costs $b^d$, so the total is less than $b/(b-1)$ times 
 **1.** The pass moves the ball from $i$ to $j$ and draws $e$; it bounces, so the side to move does not change. Hence
 
 $$
-h' = h \oplus K_{\text{ball}}(i) \oplus K_{\text{ball}}(j) \oplus K_{\text{seg}}(e).
+h' = h \oplus Z_{\text{ball}}(i) \oplus Z_{\text{ball}}(j) \oplus Z_{\text{seg}}(e).
 $$
 
-Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the same three keys in again: $h' \oplus K_{\text{ball}}(j) \oplus K_{\text{ball}}(i) \oplus K_{\text{seg}}(e) = h$, because XOR is commutative and associative and $x \oplus x = 0$ for each of the three keys.
+Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the same three keys in again: $h' \oplus Z_{\text{ball}}(j) \oplus Z_{\text{ball}}(i) \oplus Z_{\text{seg}}(e) = h$, because XOR is commutative and associative and $x \oplus x = 0$ for each of the three keys.
 
-**2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = K_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
+**2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = Z_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
 
 **3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ (chapter, section 1.6.2). Treating it as the exact probability $q$ of a collision per table, the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
 
 ## Exercise 1.9
 
-With $N = 100$, $\ln 100 = 4.605$. The scores $w/n + 0.7\sqrt{\ln N / n}$:
+With $N = 100$, $\ln 100 = 4.605$. The scores $W/n + 0.7\sqrt{\ln N / n}$:
 
-| Child | Mean $w/n$ | Bonus $0.7\sqrt{4.605/n}$ | Score |
+| Child | Mean $W/n$ | Bonus $0.7\sqrt{4.605/n}$ | Score |
 |---|---|---|---|
 | $A$ (22 of 40) | 0.55 | 0.2375 | 0.7875 |
 | $B$ (30 of 50) | 0.60 | 0.2124 | 0.8124 |
@@ -58,7 +58,7 @@ With $c = 0.7$, **UCT selects $C$**: its mean is the worst, but it has been trie
 
 ## Exercise 1.10
 
-**1.** A win at ply $k$ scores $\mathrm{winScore} - k$, so $k = 1\,000\,000 - 999\,995 = 5$. The side to move plays at plies 1, 3 and 5, so the winner needs $\lfloor (5 + 1)/2 \rfloor = 3$ of its own complete moves (the solver's formula $(\mathrm{winScore} - v + 1)$ `div` 2 $= 6$ `div` $2 = 3$).
+**1.** A win at ply $t$ scores $\mathrm{winScore} - t$, so $t = 1\,000\,000 - 999\,995 = 5$. The side to move plays at plies 1, 3 and 5, so the winner needs $\lfloor (5 + 1)/2 \rfloor = 3$ of its own complete moves (the solver's formula $(\mathrm{winScore} - v + 1)$ `div` 2 $= 6$ `div` $2 = 3$).
 
 **2.** The table stores a win relative to the node: $999\,995 + 2 = 999\,997$, which says "a win 3 plies below this node". Read at a node at ply 4: $999\,997 - 4 = 999\,993$, a win at ply $4 + 3 = 7$ from the root. The distance below the position (3 plies) is kept; only its depth from the root changes.
 

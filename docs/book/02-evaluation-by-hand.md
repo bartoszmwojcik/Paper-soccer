@@ -1,7 +1,7 @@
 # Chapter 2. Evaluation functions by hand
 
-**Prerequisites:** [chapter 0](00-preface-and-the-game.md) and chapter 1 (search: game trees, alpha-beta, node budgets, the threat check and the trap filter); from your courses, linear algebra (vectors and the dot product), the definition of a graph and of breadth-first search, and basic probability.
-**Reading time:** about 1 hour, plus an hour for the exercises.
+**Prerequisites:** [chapter 0](00-preface-and-the-game.md) and [chapter 1](01-games-as-search.md) (search: game trees, alpha-beta, node budgets, the threat check and the trap filter); from your courses, linear algebra (vectors and the dot product), the definition of a graph and of breadth-first search, and basic probability.
+**Reading time:** about 1 h 30 min, plus about 1 h for the exercises.
 
 ## Learning objectives
 
@@ -25,11 +25,11 @@ A search cannot look to the end of a game, so at the edge of its tree it needs a
 
 A strong chess player walking past a game can say within seconds "White is better". They do not calculate every continuation; they weigh a few impressions (material, king safety, active pieces) into one judgement. It can be wrong, but it is fast, and good enough to decide which lines deserve calculation.
 
-A game program needs the same thing. The *search* of chapter 1 looks at its moves, the replies, its answers, and so on, a fixed number of complete moves deep (the *depth*). It cannot reach the end of the game, because the tree grows far too fast. At the bottom of the tree, at the *leaves*, it must stop and ask "how good does this position look?" The function that answers is the **evaluation function**. The search then assumes both sides play their best (*minimax*, chapter 1) and backs the leaf scores up to the root to choose a move. The evaluation is the program's judgement at a glance; the search is its calculation. Chapter 9 asks which of the two the project's bots needed more.
+A game program needs the same thing. The *search* of [chapter 1](01-games-as-search.md#11-game-trees) looks at its moves, the replies, its answers, and so on, a fixed number of complete moves deep (the *depth*). It cannot reach the end of the game, because the tree grows far too fast. At the bottom of the tree, at the *leaves*, it must stop and ask "how good does this position look?" The function that answers is the **evaluation function**. The search then assumes both sides play their best (*minimax*, [chapter 1](01-games-as-search.md#12-minimax-and-negamax)) and backs the leaf scores up to the root to choose a move. The evaluation is the program's judgement at a glance; the search is its calculation. Chapter 9 asks which of the two the project's bots needed more.
 
 ### 2.1.2 The mathematics: features, weights and zero-sum scores
 
-**Evaluation function.** An evaluation function is a function $f$ from positions to numbers. We write $f(s)$ for the score of position $s$ from the view of the *side to move*: the larger, the better for that side. It is *static*: it looks only at $s$, not at the moves that follow. The project's scores are integers; a game that is over scores $+1\,000\,000$ for the winner and $-1\,000\,000$ for the loser, far above any open position (chapter 1 shows how the search adjusts these to prefer faster wins).
+**Evaluation function.** An evaluation function is a function $f$ from positions to numbers. We write $f(s)$ for the score of position $s$ from the view of the *side to move*: the larger, the better for that side. It is *static*: it looks only at $s$, not at the moves that follow. The project's scores are integers; a game that is over scores $+1\,000\,000$ for the winner and $-1\,000\,000$ for the loser, far above any open position ([chapter 1](01-games-as-search.md#122-the-mathematics-minimax-negamax-and-the-horizon) shows how the search adjusts these to prefer faster wins).
 
 **Feature.** A *feature* is a number computed from a position that describes one aspect of it: how far the ball is from a goal, how many directions are free at the ball. We write the features of $s$ as a vector $\mathbf{x}(s) = (x_1(s), \dots, x_{n_f}(s))$.
 
@@ -49,7 +49,7 @@ $$
 f_P(s) = -f_{\bar{P}}(s) \quad \text{for every position } s \text{ and player } P.
 $$
 
-The game is zero-sum (no draws; one player's win is the other's loss), but an evaluation need not be. Why care? *Negamax* (chapter 1) keeps one number per node, the score for the side to move there, and passes it up by negating it: the parent's score of a child is minus the child's own. That step *is* the identity above. With an evaluation that is not zero-sum, the negated number is not the parent's view, and the search silently mixes two questions. A simple way to get the property: compute a score $v(s)$ for the side to move and define
+The game is zero-sum (no draws; one player's win is the other's loss), but an evaluation need not be. Why care? *Negamax* ([chapter 1](01-games-as-search.md#12-minimax-and-negamax)) keeps one number per node, the score for the side to move there, and passes it up by negating it: the parent's score of a child is minus the child's own. That step *is* the identity above. With an evaluation that is not zero-sum, the negated number is not the parent's view, and the search silently mixes two questions. A simple way to get the property: compute a score $v(s)$ for the side to move and define
 
 $$
 f_P(s) = \begin{cases} v(s) & \text{if } P \text{ is to move in } s, \\ -v(s) & \text{otherwise.} \end{cases}
@@ -84,11 +84,11 @@ evaluate pl p = case B.ending p of
 2. `B.ending p` is a `Maybe`: `Just e` if the game ended with `e`, else `Nothing` ([Appendix B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
 3. Lines 3–5: for an ended game the guards after `Just e` give `winScore` (one million) if `pl` won, its negative otherwise. A guard can follow a pattern in a `case` as it follows an equation.
 4. Lines 6–9: for an open game, `(x, y)` is the ball, `l` the length (10), `w` the width (8).
-5. `towardsTop` is the ball's distance to the bottom goal minus its distance to the top goal: $(l + 1 - y) - (y + 1) = l - 2y$, from $+10$ on the top goal line to $-10$ on the bottom one.
+5. `towardsTop` is the ball's distance to the bottom goal minus its distance to the top goal: $(\mathrm{length} + 1 - y) - (y + 1) = \mathrm{length} - 2y$, from $+10$ on the top goal line to $-10$ on the bottom one.
 6. `progress` keeps that sign for the first player (who attacks the top goal) and flips it for the second.
-7. The score: 100 per unit of progress, minus 8 per column away from the middle. Moving the ball one row changes $l - 2y$ by 2, so a row is worth 200 points.
+7. The score: 100 per unit of progress, minus 8 per column away from the middle. Moving the ball one row changes $\mathrm{length} - 2y$ by 2, so a row is worth 200 points.
 
-**The result on the running example.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot is the first player and the ball is at $(2, 5)$: $l - 2y = 10 - 10 = 0$ units of progress, $|2 - 4| = 2$ columns from the middle (`worked.py` example 2.1):
+**The result on the running example.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot is the first player and the ball is at $(2, 5)$: $\mathrm{length} - 2y = 10 - 10 = 0$ units of progress, $|2 - 4| = 2$ columns from the middle (`worked.py` example 2.1):
 
 - the bot's score: 0 x 100 - 2 x 8 = -16;
 - the owner's score: 0 x 100 - 2 x 8 = -16, since the owner's progress is $-0 = 0$;
@@ -96,7 +96,7 @@ evaluate pl p = case B.ending p of
 
 So `evaluate` is **not zero-sum**: the centre pull is subtracted from both views, while the progress term alone would be. Levels 1 and 2 do not need the property, because their alpha-beta scores every node from the root player's view (plain minimax).
 
-**What it means.** We ask every evaluation of this chapter the same question: of the bot's 185 distinct complete moves in the running example, which does it like best? Each move's position is scored from the bot's view, with the owner to move. A move's *rank* is one plus the number of moves that score strictly higher. Under `evaluate`, 15 moves share the best score, −24: all end with the ball at $(1, 5)$, one column further left on the middle row. The bot's actual move, `N SW` (north, then south-west), is one of them. The best of the 15 *safe* moves ([section 0.5.4](00-preface-and-the-game.md#054-was-it-avoidable)) ranks only 16th: every safe move takes the ball down towards the bot's own goal, which progress punishes. The Monte Carlo bot that played the game ordered its moves by this evaluation and kept the 10 best at each node (chapter 1); if its generator saw these moves, no safe one made its list.
+**What it means.** We ask every evaluation of this chapter the same question: of the bot's 185 distinct complete moves in the running example, which does it like best? Each move's position is scored from the bot's view, with the owner to move. A move's *rank* is one plus the number of moves that score strictly higher. Under `evaluate`, 15 moves share the best score, −24: all end with the ball at $(1, 5)$, one column further left on the middle row. The bot's actual move, `N SW` (north, then south-west), is one of them. The best of the 15 *safe* moves ([section 0.5.4](00-preface-and-the-game.md#054-was-it-avoidable)) ranks only 16th: every safe move takes the ball down towards the bot's own goal, which progress punishes. The Monte Carlo bot that played the game ordered its moves by this evaluation and kept the 10 best at each node ([chapter 1](01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)); if its generator saw these moves, no safe one made its list.
 
 > [!WARNING]
 > **Pitfall: an evaluation that points the wrong way at the worst moment.** Progress is a sensible average rule, but here it ranks the losing move first. A static score is a guess about the future; what it cannot see (that the owner can bounce down into the bot's goal) must be found by the search or by a filter.
@@ -107,26 +107,26 @@ So `evaluate` is **not zero-sum**: the centre pull is subtracted from both views
 
 A doctor judging a patient's risk goes through a checklist (age, blood pressure, smoking), gives each item a weight from experience, and adds up. One item can mislead; the sum is more robust. And when the doctor learns which patients fell ill, the weights can be adjusted.
 
-The project's second evaluation, written for its main search (*the trap-aware search*, `strong`, chapter 1), is such a checklist. It asks ten questions from the view of the side to move. How far has the ball progressed? How many directions are free? If I move now, on which free points could my move end, and how far up the board is the best of them? Is my own goal area crowded? Each answer is a feature; the evaluation is their weighted sum. It is called *trap-aware* because several features were chosen to notice positions in which a player is about to be trapped.
+The project's second evaluation, written for its main search (*the trap-aware search*, `strong`, [chapter 1](01-games-as-search.md#143-case-study-the-engines-search)), is such a checklist. It asks ten questions from the view of the side to move. How far has the ball progressed? How many directions are free? If I move now, on which free points could my move end, and how far up the board is the best of them? Is my own goal area crowded? Each answer is a feature; the evaluation is their weighted sum. It is called *trap-aware* because several features were chosen to notice positions in which a player is about to be trapped.
 
 ### 2.2.2 The mathematics: ten features of the running example
 
-**The features.** Let $P$ be the side to move. Let $\rho(y)$ be the number of rows from $P$'s own goal line to row $y$: $\rho(y) = l - y$ for the first player (who defends the bottom line $y = l$) and $\rho(y) = y$ for the second. With the ball at $(x_b, y_b)$, the board's length $l$ and width $W$, the ten features of `src/PaperSoccer/Eval.hs` are:
+**The features.** Let $P$ be the side to move. Let $\rho(y)$ be the number of rows from $P$'s own goal line to row $y$: $\rho(y) = \mathrm{length} - y$ for the first player (who defends the bottom line $y = \mathrm{length}$) and $\rho(y) = y$ for the second. With the ball at $(x_b, y_b)$, the board's length, $\mathrm{length}$, and width, $\mathrm{width}$, the ten features of `src/PaperSoccer/Eval.hs` are:
 
 | $j$ | Name | Definition |
 |---|---|---|
-| 1 | progress | $\rho(y_b) - (l - \rho(y_b))$: rows to the own goal line minus rows to the goal line attacked |
-| 2 | centre | $-\lvert x_b - W/2 \rvert$ |
+| 1 | progress | $\rho(y_b) - (\mathrm{length} - \rho(y_b))$: rows to the own goal line minus rows to the goal line attacked |
+| 2 | centre | $-\lvert x_b - \mathrm{width}/2 \rvert$ |
 | 3 | mobility | the number of legal passes from the ball, 0 to 8 |
-| 4 | best end | the largest $\rho(y)$ over the reachable end points $R$ (below); 0 if $R$ is empty |
-| 5 | average end | $\lfloor 4 \sum_{(x, y) \in R} \rho(y) / \lvert R \rvert \rfloor$, four times the average, rounded down; 0 if $R$ is empty |
-| 6 | few ends | $\max(0, 3 - \lvert R \rvert)$ |
-| 7 | all own half | 1 if $R$ is not empty and every end point lies in the own half (the best end is below $l/2$), else 0 |
+| 4 | best end | the largest $\rho(y)$ over the reachable end points $\mathcal{R}$ (below); 0 if $\mathcal{R}$ is empty |
+| 5 | average end | $\lfloor 4 \sum_{(x, y) \in \mathcal{R}} \rho(y) / \lvert \mathcal{R} \rvert \rfloor$, four times the average, rounded down; 0 if $\mathcal{R}$ is empty |
+| 6 | few ends | $\max(0, 3 - \lvert \mathcal{R} \rvert)$ |
+| 7 | all own half | 1 if $\mathcal{R}$ is not empty and every end point lies in the own half (the best end is below $\mathrm{length}/2$), else 0 |
 | 8 | own-goal density | the touched points within two rows of the own goal line, side points not counted |
 | 9 | their-goal density | the same around the goal line attacked |
 | 10 | tempo | always 1 |
 
-**The reachable end points.** Features 4 to 7 need the set $R$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $R$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. So every real end point is in $R$, but $R$ may hold a few that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
+**The reachable end points.** Features 4 to 7 need the set $\mathcal{R}$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $\mathcal{R}$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. So every real end point is in $\mathcal{R}$, but $\mathcal{R}$ may hold a few that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
 
 **The running example, by hand.** Below, the bot's reachable end points are marked `E`; `B` is the ball, `o` a touched point, `#` an untouched side point, `.` a free point, `G` a goal point.
 
@@ -155,7 +155,7 @@ No free point lies above the middle row. The features, one at a time (the bot de
 4. **Best end.** The fill finds 13 reachable end points (`worked.py` example 2.6): $(4, 10)$; $(1, 9), (2, 9), (4, 9), (5, 9)$; $(1, 8), (7, 8)$; $(1, 7), (7, 7)$; $(1, 6), (5, 6), (6, 6)$; $(1, 5)$. Their $\rho$ values are 0; four 1s; two 2s; two 3s; three 4s; and 5. The best is 5.
 5. **Average end:** the $\rho$ values sum to $0 + 4 + 4 + 6 + 12 + 5 = 31$, so the feature is (4 x 31) div 13 = 9 (`div` rounds $124/13 = 9.54$ down).
 6. **Few ends:** $\max(0, 3 - 13) = 0$.
-7. **All own half:** the best end, 5, is not below $l/2 = 5$, so 0.
+7. **All own half:** the best end, 5, is not below $\mathrm{length}/2 = 5$, so 0.
 8. **Own-goal density:** rows 8 to 10 without side points are 7 points in each of rows 8 and 9 plus the goal-line middle $(4, 10)$, which the area counts (the code does not treat it as a side point, since it is not occupied at the start). Touched: five in row 8, two in row 9: **7**.
 9. **Their-goal density:** the same 15-point area at the top, all touched: **15**.
 10. **Tempo:** 1.
@@ -209,7 +209,7 @@ take 3 (sortOn (negate . fst) [(Bot.trapAware First q, m) | (m, q) <- ms])
 
 ### 2.2.3 Case study: the trap-aware evaluation in the search
 
-**The question.** The trap-aware search (chapter 1) first used the progress evaluation at its leaves. Would the ten features make it stronger, at an affordable cost in speed?
+**The question.** The trap-aware search ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)) first used the progress evaluation at its leaves. Would the ten features make it stronger, at an affordable cost in speed?
 
 **The method.** The features, computed on the fast engine's bitboards:
 
@@ -276,7 +276,7 @@ evaluateWith wts pl p = let v = score wts p in if pl == B.toMove p then v else n
 | the trap-aware search (fitted, 200 000 nodes) against the same search with the progress evaluation | 14 of 20, at 0.80 s per move against 0.77 s |
 | tactical suite (44 cases), fitted and hand-picked weights at 200 000 nodes | 43 of 44 each |
 
-**What it means.** The fitted evaluation won more than half its games against both the old evaluation and the hand-picked weights, at almost the same speed. The samples are small (chapter 3 shows how far 25 of 40 can stray from the truth by chance). Tactically the weight sets are equal: those cases are decided by the search and its trap filter. The evaluation's alpha-beta twin with the guard of the next section, *the trap-aware alpha-beta bot* (`ab-trap:4`), joined the panel of opponents every later candidate was tested against (section 2.4.3).
+**What it means.** The fitted evaluation won more than half its games against both the old evaluation and the hand-picked weights, at almost the same speed. The samples are small ([chapter 3](03-measuring-strength.md#31-win-rates-and-their-noise) shows how far 25 of 40 can stray from the truth by chance). Tactically the weight sets are equal: those cases are decided by the search and its trap filter. The evaluation's alpha-beta twin with the guard of the next section, *the trap-aware alpha-beta bot* (`ab-trap:4`), joined the panel of opponents every later candidate was tested against (section 2.4.3).
 
 ## 2.3 Retreat and the no-concede guard
 
@@ -291,7 +291,7 @@ These are two kinds of knowledge. Retreat is a *preference*, a score traded off 
 **The retreat evaluation.** It is the progress term with its sign flipped and no centre term:
 
 $$
-\text{retreat}_P(s) = -100 \cdot \text{progress}_P(s), \qquad \text{progress}_P(s) = \pm (l - 2y_b),
+\text{retreat}_P(s) = -100 \cdot \text{progress}_P(s), \qquad \text{progress}_P(s) = \pm (\mathrm{length} - 2y_b),
 $$
 
 with $+$ for the first player and $-$ for the second. On the 10 × 8 board, for the first player (`worked.py` example 2.2):
@@ -311,7 +311,7 @@ $$
 
 The guard searches $A_{\text{safe}}(s)$, or all of $A(s)$ when it is empty (the bot must still move); a winning move is played at once. Checking "concedes" generates the opponent's moves until one scores, capped at 20 000 expanded positions, after the flood fill of section 2.2.2 has had a chance to prove cheaply that no goal is reachable. A capped check counts as "does not concede". The guard runs at every node of the alpha-beta tree, for both sides, before the *beam* (alpha-beta at these levels searches only the 12 best moves of each node by static score), and the leaves get a *threat check* one complete move deep: if the side to move there can score, the leaf counts as its win.
 
-**Leaf parity.** A *ply* is one complete move by one side, so a depth-$d$ search looks $d$ plies ahead. Number the plies from the root (ply 0). The side to move alternates, so at ply $j$ it is the root player exactly when $j$ is even, and the leaves of a depth-$d$ search are at ply $d$. At even depth every leaf has the *root player* to move; at odd depth, the *opponent*. So at depth 4 retreat rewards the ball's row when *we* are about to move again, that is *starting our next move* near our own goal, not handing the ball to the opponent there. At depth 3 it would score where the opponent starts. One formula, two plans. (The project's catalogue, its list of every bot worth playing, keeps a depth-3 progress bot only as a rejected entry, with exactly this note.)
+**Leaf parity.** As the pitfall of [section 1.2.3](01-games-as-search.md#123-case-study-minimax-in-the-engine-and-the-definition-of-safe) showed, the side to move alternates with the ply, so at even depth every leaf has the *root player* to move and at odd depth the *opponent*. At depth 4 retreat therefore rewards *starting our next move* near our own goal; at depth 3 it would score where the opponent starts. One formula, two plans. (The project's catalogue, its list of every bot worth playing, keeps a depth-3 progress bot only as a rejected entry, with exactly this note.)
 
 ### 2.3.3 Case study: the retreat experiment of 2026-11-28
 
@@ -372,7 +372,7 @@ The hypothesis won, for alpha-beta. But *why*? The project ran an **ablation**, 
 
 and retreat with the guard beat progress with the guard 14 of 20.
 
-**What it means.** The guard alone takes progress from 2 to 40 solved cases; the sign flip without the guard reaches 14. The guard carries most of the tactical gain. In games, retreat without the guard is *weaker* than plain progress (5 of 20), yet with the guard it beats progress with the guard (15 against 12 of 20 against level 2, and 14 of 20 head to head). The ingredients interact: retreat is a good plan only for a player who cannot be shot at. The same explains the Monte Carlo result: Monte Carlo tree search judges moves by thousands of quick random games, *playouts* (chapter 1), and its playouts are not guarded and hand the ball back near its own goal.
+**What it means.** The guard alone takes progress from 2 to 40 solved cases; the sign flip without the guard reaches 14. The guard carries most of the tactical gain. In games, retreat without the guard is *weaker* than plain progress (5 of 20), yet with the guard it beats progress with the guard (15 against 12 of 20 against level 2, and 14 of 20 head to head). The ingredients interact: retreat is a good plan only for a player who cannot be shot at. The same explains the Monte Carlo result: Monte Carlo tree search judges moves by thousands of quick random games, *playouts* ([chapter 1](01-games-as-search.md#19-monte-carlo-tree-search)), and its playouts are not guarded and hand the ball back near its own goal.
 
 On the running example, retreat alone ranks `N SW` 120th of 185 and the safe moves 3rd to 25th, but its two favourite moves park the ball on $(4, 10)$, the middle of its own goal line, in front of the owner's shot. Without the guard, retreat walks into the very danger it means to exploit.
 
@@ -380,9 +380,6 @@ The retreat bot was promoted (re-measured: 26 of 40 against the Monte Carlo bot;
 
 > [!WARNING]
 > **Pitfall: crediting the wrong ingredient.** The retreat bot changed two things at once. Its 15 of 20 looks like a victory for retreating; the ablation shows the guard did most of the work. Measure the parts of a change apart before you explain it. (The ablation's matches are small and their seeds were not recorded: a strong hint, not a proof.)
-
-> [!WARNING]
-> **Pitfall: leaf parity.** One evaluation means different plans at even and odd depth. Compare evaluations at the same depth parity, and when a result surprises you, ask who is to move at the leaves.
 
 ## 2.4 Phase-aware evaluation
 
@@ -392,7 +389,7 @@ Chess programs often use a *tapered* evaluation: one set of weights for the open
 
 ### 2.4.2 The mathematics: a weight that slides with the phase
 
-Let $\lvert\mathcal{E}\rvert$ be the number of drawn segments ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defines $\mathcal{E}$), $T$ a threshold, and $\text{prog}$ the progress, $\pm(l - 2y_b)$ (two units per row) as before. The phase-aware ball term is
+Let $\lvert\mathcal{E}\rvert$ be the number of drawn segments ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defines $\mathcal{E}$), $T$ a threshold, and $\text{prog}$ the progress, $\pm(\mathrm{length} - 2y_b)$ (two units per row) as before. The phase-aware ball term is
 
 $$
 \text{ball}(s) = \frac{100 \cdot \text{prog} \cdot \operatorname{clamp}(\lvert\mathcal{E}\rvert - T, -T, T)}{T},
@@ -426,12 +423,12 @@ In the running example itself $\text{prog} = 0$ and the escape terms are 0, so t
 - retreat lost almost every game under 30 moves (2–18 against the trap-aware evaluation with the guard) through own goals, getting stuck and traps near its goal, and won almost every game of 45 moves or more (27–4);
 - the number of reachable end points, alone as an evaluation, won 41 of 60 against the guard-only bot, the best single feature.
 
-Two candidate fixes followed: **A**, the phase-aware evaluation (*the phase bot*, `ab-phase:4`), and **B**, retreat plus a filter against *stuck traps*, moves after which the opponent has a reply that leaves every move of ours losing at once (`ab-retreat-safe`). Was either stronger than the retreat bot?
+Two candidate fixes followed: **A**, the phase-aware evaluation (*the phase-aware alpha-beta bot*, `ab-phase:4`), and **B**, retreat plus a filter against *stuck traps*, moves after which the opponent has a reply that leaves every move of ours losing at once (`ab-retreat-safe`). Was either stronger than the retreat bot?
 
-**The method.** The *battle test*: a panel of four opponents (the retreat bot, the Monte Carlo bot, the trap-aware alpha-beta bot, the trap-aware search), a screening round to choose each candidate's best variant, and a decision round. The **acceptance rule was written before any game** (chapter 3 explains why this matters). A candidate is accepted when:
+**The method.** The *battle test*: a panel of four opponents (the retreat bot, the Monte Carlo bot, the trap-aware alpha-beta bot, the trap-aware search), a screening round to choose each candidate's best variant, and a decision round. The **acceptance rule was written before any game** ([chapter 3](03-measuring-strength.md#37-decision-rules-committed-before-the-results) explains why this matters). A candidate is accepted when:
 
 - it beats the retreat bot in more than 55 of 100 games;
-- against the trap-aware search and the Monte Carlo bot it does at least as well as the retreat bot did, within the noise (about ±10 points at 100 games; chapter 3 explains the noise);
+- against the trap-aware search and the Monte Carlo bot it does at least as well as the retreat bot did, within the noise (about ±10 points at 100 games; [chapter 3](03-measuring-strength.md#31-win-rates-and-their-noise) explains the noise);
 - its time per move averages at most 0.5 s.
 
 The phase term in code:
@@ -466,14 +463,14 @@ The decision round extended the series of the best variant of each candidate. To
 
 | Candidate | vs retreat bot | vs trap-aware search | vs Monte Carlo | Verdict |
 |---|---|---|---|---|
-| A, the phase bot | **85 of 100** | 33 of 60 (retreat bot: 25 of 60) | 29 of 40 (retreat bot: 26 of 40) | **accepted** |
+| A, the phase-aware alpha-beta bot | **85 of 100** | 33 of 60 (retreat bot: 25 of 60) | 29 of 40 (retreat bot: 26 of 40) | **accepted** |
 | B, root filter | 54 of 100 | 29 of 60 | 30 of 40 | **rejected** |
 
-The phase bot averaged about 0.3 s per move, under the bar (its slowest move took 19 s).
+The phase-aware alpha-beta bot averaged about 0.3 s per move, under the bar (its slowest move took 19 s).
 
 **What it means.** A passes every part of the rule: 85 of 100 is far above 55, and it is no worse than the retreat bot against the two opponents the rule names. The variant at $T = 100$ without the escape terms shows that the phase idea alone mostly exploits the retreat bot (32 of 40) while losing to the trap-aware alpha-beta bot (4 of 20): the escape terms are what make A strong, which echoes the ablation of section 2.3. B fails the first condition: "more than 55" means at least 56, and B won 54. That looks harsh, but it is the point of a rule fixed in advance: the project could not move the bar after seeing a near miss. B's filter fixes something real but rare (its root filter removed a stuck trap in 1–7% of the root moves that needed a full check).
 
-Neither candidate is a final answer. The phase bot still lost short games: against the trap-aware search it won 1 of its 15 games under 30 moves, and 21 of 24 of 45 moves or more.
+Neither candidate is a final answer. The phase-aware alpha-beta bot still lost short games: against the trap-aware search it won 1 of its 15 games under 30 moves, and 21 of 24 of 45 moves or more.
 
 > [!WARNING]
 > **Pitfall: the seeds that chose also judged.** The decision totals include the screening games, which were used to choose the variant. History notes of the project mark such results as optimistic. On the seeds that did not screen, A beat the retreat bot 51 of 60, still far above the bar. When you select among variants on some games, judge the winner on others (chapter 4 makes this the rule of separate training, validation and test sets).
@@ -486,7 +483,7 @@ Think of the board as a road map: the grid points are towns, and every undrawn s
 
 ### 2.5.2 The mathematics: reachability, edge-disjoint paths and max flow
 
-**The graph.** For a position $s$, let $\Gamma(s) = (V, \mathcal{O}(s))$ be the undirected graph whose nodes $V$ are the field points and the goal points, and whose edges $\mathcal{O}(s)$ (the *open* segments) are the segments that are not yet drawn and that the geometry allows: not along a side, and into a goal only from that goal's line ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)). Goal points are *sinks*: a path may end in one but not pass through it. The ball's future is one walk in $\Gamma(s)$ that never reuses an edge (a *trail*).
+**The graph.** For a position $s$, let $\Gamma(s) = (\mathcal{V}, \mathcal{O}(s))$ be the undirected graph whose nodes $\mathcal{V}$ are the field points and the goal points, and whose edges $\mathcal{O}(s)$ (the *open* segments) are the segments that are not yet drawn and that the geometry allows: not along a side, and into a goal only from that goal's line ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)). Goal points are *sinks*: a path may end in one but not pass through it. The ball's future is one walk in $\Gamma(s)$ that never reuses an edge (a *trail*).
 
 **Sealed goals stay sealed.** Moves only draw segments, so for any later position $s'$, $\mathcal{O}(s') \subseteq \mathcal{O}(s)$. The later ball got where it is along edges of $\Gamma(s)$, and any path in $\Gamma(s')$ is a path in $\Gamma(s)$. So if the later ball could reach goal $g$ in $\Gamma(s')$, the current ball could reach it in $\Gamma(s)$ by following the ball's route and then that path. Contrapositive: if $g$ is unreachable in $\Gamma(s)$, it stays unreachable. **Sealed is permanent.**
 
@@ -530,7 +527,7 @@ Without cancelling, the algorithm would have stopped at $\kappa = 1$: the first 
 
 **The empty board and the running example.** On the empty board each goal is 6 passes away and $\kappa = 7$: the cut is the 7 segments into the goal, 2 + 3 + 2 = 7 from the posts and the middle, and the project's code finds 7 edge-disjoint paths, so the cut is a smallest one (`worked.py` example 2.5). In the running example, for the bot, the goal it attacks (the top one) is **sealed**, while its own goal is open with $\kappa = 7$ and $\delta = 6$. The bot can no longer score; it can win only by leaving the owner stuck, and can lose both ways. This is the most important fact about the running example, and none of the evaluations so far could see it.
 
-**On bitboards.** The project computes this on *bitboards* (chapter 1): the 10 × 8 board's points fit in 128 bits, and one breadth-first layer is eight shifts of the frontier, one per direction, each masked by the open edges in that direction:
+**On bitboards.** The project computes this on *bitboards* ([chapter 1](01-games-as-search.md#15-bitboards)): the 10 × 8 board's points fit in 128 bits, and one breadth-first layer is eight shifts of the frontier, one per direction, each masked by the open edges in that direction:
 
 Excerpt: `src/PaperSoccer/Bitboard.hs@84a9a61:611-626`
 
@@ -583,15 +580,15 @@ Figure 2.3 reads as a plan: a sealed goal nearly decides the game, so it scores 
 **On the running example** it gives the bot $-S = -20\,000$. Of its 185 moves, 51 lose at once (49 getting stuck, 2 own goals) and score $-1\,000\,000$; the other 134, the 15 safe ones and `N SW` among them, all score exactly $-20\,000$. The evaluation sees the trouble but cannot rank the moves; that is left to the search and the trap filter.
 
 > [!NOTE]
-> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point, so with $F$ of them the side to move makes the last move when $F$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $F$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $F$ right in 20 of the 30. It is exact only for $F \le 1$ (Exercise 2.9). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
+> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point, so with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.9). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
 
 ### 2.5.3 Case study: candidate C and the goal-access search
 
-**The question.** The owner's idea (2026-11-29): reachability of the goals, sealed goals scored very high and very low, and bottlenecks. An analysis of games already played (a harness not in the repository) found that one goal got sealed in 61 of 100 guard-only self-play games and 40 of 60 games of a set with the retreat bot, and that the side whose own goal was sealed won 58 of the 61 and 38 of the 40. Positions with only the own goal sealed were won by the side to move 97% and 95% of the time; with only the attacked goal sealed, 3% and 5%. The retreat bot won 30 of the 32 games in which its goal was sealed first, and lost 17 of the 20 in which none was: it wins by sealing its own goal, blindly. With neither goal sealed (60 or more segments), an own bottleneck against a wide attacked goal won 71–72% for the side to move, the reverse 29–34%. Would an evaluation that aims for this (*candidate C*, `ab-access:4`, alpha-beta at depth 4 with the guard) be stronger?
+**The question.** The owner's idea (2026-11-29): reachability of the goals, sealed goals scored very high and very low, and bottlenecks. An analysis of games already played (a harness not in the repository) found that one goal got sealed in 61 of 100 guard-only self-play games and 40 of 60 games of a set with the retreat bot, and that the side whose own goal was sealed won 58 of the 61 and 38 of the 40. Positions with only the own goal sealed were won by the side to move 97% and 95% of the time; with only the attacked goal sealed, 3% and 5%. The retreat bot won 30 of the 32 games in which its goal was sealed first, and lost 17 of the 20 in which none was: it wins by sealing its own goal, blindly. With neither goal sealed (60 or more segments), an own bottleneck against a wide attacked goal won 71–72% for the side to move, the reverse 29–34%. Would an evaluation that aims for this (*candidate C*, the goal-access alpha-beta bot, `ab-access:4`, alpha-beta at depth 4 with the guard) be stronger?
 
 **The method.** First the primitives, each with a target and a test:
 
-- **Correctness.** The bitboard functions were tested against a *reference* written from scratch on the readable engine's segment set (a map-based graph, a plain breadth-first search, a depth-first Ford–Fulkerson), on 300 random openings and game ends and every position of 12 bot games. Chapter 0's habit again: keep a slow, obviously correct version.
+- **Correctness.** The bitboard functions were tested against a *reference* written from scratch on the readable engine's segment set (a map-based graph, a plain breadth-first search, a depth-first Ford–Fulkerson), on 300 random openings and game ends and every position of 12 bot games. [Chapter 0](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules)'s habit again: keep a slow, obviously correct version.
 - **Cost.** A map-based prototype was far too slow (4 games did not finish in 20 minutes). The bitboard versions, measured with `bot-tune access --seeds 3` on one core over 648 positions:
 
 | Function | Time per call | Target |
@@ -612,19 +609,19 @@ Then the battle test with the same rule, plus a *mechanism check*: is C's own go
 | the Monte Carlo bot | 30 of 40 | 26 of 40 |
 | the trap-aware alpha-beta bot | 21 of 40 | 20 of 40 |
 | the trap-aware search | 16 of 40 | 17 of 40 |
-| the phase bot (A) | 13 of 40 | |
+| the phase-aware alpha-beta bot (A) | 13 of 40 | |
 | retreat with the stuck-trap filter (B) | 30 of 40 | |
 
 C was accepted: 48 of 60 is 80%, well above the rule's 55%, though measured over 60 games instead of 100. (Acceptance means joining the catalogue; C did not have to beat A, which won 27 of their 40 games.) The mechanism held halfway: its own goal was sealed first far more often (against the retreat bot, C's goal was sealed first in 29 games and the opponent's in 5; C won 27 of those 29), but its losses under 30 moves did not halve (13 against the trap-aware alpha-beta bot, as many as the retreat bot's).
 
 A *sensitivity test* tried $S \in \{10\,000, 20\,000\}$, $G \in \{1\,000, 2\,000, 4\,000\}$ and target 2 or 3, 40 games each against the retreat bot: every variant won 32 of 40, and at each target every $S$ and $G$ played *the same games*, move for move. Section 2.1.2 explains why. Within a tier all positions score the same, so what matters is the order of the tiers: $S > S/2 > G > 0 \ge \text{opening} > -G > -S/2 > -S$. Every $S$ and $G$ tried keeps the outer links (the smallest $S/2$, 5 000, is above the largest $G$, 4 000). The opening term, $-100 \cdot \lvert\delta - \text{target}\rvert$, stays above $-G$ only while the distance to the own goal is under about 12 passes at the smallest $G$; the project notes it is at most a few hundred in practice, and in these games it was, since they were identical. Same order, same choices; but this is an observation about these games, not a guarantee.
 
-**From candidate to level 4.** C was weak in short games, where the trap-aware search was strong, so the project put the goal-access evaluation at the leaves of that search, with its root trap filter (which drops root moves that let the opponent score or leave us stuck, chapter 1): *the goal-access search* (`search-access`). In the round-robin tournament of 2026-11-30 (every bot against every other, 1410 games) it came first, at +243 Elo above the guard-only bot (chapter 3 explains this number), and it became a public level, first in place of the search with the endgame solver at the top and, since the owner's decision of 2026-12-05, as **level 4** below the learned level 5. The tournament's wins by game length show what each kind of knowledge is good for:
+**From candidate to level 4.** C was weak in short games, where the trap-aware search was strong, so the project put the goal-access evaluation at the leaves of that search, with its root trap filter (which drops root moves that let the opponent score or leave us stuck, [chapter 1](01-games-as-search.md#18-threats-beyond-the-horizon-the-threat-check-and-the-root-trap-filter)): *the goal-access search* (`search-access`). In the round-robin tournament of 2026-11-30 (every bot against every other, 1410 games) it came first, at +243 Elo above the guard-only bot ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30) explains this number), and it became a public level, first in place of the search with the endgame solver at the top and, since the owner's decision of 2026-12-05, as **level 4** below the learned level 5. The tournament's wins by game length show what each kind of knowledge is good for:
 
 | Bot | Games under 30 moves | 30–44 moves | 45 moves or more |
 |---|---|---|---|
 | the goal-access search | 20/45 | 43/88 | 259/337 |
-| the phase bot | 4/56 | 74/89 | 198/325 |
+| the phase-aware alpha-beta bot | 4/56 | 74/89 | 198/325 |
 | candidate C | 1/81 | 11/94 | 230/295 |
 | the trap-aware search | 111/111 | 39/44 | 68/315 |
 | the trap-aware alpha-beta bot | 78/82 | 32/48 | 104/340 |
@@ -678,7 +675,7 @@ A perfect predictor has $Q = 0$. Predicting $p = 1/2$ everywhere gives $(1 - \tf
 3. If anything changed in the pass, repeat it with the same step; otherwise halve the step.
 4. Stop when the step falls below 1.
 
-$Q$ never increases. When the procedure stops, no single weight can move by 1 and lower $E$: a *local minimum along the coordinates*, which need not be the best set of weights, since changing two weights together might still help. Nothing in the procedure bounds the weights: if ever larger weights kept fitting the data a little better, it would keep stepping outwards (the 4-game fit of section 2.6.3 shows weights in the thousands). On the project's data it stopped. Each pass costs about twenty evaluations of $Q$ over the whole data set.
+$Q$ never increases. When the procedure stops, no single weight can move by 1 and lower $Q$: a *local minimum along the coordinates*, which need not be the best set of weights, since changing two weights together might still help. Nothing in the procedure bounds the weights: if ever larger weights kept fitting the data a little better, it would keep stepping outwards (the 4-game fit of section 2.6.3 shows weights in the thousands). On the project's data it stopped. Each pass costs about twenty evaluations of $Q$ over the whole data set.
 
 **A worked example.** Take two positions of the running example's game: the running example itself, where the bot was to move and lost ($r_1 = 0$), and the position after `N SW`, where the owner was to move and won ($r_2 = 1$). With $K = 6000$, the project's scale (`worked.py` example 2.8):
 
@@ -790,7 +787,6 @@ The project later learned a linear model of 15 features, with one weight set for
 - An **evaluation function** scores a position without looking ahead; the search uses it at the leaves of its tree. A **linear evaluation** is a weighted sum $\mathbf{w}^\top\mathbf{x}(s)$ of **features**. To the search, only the order of the scores matters, not their size.
 - An evaluation is **zero-sum** when $f_P = -f_{\bar P}$. A search that negates scores (negamax) needs it. The project's progress evaluation is not zero-sum (its centre term); retreat, the ten-feature evaluation and the phase evaluation are, the last only because it rounds towards zero.
 - The **retreat** evaluation plus the **no-concede guard** beat its progress twin 15 of 20, but the **ablation** showed that the guard carried most of the tactical gain, and retreat without the guard lost. Measure the parts of a change apart.
-- **Leaf parity**: at even depth the root player moves at every leaf, at odd depth the opponent; the same formula then means a different plan.
 - The **phase-aware** evaluation slides from retreat to progress as segments accumulate. It passed a rule fixed in advance (85 of 100 against the retreat bot); a rival candidate won 54 of 100, two games short of the bar, and was rejected.
 - **Goal access** treats the board as a graph whose edges only disappear: a **sealed** goal stays sealed. The number of **edge-disjoint paths** to a goal equals the smallest cut (**Menger**) and is found by **augmenting paths** in the residual graph (max flow). In the running example the bot's attacked goal is already sealed.
 - On the running example the evaluations disagree: progress ranks the losing move first, retreat's favourites park the ball in front of its own goal, goal access scores 134 moves the same, and the fitted ten-feature evaluation ranks 14 of the 15 safe moves at the top.
@@ -836,7 +832,7 @@ Exactly 0.25, whatever the results, since $(1 - 0.5)^2 = (0 - 0.5)^2 = 0.25$. Th
 
 <details><summary>Answer</summary>
 
-The acceptance rule, written before the games, required more than 55 of 100. 54 is not more than 55, so B failed the rule. Fixing the bar in advance is what lets a result be trusted: moving it after a near miss would let the experimenter's hopes decide (chapter 3).
+The acceptance rule, written before the games, required more than 55 of 100. 54 is not more than 55, so B failed the rule. Fixing the bar in advance is what lets a result be trusted: moving it after a near miss would let the experimenter's hopes decide ([chapter 3](03-measuring-strength.md#37-decision-rules-committed-before-the-results)).
 
 </details>
 
@@ -848,7 +844,7 @@ The acceptance rule, written before the games, required more than 55 of 100. 54 
 
 **Exercise 2.8.** In the graph of Figure 2.2, add an edge $c$-$t$. (a) Find the maximum number of edge-disjoint paths from $s$ to $t$ and a cut of the same size. (b) Now remove the edge $s$-$c$ from the original graph instead. What are $\kappa$ and a minimum cut? (c) Explain, using passability, why a point with exactly one open edge can never lie inside any path from the ball to a goal.
 
-**Exercise 2.9.** Both goals are sealed, so the game can only end by a player being stuck. Let $F$ be the number of fresh points in the ball's region (section 2.5.2, the note on parity). (a) Show that with $F = 0$ the side to move loses. (b) Show that with $F = 1$ the side to move wins, assuming it can reach the fresh point. (c) Explain in words how, with $F = 2$, a move can change who makes the last move, so that "odd $F$ wins" is only a heuristic.
+**Exercise 2.9.** Both goals are sealed, so the game can only end by a player being stuck. Let $\phi$ be the number of fresh points in the ball's region (section 2.5.2, the note on parity). (a) Show that with $\phi = 0$ the side to move loses. (b) Show that with $\phi = 1$ the side to move wins, assuming it can reach the fresh point. (c) Explain in words how, with $\phi = 2$, a move can change who makes the last move, so that "odd $\phi$ wins" is only a heuristic.
 
 **Exercise 2.10.** For the phase term with $T = 120$ and a ball with $\text{prog} = 4$ (two rows past the middle) for the first player, compute the ball term for 0, 60, 120, 180, 240 and 300 drawn segments, and the second player's term at 60 segments. Then show that at 101 segments, rounding down would break the zero-sum property but rounding towards zero would not.
 
