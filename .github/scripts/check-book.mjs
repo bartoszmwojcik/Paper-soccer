@@ -14,7 +14,8 @@
 //     `N.1 …`, `N.2 …` (at least one, numbered without gaps), Key takeaways,
 //     Exercises, Sources;
 //   - chapters 1–11 have at least one heading containing "Case study";
-//   - 8 000–14 000 words outside code blocks (chapters 0 and 12: from 4 000);
+//   - 8 000–14 000 words outside code blocks and link targets (chapters 0 and 12:
+//     from 4 000);
 //   - Exercises has the H3s Check yourself, Pen and paper, With the code, in
 //     order, with at least 4 / 3 / 2 exercises (`**Exercise N.k.**`, k from 1
 //     without gaps); each check-yourself exercise is followed by a <details>
@@ -161,7 +162,7 @@ function countWords(lines, inFence) {
   let n = 0;
   lines.forEach((line, i) => {
     if (inFence[i]) return;
-    const t = line.replace(/<[^>]+>/g, " ").replace(/[|#>*_`$\\-]+/g, " ");
+    const t = line.replace(/\]\([^)]*\)/g, "]").replace(/<[^>]+>/g, " ").replace(/[|#>*_`$\\-]+/g, " ");
     n += (t.match(/[\p{L}\p{N}]+(?:['’.,:/][\p{L}\p{N}]+)*/gu) || []).length;
   });
   return n;
