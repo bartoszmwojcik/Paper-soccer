@@ -181,7 +181,7 @@ def _():
 @example("4.5", CH, "What an average log-loss means")
 def _():
     out = []
-    for name, ll in (("G3 held out", 0.639), ("coin", math.log(2)), ("it24 held out", 0.6233650344)):
+    for name, ll in (("G3 held out", 0.639), ("coin", math.log(2))):
         out.append((name, f"exp(-{ll:.4f}) = {math.exp(-ll):.4f}"))
     return out
 
@@ -218,7 +218,10 @@ def _():
     out = []
     for eta in (0.1, 0.25, 0.45, 0.55):
         f = 1 - eta * c
-        out.append((f"eta = {eta}", f"factor {f:.1f}, after 3 steps w = {f ** 3:.3f}"))
+        out.append((f"eta = {eta}", f"eta = {eta}"))
+        out.append((f"factor at eta = {eta}", f"factor {f:.1f}"))
+        if eta in (0.1, 0.55):
+            out.append((f"after 3 steps at eta = {eta}", f"w = {f ** 3:.3f}"))
     return out
 
 
@@ -335,5 +338,5 @@ def _():
     g3 = model(G3_FILE)["sets"]
     out = [("parameters", f"4 x (15 + 1) = {4 * 16}")]
     for s in STATES:
-        out.append((f"G3 bias, {s}", f"{g3[s]['bias']:.3f}, sigma = {sigmoid(g3[s]['bias']):.3f}"))
+        out.append((f"G3 bias, {s}", f"{g3[s]['bias']:.3f}"))
     return out
