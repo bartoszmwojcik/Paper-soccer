@@ -91,7 +91,7 @@ The first prints the published table exactly. The rating tables of the three run
 | 5 | `ab-trap:4` | +102 | +56 … +152 | 214/470 (46%) |
 ```
 
-The ratings, scores, win matrix and χ² (the other tables the command prints) do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 2 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase.
+The ratings, scores, win matrix and χ² (the other tables the command prints) do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 1 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase.
 
 ## Exercise 3.13
 
@@ -151,7 +151,7 @@ by seed: +27.7 to +98.4
 by game: +24.0 to +94.4
 ```
 
-The seed-level interval is the published +28 … +98 exactly, because the script draws seeds as the project's tool does (`random.Random(1).choice`, 188 draws per resample, the 26th and 976th of 1000 sorted values). The game-level interval has almost the same width (70.4 against 70.7 Elo) but sits a few Elo lower: its random draws are different, so its Monte Carlo error differs. Here the two games of a seed are close to independent, so clustering changes little; on the twenty seeds of the chapter's worked example 3.9 it made the interval narrower, and in chapter 11's opening matches it makes it much wider. The unit to resample is a question of how the data were produced, and only the clustered version is right by construction.
+The seed-level interval is the published +28 … +98 exactly, because the script draws seeds as the project's tool does (`random.Random(1).choice`, 188 draws per resample, the 26th and 976th of 1000 sorted values). The game-level interval has almost the same width (70.4 against 70.7 Elo) but sits a few Elo lower: its random draws are different, so its Monte Carlo error differs. Resampling seeds instead of games changes little here, because the two games of a seed are close to independent. But section 3.5.3 shows that the seed itself is not independent in this match: seeds 56 apart share their opening, and resampling the 57 groups of seeds with a common opening gives +13 … +109, much wider. The unit to resample is a question of how the data were produced: it must be the largest group within which games may depend on each other.
 
 ## Exercise 3.15
 
