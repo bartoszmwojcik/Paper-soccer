@@ -43,7 +43,7 @@ The sum, about +124 Elo, equals $119 \cdot 1.040 = 123.8$ for the product 2.056,
 
 **(a)** +119 (+83 … +162): $\mathrm{SE} \approx (162 - 83)/2/1.96 = 79/3.92 = 20.2$. +121 (+81 … +162): $\mathrm{SE} \approx (162 - 81)/2/1.96 = 81/3.92 = 20.7$.
 
-**(b)** The formula $\mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}$ needs independent estimates. These two are not: both are ratings against the *same* anchor bot (250 000 nodes), played on the *same* 200 seeds, so with the same openings. An opening that happens to favour the anchor's side lowers both bigger budgets' scores; one that favours the other side raises both. Their errors are positively correlated, and
+**(b)** The formula $\mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}$ needs independent estimates. These two are not: both are ratings against the *same* anchor bot (250 000 nodes, deterministic at its budget), on the *same* seeds (188 counted in each pair), so the same openings. Each seed is played with colours swapped, so an opening's favour to one *seat* cancels within the seed; but an opening in which extra search happens to help a lot (or little) helps both bigger budgets alike against the same anchor, and the bootstrap resamples the same seeds for both. Their errors are therefore positively correlated, and
 
 $$
 \operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y)
@@ -53,7 +53,7 @@ is then *smaller* than the independent formula's $20.2^2 + 20.7^2$, that is, sma
 
 ## Exercise 10.9
 
-**(a)** The old computation adds, to the running sum $-0$, the four one-hot products in order. $w_0 \cdot 0 = 0.5 \cdot 0 = +0$, and $(-0) + (+0) = +0$. Then $w_1 \cdot 0 = +0$: $(+0) + (+0) = +0$; likewise $w_2 \cdot 0$: $+0$. Finally $w_3 \cdot 1 = -0$: $(+0) + (-0) = +0$. The old result is $+0$.
+**(a)** We compute the unit both ways. The old computation adds, to the running sum $-0$, the four one-hot products in order. $w_0 \cdot 0 = 0.5 \cdot 0 = +0$, and $(-0) + (+0) = +0$. Then $w_1 \cdot 0 = +0$: $(+0) + (+0) = +0$; likewise $w_2 \cdot 0$: $+0$. Finally $w_3 \cdot 1 = -0$: $(+0) + (-0) = +0$. The old result is $+0$.
 
 The shortcut "sum plus $w_s$" would give $(-0) + (-0) = -0$. The two differ in the sign of the zero. They compare equal, but they are different bit patterns, and later operations can tell them apart (for example $1/(+0) = +\infty$ and $1/(-0) = -\infty$; and, as the code's comment on `relu` notes, `max 0 v` for zeros of opposite sign depends on the argument order). A checksum over scores computed from them could differ.
 
@@ -74,7 +74,8 @@ After `cabal build exe:bot-tune`:
 
 ```bash
 head -n 28 bench/corpus.csv > /tmp/corpus20.csv
-cabal run -v0 bot-tune -- bench /tmp/corpus20.csv --with search-learned-mlp:250000 \
+B=$(cabal list-bin bot-tune)
+$B bench /tmp/corpus20.csv --with search-learned-mlp:250000 \
     --out /tmp/bench20.csv +RTS -N -A64m -RTS
 diff <(grep -E '^p0([01][0-9]|20),' /tmp/bench20.csv) \
      <(grep -E '^p0([01][0-9]|20),' bench/ref-search-learned-mlp-250000.csv) && echo identical
@@ -126,7 +127,7 @@ The checksum printed, `a099023dab56f56b`, is the checksum of these 20 lines only
 At level 4's search:
 
 ```bash
-cabal run -v0 bot-tune -- bench /tmp/corpus20.csv --with search-access:250000 \
+$B bench /tmp/corpus20.csv --with search-access:250000 \
     --out /tmp/bench20a.csv +RTS -N -A64m -RTS
 diff <(grep -E '^p0([01][0-9]|20),' /tmp/bench20a.csv) \
      <(grep -E '^p0([01][0-9]|20),' bench/ref-search-access-250000.csv) && echo identical
@@ -192,12 +193,13 @@ With the same `/tmp/corpus20.csv` and the built binary (`B=$(cabal list-bin bot-
 
 ```bash
 for a in "-N" "-N -A64m" "-N1"; do
+  echo "== $a"
   $B bench /tmp/corpus20.csv --with search-learned-mlp:250000 +RTS $a -s/tmp/gc.txt -RTS | tail -3
   grep -E 'Gen  0|GC      time|MUT     time|Productivity|total memory' /tmp/gc.txt
 done
 ```
 
-The development machine printed (abridged):
+The development machine printed (abridged to the summary lines):
 
 ```console
 == -N
@@ -274,4 +276,4 @@ store (689504, 7.5)
 orderMoves (630094, 5.5)
 ```
 
-By module, the bitboard engine's own code is the largest (44%): it serves both the move generator and the features. The inherited times reproduce the chapter's groups: the leaf (`leafValue`, 47.0%) is the evaluation (`soEval`, 41.3%) plus the pre-check (about 5%); move generation (`genS`) 36.7%, the table store 7.5%, ordering 5.5%. The entries say how often each ran: 2.4 million leaves, 2.2 million evaluations (the rest were settled by the pre-check), 0.9 million generations, 0.7 million stores. The two views answer different questions: by module, *whose* code is dear; by inherited time, *which work* is dear.
+By module, the bitboard engine's own code is the largest (44%): it serves both the move generator and the features. The inherited times reproduce the chapter's groups: the leaf (`leafValue`, 47.0%) is the evaluation (`soEval`, 41.3%) plus the pre-check (about 5%); move generation (`genS`) 36.7%, the table store 7.5%, ordering 5.5%. The entries say how often each ran: 2.4 million leaves, 2.2 million evaluations, 0.9 million generations, 0.7 million stores. The leaves that never reached the evaluation were settled by the threat check (a scoring move, or no move that avoids losing at once) or cut off when the budget ran out. The two views answer different questions: by module, *whose* code is dear; by inherited time, *which work* is dear.

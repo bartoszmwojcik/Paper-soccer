@@ -109,9 +109,9 @@ def _():
 
 @example("10.5", CH, "Reading the profile: seconds, calls and the profiled node rate")
 def _():
-    # .ai/specs/research/2026-12-15-search-profile/level5-250k.prof:5, 10, 436
+    # .ai/specs/research/2026-12-15-search-profile/level5-250k.prof:5, 436 (netOutput below soEval: 19.0%, 2 203 254 entries)
     total = 464.98
-    secs = 0.193 * total
+    secs = 0.190 * total
     calls = 2203254
     nodes = 148 * 250000
     rate = nodes / total
@@ -219,7 +219,7 @@ def _():
     ]
 
 
-@example("10.10", CH, "Nodes per move on the clock, new over old")
+@example("10.11", CH, "Nodes per move on the clock, new over old")
 def _():
     # .ai/specs/research/2026-12-16-faster-l5-release/README.md:101-102
     return [
@@ -230,7 +230,7 @@ def _():
     ]
 
 
-@example("10.11", CH, "Is +60 consistent with +119? Two independent estimates")
+@example("10.10", CH, "Is +60 consistent with +119? Two independent estimates")
 def _():
     def se(lo, hi):
         return (hi - lo) / 2 / Z95
@@ -246,7 +246,10 @@ def _():
         ("SE of +60", f"{se_rel:.1f}"),
         ("SE of the difference", f"{se_d:.1f}"),
         ("z for 119 - 60", f"{(119 - 60) / se_d:.2f}"),
-        ("z for the expectation", f"{(expected - 60) / se_d:.2f}"),
+        # the expectation 119 log2(q) scales the estimate +119, and so its SE, by log2(q)
+        ("SE of the expectation", f"{se_1b * math.log2(519085 / 253097):.1f}"),
+        ("SE of the difference from the expectation", f"{math.hypot(se_1b * math.log2(519085 / 253097), se_rel):.1f}"),
+        ("z for the expectation", f"{(expected - 60) / math.hypot(se_1b * math.log2(519085 / 253097), se_rel):.2f}"),
         ("SE of +60, clustered", f"{se_cl:.1f}"),
         ("SE of the difference, clustered", f"{se_dc:.1f}"),
         ("z, clustered", f"{(119 - 60) / se_dc:.2f}"),
@@ -323,9 +326,9 @@ def fig_elo_nodes():
     b += series([(500000, 119, 83, 162), (1000000, 121, 81, 162)], BLUE, 250000)
     lx, ly = 420, 232
     b += f'<circle cx="{lx}" cy="{ly}" r="5" fill="{ORANGE}"/>\n'
-    b += _text(lx + 12, ly + 5, "measurement 1: against 75k", "start", 12)
+    b += _text(lx + 12, ly + 5, "first doubling measurement: from 75k", "start", 12)
     b += f'<circle cx="{lx}" cy="{ly + 20}" r="5" fill="{BLUE}"/>\n'
-    b += _text(lx + 12, ly + 25, "measurement 1b: against 250k", "start", 12)
+    b += _text(lx + 12, ly + 25, "second doubling measurement: from 250k", "start", 12)
     b += _text(lx - 5, ly + 45, "open circle: the anchor (0)", "start", 11, GREY)
     b += _text(lx - 5, ly + 60, "bars: 95% intervals", "start", 11, GREY)
     _svg(os.path.join(FIG, "10-elo-per-doubling.svg"), w, h, b)
@@ -360,13 +363,13 @@ def fig_profile():
 def fig_steps():
     """Node rate after each speed-up, -N -A64m, and the release benchmark."""
     steps = [
-        ("before (09ac626)", 253097, GREY),
+        ("before (old build)", 253097, GREY),
         ("1 legal mask", 293178, BLUE),
         ("2 forward pass", 298601, BLUE),
         ("3 features", 351192, BLUE),
         ("4 generator", 405075, BLUE),
         ("5 table", 518292, BLUE),
-        ("after (a039b74)", 519085, ORANGE),
+        ("after (new build)", 519085, ORANGE),
     ]
     w, h = 640, 60 + 32 * len(steps)
     x0, x1 = 170, 560

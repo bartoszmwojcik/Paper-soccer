@@ -23,14 +23,12 @@ A game-playing program can get stronger in two ways: it can know more (a better 
 
 ### 10.1.1 Intuition: the same player with more time
 
-Watch a chess player in a one-minute game and then in a game of an hour. It is the same person, with the same knowledge of chess, yet the hour-long game is far stronger: with more time the player checks more lines and sees further ahead. A program is the same. Give a search more time and it examines more positions, finishes a deeper iteration ([chapter 1](01-games-as-search.md#14-iterative-deepening-principal-variation-search-and-late-move-reductions)), and avoids traps it could not see before.
+A chess player is far stronger in an hour-long game than in a one-minute one: same knowledge, more lines checked. A search given more time likewise examines more positions, finishes a deeper iteration ([chapter 1](01-games-as-search.md#14-iterative-deepening-principal-variation-search-and-late-move-reductions)) and avoids traps it could not see before. And a program can buy that time without waiting: code that examines positions twice as fast looks, in one second per move, as far as the old code would in two. Making the code faster *is* making the bot stronger, provided it chooses exactly as the old code at the same amount of work.
 
-A program has one advantage over the player: its "more time" can be bought without waiting. If the code examines positions twice as fast, then in the same one second per move it looks as far as the old code would in two. So making the code faster *is* making the bot stronger, provided the faster code chooses moves exactly as the old one did at the same amount of work. This chapter is about such speed-ups.
-
-How much stronger? Not twice as strong: strength is not proportional to time. A useful picture, which held in this project over a limited range, is that **each doubling of the work adds about the same number of Elo points**. Going from one second to two buys as much as going from two seconds to four. That is a statement about logarithms, and the next section makes it precise.
+How much stronger? Not twice: a useful picture, which held in this project over a limited range, is that **each doubling of the work adds about the same number of Elo points**, so one second to two buys as much as two to four. That is a statement about logarithms.
 
 > [!TIP]
-> **Key idea.** On a clock, a faster search is a stronger search, because it does more work in the same time. Speed gained without changing a single choice the search makes at a fixed amount of work turns into strength with no risk of making the bot play worse.
+> **Key idea.** On a clock, a faster search is a stronger search, because it does more work in the same time. Speed gained without changing a single choice the search makes at a fixed amount of work turns into more nodes per move with no change to any choice made at a given amount of work. More nodes are not guaranteed to be stronger, but over the range the project measured they were.
 
 ### 10.1.2 The mathematics: Elo per doubling
 
@@ -69,7 +67,7 @@ For example, $\log_2 1.25 = \ln 1.25 / \ln 2 = 0.22314 / 0.69315 = 0.3219$, and 
 **Where the model fails.** The model is a straight line in $\log_2 \mathcal{B}$, a first-order approximation of whatever curve $R$ really follows, good over a limited range. Chess programmers have long observed a roughly constant gain per doubling over a range of budgets, and also that it shrinks as programs search deeper (*diminishing returns*). And a search improves in jumps, when one more iteration of the deepening finishes in time ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)), so the gain need not be smooth in $\mathcal{B}$. The case study shows both effects.
 
 > [!WARNING]
-> **Pitfall: an extrapolated rule of thumb treated as a fact.** "119 Elo per doubling" was measured at one budget, for one bot, with one evaluation, in about 750 games. Used as a prediction for a different budget or a different speed-up it is an assumption. The project wrote it down as one: "The assumption is stated, not proven." Section 10.6 shows that the release match came in well below it.
+> **Pitfall: an extrapolated rule of thumb treated as a fact.** "119 Elo per doubling" was measured at one budget, for one bot, with one evaluation, in 376 counted games. Used as a prediction for a different budget or a different speed-up it is an assumption. The project wrote it down as one: "The assumption is stated, not proven." Section 10.6 shows that the release match came in well below it.
 
 ### 10.1.3 Case study: what twice the nodes is worth
 
@@ -78,7 +76,7 @@ For example, $\log_2 1.25 = \ln 1.25 / \ln 2 = 0.22314 / 0.69315 = 0.3219$, and 
 **The method.** Level 5 is the learned search (`search-learned-mlp`): the engine's search of chapter 1 with the released network as its evaluation. Played by node budget, it is deterministic, so a match between two node budgets of the *same* bot measures what the extra nodes are worth, and nothing else. The project played two such experiments, each with a decision rule written down before the games:
 
 1. **The first doubling measurement** (the project's "measurement 1"): level 5 at 75 000 nodes per move, then believed to be its budget on the server's one-second clock, against itself at 150 000 and 300 000; 400 games per pair on fresh seeds, each played twice with colours swapped ([section 3.4](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)).
-2. **The second** ("measurement 1b"): the same from 250 000, against 500 000 and 1 000 000, after a probe found that level 5's one-second clock on the project's 4-core development machine reached the depth of a 250 000-node search.
+2. **The second** ("measurement 1b"): the same from 250 000, against 500 000 and 1 000 000, both pairs on the same 200 seeds, after a probe found that level 5's one-second clock on the project's 4-core development machine reached the depth of a 250 000-node search.
 
 **The result.**
 
@@ -95,14 +93,14 @@ The intervals are 95% bootstrap intervals over seeds ([chapter 3](03-measuring-s
 
 **What it means.**
 
-- **From 250 000 nodes, one doubling was worth about +119 Elo.** The project's committed rule read this as "search pays at 2×", and its brief for the speed programme took 119 Elo per doubling as its rule of thumb, with the warning quoted in the pitfall above.
+- **From 250 000 nodes, one doubling was worth about +119 Elo.** The rule committed before the games said "search pays at 2×" if the gain was at least +35 Elo with the interval's lower end above 0, which it was; and the brief for the speed programme took 119 Elo per doubling as its rule of thumb, with the warning quoted in the pitfall above.
 - **The gain is not a straight line in $\log_2 \mathcal{B}$.** From 75 000, the first doubling gave +22 and the second a further +145 ($167 - 22$); from 250 000, the first gave +119 and the second about +2 ($121 - 119$; the 1M and 500k bots were not played against each other, so +2 is the difference of two ratings against the same anchor, with wide intervals). The project's reading: the gain comes in steps, probably when one more iteration of the deepening finishes, and above about 500 000 nodes it "looks spent" for this evaluation. A straight line in Figure 10.1 is a local description, not a law.
-- **Knowing the real budget matters.** The first measurement assumed a budget about three times too small; after this chapter's speed programme, level 5 on the server spends about 500 000 nodes per one-second move (section 10.6). A node budget "stands for" a clock only for one machine, build and runtime setting.
+- **Knowing the real budget matters.** The first measurement assumed a budget about three times too small; after this chapter's speed programme, level 5 on the server spends about 500 000 nodes per one-second move ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate) gives the correction). A node budget "stands for" a clock only for one machine, build and runtime setting.
 
 **Search against knowledge.** So the two routes had prices: no training lever above +35 Elo, against about +120 for a doubling of speed. Chapter 9 discusses the trade-off between knowledge and search; this chapter follows the route the project took next.
 
 > [!NOTE]
-> **How this was produced.** Both experiments ran on 2026-12-14 with `bot-tune tournament` (the project's offline tool for matches), on the project's 4-core development machine and a second home computer, 3 cores each, for hours. The game files are not in the repository; the results and the files' checksums are in `.ai/specs/research/2026-12-14-where-it08-loses/README.md`. A rerun by node count gives the same games but takes hours: not an exercise.
+> **How this was produced.** Both experiments ran on 2026-12-14 with `bot-tune tournament` (the project's offline tool for matches) on two home computers, 3 cores each, for hours. The game files are not in the repository; the results and the files' checksums are in `.ai/specs/research/2026-12-14-where-it08-loses/README.md`.
 
 ## 10.2 Benchmarks: a fixed yardstick
 
@@ -116,23 +114,23 @@ To know whether a runner got faster, a coach times the same distance on the same
 
 ### 10.2.2 The mathematics: rates, medians and ratios
 
-**The workload.** The project's benchmark searches each of $n = 300$ fixed positions with level 5 at a node budget of 250 000. For position $i$ let $b_i$ be the nodes spent and $\mathcal{T}_i$ the time it took. "Nodes spent" is the budget when the search used it up, and the search's own count when it stopped early (a forced win or loss, or the maximum depth); [chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate) explains why the nodes of the iteration finally played are fewer than the nodes spent.
+**The workload.** The project's benchmark searches each of $n_{\text{pos}} = 300$ fixed positions with level 5 at a node budget of 250 000. For position $i$ let $u_i$ be the nodes spent and $\mathcal{T}_i$ the time it took. "Nodes spent" is the budget when the search used it up, and the search's own count when it stopped early (a forced win or loss, the maximum depth, or a single legal move); [chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate) explains why the nodes of the iteration finally played are fewer than the nodes spent.
 
 **Two ways to summarise a rate.** The benchmark reports two numbers:
 
 $$
-\nu_{\text{total}} = \frac{\sum_i b_i}{\sum_i \mathcal{T}_i}, \qquad \nu_{\text{median}} = \operatorname{median}_i \frac{b_i}{\mathcal{T}_i}.
+\nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i \mathcal{T}_i}, \qquad \nu_{\text{median}} = \operatorname{median}_i \frac{u_i}{\mathcal{T}_i}.
 $$
 
-The first is the rate of the whole workload: total work over total time. The second is the rate of a typical position. They differ when the positions differ. Write $\nu_i = b_i / \mathcal{T}_i$, so $\mathcal{T}_i = b_i / \nu_i$; then
+The first is the rate of the whole workload: total work over total time. The second is the rate of a typical position. They differ when the positions differ. Write $\nu_i = b_i / \mathcal{T}_i$, so $\mathcal{T}_i = u_i / \nu_i$; then
 
 $$
-\nu_{\text{total}} = \frac{\sum_i b_i}{\sum_i b_i / \nu_i},
+\nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i u_i / \nu_i},
 $$
 
-a **weighted harmonic mean** of the per-position rates, weighted by the work $b_i$. A harmonic mean is pulled towards the *small* values: one slow position that takes ten times as long counts ten times in the denominator. When almost every $b_i$ is the budget, as here, $\nu_{\text{total}}$ is close to the plain harmonic mean of the $\nu_i$, which is never above their arithmetic mean.
+a **weighted harmonic mean** of the per-position rates, weighted by the work $u_i$. When almost every $u_i$ is the budget, as here, the weights are nearly equal and $\nu_{\text{total}}$ is close to the plain harmonic mean of the $\nu_i$. A harmonic mean is pulled towards the *small* values: a position with a tenth of the typical rate takes ten times as long and counts ten times in the denominator. It is never above the arithmetic mean; whether it is below the *median* depends on the data, and on this corpus, with its long tail of slow positions, it is well below.
 
-Which one answers the question? On the server, a bot that thinks for one second per move gains nodes in proportion to its rate in *every* position; but what you feel as the total time of a game, or of a long benchmark, is $\nu_{\text{total}}$. The project's release rule used the total rate, the "headline figure", and reported the median beside it. The two ranked every runtime setting in the same order, which is reassuring; they did not give the same speed-up (section 10.6).
+Which to use? The total rate answers "how long does this workload take?", the median "how fast is a typical position?". Neither is wrong; what matters is to choose one *before* measuring. (On a clock, where every move gets the same time, the nodes per move follow the *arithmetic* mean of the rates, which neither summary is.) The project's rule fixed the total rate, the bench's "headline figure", and reported the median beside it. The two can disagree: for the release they gave 2.051 by total and 1.81 by median.
 
 **Worked example: total rate and the slow tail (`worked.py` example 10.2).** In the baseline run of section 10.2.3 (one core, run 1), the 300 positions spent 74 995 134 nodes in 306.5 s.
 
@@ -140,7 +138,7 @@ Which one answers the question? On the server, a bot that thinks for one second 
 2. Nodes per position: $74\,995\,134 / 300 =$ **249 984**, almost exactly the budget: only 21 of the 300 searches stopped early.
 3. Mean time per position: $306.5 / 300 =$ **1.022** s, against a median of 0.76 s; the mean is $1.022 / 0.76 =$ **1.34** times the median. The slowest search took 7.1 s.
 
-So the time distribution has a long right tail, and the slow positions are also slow *per node*: the note found the median rate per position, 333 400, well above the total rate. Why the slow positions are slower per node is not measured in the repository. A plausible guess is that they are crowded positions in which generating the moves, which also counts nodes but costs more per node, dominates; treat it as a guess.
+So the times have a long right tail. Since nearly every search spends the same budget, a slow position is one with a low rate, so the tail of slow positions drags the total rate down: the note's median rate per position (333 400 over the three runs) is well above the total rate. Why some positions run at a low rate is not measured in the repository.
 
 **A speed-up and its uncertainty.** Run the benchmark $r$ times for each build, interleaved. Let $\nu^{\text{old}}_1, \dots, \nu^{\text{old}}_r$ and $\nu^{\text{new}}_1, \dots, \nu^{\text{new}}_r$ be the total rates. The project defines the speed-up as the **ratio of the medians**,
 
@@ -156,7 +154,7 @@ and describes the noise by the **spread** of each build, $(\max_j \nu_j - \min_j
 2. The range of the ratio: worst $518\,479 / 253\,114 =$ **2.048**, best $519\,544 / 252\,010 =$ **2.062**.
 3. The spreads: before $(253\,114 - 252\,010)/253\,097 =$ **0.44%**, after $(519\,544 - 518\,479)/519\,085 =$ **0.21%**.
 
-The whole range of the ratio lies within half a percent of 2.05, so "the new build is about 2.05 times as fast on this benchmark" is as certain as a measurement gets. In the plain setting of the runtime (section 10.5) the same builds gave $436\,050 / 218\,650 =$ **1.994**: the speed-up depends a little on the runtime setting, which is why the rule fixed the setting in advance.
+The whole range of the ratio, 2.048 to 2.062, is less than 0.7% wide, so "the new build is about 2.05 times as fast on this benchmark" is as certain as a measurement gets. In the plain setting of the runtime (section 10.5) the same builds gave $436\,050 / 218\,650 =$ **1.994**: the speed-up depends a little on the runtime setting, which is why the rule fixed the setting in advance.
 
 ### 10.2.3 Case study: the bench corpus and the baseline
 
@@ -168,7 +166,7 @@ The whole range of the ratio lies within half a percent of 2.05, so "the new bui
 2. The *pool* is every position of those games, up to 55 complete moves after the opening, where the search really searches (more than one complete move, none that scores at once): 4 894 positions.
 3. Draw 300 of the pool uniformly with the same seed. Each is stored as its passes from the empty board plus its Zobrist hash ([chapter 1](01-games-as-search.md#16-transposition-tables-and-zobrist-hashing)), checked on reading, in `bench/corpus.csv`.
 
-Drawn uniformly, the phases keep their shares: about a fifth of the positions in each band (0–9, 10–19, …, 40–55 moves), within the ±0.023 that 300 draws allow. Eight positions appear twice (292 distinct hashes), because the doubling measurement contains a few games repeated under different seeds (chapter 3 explains why seeds can repeat openings). The project kept the corpus as drawn and said so; a repeat weighs double in the rate.
+Drawn uniformly, the phases keep their shares: about a fifth of the positions in each band (0–9, 10–19, …, 40–55 moves), within ±0.023, one standard error of a share near 0.2 in 300 draws ($\sqrt{0.2 \cdot 0.8/300}$). Eight positions appear twice (292 distinct hashes), because the doubling measurement contains a few games repeated under different seeds (chapter 3 explains why seeds can repeat openings). The project kept the corpus as drawn and said so; a repeat weighs double in the rate.
 
 **The method: timing.** `bot-tune bench CORPUS --with LEVEL` searches every position at the level's node budget, one at a time, with a fresh table, by exactly the bot's own call, and prints each position's depth, nodes, nodes spent, time and rate, then the total and median rates and the results' checksum. The nodes spent:
 
@@ -192,12 +190,12 @@ spentNodes l p it = case levelAlgorithm l of
         || not (searched p)
 ```
 
-1. Lines 1–4: the rule of section 10.2.2; `S.itNodes` counts the last *finished* iteration only.
+1. Lines 1–4: the rule of section 10.2.2. `S.itNodes` is the cumulative node count, over all iterations, at the end of the last *finished* iteration; the abandoned iteration's nodes are not in it.
 2. Lines 5–7: given the level, the position and the last finished iteration, look at the level's algorithm (`case … of`, [Appendix B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
 3. Lines 8–9: a search that ended early spent its own count; otherwise the budget `scNodes c`, or the count if larger (the first iteration may overrun the budget, [chapter 1](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)). Line 10: any other level, its own count.
 4. Lines 11–15: "early" means a proven result (a score within 10 000 of the win score, chapter 1's mate scores), the maximum depth, or a position the corpus excludes (`searched p` false).
 
-**The method: the machine.** The project's 4-core development machine, idle apart from the idle public server and the usual services, its load checked at each start; three interleaved runs in each of two runtime settings, one core (`+RTS -N1`) and the server's setting at the time (`-N`, all 4 cores; section 10.5).
+**The method: the machine.** The project's 4-core development machine, idle apart from the idle public server and the usual services, its load checked at each start; three interleaved runs in each of two runtime settings: one core (`+RTS -N1`) and the server's setting at the time (`-N`, all 4 cores). Options between `+RTS` and `-RTS` go to the program's runtime system, not to the program; section 10.5 explains them.
 
 **The result.**
 
@@ -206,26 +204,27 @@ spentNodes l p it = case levelAlgorithm l of
 | one core, `-N1` | 244 671 | 245 706 | 245 711 | 333 264 |
 | server, `-N` | 225 751 | 225 910 | 226 355 | 305 382 |
 
-(total nodes per second; every run spent 74 995 134 nodes.) The note summarises: total 245 400 on one core, spread 0.4%; 226 000 in the server's setting, spread 0.3%. All six runs gave the same results, byte for byte.
+(total nodes per second; every run spent 74 995 134 nodes.) The note's summary figures are 245 400 on one core (spread 0.4%) and 226 000 in the server's setting (spread 0.3%). All six runs gave the same results, byte for byte.
 
 **What it means.**
 
 - **The yardstick is precise.** With a spread under 0.5%, the release bar of 10% (section 10.6) is twenty times the noise.
 - **The server's setting was 8% slower than one core** for a one-core search: the first clue to section 10.5.
-- **Only ratios carry.** An earlier probe measured 258 000 nodes per second in real clock games with all 4 cores busy; the note says plainly that this measures something else and is not comparable. Only ratios between builds on this benchmark are; your laptop's rates will differ, its ratios should not, much.
+- **Only ratios carry.** An earlier probe measured 258 000 nodes per second in real clock games, one game per core; the note says plainly that this measures something else and is not comparable. Only ratios between builds on this benchmark are; your laptop's rates will differ, its ratios should not, much.
 
 > [!NOTE]
-> **Run it yourself.** Build `bot-tune` (the build of Appendix E; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root). Then time the first 20 positions of the corpus (the file has 7 comment lines and a header before them) and compare the results with the committed reference, about ten seconds:
+> **Run it yourself.** Build `bot-tune` (the build of the planned Appendix E; in short, with GHC 9.10, the Haskell compiler, and `cabal` installed, `cabal build exe:bot-tune` in the repository root). Then time the first 20 positions of the corpus (the file has 7 comment lines and a header before them) and compare the results with the committed reference, about ten seconds:
 >
 > ```bash
 > head -n 28 bench/corpus.csv > /tmp/corpus20.csv
-> cabal run -v0 bot-tune -- bench /tmp/corpus20.csv --with search-learned-mlp:250000 \
+> B=$(cabal list-bin bot-tune)
+> $B bench /tmp/corpus20.csv --with search-learned-mlp:250000 \
 >     --out /tmp/bench20.csv +RTS -N -A64m -RTS
 > diff <(grep -E '^p0([01][0-9]|20),' /tmp/bench20.csv) \
 >      <(grep -E '^p0([01][0-9]|20),' bench/ref-search-learned-mlp-250000.csv) && echo identical
 > ```
 >
-> On the project's development machine it printed, among the per-position lines, `positions 20, nodes spent 4451107, total time 8.5 s` and `nodes/s: median per position 667487, total 523917`, then `identical`. Your rates will differ; the 20 result lines must not. (`--check` compares a whole run with the whole reference, so with 20 positions it would report the other 280 as missing; `diff` compares only the 20.)
+> On the project's development machine it printed, among the per-position lines, `positions 20, nodes spent 4451107, total time 8.5 s` and `nodes/s: median per position 678087, total 523133`, then `identical`, in about 9 seconds (`k` in the per-position lines is the number of complete moves after the opening). Your rates will differ (and vary a little from run to run); the 20 result lines must not. The binary is run directly so that the `+RTS` options surely reach `bot-tune`. (`--check` compares a whole run with the whole reference, so with 20 positions it would report the other 280 as missing; `diff` compares only the 20.)
 
 ## 10.3 Profiling: where does the time go?
 
@@ -251,7 +250,7 @@ $$
 
 As $\mu \to \infty$ (the part costs nothing at all), $\omega/\mu \to 0$ and $q \to 1/(1 - \omega)$. That is the **bound**: removing a part entirely cannot speed the program up by more than $1/(1 - \omega)$.
 
-**Worked example: bounds from the profile (`worked.py` example 10.4).** In the profile of section 10.3.3, the network's forward pass took $\omega = 0.193$ of the time and the transposition-table store $\omega = 0.075$.
+**Worked example: bounds from the profile (`worked.py` example 10.4).** In the profile of section 10.3.3, the network's *forward pass* (computing the network's output from its inputs, layer by layer; chapter 5 teaches networks, and here it is enough that level 5's network, written 19 → 64 → 1, has 19 inputs, one hidden layer of 64 units and 1 output) took $\omega = 0.193$ of the time and the transposition-table store $\omega = 0.075$.
 
 1. Removing the forward pass entirely would give at most $1/(1 - 0.193) = 1/0.807 =$ **1.239**.
 2. Making it twice as fast gives $1/((1 - 0.193) + 0.193/2) = 1/(0.807 + 0.0965) = 1/0.9035 =$ **1.107**.
@@ -268,13 +267,13 @@ Section 10.4.3 will compare these with what the project measured, and find that 
 
 To find which *part of the work* is dear, read inherited times near the top of the tree; to find which *function's code* is dear, read individual times.
 
-**Two warnings, both from the project.** First, the profiling build is not the real build: each cost centre is a point the compiler may not optimise across, so small functions that would normally be *inlined* (copied into their callers, [Appendix B.1](appendix-b-reading-haskell.md#b1-files-modules-and-comments)) stay separate and look dearer than they are. Second, a lazy language ([Appendix B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)) evaluates an expression when its value is first needed, which may be in a different function from the one that wrote it, so work can be charged far from the code that caused it. The project's rule: **shares rank the work; only the unprofiled benchmark counts.**
+**Two warnings, both from the project.** First, the profiling build is not the real build: cost centres stop small functions from being *inlined* (copied into their callers, [Appendix B.1](appendix-b-reading-haskell.md#b1-files-modules-and-comments)), so they look dearer than they are. Second, a lazy language ([Appendix B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)) evaluates an expression when its value is first needed, possibly in another function, so work can be charged far from the code that caused it. The project's rule: **shares rank the work; only the unprofiled benchmark counts.**
 
 **Worked example: reading the profile (`worked.py` example 10.5).** The profiled run took 464.98 s of samples.
 
-1. The forward pass's 19.3% is $0.193 \cdot 464.98 =$ **89.7** s, over 2 203 254 calls (one per evaluated leaf): **40.7** microseconds per call. The forward pass of a 19 → 64 → 1 network is about a thousand multiply-adds, which a modern processor does in well under a microsecond, so most of these 40.7 µs are overhead: building lists, copying arrays, and the profiler itself.
-2. The run searched 148 moves at a budget of 250 000 nodes, so at most $148 \cdot 250\,000 =$ **37 000 000** nodes, at most $37\,000\,000 / 464.98 =$ **79 573** nodes per second.
-3. The unprofiled benchmark on one core ran at 245 400, about $245\,400 / 79\,573 =$ **3.1** times as fast. The profiled program is a different, slower program; its *absolute* times say little about the real one.
+1. The tree line of the forward pass below the leaf evaluation shows 19.0% of the time and 2 203 254 calls (one per evaluated leaf): $0.190 \cdot 464.98 =$ **88.3** s, **40.1** microseconds per call. The forward pass of a 19 → 64 → 1 network is about a thousand multiply-adds, which a modern processor does in well under a microsecond, so most of these 40.1 µs are overhead: building lists, copying arrays, and the profiler itself.
+2. The run searched 148 moves at a budget of 250 000 nodes, so about $148 \cdot 250\,000 =$ **37 000 000** nodes (fewer if some searches ended early, a little more if a first iteration overran), about $37\,000\,000 / 464.98 =$ **79 573** nodes per second.
+3. The unprofiled benchmark on one core ran at 245 400, about $245\,400 / 79\,573 =$ **3.1** times as fast. The workloads differ (games against fixed positions), so this is only a rough factor, but the message is clear: the profiled program is a different, slower program, and its *absolute* times say little about the real one.
 
 ### 10.3.3 Case study: the profile of level 5
 
@@ -307,13 +306,13 @@ This flat list gives individual times: `netOutput` (the network's forward pass),
 In words:
 
 - **The leaf evaluation, 41%** (2.2 million leaves): computing the 15 features of each leaf position, 20% (chapter 7 describes them), and the network's forward pass, 19%.
-- **Move generation, 37%** (0.9 million generations): `passUnchecked` 16%, of which 9% in its check for being stuck, which rebuilt the mask of legal passes direction by direction, with 1.16 billion calls to `segmentUsed`; the generator's own lists, sets and dictionaries, 13%; listing the legal passes, 5%.
-- **The transposition-table store, 7.5%**: a persistent dictionary of up to $2^{20}$ entries, updated at every stored node.
-- **The pre-check at the leaves, 5%, and move ordering, 5.5%** (37.8 million ordering scores).
+- **Move generation, 37%** (0.9 million generations), in four parts: `passUnchecked` 16%, of which 9% in its check for being stuck, which rebuilt the mask of legal passes direction by direction, with 1.16 billion calls to `segmentUsed`; the generator's own lists, sets and dictionaries, 13%; listing the legal passes, 5%; and about 3% other.
+- **The transposition-table store, 7.5%**: a *persistent* dictionary (one whose every insert keeps the old version too, section 10.4.3) of up to $2^{20}$ entries, updated at every stored node.
+- **A quick pre-check at the leaves, 5%**, which tests cheaply whether the goal could be reached before the threat check of [chapter 1](01-games-as-search.md#18-threats-beyond-the-horizon-the-threat-check-and-the-root-trap-filter) runs (with the evaluation it makes the 47% of the leaf, `leafValue`), **and move ordering, 5.5%** (37.8 million ordering scores).
 
-Garbage collection (section 10.5) was small in this run: 95.8% of the time was spent in the program itself.
+Garbage collection (section 10.5) was small in this run: the note reports that 95.8% of the time was spent in the program itself.
 
-**What it means.** The profile gave the project a ranked list of candidates, in the order "profile share times ease": the legal mask (about 9–14% of the time, and simple), the forward pass (19%), the features (20%), the generator's own work (13%), the table (7.5%). Each became one change, measured on the benchmark, with its identity checked. Section 10.4.3 shows that the shares were a fair guide to *where* to look and a poor prediction of *how much* each change would give.
+**What it means.** The profile gave the project a ranked list of candidates, in the order "profile share times ease": the legal mask (the brief's estimate: about 9–14% of the time, and simple), the forward pass (19%), the features (20%), the generator's own work (13%), the table (7.5%). Each became one change, measured on the benchmark, with its identity checked. Section 10.4.3 shows that the shares were a fair guide to *where* to look and a poor prediction of *how much* each change would give.
 
 > [!WARNING]
 > **Pitfall: optimising by the profile's numbers.** A profile ranks; it does not predict. Profiling changes the program it measures (it was about 3.1 times slower here), and in a lazy language it can charge work to the wrong function. Measure every change on the real build, on the benchmark, before and after.
@@ -324,13 +323,13 @@ Garbage collection (section 10.5) was small in this run: 95.8% of the time was s
 
 A baker finds a faster way to make a cake: a better order of steps, a bigger bowl. The customers must not notice anything except that the cake is ready sooner. To be sure, the baker bakes both ways and compares the cakes, slice for slice.
 
-In a search, "the same cake" can be checked exactly. At a fixed node budget the search is deterministic: the same position, budget and settings give the same move, score, depth and node count on any computer. So the old and the new version can be run on the same positions and their results compared **for equality**. The project calls a change that passes this test **behaviour-preserving** (class 1 in its brief), any other **behaviour-changing** (class 2). A behaviour-preserving change plays *the same games* at any node budget, so it needs no match; on the clock its only effect is more nodes per second.
+In a search, "the same cake" can be checked exactly. At a fixed node budget the search is deterministic: the same position, budget and settings give the same move, score, depth and node count on any computer. So the old and the new version can be run on the same positions and their results compared **for equality**. The project calls a change that passes this test **behaviour-preserving** (class 1 in its brief), any other **behaviour-changing** (class 2). A behaviour-preserving change plays *the same games* at any node budget, as far as the checks cover (the benchmark positions and the property tests below), so it needs no match; on the clock its only effect is more nodes per second.
 
 This is why counting nodes rather than seconds makes speed-ups **testable**. On a clock, a faster build searches more and plays different moves; you could only compare the two by playing hundreds of games. At a fixed node count, the comparison is a single yes or no.
 
 ### 10.4.2 The mathematics: identity, checksums and floating point
 
-**The identity.** For a corpus of positions $s_1, \dots, s_n$ and a level, let the search at budget $\mathcal{B}$ return, for each position, the tuple $(a_i, v_i, d_i, b'_i)$: the move, the score, the depth of the last finished iteration and its node count. A change is behaviour-preserving on the corpus if every tuple is unchanged. Why not only the move? Because a change could choose the same move after different work: if the node count changes, then on the clock, where the depth reached depends on the nodes, it could play differently in a position outside the corpus. Equality of all four is a much stronger check.
+**The identity.** For a corpus of positions $s_1, \dots, s_{n_{\text{pos}}}$ and a level, let the search at budget $\mathcal{B}$ return, for each position, the tuple $(a_i, v_i, d_i, u'_i)$: the move, the score, the depth of the last finished iteration and the node count at its end (cumulative over the iterations). A change is behaviour-preserving on the corpus if every tuple is unchanged. Why not only the move? Because a change could choose the same move after different work: if the node count changes, then on the clock, where the depth reached depends on the nodes, it could play differently in a position outside the corpus. Equality of all four is a much stronger check.
 
 **The checksum.** Comparing two files of 300 lines is easy for a program, but a research note wants a short fingerprint that a reader can compare at a glance. The bench writes each result as a line `id,move,score,depth,nodes` and hashes the lines with **FNV-1a**, a simple 64-bit hash: start from a fixed *offset basis*, and for each byte $c$ of the text,
 
@@ -340,7 +339,7 @@ $$
 
 with $\oplus$ the bitwise exclusive or of [chapter 1](01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores) and $P$ the *FNV prime*, `0x100000001b3` in hexadecimal, 1 099 511 628 211 in decimal. The offset basis is `cbf29ce484222325`; both constants are fixed by the definition of FNV-1a. If a change alters any byte, the checksum becomes a practically unrelated 64-bit value; if hash values behaved like uniform random numbers, a changed file would keep the old checksum with probability $2^{-64}$. (FNV-1a is not a cryptographic hash, so a deliberate forgery is possible; against accidents it is plenty, and `bot-tune bench --check` compares the lines themselves anyway.)
 
-**Worked example: FNV-1a, step by step (`worked.py` example 10.6).** Hash the two bytes `N` (code 0x4e) and the newline (0x0a), as in a move "N" at the end of a line. In hexadecimal:
+**Worked example: FNV-1a, step by step (`worked.py` example 10.6).** Hash the two bytes `N` (code 0x4e) and the newline (0x0a). In hexadecimal:
 
 1. Start: `cbf29ce484222325`.
 2. XOR `N`: the last byte 0x25 becomes $0x25 \oplus 0x4e = 0x6b$, giving `cbf29ce48422236b`. Multiply by $P$ modulo $2^{64}$: `af64034c86022ed1`.
@@ -364,7 +363,7 @@ A score that differs in its last bit can, very rarely, change which of two moves
 
 **The question.** Following the profile's ranking, can each candidate be made faster while every result of the search stays the same?
 
-**The method.** One change at a time, each on its own branch, each with three pieces of evidence: a property test against the kept reference; `bot-tune bench … --check` at three levels (level 5, level 4's goal-access search `search-access`, and the search with the first linear learned evaluation `search-learned-g3`), because the changed code is shared by all search levels; and the benchmark before and after, three runs each, interleaved, in two runtime settings. We look at four of the five changes in the code.
+**The method.** One change at a time, each on its own branch, each with three pieces of evidence: a property test against the kept reference; `bot-tune bench … --check` at three levels (level 5, level 4's goal-access search `search-access`, and the search with the first linear learned evaluation `search-learned-g3`), because the changed code is shared by all search levels; and the benchmark before and after, three runs each, interleaved, in two runtime settings. We look at three of them in the code.
 
 **1. The legal mask in one step.** To list the legal passes from a point, the engine needs the directions already drawn there. The old code asked direction by direction (`segmentUsed`), and every pass asked again in its check for being stuck: 1.16 billion calls. Recall from [chapter 1](01-games-as-search.md#152-the-mathematics-points-as-bits) that the fast engine stores the drawn segments in four boards, one per *forward* direction (E, SE, S, SW), each segment once, at the point it starts from. The new code reads all 8 answers at once:
 
@@ -411,15 +410,15 @@ firstUnit (Layer n w b) x seal old i
 {-# INLINE firstUnit #-}
 ```
 
-1. Lines 1–2: hidden unit `i` of the first layer, before its activation: `n` inputs (19), weights `w` row after row, biases `b`, the 15 features in the vector `x`, the seal state's index `seal` (0 to 3), and `old`, the old computation. `VU.unsafeIndex v k` reads element `k` of `v` without a bounds check.
-2. Lines 6–10: `base` is where row `i` starts; `ws` is the weight of the one-hot input that is 1; `loop` adds to the bias the 15 weight-times-feature products, in input order.
+1. Lines 1–2: hidden unit `i` of the first layer, before its activation: `n` inputs (19), weights `w` row after row, biases `b`, the 15 features in the vector `x`, the seal state's index `seal` (0 to 3), and `old`, the old computation (an argument that is itself a function, from an input index to a number). `VU.Vector Double` is an *unboxed* vector (`VU` is the module `Data.Vector.Unboxed`): an array of plain machine numbers stored side by side, without pointers. `VU.unsafeIndex v k` reads element `k` of `v` without a bounds check.
+2. Lines 6–10: `base` is where row `i` starts; `ws` is the weight of the one-hot input that is 1; `loop` adds to the bias the 15 weight-times-feature products, in input order: exactly the first 15 steps of the old sum, which starts from the bias and adds the products of all 19 inputs in order (`dot` in the same file).
 3. Lines 3–4: if `ws` is not zero, the unit is that sum **plus `ws`** (the one-hot input gives $w_s \cdot 1$, the zeros nothing); otherwise the old way.
 
 Is "plus `ws`" really the same number, bit for bit? The old sum adds, after the 15 products, the four one-hot products in order: three $w_k \cdot 0$ and one $w_s \cdot 1$. Each $w_k \cdot 0$ is a zero, signed: $+0$ or $-0$. By the rules of section 10.4.2, adding a signed zero to a non-zero sum leaves it unchanged; so if the running sum is not zero, the three zeros change nothing and the result is the sum plus $w_s$, exactly. If the running sum is itself a zero, adding $w_s \neq 0$ gives $w_s$ either way. And if the sum plus $w_s$ cancels to zero, it is $+0$, which the later zeros keep. Only when $w_s$ is itself a zero can the sign of a zero result differ, and in that case the code takes the old path. The argument is in the code's comment, and the property test checks it bit for bit on random networks with zero and negative-zero weights. Benchmark: only **+2.0%**, far below the 19% share: the thousand multiply-adds per leaf remain; only the lists, the copy and the vectors went.
 
-**3. The features on the bitboards.** The 15 features (chapter 7) were computed from lists of points, such as the list of points where the next move could end, and the crowding near each goal point by point (45 calls per goal). The new code computes the same integers with whole-board operations: one *flood fill* on 128-bit sets, and population counts (`popCount`, the number of 1 bits). Integers make "identical" plain equality. Benchmark: **+17.5%**.
+**3. The features on the bitboards.** The 15 features (chapter 7) were computed from lists of points, such as the list of points where the next move could end, and the crowding near each goal point by point (45 calls per goal). The new code computes the same integers with whole-board operations: one *flood fill* ("which points can a chain reach?", [chapter 1](01-games-as-search.md#153-case-study-the-bitboard-position)) on 128-bit sets, and population counts (`popCount`, the number of 1 bits). Integers make "identical" plain equality. Benchmark: **+17.5%**.
 
-**4. The move generator.** The generator lists the complete moves by a depth-first search over passes, merging pass orders that reach the same position (chapter 0). The old code built several lists per expansion and kept the hashes already queued in a persistent set (`IntSet`); the new one walks the legal mask's bits, keeps a strict stack and an unboxed *open-addressing* table of hashes (described below). The hard part was order: when two pass sequences reach the same position, the move reported is the sequence kept, so the new code keeps exactly the one the old code kept, and the test compares the passes. Of three variants tried on 60 positions, the project kept the fastest; one that also replaced the result dictionary was *slower*. Benchmark: **+15.6%**.
+**4. The move generator.** The generator lists the complete moves by a depth-first search over passes, merging pass orders that reach the same position (chapter 0). The old code built several lists per expansion and kept the hashes already queued in a persistent set (`IntSet`); the new one walks the legal mask's bits, keeps a strict stack and an unboxed (plain machine integers) *open-addressing* table of hashes (described below). The hard part was order: when two pass sequences reach the same position, the move reported is the sequence kept, so the new code keeps exactly the one the old code kept, and the test compares the passes. Of three variants tried on 60 positions, the project kept the fastest; one that also replaced the result dictionary was *slower*. Benchmark: **+15.6%**.
 
 **5. The transposition table in `ST`.** [Chapter 1](01-games-as-search.md#16-transposition-tables-and-zobrist-hashing) described the table: a memo of positions already searched, keyed by their 64-bit hash, keeping the deeper entry when a position is stored twice, and taking no new positions once it holds $2^{20}$. The old table was a *persistent* dictionary (`IntMap`, a tree keyed by integers): inserting a key returns a *new* dictionary and leaves the old one intact, sharing most nodes but building a new path from the root to the key. The old store, kept verbatim in the test suite:
 
@@ -438,11 +437,11 @@ store o key ply depth bound v best
        in if keep then s else s {stTable = IM.insert key e t}
 ```
 
-1. Lines 1–4: store a node's result unless the table is off; `modifyS` replaces the search's state `s` by a new one (a lambda after `$`, [Appendix B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)), the 7.5% cost centre of the profile.
+1. Lines 1–4: store a node's result (its bound and its `Entry` of depth, bound, value and best child are those of [chapter 1, section 1.6.2](01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores); `toTable` stores a win relative to the node) unless the table is off (`pure ()` does nothing; `()` is the type with one value, "no result"); `modifyS` replaces the search's state `s` by a new one (a lambda after `$`, [Appendix B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)), the 7.5% cost centre of the profile.
 2. Lines 5–9: keep the old state if the key holds a deeper entry, or is new and the table is full.
 3. Line 10: otherwise a new state, its table the old one with the entry inserted.
 
-The search never looks at an old version of the table, so the persistence was paid for and never used. The new table is a **mutable** array with **open addressing**: the low bits of the hash give a key's slot; if another key holds it, try the next (*linear probing*), until the key or a free slot is found. It starts with 1 024 slots and doubles before it is half full, so probes stay short. Its store:
+The search never looks at an old version of the table, so the persistence was paid for and never used. The new table is a **mutable** array with **open addressing**: the low bits of the hash give a key's slot; if another key holds it, try the next (*linear probing*), until the key or a free slot is found. It starts with 1 024 slots and doubles whenever a new key would make it more than half full, so probes stay short. Its store:
 
 Excerpt: `src/PaperSoccer/Search/Table.hs@84a9a61:89-111`
 
@@ -472,10 +471,10 @@ store tab@(Table t c cap) k e = do
               pure (Table t (c + 1) cap)
 ```
 
-1. Lines 1–5: the old rule, word for word. `store` works in `ST s` (below) on `Table t c cap`: the slot array `t`, the key count `c`, the capacity `cap` ($2^{20}$); `tab@` names the whole argument too.
+1. Lines 1–3 state the rule, word for word the old one (lines 7–13 implement it). Lines 4–5: `store` works in `ST s` (below) on `Table t c cap`: the slot array `t`, the key count `c`, the capacity `cap` ($2^{20}$); `tab@` names the whole argument too. `VUM` is the mutable version of `VU`, used inside `ST`.
 2. Line 6: `probe` finds the key's slot, or the free slot where the search stopped (`found` says which).
 3. Lines 7–10: the key is there. A slot is four integers: key, depth shifted left two bits with the bound in the low bits, score, best child; `VUM.unsafeRead t (j + 1)` reads the second, so `` m `shiftR` 2 `` is the stored depth. Deeper: unchanged; otherwise overwrite (`tab <$ action` runs the action, then returns `tab`).
-4. Lines 11–22: a new key: nothing if full; if one more key would fill more than half the slots, double the array first; write and count it.
+4. Lines 11–23: a new key: nothing if full. `VUM.length t` is the array's length in integers, so `` VUM.length t `shiftR` 2 `` (divided by 4; function application binds tighter than `` `shiftR` ``, which binds tighter than `*` and `>`) is the number of slots: if one more key would fill more than half of them, double the array first (`grow`); then write the entry and count the key.
 
 **Why `ST`?** A pure function must give the same result for the same arguments, and an array that can change under it breaks that. Haskell's `ST s` type ([Appendix B.9](appendix-b-reading-haskell.md#b9-effects-io-do-and-st)) allows mutation *inside* a computation while no mutable value can escape it: `runST` returns only the result, and the type variable `s` stops the array from leaking out. So the search mutates a table inside and stays pure outside: the same position and budget give the same move, the determinism the identity checksum relies on. The deepening still yields one iteration at a time through the *lazy* `ST` (B.8), so the clock can stop between iterations as before.
 
@@ -485,7 +484,7 @@ A quick check on 60 positions gave +36.6%, "far above the profile's 7.5% share":
 
 ![Bar chart of the benchmark's node rate after each of the five speed-ups](figures/10-speedup-steps.svg)
 
-*Figure 10.3.* The total node rate on the benchmark after each of the five speed-ups, in the server's runtime setting (`-N -A64m`, section 10.5), median of 3 runs. Each step was measured in its own session against its own "before", so neighbouring bars come from different sessions; the first and last bars are the release benchmark's two builds, measured in one session. Made with `python3 docs/book/tools/examples/ch10.py figures`.
+*Figure 10.3.* The total node rate on the benchmark after each of the five speed-ups, in the server's runtime setting (`-N -A64m`, section 10.5), median of 3 runs. Each step was measured in its own session against its own "before", so neighbouring bars come from different sessions and their ratios differ slightly from the step ratios of the table below; the first and last bars are the release benchmark's two builds, measured in one session. Made with `python3 docs/book/tools/examples/ch10.py figures`.
 
 **Worked example: composing the speed-ups (`worked.py` example 10.8).** The five steps' own ratios, after over before:
 
@@ -499,12 +498,12 @@ A quick check on 60 positions gave +36.6%, "far above the profile's 7.5% share":
 
 The bounds in the last column are $1/(1 - \omega)$ for the profile's shares: 1.16 for 14%, 1.25 for 20%, 1.15 for 13%, and the two of example 10.4. The generator's step, 1.156, already exceeds its bound of 1.15. That is less strange than it looks: the shares were measured *before* any step, and each step shrinks the total, so the parts it leaves alone become larger shares. If the first three steps left the generator's own work untouched, that work was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 =$ **0.180** of the time before step 4, with a bound of **1.22**. The same correction for the table gives a share of **0.120** before step 5 and a bound of **1.137**, still far below the 1.282 measured.
 
-Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.056**, within a quarter of a percent of the 2.051 that the release benchmark measured for all five together in one session: the steps compose by multiplication, as section 10.3.2 says. In logarithms the five steps add up to **1.040** doublings, and the table alone contributes $\log_2 1.282 / 1.040 =$ **0.34** of them, a third of the whole programme from the profile's second-smallest item.
+Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.056** (from the unrounded ratios; the rounded factors give 2.057), within a quarter of a percent of the 2.051 that the release benchmark measured for all five together in one session. That the product of the steps is the whole is arithmetic, not a discovery; the check is that five measurements made in different sessions, each against its own "before", add up to the one made in a single session. In logarithms the five steps add up to **1.040** doublings, and the table alone contributes $\log_2 1.282 / 1.040 =$ **0.34** of them, a third of the whole programme from one of the profile's smallest items.
 
 **What it means.**
 
 - **Every one of the five changes left every result unchanged**: the checksums of all three levels were byte-identical after each step and after all five. The faster level 5 plays exactly the games the old one would play at the same node count.
-- **The profile was a good map and a bad forecast.** The forward pass (19%) gave 2%; the table (7.5%) gave 28%. To get 1.282 by removing work, the table's work must have been at least $1 - 1/1.282 =$ **0.220** of the time (`worked.py` example 10.4), three times what the profile showed: either the profile charged its cost elsewhere, or the change made other code faster too. Only the unprofiled benchmark could say what was gained.
+- **The profile was a good map and a bad forecast.** The forward pass (19%) gave 2%; the table (7.5%) gave 28%. To get 1.282 by removing work, the table's work must have been at least $1 - 1/1.282 =$ **0.220** of the time (`worked.py` example 10.4), three times the profile's 7.5% and still almost twice the corrected 0.120: either the profile charged its cost elsewhere, or the change made other code faster too. Only the unprofiled benchmark could say what was gained.
 - **The reference implementations stay.** Each old function is still in the repository, used only by tests, so a future change to the fast code is tested against the obviously correct one.
 
 > [!WARNING]
@@ -514,7 +513,7 @@ Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.0
 
 ### 10.5.1 Intuition: emptying the bin
 
-A Haskell program does not free memory by hand: a **garbage collector** periodically finds the memory nothing refers to and reclaims it. GHC's collector is *generational*: new values go into a small area, the **nursery** or **allocation area**, and most are dead by the time it fills (a search makes many short-lived values). When it fills, the program stops, the few live values are moved out, and the nursery starts empty.
+A Haskell program does not free memory by hand: a **garbage collector** periodically finds the memory nothing refers to and reclaims it. GHC's collector is *generational*: new values go into a small area, the **nursery** or **allocation area**, and most are dead by the time it fills (a search makes many short-lived values). When it fills, the program stops, the few live values are moved out to the *old generation* (a larger area collected rarely), and the nursery starts empty. GHC's statistics call the nursery generation 0 (`Gen  0`), the program's own work the *mutator*, and the share of time not spent collecting the *productivity*.
 
 Think of a kitchen bin. A small bin must be emptied often, each time the same walk to the dustbin; a large one rarely. Now imagine that whenever the bin is emptied, all four cooks must stop and help, even if only one is cooking. That is the *parallel* collector on four cores with one busy search.
 
@@ -525,7 +524,7 @@ Think of a kitchen bin. A small bin must be emptied often, each time the same wa
 - `-N` gives it one *capability* (a processor it may run Haskell code on) per core, here 4; `-N1` gives one.
 - `-A` sets the size of the allocation area per capability: `-A64m` is 64 MiB. GHC 9.10's default is 4 MiB.
 - `-qg` turns the parallel collector off: collections run on one thread.
-- `-s` prints statistics of the collector when the program ends.
+- `-s` prints statistics of the collector when the program ends; `-s/tmp/gc.txt` writes them to that file.
 
 **How often the collector runs.** If a program allocates $\mathcal{A}$ bytes and the nursery holds $\mathcal{N}$, the nursery fills about $\mathcal{A}/\mathcal{N}$ times: a nursery $k$ times larger gives about $k$ times fewer collections. Each collection costs roughly in proportion to what survives (little, for a nursery) plus a fixed cost, which with the parallel collector includes waking all capabilities. Fewer collections mean less time collecting; the price is memory held from the start.
 
@@ -534,8 +533,8 @@ The share of the time spent collecting, the **GC share**, is a part of the time 
 **Worked example: the collector's share (`worked.py` example 10.9).** In the server's setting the benchmark's collector ran about 112 800 times per pass of the corpus and took 11.1% of the time.
 
 1. If collecting cost nothing, the program would be at most $1/(1 - 0.111) =$ **1.125** times faster, by Amdahl.
-2. With a 64 MiB area, 16 times the default, the collections fell to 1 832, $112\,800 / 1\,832 =$ **61.6** times fewer, more than 16 times, because a lone search on 4 capabilities also uses the idle capabilities' share of the nursery.
-3. The measured gain was $254\,576 / 216\,957 =$ **1.173**, *more* than the bound of 1.125. So the larger area did more than remove collection time: the program's own work ran faster too (its running time fell from about 307 s to 293 s), plausibly because fewer collections leave the processor's caches warmer. The note marks that reading as untested.
+2. With a 64 MiB area, 16 times the default, the collections fell to 1 832, $112\,800 / 1\,832 =$ **61.6** times fewer, more than the 16 the area grew by; the repository does not explain the excess.
+3. The measured gain was $254\,576 / 216\,957 =$ **1.173**, *more* than the bound of 1.125. So the larger area did more than remove collection time: the program's own work ran faster too (its mutator time fell from about 307 s to 293 s), plausibly because fewer collections leave the processor's caches warmer. The note marks that reading as untested.
 
 ### 10.5.3 Case study: the runtime sweep
 
@@ -554,7 +553,7 @@ The share of the time spent collecting, the **GC share**, is a part of the time 
 | nonmoving GC | `-N --nonmoving-gc` | 221 334 | +2.0% | 9.3% | 160–179 MiB |
 | one capability | `-N1` | 244 427 | +12.7% | 8.7% | 115 MiB |
 
-Every run gave the reference checksum: the settings change the speed and nothing else. "Garbage collection is the whole story," the note concludes: each of the 112 800 collections woke all 4 capabilities to collect a heap one thread had filled. Fewer collections (a larger area) or no parallel collection (`-qg`, or one capability) cured it; the *nonmoving* collector, which changes only the old generation, helped 2%.
+(The server's setting gives 216 957 here against 226 000 in the baseline of section 10.2.3: the two used different builds and hours, so the note compares settings only within one sweep.) Every run gave the reference checksum: the settings change the speed and nothing else. "Garbage collection is the whole story," the note concludes: each of the 112 800 collections woke all 4 capabilities to collect a heap one thread had filled. Fewer collections (a larger area) or no parallel collection (`-qg`, or one capability) cured it; the *nonmoving* collector, which changes only the old generation, helped 2%.
 
 **The result: several games at once.** Per game, total nodes per second:
 
@@ -564,14 +563,14 @@ Every run gave the reference checksum: the settings change the speed and nothing
 | 2 | 197 242 / 197 556 | 237 687 / 237 793 (+20.4%) | 120 774 / 120 760 (−38.8%) |
 | 4 | 169 228 / 169 132 | 214 279 / 214 204 (+26.6%) | — |
 
-(Two runs each; the one-game row is from the build used for the concurrent runs.)
+(Two runs each, except the one-game rows: the median of 4 runs and the mean of 2; all from the build used for the concurrent runs.)
 
 **What it means.**
 
 - **One capability is ruled out**, though 12.7% faster for a lone game: two games share one core, a loss of **38.8%** per game ($1 - 120\,774 / 197\,242$, `worked.py` example 10.9), so level 5 would be weaker whenever two people play. A one-search benchmark could not show this.
 - **The larger area helps more as games are added** (+17%, +20%, +27% for 1, 2, 4 games): simultaneous searches fill the nursery faster, and every collection stops every game.
-- **Every game still slows as games are added** (254 600, 237 700, 214 200 per game for 1, 2, 4 games with `-A64m`): the games share the machine's memory bandwidth and caches, which no runtime setting changes.
-- **The proposal: `-N -A64m`.** The cost is about 180–260 MiB more memory, held from the start, on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $119 \log_2 1.173 =$ **+27.5** Elo (`worked.py` example 10.9); the note calls this "an extrapolation, not a measurement". Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied it on 2026-12-15.
+- **Every game still slows as games are added** (254 600, 237 700, 214 200 per game for 1, 2, 4 games with `-A64m`; the first from the sweep's build): the games share the machine's memory bandwidth and caches, which no runtime setting changes.
+- **The proposal: `-N -A64m`.** The cost is more memory, held from the start (the note measured 180–260 MiB more in use across its runs), on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $119 \log_2 (254\,576 / 216\,957) =$ **+27.5** Elo (`worked.py` example 10.9); the note calls this "an extrapolation, not a measurement". Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied it on 2026-12-15.
 - **Code and settings multiply.** The release benchmark of section 10.6 measured both builds in both settings in one session. `-A64m` alone gave **1.158** on the old code and **1.190** on the new, and the new code with `-A64m` against the old code with plain `-N`, the server of the morning of 2026-12-15, is $519\,085 / 218\,650 =$ **2.374**. By the rule of thumb that would be worth **+148.4** Elo. Only the code's part, 2.051, was tested in games: the release match compared the two builds both with `-A64m`.
 
 > [!WARNING]
@@ -593,38 +592,24 @@ $$
 \operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y), \qquad \mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}.
 $$
 
-(Subtracting does not cancel the noise of independent measurements; it adds it. Only measurements that share their noise, such as two bots on the same resampled openings, partly cancel, as [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) showed.) If an estimate is roughly normal, its 95% interval is about $\pm 1.96\,\mathrm{SE}$, so a standard error can be recovered from an interval as half its width divided by 1.96. The difference is then compared with its standard error, $z = (X - Y)/\mathrm{SE}(X - Y)$; under "no real difference", $|z| > 1.96$ happens about 5% of the time.
+(Subtracting does not cancel the noise of independent measurements; it adds it. Only measurements that share their noise, such as two bots on the same resampled openings, partly cancel, as [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) showed.) If an estimate is roughly normal, its 95% interval is about $\pm 1.96\,\mathrm{SE}$, so a standard error can be recovered from an interval as half its width divided by 1.96. The difference is then compared with its standard error, $\zeta = (X - Y)/\mathrm{SE}(X - Y)$ (a *z-score*; we write $\zeta$ because $z$ is the logit of chapter 4); under "no real difference", $|\zeta| > 1.96$ happens about 5% of the time.
 
-**Worked example: is +60 consistent with +119? (`worked.py` example 10.11).**
+**Worked example: is +60 consistent with +119? (`worked.py` example 10.10).**
 
 1. The doubling measurement, +119 (+83 … +162): $\mathrm{SE} \approx (162 - 83)/2/1.96 =$ **20.2**.
 2. The release match, +60 (+28 … +98): $\mathrm{SE} \approx (98 - 28)/2/1.96 =$ **17.9**.
-3. The difference: $\mathrm{SE} = \sqrt{20.2^2 + 17.9^2} =$ **26.9**, and $z = (119 - 60)/26.9 =$ **2.19**. Against the rule's own expectation for 2.051×, +123.3: $z = (123.3 - 60)/26.9 =$ **2.35**.
-4. But [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) found that the release match's seeds repeat their openings, and that its interval over groups of seeds with the same opening is wider, +13 … +109: $\mathrm{SE} \approx$ **24.5**, the difference's $\mathrm{SE} =$ **31.7**, and $z = 59/31.7 =$ **1.86**.
+3. The difference: $\mathrm{SE} = \sqrt{20.2^2 + 17.9^2} =$ **26.9**, and $\zeta = (119 - 60)/26.9 =$ **2.19**. Against the rule's own expectation for 2.051×, +123.3, which is $1.0363 \cdot 119$ and so has the standard error $1.0363 \cdot 20.2 =$ **20.9**: the difference's $\mathrm{SE} = \sqrt{20.9^2 + 17.9^2} =$ **27.5** and $\zeta = (123.3 - 60)/27.5 =$ **2.30**.
+4. But [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) found that the release match's seeds repeat their openings, and that its interval over groups of seeds with the same opening is wider, +13 … +109: $\mathrm{SE} \approx$ **24.5**, the difference's $\mathrm{SE} =$ **31.7**, and $\zeta = 59/31.7 =$ **1.86**.
 
-So the gap is about two standard errors: suggestive, not decisive. Three cautions make it weaker still. The doubling measurement's games also contain repeated openings (section 10.2.3 found identical games under different seeds), so its interval is probably too narrow as well, which lowers $z$ further. The normal approximation and the half-width rule are rough. And we chose to make this comparison *after* seeing the result, which is the peeking of [section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results).
+So the gap is about two standard errors: suggestive, not decisive. Three cautions make it weaker still. The doubling measurement's games also contain repeated openings (section 10.2.3 found identical games under different seeds), so its interval is probably too narrow as well, which lowers $\zeta$ further. The normal approximation and the half-width rule are rough. And we chose to make this comparison *after* seeing the result, which is the peeking of [section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results).
 
 ### 10.6.3 Case study: the release of the faster level 5
 
 **The question.** Should the faster level 5, with all five behaviour-preserving changes, replace the one on the server?
 
-**The rule.** The project wrote the rule into a research note and pushed it before the first game. [Section 3.7.3](03-measuring-strength.md#373-case-study-the-release-rule-of-the-faster-level-5) teaches it as a decision rule; in short:
+**The rule, the method and the verdict** are taught in [section 3.7.3](03-measuring-strength.md#373-case-study-the-release-rule-of-the-faster-level-5); in one paragraph: a **bar** that decides (release only if the benchmark speed-up $q$, a ratio of medians of three interleaved runs per build in the server's setting `-N -A64m`, is at least 1.1 and every run gives the reference checksums), a **guard** that can only stop it (a 400-game match on the one-second clock; stop only if the new build's whole 95% interval lies below 0), and a validity condition, all committed before the first game, with "about 119 per doubling" written beside them as "not a decision criterion". The bar carries the decision because identity plus speed means more nodes per move with the same choices, which section 10.1 showed to be worth Elo; the guard is for what the bench cannot see. The old build was the server's, already running `-N -A64m`, so the comparison is of code only. A small referee program linked both builds into one process, gave each the server's clock and played 4 games at once, one per core.
 
-1. **The bar decides.** The speed-up $q$, the ratio of the median total rates of three interleaved benchmark runs per build, in the server's setting `-N -A64m`. Release only if $q \ge 1.1$ and every run gives the reference checksum (and the new build also gives the references of the other two search levels).
-2. **The guard can only stop it.** A 400-game timed match, new build against old, one second per move. Release unless the whole 95% interval of the new build's Elo lies below 0.
-3. **Validity**: all games finish, and the two builds never disagree about the position.
-
-The expectation, 119 Elo per doubling, was written beside the rule as "not a decision criterion". The bar carries the decision because identity plus speed *implies* strength on the clock (section 10.1.2); the guard is for what the bench cannot see, such as a setting slower under the server's real load.
-
-**The method.** The old build was the server's, which already ran with `-N -A64m`, so the comparison is of code only. The benchmark ran on the morning of 2026-12-16; then a small referee program linked both builds into one process, gave each the server's clock, and played 4 games at once, one per core, on seeds 9401–9600 that no earlier experiment had used. The match's statistics are those of [chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5).
-
-**The result.**
-
-1. **Bar: met.** $q = 519\,085 / 253\,097 = 2.051$ (section 10.2.2), the range of the ratio 2.048 to 2.062; all 12 runs gave the checksum `b91caeb2cb8e9026`, and the other two levels gave theirs. In the plain `-N` setting, for reference, 1.994.
-2. **Guard: passed.** +60 Elo, 95% interval +28 … +98: the new build won 220 of 376 counted games.
-3. **Valid.** 400 of 400 games, no mismatch.
-
-The faster level 5 went to the server.
+**The result.** The bar was met: $q = 519\,085 / 253\,097 = 2.051$ (section 10.2.2), all 12 runs with the checksum `b91caeb2cb8e9026`. The guard passed: +60 Elo, 95% interval +28 … +98, the new build winning 220 of the 376 games counted (24 games of degenerate seeds dropped, [section 3.2.3](03-measuring-strength.md#323-case-study-the-faster-level-5s-score)). All 400 games were valid. The faster level 5 went to the server.
 
 The note also reported, without making them part of the rule, what happened inside the games:
 
@@ -635,12 +620,12 @@ The note also reported, without making them part of the rule, what happened insi
 
 The nodes here are those of the iteration *played*, not the nodes spent ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)).
 
-**Worked example: did the speed reach the board? (`worked.py` example 10.10).** New over old: the median nodes per move $180\,139 / 83\,220 =$ **2.165**, the mean $234\,308 / 114\,615 =$ **2.044**, in line with the benchmark's 2.051. The share of moves searched to depth 6 or more doubled, from **11.4%** to **22.8%**. The old side fell back four times to its emergency path when a first iteration ran out of time; the new side never did. On the board, the speed-up did what it was meant to: more nodes, deeper searches.
+**Worked example: did the speed reach the board? (`worked.py` example 10.11).** New over old: the median nodes per move $180\,139 / 83\,220 =$ **2.165**, the mean $234\,308 / 114\,615 =$ **2.044**, in line with the benchmark's 2.051. The share of moves searched to depth 6 or more doubled, from **11.4%** to **22.8%**. The old side fell back four times to its emergency path when a first iteration ran out of time (the hard cap of [chapter 1, section 1.7.3](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)); the new side never did. On the board, the speed-up did what it was meant to: more nodes, deeper searches.
 
 **Why +60, not +123?** The repository holds no study of the gap; the release note records it ("+123 lies outside the interval. That expectation was not a criterion.") and moves on. What we can say from the committed numbers:
 
-1. **Noise accounts for part of it, perhaps all.** Section 10.6.2 found the gap at about two standard errors, fewer once repeated openings are allowed for. The two measurements are each uncertain by about ±40 to ±50 Elo at 95%.
-2. **The rule of thumb was a local straight line**, and the gain is not smooth in nodes (section 10.1.3). Under 4 games at once the old side spent roughly 214 000 nodes per move and the new side roughly twice that, near the doubling measurement's 250 000 → 500 000; but on the clock the budget varies from move to move, and a line through two points says little about the shape between them.
+1. **Noise accounts for part of it, perhaps all.** Section 10.6.2 found the gap at about two standard errors, fewer once repeated openings are allowed for. The two 95% intervals have half-widths of about 35 to 48 Elo.
+2. **The rule of thumb was a local straight line**, and the gain is not smooth in nodes (section 10.1.3). The old build ran at about 214 000 nodes per second per game with 4 games at once (section 10.5.3), so a one-second move spent roughly 214 000 nodes and the new side roughly twice that, near the doubling measurement's 250 000 → 500 000; but on the clock the budget varies from move to move, and a line through two points says little about the shape between them.
 3. **The conditions differ.** The doubling measurement was played by node budget; the release match on the clock, 4 games at once in one runtime whose collector paused both sides, where the depth reached depends on where the last iteration ends.
 4. **Where the gain went.** Scores by game length differ: in the doubling measurement the larger budget scored 69% in games of 30–44 complete moves and 65% in games of 45 or more; in the release match the new build scored 70% (63 of 90) and 52% (139 of 265). Most games are long, and in the long ones the faster build gained little. Why is not measured; it points where a follow-up should look.
 
@@ -649,18 +634,17 @@ The nodes here are those of the iteration *played*, not the nodes spent ([chapte
 **What was not done.** The brief planned a later phase of *behaviour-changing* speed-ups (a cheaper table policy, a lower-precision network) and a *parallel* search on several cores, each with its own match and rule. At the book pin it is parked; such changes need an Elo test at a fixed node count, since the identity check no longer applies. And with the gain "spent" around 500 000 nodes, where level 5 now plays, more speed alone may buy little with this evaluation.
 
 > [!NOTE]
-> **How this was produced.** The release benchmark and match ran on the project's 4-core development machine on 2026-12-16 (benchmark 07:17–08:10 UTC, match 08:09–09:19 UTC, 69 minutes). The committed files are in `.ai/specs/research/2026-12-16-faster-l5-release/`: the benchmark's per-run rates (`bench/rates.txt`), the match's tournament file (`match/match.csv`, which chapter 3's exercises use), one line per move (`match/nodes.csv`), and the referee's source. One pass of the benchmark takes the new build about 144 s on that machine ($74\,995\,134 / 519\,085$ nodes per second, `worked.py` example 10.3); the match cannot be replayed exactly, because it was played on the clock.
+> **How this was produced.** The release benchmark and match ran on the project's 4-core development machine on 2026-12-16 (benchmark 07:17–08:10 UTC, match 08:09:48–09:19:05 UTC, 69 minutes). The committed files, in `.ai/specs/research/2026-12-16-faster-l5-release/`, include the per-run rates (`bench/rates.txt`), the match (`match/match.csv`), one line per move (`match/nodes.csv`) and the referee's source. One pass of the benchmark takes the new build about 144 s on that machine ($74\,995\,134 / 519\,085$ nodes per second, `worked.py` example 10.2); the match cannot be replayed exactly, because it was played on the clock.
 
 ## Key takeaways
 
-- On a clock, speed is strength: a search that is $q$ times faster searches $q$ times the nodes in the same time. Under the Elo-per-doubling model the gain is $\Delta_2 \log_2 q$; the project measured $\Delta_2 \approx 119$ at 250 000 nodes, and also that the gain is not smooth and fades above about 500 000.
-- A benchmark is a fixed workload (300 committed positions at a fixed node budget), run several times, interleaved, on an idle machine. Report its spread; compare builds by ratios, not absolute rates.
-- The total rate (total nodes over total time) is a weighted harmonic mean of the per-position rates and sits below their median when slow positions are slow per node.
-- A profile ranks the candidates for optimisation. Amdahl's law, $q = 1/((1 - \omega) + \omega/\mu)$, bounds what one part can give, but a profile's shares can be wrong in both directions: the project's 19% item gave 2%, its 7.5% item gave 28%.
-- At a fixed node count a search is deterministic, so a behaviour-preserving optimisation can be checked exactly: the same move, score, depth and nodes on every benchmark position, summarised by a 64-bit checksum, plus property tests against the old code kept as a reference.
-- Floating-point code stays identical only if it keeps its order of operations; a rewrite can still be exact when an argument about rounding and signed zeros shows it.
-- Runtime settings can matter as much as code: a 64 MiB allocation area cut the collector's share from 11.1% to 0.5% and gave 17%. Measure the real workload too: one capability was fast for one game and 38.8% slower per game for two.
-- The faster level 5 was 2.051 times as fast with the same results, and won a timed match by +60 Elo (+28 … +98): a clear gain, below the +123 the rule of thumb predicted, by about two standard errors.
+- On a clock, a search $q$ times faster searches $q$ times the nodes. Under the Elo-per-doubling model that is worth $\Delta_2 \log_2 q$; the project measured $\Delta_2 \approx 119$ at 250 000 nodes, and also that the gain is not smooth and fades above about 500 000.
+- A benchmark is a fixed workload run several times, interleaved, on an idle machine; report its spread and compare builds by ratios. Its total rate is a harmonic mean of the per-position rates, pulled down by slow positions.
+- A profile ranks candidates; Amdahl's law, $q = 1/((1 - \omega) + \omega/\mu)$, bounds what one part can give. Shares can mislead both ways: the 19% item gave 2%, the 7.5% item 28%.
+- At a fixed node count the search is deterministic, so a behaviour-preserving optimisation can be checked exactly: the same move, score, depth and nodes on every benchmark position, fingerprinted by a 64-bit checksum, plus property tests against the old code.
+- Floating-point code stays identical only if it keeps its order of operations, unless an argument about rounding and signed zeros shows a rewrite exact.
+- Runtime settings can matter as much as code: a 64 MiB allocation area gave 17%. Measure the real workload too: one capability won for one game and lost 38.8% per game for two.
+- The faster level 5 was 2.051 times as fast with the same results and won by +60 Elo (+28 … +98): a clear gain, about two standard errors below the +123 the rule of thumb predicted.
 
 ## Exercises
 
@@ -678,7 +662,7 @@ Because at a fixed node count the search is deterministic and the change, by def
 
 <details><summary>Answer</summary>
 
-The total rate: all nodes spent over the summed search time. It is a weighted harmonic mean of the per-position rates, so the slow positions, which take most of the time, weigh most; on this corpus the slow positions are also slow per node, so the total rate lies below the median of the per-position rates (for example 245 400 against 333 400 on one core).
+The total rate: all nodes spent over the summed search time. It is a (nearly equally weighted) harmonic mean of the per-position rates, so the positions with low rates, which take most of the time, pull it down; on this corpus, with its long tail of slow positions, it lies well below the median of the per-position rates (for example 245 400 against 333 400 on one core).
 
 </details>
 
@@ -714,19 +698,19 @@ To protect the comparison from drift: anything that changes with time on the mac
 
 **Exercise 10.8.** (a) Using the rule of section 10.6.2, compute the standard error of each of the two Elo estimates of the second doubling measurement (+119, +83 … +162; +121, +81 … +162). (b) The note says the 1M bot's +121 and the 500k bot's +119 suggest the gain is "spent" above 500k. Why can you *not* compute the uncertainty of their difference, +2, with the formula for independent estimates? Would the true standard error of the difference be larger or smaller than that formula gives, and why?
 
-**Exercise 10.9.** (a) Using the rules for signed zeros in section 10.4.2, compute the old and the new first-layer unit of the network in this case: the bias and the feature products sum to $-0$; the seal state is the last of the four, so the one-hot products are, in order, $w_0 \cdot 0$, $w_1 \cdot 0$, $w_2 \cdot 0$ and $w_3 \cdot 1$, with $w_0 = 0.5$, $w_1 = w_2 = 0.25$ and $w_3 = -0$. Do the two agree? (b) Which line of `firstUnit` keeps this case from causing a difference?
+**Exercise 10.9.** (a) Using the rules for signed zeros in section 10.4.2, compute the first-layer unit of the network in this case twice, by the old computation and by the shortcut "sum plus $w_s$": the bias and the feature products sum to $-0$; the seal state is the last of the four, so the one-hot products are, in order, $w_0 \cdot 0$, $w_1 \cdot 0$, $w_2 \cdot 0$ and $w_3 \cdot 1$, with $w_0 = 0.5$, $w_1 = w_2 = 0.25$ and $w_3 = -0$. Do the two agree? (b) Which line of `firstUnit` keeps this case from causing a difference?
 
 **Exercise 10.10.** The release benchmark in the plain `-N` setting gave 218 561, 218 869, 218 650 nodes per second before and 435 973, 436 050, 436 355 after. Compute the ratio of the medians, the worst and best pairings, and each build's spread. Then compute the median of the three ratios of runs paired in the order they ran (run 1 with run 1, and so on). Why might one prefer the ratio of medians?
 
 ### With the code
 
-**Exercise 10.11.** (Needs the build of Appendix E: `cabal build exe:bot-tune`.) Run the benchmark on the first 20 positions of the corpus, as in the "Run it yourself" box of section 10.2.3, and check the results against the reference. Which of the 20 positions ended early (spent fewer nodes than the budget), and why? Then run it again on the same positions at `search-access:250000` and compare with `bench/ref-search-access-250000.csv`.
+**Exercise 10.11.** (Needs the build of Appendix E: `cabal build exe:bot-tune`.) Run the benchmark on the first 20 positions of the corpus, as in the "Run it yourself" box of section 10.2.3, and check the results against the reference. Which of the 20 positions ended early (spent fewer nodes than the budget), and why? (Hint: the score is in each position's result line, in `/tmp/bench20.csv` or the reference; recall chapter 1's mate scores.) Then run it again on the same positions with `--with search-access:250000 --out /tmp/bench20a.csv` and compare with `bench/ref-search-access-250000.csv` in the same way.
 
-**Exercise 10.12.** Write a Python script (standard library only) that recomputes the FNV-1a checksum of each of the three committed references, `bench/ref-*-250000.csv` (skip comment lines, the header and the checksum line; hash every result line followed by a newline), and compares it with the file's last line. Then change one node count by 1 in a copy of the level-5 reference and recompute. What does the checksum do?
+**Exercise 10.12.** Write a Python script (standard library only) that recomputes the FNV-1a checksum of each of the three committed references, `bench/ref-*-250000.csv`, and compares it with the file's last line. Each file has comment lines starting with `#`, a header line `id,move,score,depth,nodes`, 300 result lines, and a last line `checksum,<16 hex digits>`; hash the result lines only, each followed by a newline, in order. Then change one node count by 1 in a copy of the level-5 reference and recompute. What does the checksum do?
 
-**Exercise 10.13.** (Needs the build.) Run the 20-position benchmark of exercise 10.11 three times, with `+RTS -N -s/tmp/gc.txt -RTS`, `+RTS -N -A64m -s/tmp/gc.txt -RTS` and `+RTS -N1 -s/tmp/gc.txt -RTS`, and read the collector's statistics (`Gen  0 … colls`, `GC time`, `Productivity`, `total memory in use`) after each. How do the number of collections, the GC time and the total rate change with the setting? Does the checksum change?
+**Exercise 10.13.** (Needs the build.) Run the 20-position benchmark of exercise 10.11 three times (with the binary `$B`, as in the box of section 10.2.3), with `+RTS -N -s/tmp/gc.txt -RTS`, `+RTS -N -A64m -s/tmp/gc.txt -RTS` and `+RTS -N1 -s/tmp/gc.txt -RTS`, and read the collector's statistics (`Gen  0 … colls`, `GC time`, `Productivity`, `total memory in use`) after each. How do the number of collections, the GC time and the total rate change with the setting? Does the checksum change?
 
-**Exercise 10.14.** Write a Python script (standard library only) that reads the committed profile `.ai/specs/research/2026-12-15-search-profile/level5-250k.prof`, finds the cost-centre tree (the second table, whose header contains `no.` and `entries`), and (a) sums the *individual* time by module, (b) prints the inherited time and the entries of `leafValue`, `soEval`, `genS`, `store` and `orderMoves` (where a name appears several times, take the line with the most entries). Compare with the shares of section 10.3.3.
+**Exercise 10.14.** Write a Python script (standard library only) that reads the committed profile `.ai/specs/research/2026-12-15-search-profile/level5-250k.prof`, finds the cost-centre tree (the second table, whose header contains `no.` and `entries`; each of its lines ends with five numbers: the entries, that is the number of calls, then individual %time and %alloc, then inherited %time and %alloc), and (a) sums the *individual* time by module, (b) prints the inherited time and the entries of `leafValue` (a leaf: pre-check and evaluation), `soEval` (the evaluation), `genS` (a move generation), `store` (the table store) and `orderMoves` (move ordering) (where a name appears several times, take the line with the most entries). Compare with the shares of section 10.3.3.
 
 ## Sources
 
@@ -735,7 +719,7 @@ To protect the comparison from drift: anything that changes with time on the mac
 | The brief: +119 per doubling, training levers below +35, the profile, the two classes of change, the phases, "stated, not proven", bar and guard, the parked later phase, profile distortion, ratios carry | `.ai/specs/briefs/2026-12-15-faster-search.md:5`, `.ai/specs/briefs/2026-12-15-faster-search.md:14`, `.ai/specs/briefs/2026-12-15-faster-search.md:19-28`, `.ai/specs/briefs/2026-12-15-faster-search.md:32`, `.ai/specs/briefs/2026-12-15-faster-search.md:44-56`, `.ai/specs/briefs/2026-12-15-faster-search.md:83-86` |
 | First doubling measurement: method, +22 and +167 with intervals, not smooth, the 75k premise 3.3× too low, about 250k on the clock | `.ai/specs/research/2026-12-14-where-it08-loses/README.md:24-27`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:80-97`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:107` |
 | Second doubling measurement: method, +119 and +121 with intervals, 752 games, machines and hours, scores by game length, "search pays at 2×", spent by about 500k | `.ai/specs/research/2026-12-14-where-it08-loses/README.md:111`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:117-133` |
-| After the speed programme a 1 s move spends about 500k; played versus spent nodes; about 0.84 × 519k under 4 games | `.ai/specs/research/2026-12-16-opening-clock4/README.md:14`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:34-45`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:191` |
+| After the speed programme a 1 s move spends about 500k; played versus spent nodes | `.ai/specs/research/2026-12-16-opening-clock4/README.md:14`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:34-45`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:191` |
 | `bot-tune bench` and `corpus`; nodes spent; 21 early ends | `.ai/specs/research/2026-12-15-search-bench-baseline/README.md:7-13`, `tune/Main.hs:27-28`, `docs/engine.md:23` |
 | The corpus: draw, 376 / 100 games, pool 4 894, 300 positions, phase shares, ±0.023, 8 repeats | `.ai/specs/research/2026-12-15-search-bench-baseline/README.md:15-38`, `bench/corpus.csv:1-7` |
 | The baseline: machine, runs, rates, 74 995 134 nodes, 245 400 / 333 400, 226 000, 8% slower, spreads, times per position, the probe's 258 000 | `.ai/specs/research/2026-12-15-search-bench-baseline/README.md:40-65` |
@@ -749,9 +733,9 @@ To protect the comparison from drift: anything that changes with time on the mac
 | The table: persistent `IntMap`, same rule, linear use, lazy `ST`, 1 024 slots, +36.6% on 60 positions, 62.5 GB, 43.3 s → 31.2 s, identity, +28.2%; the old and new store | `.ai/runs/2026-12-16-mutable-table.md:10-38`, `.ai/runs/2026-12-16-mutable-table.md:66-68`, `.ai/runs/2026-12-16-mutable-table.md:73-86`, `.ai/runs/2026-12-16-mutable-table.md:113-114`, `src/PaperSoccer/Search/Table.hs:1-14`, `src/PaperSoccer/Search/Table.hs:89-111`, `test/SearchReference.hs:96-105` |
 | The runtime sweep: machine, method, default area, the table, checksums, interpretation, 307 s → 293 s | `.ai/specs/research/2026-12-15-runtime-settings/README.md:3-53` |
 | Several games at once: `--jobs`, the table, −38.8%, slower per game, about 214 000 for the old build at 4 games | `.ai/specs/research/2026-12-15-runtime-settings/README.md:58-85` |
-| The `-A64m` proposal, memory, "roughly +27 … an extrapolation", the owner's approval | `.ai/specs/research/2026-12-15-runtime-settings/README.md:86-115` |
+| The `-A64m` proposal, memory, "roughly +27 … an extrapolation", waiting for the owner's approval; applied on the server since 2026-12-15 | `.ai/specs/research/2026-12-15-runtime-settings/README.md:86-115`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:10` |
 | The release: what was released, the server already on `-A64m`, the rule committed first, the expectation, the method | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:5-60` |
-| The release benchmark: runs, medians, ranges, 1.994× at `-N`, checksums | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:62-78`, `.ai/specs/research/2026-12-16-faster-l5-release/bench/rates.txt` |
+| The release benchmark: runs, medians, ranges, 1.994× at `-N`, 1.81× by the median per position, checksums | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:62-78`, `.ai/specs/research/2026-12-16-faster-l5-release/bench/rates.txt` |
 | The match: 69 minutes, valid, +60 (+28 … +98), 220/376, nodes and depth per move, fallbacks, scores by length, one runtime, verdict | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:80-123` |
 | The clustered interval +13 … +109 | derived: chapter 3, section 3.5.3 (`bot-tune elo --clusters` on the release match's `match/match.csv`) |
 | The later phase is parked | `.ai/specs/backlog.md:129` |
