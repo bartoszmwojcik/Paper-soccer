@@ -149,16 +149,29 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 |---|---|
 | E06, E43, … (epic ids), S01, … (story ids) | the work's subject: "the study of move ranking", "the speed programme" |
 | `ab2`, `ab4` | level 1, level 2: alpha-beta at depth 2, at depth 4 |
-| `ab-retreat4` | level 3: the retreat bot |
+| `ab-retreat4`, `ab-retreat:D` (its offline twin) | level 3: the retreat bot |
 | `search-access` | level 4: the goal-access search |
 | `search-learned-mlp` | level 5: the learned search (the released network inside the engine's search) |
 | `strong` | the trap-aware search |
-| `mcts` | the Monte Carlo tree search bot |
+| `search:N` | the trap-aware search at N nodes (`strong` is `search:200000`) |
+| `search-hand:N` | the trap-aware search with the hand-picked weights |
+| `search-old:N` | the search with the progress evaluation |
+| `evaluate` | the progress evaluation (the simplest static score) |
+| `ab:D` | alpha-beta at depth D with the progress evaluation |
+| `ab-guard:4` (`zero-g`) | the guard-only bot (alpha-beta at depth 4 with no evaluation, only the guard; the anchor of the tournament of 2026-11-30) |
+| `ab-trap:4` (`trap-g`) | the trap-aware alpha-beta bot |
+| `ab-phase:4` (candidate A) | the phase-aware alpha-beta bot |
+| `ab-retreat-safe:D` (candidate B) | candidate B (retreat with a stuck-trap filter; rejected) |
+| `ab-access:4` (candidate C) | the goal-access alpha-beta bot (candidate C of the battle test) |
+| `mcts` | the Monte Carlo tree search bot (short: the Monte Carlo bot) |
 | `master` | the search with the endgame solver |
 | G3, `search-learned-g3` | the first linear learned evaluation (fitted once to 15 000 self-play games) |
-| `it24`, the linear loop | the linear loop's last champion |
+| `it24`, `search-learned` | the linear loop's last champion (`search-learned` is the search with it) |
 | `it08`, `mlp-a` | the released network (the eighth-generation champion of the from-scratch network run) |
 | `mlp-b` | the network started from the linear weights |
+| `l5-new`, `l5-old` | the faster level 5, the old level 5 (the two builds of the release match) |
+| battle test (E19, E22) | the acceptance test of a candidate bot against a fixed panel |
+| `bot-tune fit` | the fit of the trap-aware weights |
 | the gate (of the loop) | the acceptance match of a new generation |
 | the gate (of the test suite) | the ordering test of the levels |
 | node budget | node budget (define it: the number of positions the search may expand) |
@@ -178,30 +191,32 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 | Position, side to move, complete move vs pass, game record | 0 |
 | The running example (the blunder position) | 0 |
 | Determinism and seeds (a seeded run gives the same result) | 0 |
-| Game tree, branching factor, depth, leaf | 1 |
-| Minimax and negamax | 1 |
-| Alpha-beta pruning, move ordering, killer moves | 1 |
+| Game tree, branching factor, depth, leaf, ply | 1 |
+| Minimax and negamax; mate scores (faster wins) | 1 |
+| Horizon and the horizon effect | 1 |
+| Leaf parity (the side to move at the leaves alternates with the depth) | 1 |
+| Alpha-beta pruning, move ordering, killer moves; a beam (cutting moves by a static score) versus pruning | 1 |
 | Iterative deepening, principal-variation search, late-move reductions | 1 |
 | Transposition table and Zobrist hashing | 1 |
 | Node budget versus clock; nodes per second | 1 |
 | Threat check at the leaves, root trap filter, quiescence (as the idea behind them) | 1 |
-| Monte Carlo tree search and UCT | 1 |
+| Monte Carlo tree search and UCT; the multi-armed bandit and UCB1 | 1 |
 | Endgame solver (proof search) | 1 |
 | Bitboards (sets of points as machine words) | 1 |
 | Evaluation function, feature, linear evaluation, weights | 2 |
 | Heuristics: progress, retreat, phase-aware evaluation, the no-concede guard | 2 |
-| Sealed goal, goal access, edge-disjoint paths, max flow | 2 |
-| Zero-sum scores | 2 |
+| Sealed goal, goal access, edge-disjoint paths, edge cuts and Menger's theorem, max flow (augmenting paths, the residual graph) | 2 |
+| Zero-sum scores; only the order of scores matters to minimax (monotone transformations) | 2 |
 | Fitting hand weights to game results (Texel-style: logistic of the score, squared error, coordinate descent) | 2 |
 | Win rate, binomial standard error | 3 |
-| Elo, expected score, Bradley–Terry model, its maximum-likelihood fit | 3 |
+| Elo, expected score, Bradley–Terry model; maximum likelihood (first derived here, for Bradley–Terry); minorization–maximization | 3 |
 | Confidence interval; the percentile bootstrap; the clustered bootstrap | 3 |
-| Sample size and the resolution of a match (about ±35 Elo for 400 games) | 3 |
+| Sample size and the resolution of a match (about ±35 Elo for 400 games); the delta method | 3 |
 | Round robin, tournament, paired openings with colours swapped | 3 |
-| Decision rule committed before the results | 3 |
+| Decision rule committed before the results; multiple comparisons and false positives | 3 |
 | χ² check of a model's fit to a win matrix | 3 |
 | Supervised learning: data, labels, model, loss | 4 |
-| Logistic regression, the sigmoid, log-loss (cross-entropy), maximum likelihood | 4 |
+| Logistic regression, the sigmoid, log-loss (cross-entropy) as a negative log-likelihood (maximum likelihood itself: link back to chapter 3) | 4 |
 | Gradient descent and the learning rate | 4 |
 | Feature scaling | 4 |
 | Train, validation and test sets; cross-validation | 4 |

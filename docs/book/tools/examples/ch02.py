@@ -68,7 +68,7 @@ def _():
     first = toward_top * 100 - abs(x - W // 2) * 8
     second = -toward_top * 100 - abs(x - W // 2) * 8
     return [
-        ("rows of progress, first player", f"l - 2y = {L} - {2 * y} = {toward_top}"),
+        ("rows of progress, first player", f"\\mathrm{{length}} - 2y = {L} - {2 * y} = {toward_top}"),
         ("the bot's score", f"{toward_top} x 100 - {abs(x - W // 2)} x 8 = {first}"),
         ("the owner's score", f"{-toward_top} x 100 - {abs(x - W // 2)} x 8 = {second}"),
         ("their sum", f"{first + second}, not 0"),

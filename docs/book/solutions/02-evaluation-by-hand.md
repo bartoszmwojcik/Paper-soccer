@@ -56,13 +56,13 @@ What it means for the fit: by the chain rule, $\partial Q/\partial w_j = -\tfrac
 
 Both goals are sealed, so no pass can enter a goal (there is no open edge into one from the ball's region), and a game can end only by a player being stuck. Recall that a move ends exactly when the ball lands on a point that was free before the pass, and that the fresh points of the region are the free points the ball can still reach.
 
-**(a) $F = 0$.** Every pass of the side to move lands on an occupied point, so it bounces and must pass again. Each pass draws one segment, and there are finitely many open segments, so the chain cannot go on for ever; it can never end the move, because there is no free point to land on. Sooner or later the ball stands on a point with no open edge: the side to move is stuck and loses.
+**(a) $\phi = 0$.** Every pass of the side to move lands on an occupied point, so it bounces and must pass again. Each pass draws one segment, and there are finitely many open segments, so the chain cannot go on for ever; it can never end the move, because there is no free point to land on. Sooner or later the ball stands on a point with no open edge: the side to move is stuck and loses.
 
-**(b) $F = 1$.** The side to move plays a chain that ends on the one fresh point (we assume, as the question allows, that it can reach it). The move ends there, and the point is now touched. Points only ever become touched, never untouched, so no new fresh point can appear: the opponent faces $F = 0$ and, by (a), loses. The side to move wins.
+**(b) $\phi = 1$.** The side to move plays a chain that ends on the one fresh point (we assume, as the question allows, that it can reach it). The move ends there, and the point is now touched. Points only ever become touched, never untouched, so no new fresh point can appear: the opponent faces $\phi = 0$ and, by (a), loses. The side to move wins.
 
 **The region** is the set of field points the ball can still reach along open segments (section 2.5.2, the note on parity).
 
-**(c) $F = 2$.** Call the fresh points $P_1$ and $P_2$. If the side to move ends on $P_1$ and the opponent can still reach $P_2$, the opponent ends there and the first player faces $F = 0$ and loses: "even $F$ loses", as the parity rule says. But the chain that reaches $P_1$ draws segments as it goes. If those segments cut every remaining route from $P_1$ to $P_2$, the opponent's region after the move contains no fresh point, so the opponent faces $F = 0$ and loses: the side to move wins with $F$ even. A player with the wrong parity will look for exactly such a cutting move. The parity rule counts points, but the game is decided by which points stay reachable, which is why the draft specification treats the rule as a heuristic to be measured.
+**(c) $\phi = 2$.** Call the fresh points $P_1$ and $P_2$. If the side to move ends on $P_1$ and the opponent can still reach $P_2$, the opponent ends there and the first player faces $\phi = 0$ and loses: "even $\phi$ loses", as the parity rule says. But the chain that reaches $P_1$ draws segments as it goes. If those segments cut every remaining route from $P_1$ to $P_2$, the opponent's region after the move contains no fresh point, so the opponent faces $\phi = 0$ and loses: the side to move wins with $\phi$ even. A player with the wrong parity will look for exactly such a cutting move. The parity rule counts points, but the game is decided by which points stay reachable, which is why the draft specification treats the rule as a heuristic to be measured.
 
 ## Exercise 2.10
 
@@ -81,7 +81,7 @@ At 60 segments the second player's progress is $-4$, so its term is $100 \cdot (
 
 At 101 segments the clamp gives $-19$. The exact values are $100 \cdot 4 \cdot (-19)/120 = -63.33$ for the first player and $+63.33$ for the second. Rounding down gives $\lfloor -63.33 \rfloor = -64$ and $\lfloor 63.33 \rfloor = 63$: they sum to $-1$, not zero-sum. Rounding towards zero gives $-63$ and $63$, which sum to 0.
 
-(Progress $\pm(l - 2y)$ is always even on these boards, which is why the exercise uses 4 and not an odd value.)
+(Progress $\pm(\mathrm{length} - 2y)$ is always even on these boards, which is why the exercise uses 4 and not an odd value.)
 
 ## Exercise 2.11
 

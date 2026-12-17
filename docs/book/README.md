@@ -15,9 +15,9 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | | Chapter | In one line | Reading time |
 |---|---|---|---|
 | 0 | [Preface and the game](00-preface-and-the-game.md) | How to read the book, the rules of paper soccer, the project in one page, and the position that recurs through the book. | 45 min |
-| 1 | [Games as search](01-games-as-search.md) | Game trees, minimax and alpha-beta, iterative deepening, transposition tables, node budgets and clocks; the engine's search. | about 1 h |
-| 2 | [Evaluation functions by hand](02-evaluation-by-hand.md) | Features and heuristics, phases, and fitting the weights of a hand-written evaluation to game results. | about 1 h |
-| 3 | [Measuring strength](03-measuring-strength.md) | Win rates, Elo and Bradley–Terry, confidence intervals, the bootstrap and the clustered bootstrap, sample size, rules committed before results. | about 1 h |
+| 1 | [Games as search](01-games-as-search.md) | Game trees, minimax and alpha-beta, iterative deepening, transposition tables, node budgets and clocks; the engine's search. | about 1 h 30 min |
+| 2 | [Evaluation functions by hand](02-evaluation-by-hand.md) | Features and heuristics, phases, and fitting the weights of a hand-written evaluation to game results. | about 1 h 30 min |
+| 3 | [Measuring strength](03-measuring-strength.md) | Win rates, Elo and Bradley–Terry, confidence intervals, the bootstrap and the clustered bootstrap, sample size, rules committed before results. | about 1 h 30 min |
 | 4 | Supervised learning | Logistic regression, log-loss, gradient descent, calibration, train/validation/test, cross-validation, overfitting, bias and variance; the linear learned evaluation. | about 1 h |
 | 5 | Neural networks | From the perceptron to the multilayer perceptron, backpropagation, SGD and Adam, initialisation, regularisation; the 19 → 64 → 1 network and its forward pass in Haskell. | about 1 h |
 | 6 | Self-play and reinforcement learning | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h |
@@ -74,7 +74,7 @@ graph TD
 
 You do not have to read the book in order. Three paths through it:
 
-- **Machine learning:** 0 → 3 → 4 → 5 → 6 → 8. Measurement first, then the learning chapters. Chapter 2's section on fitting weights is a gentle bridge into chapter 4 if you have time.
+- **Machine learning:** 0 → 3 → 4 → 5 → 6 → 8. Measurement first, then the learning chapters. [Chapter 2's section on fitting weights](02-evaluation-by-hand.md#26-fitting-the-weights-to-game-results) is a gentle bridge into chapter 4 if you have time.
 - **Games and search:** 0 → 1 → 2 → 3 → 10. How a game engine thinks, how to tell whether it got stronger, and why speed is strength.
 - **Research method:** 0 → 3 → 9 → 11 → 12. How the project asked questions, fixed its decision rules before it saw the data, and accepted the answer "not proven".
 

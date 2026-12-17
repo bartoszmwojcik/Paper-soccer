@@ -4,13 +4,13 @@ Solutions to the pen-and-paper and code exercises of [chapter 3](../03-measuring
 
 ## Exercise 3.7
 
-**(a)** Let $s = E(D) = 1/(1 + 10^{-D/400})$. Then $1 + 10^{-D/400} = 1/s$, so $10^{-D/400} = 1/s - 1 = (1 - s)/s$. Take $\log_{10}$ of both sides: $-D/400 = \log_{10}\frac{1-s}{s}$, so $D = -400 \log_{10}\frac{1-s}{s} = 400 \log_{10}\frac{s}{1-s}$.
+**(a)** Let $p = E(D) = 1/(1 + 10^{-D/400})$. Then $1 + 10^{-D/400} = 1/p$, so $10^{-D/400} = 1/p - 1 = (1 - p)/p$. Take $\log_{10}$ of both sides: $-D/400 = \log_{10}\frac{1-p}{p}$, so $D = -400 \log_{10}\frac{1-p}{p} = 400 \log_{10}\frac{p}{1-p}$.
 
 **(b)**
 
 - 59%: $400 \log_{10}(0.59/0.41) = 400 \log_{10} 1.4390 = 400 \cdot 0.15807 = 63.2$ Elo.
 - 70%: $400 \log_{10}(0.7/0.3) = 400 \log_{10} 2.3333 = 400 \cdot 0.36798 = 147.2$ Elo, the chapter's bar.
-- 220/376: $s/(1-s) = 220/156 = 1.4103$, $400 \log_{10} 1.4103 = 59.7$ Elo.
+- 220/376: $p/(1-p) = 220/156 = 1.4103$, $400 \log_{10} 1.4103 = 59.7$ Elo.
 
 Note that the rounded 59% gives +63.2, while the exact score 220/376 = 58.5% gives +59.7: near 60% one percentage point is about 7 Elo, so rounding the score before converting costs several Elo.
 
@@ -18,17 +18,17 @@ Note that the rounded 59% gives +63.2, while the exact score 220/376 = 58.5% giv
 
 ## Exercise 3.8
 
-With strengths $\pi_1, \pi_2$, $w$ wins of player 1 and $l$ of player 2, the log-likelihood is
+With strengths $\pi_1, \pi_2$, $k_1$ wins of player 1 and $k_2$ of player 2, the log-likelihood is
 
 $$
-\ell = w \ln \pi_1 + l \ln \pi_2 - (w + l) \ln(\pi_1 + \pi_2).
+\ln \mathcal{L} = k_1 \ln \pi_1 + k_2 \ln \pi_2 - (k_1 + k_2) \ln(\pi_1 + \pi_2).
 $$
 
-Only the ratio $r = \pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ell(r) = w \ln r - (w + l)\ln(1 + r)$. Then $\ell'(r) = w/r - (w + l)/(1 + r) = 0$ gives $w(1 + r) = (w + l) r$, so $w = l r$ and $r = w/l$. The second derivative, $-w/r^2 + (w+l)/(1+r)^2$, equals $-l^2/w + l^2/(w+l) < 0$ at $r = w/l$, so this is a maximum. The Elo difference is $400 \log_{10} r = 400 \log_{10}(w/l)$.
+Only the ratio $\pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ln \mathcal{L}(\pi_1) = k_1 \ln \pi_1 - (k_1 + k_2)\ln(1 + \pi_1)$. Its derivative, $k_1/\pi_1 - (k_1 + k_2)/(1 + \pi_1) = 0$, gives $k_1(1 + \pi_1) = (k_1 + k_2) \pi_1$, so $k_1 = k_2 \pi_1$ and $\pi_1 = k_1/k_2$. The second derivative, $-k_1/\pi_1^2 + (k_1+k_2)/(1+\pi_1)^2$, equals $-k_2^2/k_1 + k_2^2/(k_1+k_2) < 0$ at $\pi_1 = k_1/k_2$, so this is a maximum. The Elo difference is $400 \log_{10} (\pi_1/\pi_2) = 400 \log_{10}(k_1/k_2)$.
 
-**One MM round.** From $\pi = (1, 1)$ the denominators are $n_{12}/(\pi_1 + \pi_2) = (w+l)/2$, so $\pi_1^{\text{new}} = w / ((w+l)/2) = 2w/(w+l)$ and $\pi_2^{\text{new}} = 2l/(w+l)$. Their ratio is already $w/l$; rescaling to geometric mean 1 does not change the ratio. One more round leaves the ratio unchanged, so the iteration stops: with two players MM converges in one step.
+**One MM round.** From $\pi = (1, 1)$ the denominators are $n_{12}/(\pi_1 + \pi_2) = (k_1+k_2)/2$, so $\pi_1^{\text{new}} = k_1 / ((k_1+k_2)/2) = 2k_1/(k_1+k_2)$ and $\pi_2^{\text{new}} = 2k_2/(k_1+k_2)$. Their ratio is already $k_1/k_2$; rescaling to geometric mean 1 does not change the ratio. One more round leaves the ratio unchanged, so the iteration stops: with two players MM converges in one step.
 
-**When $l = 0$.** Then $\ell(r) = w \ln r - w \ln(1+r) = w \ln\frac{r}{1+r}$, which increases for every $r$ and approaches 0 as $r \to \infty$: there is no maximum, and the rating would be infinite. Adding half a win each way replaces $w, l$ by $w + \frac12, \frac12$, so $r = 2w + 1$ is finite. For a 20–0 sweep, $400 \log_{10} 41 = 645.1$ Elo, which is what the project's test "a clean sweep stays finite" checks (`test/TournamentEloSpec.hs`, the case with `400 * logBase 10 41`).
+**When $k_2 = 0$.** Then $\ln \mathcal{L}(\pi_1) = k_1 \ln \pi_1 - k_1 \ln(1+\pi_1) = k_1 \ln\frac{\pi_1}{1+\pi_1}$, which increases for every $\pi_1$ and approaches 0 as $\pi_1 \to \infty$: there is no maximum, and the rating would be infinite. Adding half a win each way replaces $k_1, k_2$ by $k_1 + \frac12, \frac12$, so $\pi_1/\pi_2 = 2k_1 + 1$ is finite. For a 20–0 sweep, $400 \log_{10} 41 = 645.1$ Elo, which is what the project's test "a clean sweep stays finite" checks (`test/TournamentEloSpec.hs`, the case with `400 * logBase 10 41`).
 
 ## Exercise 3.9
 
@@ -110,7 +110,7 @@ The three fits, for the three close bots:
 | the trap-aware search (`strong`) | +103 | +107 | +109 |
 | alpha-beta, trap-aware (`ab-trap:4`) | +99 | +102 | +135 |
 
-Round 1 alone prints `ab-phase:4` +167, `ab-access:4` +130, `strong` +103, `ab-trap:4` +99, the numbers in the record. The games among these bots are *the same games* in all three fits (the later files only add games with new bots), yet the trap-aware alpha-beta rises from last of the three to first when the learned bots join. The reason is the blind spot of section 3.8.3: it beat the learned bots far more often than its rating predicted (42 and 45 of 94), and the fit, which must give it one number, raises that number. When the model fits poorly (χ² = 51.7 on 21 here, and already 15.8 on 6 degrees of freedom for round 1 alone), the ratings of bots within a few dozen Elo of each other depend on the panel, and "which of these is stronger" has no panel-free answer.
+Round 1 alone prints `ab-phase:4` +167, `ab-access:4` +130, `strong` +103, `ab-trap:4` +99, the numbers in the record. The games among these bots are *the same games* in all three fits (the later files only add games with new bots), yet the trap-aware alpha-beta bot rises from last of the three to first when the learned bots join. The reason is the blind spot of section 3.8.3: it beat the learned bots far more often than its rating predicted (42 and 45 of 94), and the fit, which must give it one number, raises that number. When the model fits poorly (χ² = 51.7 on 21 here, and already 15.8 on 6 degrees of freedom for round 1 alone), the ratings of bots within a few dozen Elo of each other depend on the panel, and "which of these is stronger" has no panel-free answer.
 
 ## Exercise 3.14
 
