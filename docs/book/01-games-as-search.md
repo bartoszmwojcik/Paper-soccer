@@ -259,7 +259,7 @@ Then sort the running example's 185 moves by this score and mark the safe ones (
 **What it means.** The project's diagnosis, before it built a stronger search: "The way out of a trap is often a move that steps back, and it is cut before it is searched. More depth searches the wrong subtree more carefully." Alpha-beta never changes the answer; a beam does, whenever its score is wrong.
 
 > [!WARNING]
-> **Pitfall: pruning with a weak evaluation.** Cutting each node to the few moves a static score likes makes a search cheap and exactly as blind as that score. Prefer orderings, which change only the speed, to cuts, which change the answer. If you must cut, cut by a test that is *proved* right, such as "this move loses at once", as the project's stronger search does.
+> **Pitfall: pruning with a weak evaluation.** A cut by a static score makes a search exactly as blind as that score. Prefer orderings, which change only the speed; if you must cut, cut by a *proved* test, such as "this move loses at once".
 
 > [!NOTE]
 > **Run it yourself.** With the build of Appendix E, put the running example's case in a file of its own and ask several levels for their move (a few seconds):
@@ -275,7 +275,7 @@ Then sort the running example's 185 moves by this score and mark the safe ones (
 
 ### 1.4.1 Intuition: sketch first, then refine
 
-A painter sketches the whole face, then refines; interrupted, they have a recognisable picture rather than a perfect ear. Iterative deepening searches the whole tree to depth 1, then again to depth 2, then 3, keeping the answer of the last search that finished. Repeating the shallow work is cheap, because the deepest search costs more than all the others together, and each finished search tells the next which moves were best, so the next one tries them first, which is what alpha-beta needs.
+A painter sketches the whole face, then refines. Iterative deepening searches to depth 1, then 2, then 3, keeping the answer of the last search that finished. Repeating shallow work is cheap, since the deepest search costs more than all the others together, and each search tells the next which moves to try first, which is what alpha-beta needs.
 
 Two refinements rest on the same assumption, "the first move is probably best". **Principal-variation search** asks of every later move only "is it better than the best so far?", which is cheaper than "how good is it exactly?". **Late-move reductions** search the moves late in the order a little less deeply, and properly only if one surprises.
 
@@ -433,7 +433,7 @@ iterations o p
 
 **The result.** In the running example the trap-aware search at its test budget of 200 000 nodes finishes two iterations. Depth 1 ends after 58 743 nodes (the root's move generation and the trap filter included) and prefers `SE S S E NE E NW`; depth 2 ends after 153 089 nodes and prefers `SE S SW SE SW NW`. Depth 3 does not finish within the budget, so the search plays the depth-2 move, which is safe. Levels 4 and 5 also finish depth 2 and play safe moves (`SE S SW SE S NW` and `SE S SW SE SW NW`); all three happen to spend the same 58 743 nodes on depth 1: here the leaf evaluation changed the scores but not the work.
 
-**What it means.** In a position this crowded, 200 000 nodes buy two complete moves of lookahead. Depth is dear in paper soccer; that is why the threat check of section 1.8, which looks one move further for the one thing that matters most, a goal, is worth so much.
+**What it means.** Here 200 000 nodes buy two complete moves of lookahead. Depth is dear, which is why the threat check of section 1.8, looking one move further for goals only, is worth so much.
 
 ## 1.5 Bitboards
 
@@ -501,7 +501,7 @@ A finished game has no legal pass; otherwise the geometry mask at the ball (`geo
 
 **The result.** The two engines agree on every position of the agreement suite (chapter 0, [section 0.2.3](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules)), and the search runs on the fast one. How much bitboards alone sped up the search is not measured in the repository; chapter 10 measures how the project later made the bitboard engine itself faster without changing a single move.
 
-**What it means.** Bitboards compute the same answers with fewer instructions. They also make some questions cheap that would otherwise be dear, such as "which points can a chain of bounces reach from here?", the *flood fill* that the threat check of section 1.8 runs at almost every leaf.
+**What it means.** Bitboards compute the same answers with fewer instructions, and make cheap the *flood fill* ("which points can a chain reach?") that the threat check of section 1.8 runs at almost every leaf.
 
 ## 1.6 Transposition tables and Zobrist hashing
 
@@ -567,11 +567,11 @@ sideKey Second = zobrist ! 640
 
 The update is in `passUnchecked`, the function that plays one pass: it XORs out the ball's old key and in its new one, sets the segment's bit on its board and XORs in the segment's key, and, when the pass ends the move, XORs in the side key.
 
-The search uses the hash three times: the generator merges pass sequences ending on the same hash into one complete move; `negamax` stores and finds table entries under it; and the best move and the killers are remembered as hashes of child positions. The table is a hash table stored in one array (open addressing), of at most $2^{20}$ entries, rebuilt for every search; storing a position again keeps the deeper entry, and when the table is full new positions are not added. A test checks over random games that the incremental hash always equals the hash computed from scratch.
+The search uses the hash three times: to merge pass sequences into one complete move, as the table's key, and to remember the best move and the killers. The table is a hash table in one array (open addressing) of at most $2^{20}$ entries, rebuilt for every search; a second store keeps the deeper entry, and a full table takes no new positions. A test checks over random games that the incremental hash always equals the hash computed from scratch.
 
 **The result.** In the running example the generator expanded exactly 185 intermediate positions to list the 185 complete moves. After the bot's actual move `N SW`, it expanded only 160 positions before finding a chain into the bot's goal for the owner: it stops at the first such chain, since that move wins.
 
-**What it means.** One small idea, three large uses: merging transpositions inside a move, reusing work across the tree and across iterations, and remembering moves cheaply. All three are deterministic, thanks to the fixed seed.
+**What it means.** One small idea with three uses, all deterministic thanks to the fixed seed.
 
 ## 1.7 Node budgets, clocks and nodes per second
 
@@ -630,10 +630,10 @@ Excerpt: `src/PaperSoccer/Bot.hs@84a9a61:845-864`
 **What it means.** By nodes, a game is a function of its seed and replays exactly; on the clock, the depth, and so the move, depends on the machine and its load.
 
 > [!WARNING]
-> **Pitfall: comparing timed games across machines.** A match on the clock measures the bots *and the machine*. Results from two machines, or one machine under different loads (four games at once cost each game about 16% of its node rate in one of the project's measurements, chapter 10), are not on one scale. The project measures by node count, states the machine and load whenever it uses the clock, and keeps clock results in files of their own.
+> **Pitfall: comparing timed games across machines.** A match on the clock measures the bots *and the machine*. Results from two machines, or one machine under different loads (four games at once cost each game about 16% of its node rate in one of the project's measurements, chapter 10), are not on one scale. The project measures by node count and keeps clock results, with their machine and load, apart.
 
 > [!WARNING]
-> **Pitfall: the first iteration is not bounded by the budget.** "The search stops when the budget runs out" holds only from the second iteration. In a position with thousands of moves the first may cost millions of nodes whatever the budget: a test with a small budget can take minutes, and a server can hang for seconds. The project limits the first iteration's threat checks for the learned bots (`soFirst`) and caps every timed move at 10 s.
+> **Pitfall: the first iteration is not bounded by the budget.** "The search stops when the budget runs out" holds only from the second iteration. With thousands of moves the first may cost millions of nodes: a small-budget test can take minutes. The project limits the first iteration's threat checks for the learned bots (`soFirst`) and caps every timed move at 10 s.
 
 ## 1.8 Threats beyond the horizon: the threat check and the root trap filter
 
@@ -884,7 +884,7 @@ The measured series against alpha-beta, on 10 × 8 with colours alternating (eac
 
 More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second), so the bot stayed at 3000 and the new search went above it; later an alpha-beta bot with a better evaluation (chapter 2) replaced it at level 3.
 
-**What it means.** The Monte Carlo bot shared the old alpha-beta bots' fatal choice, cutting each node to the few moves a weak static score liked, and added playouts that move greedily pass by pass, a poor stand-in for a position's value "in a game of forced bounce lines", as the project's specification put it. Neither is essential to MCTS: strong Monte Carlo programs replace the cut and the playouts with *learned* knowledge, a network that proposes moves and one that values positions. That is AlphaZero's design, which chapter 6 teaches as theory; the project chose alpha-beta with a learned evaluation instead.
+**What it means.** The bot shared the old alpha-beta bots' fatal cut, and its greedy pass-by-pass playouts were, in the specification's words, a poor stand-in for a position's value "in a game of forced bounce lines". Strong Monte Carlo programs replace both with learned networks, AlphaZero's design (chapter 6, as theory); the project chose alpha-beta with a learned evaluation instead.
 
 ## 1.10 The endgame solver
 
@@ -964,15 +964,15 @@ The search with the solver (`master`, briefly the app's top level) tries the sol
 
 ## Key takeaways
 
-- A game is a tree of positions, one complete move per step. It grows like $b^d$, and in paper soccer $b$ varies from 8 to more than 100 000.
-- Minimax values a position assuming both sides play their best; negamax computes the same value with one rule, $V(s) = \max_a (-V(s \cdot a))$. Beyond the horizon, a static evaluation guesses.
-- Alpha-beta gives exactly the minimax value while skipping subtrees that cannot matter; with perfect ordering it needs $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ leaves instead of $b^d$. Ordering (the table's move, killers, a cheap score) decides how close it gets.
-- A beam that cuts moves by a static score changes the answer. In the running example the 15 moves the simple score liked best were all unsafe, so the old bots could not find a safe move at any depth.
-- Iterative deepening costs at most $b/(b-1)$ times its last iteration and buys an answer at any time and good ordering. Bitboards store sets of points as bits; a Zobrist hash, updated by a few XORs, merges transpositions.
-- A node budget makes a search repeatable on any machine; a clock does not. Nodes per second convert one into the other, but vary.
-- The threat check at the leaves (a one-move quiescence search for goals) and the root trap filter remove moves that lose to one reply; in the running example a one-reply search rejects all 170 unsafe moves.
-- MCTS balances exploration and exploitation with UCT; the project's version cut each node to 10 moves by the simple score and so had only losing moves to choose from in the running example.
-- An endgame solver proves wins and losses exactly; at equal budget it added nothing measurable.
+- A game is a tree of positions, one complete move per step; it grows like $b^d$, and in paper soccer $b$ ranges from 8 to over 100 000.
+- Minimax assumes both sides play their best; negamax computes it with one rule, $V(s) = \max_a (-V(s \cdot a))$. Beyond the horizon a static evaluation guesses.
+- Alpha-beta returns the minimax value exactly; with perfect ordering it needs $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ leaves instead of $b^d$.
+- A beam that cuts moves by a static score changes the answer: in the running example the 15 moves the simple score liked best were all unsafe.
+- Iterative deepening costs at most $b/(b-1)$ times its last iteration; bitboards and Zobrist hashing make each node cheap and merge transpositions.
+- A node budget is repeatable on any machine; a clock is not.
+- The threat check at the leaves and the root trap filter remove moves that lose to one reply; in the running example they reject all 170 unsafe moves.
+- The project's MCTS cut each node to 10 moves by the simple score and so had only losing moves to choose from.
+- An endgame solver proves wins exactly; at equal budget it added nothing measurable.
 
 ## Exercises
 
