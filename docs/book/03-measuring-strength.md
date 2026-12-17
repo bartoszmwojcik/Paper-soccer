@@ -35,7 +35,7 @@ There is a third fact, special to games between programs: if both bots are deter
 
 ### 3.1.2 The mathematics: the binomial model and its standard error
 
-Two bots, $A$ and $B$, play $n$ games. Paper soccer has no draws (chapter 0), so each game is a win for one of them. We model the games as **independent** and each won by $A$ with the same probability $p$, the *true win rate*. The number of games $A$ wins, $k$, is then a binomial random variable:
+Two bots, $A$ and $B$, play $n$ games. Paper soccer has no draws (chapter 0), so each game is a win for one of them. (The project's matches stop a game after 300 complete moves and count it half to each side, but no game in this chapter's data reached that limit, so we can ignore it.) We model the games as **independent** and each won by $A$ with the same probability $p$, the *true win rate*. The number of games $A$ wins, $k$, is then a binomial random variable:
 
 $$
 P(k = j) = \binom{n}{j} p^j (1 - p)^{n - j}, \qquad j = 0, 1, \dots, n.
@@ -80,12 +80,12 @@ So a 20-game match between equal bots can, one time in twenty, end further from 
 
 ### 3.1.3 Case study: the ordering test of the levels
 
-**The question.** The app has five bot levels (chapter 0, section 0.4.1). A player who moves from level 2 to level 3 expects a stronger opponent. The project wanted a test that fails the build if a change makes a level weaker than the one below it. The project calls it "the gate"; we call it **the ordering test of the levels**.
+**The question.** The app has five bot levels (chapter 0, section 0.4.1). A player who moves from level 2 to level 3 expects a stronger opponent. The project wanted an automatic test, run with the rest of its test suite before any change is accepted, that fails if a change makes a level weaker than the one below it. The project calls it "the gate"; we call it **the ordering test of the levels**.
 
-**The method.** For each pair of neighbouring levels, the test suite (`test/BotSpec.hs`) plays a **seeded series**: one game on each seed from 1 to 20. Each seed fixes four random opening passes, so the twenty games start from different positions, and the seed's parity decides who moves first, so the colours alternate. The stronger level must win a set number of the twenty games:
+**The method.** For each pair of neighbouring levels, the test suite (`test/BotSpec.hs`) plays a **seeded series**: one game on each seed from 1 to 20. Each seed fixes four random opening passes, so the twenty games start from different positions, and the seed's parity (even or odd) decides which of the two bots moves first, so each bot moves first in about half the games. In the test the search levels think by a node budget (200 000 positions per move), not by the clock, so the games are deterministic. The stronger level must win a set number of the twenty games:
 
 - for most pairs, **more than half**: 11 of 20;
-- when the stronger level is one of the engine's full searches (chapter 1), **70%**: 14 of 20. The project's reason: "the search levels must win clearly (at least 70%), so a slim margin cannot pass for an ordering". One exception, the pair level 3 < level 4, needs only more than half, after the owner placed level 3 by its measured strength.
+- when the stronger level is one of the engine's *full searches*, **70%**: 14 of 20. (Chapter 1 explains the difference: the plain alpha-beta bots of levels 1–3 look a fixed number of moves ahead; the full search of levels 4 and 5 deepens step by step until its node budget or its time runs out, with many refinements.) The project's reason: "the search levels must win clearly (at least 70%), so a slim margin cannot pass for an ordering". One exception, the pair level 3 < level 4, needs only more than half: the owner chose level 3's bot for its measured strength, and the search above it beats it clearly in longer matches but not by 70% of twenty games.
 
 Excerpt: `test/BotSpec.hs@84a9a61:294-298`
 
@@ -98,12 +98,12 @@ requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) o
 ```
 
 1. `requiredWins` takes the weaker level, the stronger level and the number of games $n$, and returns the number of wins the stronger level needs (types and signatures: [Appendix B](appendix-b-reading-haskell.md#b2-types-and-type-signatures)).
-2. It looks at the pair of algorithms with a `case` ([Appendix B, section B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
+2. It looks at the pair of algorithms with a `case`. `levelAlgorithm` reads a level's algorithm: `AlphaBetaRetreat _` is level 3's retreat bot, `Search _` is the full search (levels 4 and 5), and `_` matches anything ([Appendix B, section B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
 3. If the weaker level is the retreat bot (level 3), any stronger level needs $\lfloor n/2 \rfloor + 1$ wins, that is more than half. `div` is integer division ([Appendix B, section B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)).
-4. Otherwise, if the stronger level is a full search, it needs $\lfloor (7n + 9)/10 \rfloor$ wins. Adding 9 before the integer division rounds $0.7n$ *up*: for $n = 20$, $(140 + 9) \,\mathrm{div}\, 10 = 14$ (`worked.py` example 3.3).
+4. Otherwise, if the stronger level is a full search, it needs $\lfloor (7n + 9)/10 \rfloor$ wins. Adding 9 before the integer division rounds $0.7n$ *up*: for $n = 20$, $(140 + 9) \,\mathrm{div}\, 10 =$ 14 wins (`worked.py` example 3.3).
 5. Every other pair needs more than half.
 
-**The result.** On 2026-11-30 the top pair was the trap-aware search (`strong`) against the goal-access search (`search-access`, which became level 4). On seeds 1–20 the goal-access search won **15 of 20**, where 14 were needed. With the colours swapped as well, 40 games, it won 28. Since level 5 became the released network, its pair with level 4 keeps the 70% bar, and it "wins 14 of 20 here (14 needed)".
+**The result.** On 2026-11-30 the levels were different from today's. The trap-aware search (`strong`, a full search with an evaluation fitted to avoid traps) was level 4, and the goal-access search (`search-access`) was about to become level 5; it is level 4 today. Their pair in the test played the goal-access search as the first of the two arguments on seeds 1–20, so the seed's parity gave it the first move on the even seeds only. It won **15 of 20**, where 14 were needed. The project also played the other twenty games, each opening with the colours the other way round (section 3.4 explains this pairing); over all 40 games it won 28. Today the top pair is level 4 against level 5, the released network, with the same 70% bar, and the network "wins 14 of 20 here (14 needed)".
 
 **Worked example (`worked.py` example 3.1).** What does 15 of 20 say about the true win rate? $\hat{p} = 15/20 = 0.75$, $\mathrm{SE} = \sqrt{0.75 \cdot 0.25 / 20} = \sqrt{0.009375} = 0.0968$, and the normal interval is $0.75 \pm 1.96 \cdot 0.0968$, that is **0.560 to 0.940**. Twenty games cannot tell a bot that wins 56% of its games from one that wins 94%.
 
@@ -112,8 +112,10 @@ requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) o
 | true win rate $p$ | needs 11 of 20 | needs 14 of 20 |
 |---|---|---|
 | 0.50 (the levels are equal) | 0.4119 | 0.0577 |
-| 0.70 | | 0.6080 |
-| 0.75 | | 0.7858 |
+| 0.70 | — | 0.6080 |
+| 0.75 | — | 0.7858 |
+
+(A dash: not computed; the more-than-half bar applies to pairs where neither level is a full search.)
 
 Under "more than half", two *equal* levels pass 41% of the time. Under the 70% bar, a level that truly wins 70% of its games fails 39% of the time. Neither bar is a precise instrument; both are cheap alarms that catch a gross regression.
 
@@ -126,9 +128,9 @@ But the test does not fail at random 39% of the time. Its bots are deterministic
 
 ### 3.2.1 Intuition: a ruler for strength
 
-A win rate belongs to a pair: "the goal-access search beats the trap-aware search 70% of the time". With five bots there are ten pairs, with ten bots forty-five. We would rather give each bot **one number**, a *rating*, so that the difference between two ratings predicts how their match goes. Chess has done this for decades with the **Elo** scale, named after the physicist and chess master Arpad Elo who designed it. A rating difference of 0 predicts an even match; a difference of a hundred or so points predicts that the stronger side scores about two games in three; a difference of several hundred predicts a rout.
+A win rate belongs to a pair: "the goal-access search beats the trap-aware search 75% of the time". With five bots there are ten pairs, with ten bots forty-five. We would rather give each bot **one number**, a *rating*, so that the difference between two ratings predicts how their match goes. Chess has done this for decades with the **Elo** scale, named after the physicist and chess master Arpad Elo who designed it. A rating difference of 0 predicts an even match; a difference of a hundred or so points predicts that the stronger side scores about two games in three; a difference of several hundred predicts a rout.
 
-The scale has no natural zero. Only differences mean something, just as the height of a mountain needs a sea level. A tournament therefore fixes one player at 0, the **anchor**, and gives every other player's rating relative to it. The project's tournament anchors the weakest bot it measured, a search with no evaluation at all, at 0.
+The scale has no natural zero. Only differences mean something, just as the height of a mountain needs a sea level. A tournament therefore fixes one player at 0, the **anchor**, and gives every other player's rating relative to it. The project's tournament anchors its simplest bot, a search with no evaluation at all, at 0; it is also the weakest of the six.
 
 ### 3.2.2 The mathematics: the expected score
 
@@ -146,17 +148,17 @@ $$
 1 - E(D) = \frac{10^{-D/400}}{1 + 10^{-D/400}}, \qquad \frac{E(D)}{1 - E(D)} = \frac{1}{10^{-D/400}} = 10^{D/400}.
 $$
 
-So the odds multiply by 10 for every 400 points, and the **log-odds** are linear in $D$: $\log_{10} \frac{E}{1-E} = D / 400$. Solving for $D$ gives the inverse, the Elo difference that corresponds to a score $s$:
+So the odds multiply by 10 for every 400 points, and the **log-odds** are linear in $D$: $\log_{10} \frac{E}{1-E} = D / 400$. Solving for $D$ gives the inverse, the Elo difference that corresponds to a score $s$ (in this chapter $s$ is a score, not a position as in chapter 0):
 
 $$
 D(s) = 400 \log_{10} \frac{s}{1 - s}.
 $$
 
-Written with the natural logarithm and the logistic function $\sigma(z) = 1/(1 + e^{-z})$ (chapter 4 makes it the centre of logistic regression), $E(D) = \sigma(D \ln 10 / 400)$, because $10^{-D/400} = e^{-D \ln 10 / 400}$. The Elo curve is a logistic curve with its horizontal axis stretched. Figure 3.1 draws it.
+Written with the natural logarithm and the logistic function $\sigma(z) = 1/(1 + e^{-z})$ (not to be confused with "2σ", two standard deviations, later in the chapter) (chapter 4 makes it the centre of logistic regression), $E(D) = \sigma(D \ln 10 / 400)$, because $10^{-D/400} = e^{-D \ln 10 / 400}$. The Elo curve is a logistic curve with its horizontal axis stretched. Figure 3.1 draws it.
 
 ![The expected score as a function of the Elo difference](figures/03-expected-score.svg)
 
-*Figure 3.1.* The Elo expected score $E(D) = 1/(1 + 10^{-D/400})$ for differences from −400 to +400, with three points of this chapter: a 54% score is +27.9, the faster level 5's 59% is about +60, and the 70% bar of the ordering test is +147.2. Made with `python3 docs/book/tools/examples/ch03.py figures`.
+*Figure 3.1.* The Elo expected score $E(D) = 1/(1 + 10^{-D/400})$ for differences from −400 to +400, with three points of this chapter: a 54% score is +27.9, the faster level 5's score of 220 of 376 games (58.5%) is about +60, and the 70% bar of the ordering test is +147.2. Made with `python3 docs/book/tools/examples/ch03.py figures`.
 
 **Worked example: an Elo difference from a 54% score (`worked.py` example 3.4).** A bot scores $s = 0.54$.
 
@@ -193,7 +195,7 @@ At $s = 0.5$ this is $400 / (2.302585 \cdot 0.25) =$ 694.9 Elo per unit of score
 
 ### 3.3.1 Intuition: one strength per player
 
-With two players, a rating difference is just a re-expressed win rate. With six players who all play each other, we have fifteen win rates and want six numbers. The **Bradley–Terry model** assumes that each player $i$ has a hidden positive *strength* $\pi_i$, and that $i$ beats $j$ with probability
+With two players, a rating difference is just a re-expressed win rate. With six players who all play each other, we have fifteen win rates and want six numbers (five, really, once one player is fixed as the anchor). The **Bradley–Terry model** assumes that each player $i$ has a hidden positive *strength* $\pi_i$, and that $i$ beats $j$ with probability
 
 $$
 P(i \text{ beats } j) = \frac{\pi_i}{\pi_i + \pi_j}.
@@ -233,7 +235,7 @@ $$
 \ell(\pi) = \ln L = \sum_{i < j} \left[ w_{ij} \ln \pi_i + w_{ji} \ln \pi_j - n_{ij} \ln(\pi_i + \pi_j) \right].
 $$
 
-**The condition at the maximum.** At an interior maximum every partial derivative is zero. Player $i$ appears in the terms of its pairs with every $j$. Differentiating $w_{ij} \ln \pi_i$ gives $w_{ij}/\pi_i$, and differentiating $-n_{ij} \ln(\pi_i + \pi_j)$ gives $-n_{ij}/(\pi_i + \pi_j)$. Summing over $j$ and writing $W_i = \sum_j w_{ij}$ for $i$'s total wins,
+**The condition at the maximum.** At an interior maximum every partial derivative is zero. Player $i$ appears in the terms of its pairs with every $j$. In the term of a pair $\{i, j\}$, whichever of the two is written first, $\pi_i$ appears as $w_{ij} \ln \pi_i$ and inside $-n_{ij} \ln(\pi_i + \pi_j)$. Differentiating $w_{ij} \ln \pi_i$ gives $w_{ij}/\pi_i$, and differentiating $-n_{ij} \ln(\pi_i + \pi_j)$ gives $-n_{ij}/(\pi_i + \pi_j)$. Summing over $j$ and writing $W_i = \sum_j w_{ij}$ for $i$'s total wins,
 
 $$
 \frac{\partial \ell}{\partial \pi_i} = \frac{W_i}{\pi_i} - \sum_{j \ne i} \frac{n_{ij}}{\pi_i + \pi_j} = 0
@@ -246,7 +248,7 @@ The right-hand side is the number of games the model *expects* $i$ to win. So:
 > [!TIP]
 > **Key idea.** At the Bradley–Terry maximum-likelihood fit, every player's actual number of wins equals the number of wins the model expects for it.
 
-This is one equation per player, and the equations are not independent (the sum over all players says total wins = total games, for any $\pi$), which is the algebraic form of "only ratios matter".
+This is one equation per player, and the equations are not independent. Add them all: the left sides give $\sum_i W_i$, the total number of games; on the right, the pair $\{i, j\}$ contributes $n_{ij}\frac{\pi_i}{\pi_i+\pi_j} + n_{ij}\frac{\pi_j}{\pi_i+\pi_j} = n_{ij}$, so the right sides also give the total number of games, whatever $\pi$ is. One equation is therefore implied by the others, which is the algebraic form of "only ratios matter".
 
 **When there is no maximum.** If a player won every game it played, the left side $W_i$ is all its games, and the right side reaches it only as $\pi_i \to \infty$: the maximum does not exist. Ratings would be infinite. The project avoids this, in its tool `bot-tune elo` (the project's offline tool for matches, tournaments and analysis), by adding **half a win each way to every pair that played**: $w_{ij} \to w_{ij} + \tfrac12$. You can read it as a mild prior belief that no bot is infinitely better than another; with hundreds of games it changes ratings by a fraction of a point (section 3.2.3).
 
@@ -265,12 +267,12 @@ $$
 Apply this to each $-\ln(\pi_i + \pi_j)$ with $y = \pi_i^{t} + \pi_j^{t}$, the current values. This gives a function $Q(\pi \mid \pi^t)$ that is everywhere **below** $\ell$ (it *minorizes* $\ell$) and equal to it at $\pi = \pi^t$:
 
 $$
-Q(\pi \mid \pi^t) = \sum_{i<j}\left[w_{ij}\ln\pi_i + w_{ji}\ln\pi_j - n_{ij}\frac{\pi_i + \pi_j}{\pi_i^t + \pi_j^t}\right] + \text{const}.
+Q(\pi \mid \pi^t) = \sum_{i<j}\left[w_{ij}\ln\pi_i + w_{ji}\ln\pi_j - n_{ij}\frac{\pi_i + \pi_j}{\pi_i^t + \pi_j^t}\right] + \text{const},
 $$
 
-$Q$ separates into one term per player, and maximising the term of player $i$ (derivative $W_i/\pi_i - \sum_j n_{ij}/(\pi^t_i + \pi^t_j) = 0$) gives exactly the update above. Then $\ell(\pi^{t+1}) \ge Q(\pi^{t+1} \mid \pi^t) \ge Q(\pi^t \mid \pi^t) = \ell(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a cousin of the EM algorithm. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
+where the constant, $\sum_{i<j} n_{ij}\left(1 - \ln(\pi_i^t + \pi_j^t)\right)$, does not depend on $\pi$. $Q$ separates into a sum of one function per player, $W_i \ln \pi_i - \pi_i \sum_{j \ne i} n_{ij}/(\pi^t_i + \pi^t_j)$, so it is maximised by maximising each player's function on its own, all at once. Setting the derivative $W_i/\pi_i - \sum_j n_{ij}/(\pi^t_i + \pi^t_j)$ to zero gives exactly the update above. Then $\ell(\pi^{t+1}) \ge Q(\pi^{t+1} \mid \pi^t) \ge Q(\pi^t \mid \pi^t) = \ell(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a general recipe for maximising a function through a sequence of simpler ones. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
 
-**Worked example: Bradley–Terry by hand (`worked.py` example 3.6).** The project's tests contain a hand-made file with three players whose strengths should come out exactly as $4 : 2 : 1$. After half a win is added each way, its win counts are:
+**Worked example: Bradley–Terry by hand (`worked.py` example 3.6).** The project's tests contain a hand-made file with three players whose strengths should come out exactly as $4 : 2 : 1$. It has eight games: A beat B once and one A–B game was cut off; B beat C once and one B–C game was cut off; A beat C three times and one A–C game was cut off. A game cut off counts half to each side, so the raw counts are A–B 1.5 : 0.5, B–C 1.5 : 0.5, A–C 3.5 : 0.5. After half a win is added each way, the win counts are:
 
 | | wins against A | wins against B | wins against C | total $W_i$ |
 |---|---|---|---|---|
@@ -284,7 +286,7 @@ So $n_{AB} = 3$, $n_{BC} = 3$, $n_{AC} = 5$.
 2. **Run one MM round from equal strengths** $\pi = (1, 1, 1)$. Every denominator $\pi_i + \pi_j$ is 2. For A: $W_A / (3/2 + 5/2) = 6/4 = 1.5$. For B: $3/(3/2 + 3/2) = 1$. For C: $2/(5/2 + 3/2) = 0.5$. Before scaling: **A 1.50, B 1.00, C 0.50**.
 3. **Rescale** to geometric mean 1: $(1.5 \cdot 1 \cdot 0.5)^{1/3} = 0.75^{1/3} = 0.9086$, so the strengths become **A 1.6510, B 1.1006, C 0.5503**.
 4. After one round the ratio $A : C$ is **3.0**, on its way to 4. The project's stopping rule (no strength moves by more than a factor $e^{10^{-10}}$) is reached after **32 rounds**.
-5. In Elo with C at 0: A is $400 \log_{10} 4 =$ **+240.8** and B is $400 \log_{10} 2 =$ **+120.4**.
+5. In Elo with C at 0, A and B are $400 \log_{10} 4$ and $400 \log_{10} 2$, that is **+240.8 and +120.4**.
 
 ### 3.3.3 Case study: the tournament of 2026-11-30
 
@@ -294,12 +296,12 @@ So $n_{AB} = 3$, $n_{BC} = 3$, $n_{AC} = 5$.
 
 | Name in the text | Its id | What it is |
 |---|---|---|
-| the goal-access search (later level 4) | `search-access:200000` | the engine's full search, examining 200 000 positions per move, with an evaluation that counts the ways into each goal |
+| the goal-access search (level 4 today) | `search-access:200000` | the engine's full search, examining 200 000 positions per move, with an evaluation that counts the ways into each goal |
 | alpha-beta with the phase-aware evaluation | `ab-phase:4` | a plain search four moves deep whose evaluation changes as the board fills |
 | alpha-beta with goal access | `ab-access:4` | the same plain search with the goal-access evaluation |
 | the trap-aware search | `strong` | the full search at 200 000 positions with an evaluation fitted to avoid traps |
 | alpha-beta with the trap-aware evaluation | `ab-trap:4` | the plain search with the trap-aware evaluation |
-| the guard-only search (the anchor) | `ab-guard:4` | the plain search with no evaluation at all, only a guard against conceding a goal |
+| the guard-only search (the anchor) | `ab-guard:4` | the plain search with no evaluation at all; only its *guard* plays, a rule that rejects moves letting the opponent score at once |
 
 **The method.** A round robin on seeds 1001–1050 (fresh seeds, never used before), every opening played twice with colours swapped (section 3.4), every bot by its node or depth budget so that the games are reproducible. The ratings come from a Bradley–Terry fit on all counted games at once, half a win added each way per pair, the guard-only search at 0.
 
@@ -314,7 +316,7 @@ So $n_{AB} = 3$, $n_{BC} = 3$, $n_{AC} = 5$.
 | 5 | alpha-beta, trap-aware | +102 | +57 … +151 | 214/470 (46%) |
 | 6 | the guard-only search | 0 | — | 138/470 (29%) |
 
-Section 3.5 explains the intervals. Our own Python fit of the same files (`worked.py` example 3.7) gives the unrounded ratings: **+242.88**, **+181.17**, **+137.51**, **+106.90**, **+101.78** and **+0.00**, which round to the published table. The goal-access search came out on top, 136 Elo above the trap-aware search that had been the project's strongest search until then, and it became level 4.
+Section 3.5 explains the intervals. Our own Python fit of the same files (`worked.py` example 3.7) gives the unrounded ratings: **+242.88**, **+181.17**, **+137.51**, **+106.90**, **+101.78** and **+0.00**, which round to the published table. The goal-access search came out on top, 136 Elo above the trap-aware search that had been the project's strongest search until then, and it became the app's top level (level 5 then, level 4 since the learned bots took the top).
 
 **What it means, and what it does not.** The ratings put six bots that had never been compared fairly on one scale, with intervals. They do not say how these bots would do against a human, or against bots outside the panel: Elo differences are relative to the panel, and section 3.8 shows the ratings of close bots move when the panel changes. And note the score column: 69% is the share of *all* the goal-access search's games, against a mix of opponents. Elo, unlike a score, adjusts for who you played.
 
@@ -349,10 +351,10 @@ btStrengths k w0 n = go (0 :: Int) (replicate k 1)
 1. Lines 1–3 are the comment: what the function does and when it stops.
 2. Line 4: `btStrengths` takes the number of players `k`, the win table `w0` and the table of games played `n` (both indexed by a pair of player numbers), and returns the list of strengths.
 3. Line 5: start the loop `go` at round 0 with every strength 1 (`replicate k 1` is a list of `k` ones).
-4. Line 7: `w i j` is the wins of `i` over `j` plus half a win if the two played at all. `w0 ! (i, j)` reads the table at row `i`, column `j`.
+4. Line 7: `Wins` and `UArray (Int, Int) Int` are tables (arrays) indexed by a pair of numbers. `w i j` is the wins of `i` over `j` plus half a win if the two played at all. `w0 ! (i, j)` reads the table at row `i`, column `j`.
 5. Line 8: `is` is the list of player numbers $0, \dots, k-1$.
 6. Lines 9–12: the loop, written with guards ([Appendix B, section B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)): stop after 2000 rounds, or return the new strengths `p'` when `done`, else go round again with `p'`.
-7. Lines 14–18 compute the MM update for every player `i` with current strength `pi'`: `d` is $\sum_{j \ne i} (w_{ij} + w_{ji}) / (\pi_i + \pi_j)$, the denominator of the update, and the new strength is $W_i / d$ (the sum of `w i j` over $j \ne i$). If `d` were 0 the strength is kept. `neumaierSum` is a compensated sum that adds floating-point numbers with less rounding error, chosen so the result matches the original Python script bit for bit.
+7. Lines 14–18 compute the MM update for every player `i` with current strength `pi'` (a name may end in a prime, `'`; `pi'` is just a name): `d` is $\sum_{j \ne i} (w_{ij} + w_{ji}) / (\pi_i + \pi_j)$, the denominator of the update, and the new strength is $W_i / d$ (the sum of `w i j` over $j \ne i$). If `d` were 0 the strength is kept. `neumaierSum` is a compensated sum that adds floating-point numbers with less rounding error, chosen so the result matches the original Python script bit for bit.
 8. Line 19: `g` is the geometric mean of the new strengths, $\exp(\frac1k \sum \ln \pi_i)$.
 9. Line 20: divide every strength by `g`. `(/ g)` is the function "divide by `g`".
 10. Line 21: `done` when the largest change, measured as $\lvert \ln(\pi^{\text{new}}_i / \pi_i) \rvert$, is below $10^{-10}$.
@@ -371,7 +373,7 @@ eloFrom bots anchor p = map (\x -> 400 * c_log10 (x / pa)) p
 1. `eloFrom` takes the bots' names, the anchor's name and the strengths, and returns the ratings.
 2. Each strength `x` becomes $400 \log_{10}(x / \pi_a)$: the formula $R_i = 400 \log_{10}(\pi_i/\pi_a)$ of section 3.3.2. `c_log10` is the C library's `log10`, again for bit-for-bit agreement with Python.
 3. `where` defines `pa`, the anchor's strength.
-4. `lookup anchor (zip bots [0 ..])` finds the anchor's position in the list; `p !! i` is the $i$-th element of `p` (counting from 0); `maybe 1 …` uses 1 if the anchor is not found.
+4. `lookup anchor (zip bots [0 ..])` finds the anchor's position in the list; `p !! i` is the element of `p` at index $i$ (counting from 0), and `(p !!)` is the function "index into `p`"; `maybe 1 …` uses 1 if the anchor is not found.
 
 ## 3.4 Designing a match: round robins, seeds and paired openings
 
@@ -395,7 +397,7 @@ $$
 
 If the two games were independent, the covariance would be 0. With colours swapped it tends to be **negative**: an opening that strongly favours the first mover makes $A$ win game 1 and lose game 2, so $X_1$ and $X_2$ move in opposite directions, and $A$'s total for the opening is pulled towards 1 of 2. Negative covariance lowers the variance of the total, so paired openings measure strength with less noise than the same number of independent games. (Section 3.5.3 measures this on real data.) The extreme case is an opening where the side to move scores at once: the pair always ends 1–1, whoever plays. Such a pair carries no information about strength at all.
 
-**Seeds as the unit.** Because the bots are deterministic at a fixed budget, the seed fixes the opening, the seats and the bots' random streams, so "the same seed and the same pair always give the same game". A tournament is then a function of its seed range. Replaying it gives the same games (the project checked this: 60 games of round 1, replayed with the patched engine of round 2, matched "move for move"), and a later round can add a new bot without replaying the old games.
+**Seeds as the unit.** Because the bots are deterministic at a fixed budget, the seed fixes the opening, the seats and the random choices of any bot that makes some (the Monte Carlo bot does), so "the same seed and the same pair always give the same game". A tournament is then a function of its seed range. Replaying it gives the same games (the project checked this: 60 games of round 1, replayed with the patched engine of round 2, matched "move for move"), and a later round can add a new bot without replaying the old games.
 
 ### 3.4.3 Case study: the plan and the dropped seeds
 
@@ -415,8 +417,8 @@ tournamentPlan with ids seeds =
     pairs = [(a, b) | (a : bs) <- tails (nub ids), b <- bs, maybe True (`elem` [a, b]) with]
 ```
 
-1. Lines 1–4: the comment states the design: every unordered pair, both orders, the same opening with colours swapped.
-2. Line 5: the plan takes an optional bot `with` (for a later round that adds one bot), the list of bot ids and the list of seeds, and returns a list of games, each a triple (first argument, second argument, seed).
+1. Lines 1–4: the comment states the design (`@Just w@` is the comment's markup for code): every unordered pair, both orders, the same opening with colours swapped.
+2. Line 5: the plan takes an optional bot `with` (a `Maybe String`) (for a later round that adds one bot), the list of bot ids and the list of seeds, and returns a list of games of type `GameKey`, each a triple (first argument, second argument, seed).
 3. Line 7: a list comprehension with three generators ([Appendix B, section B.7](appendix-b-reading-haskell.md#b7-lists-comprehensions-and-the-standard-functions)): for each seed, for each pair $(a, b)$, emit $(a, b, \text{seed})$ and $(b, a, \text{seed})$. The seat of the first argument depends on the seed's parity, so swapping the arguments swaps the colours.
 4. Line 9: the pairs. `nub ids` removes repeated ids; `tails` gives the list and each of its suffixes, so `(a : bs) <- tails …` takes each id `a` with the ids after it, `bs`; `b <- bs` then gives each unordered pair once. The last condition keeps every pair when `with` is `Nothing`, and only pairs that contain `w` when it is `Just w`. ``(`elem` [a, b])`` is the test "is in the list $[a, b]$".
 
@@ -432,10 +434,10 @@ degenerateSeeds rows = Map.keys (Map.filter (all ((<= 1) . rowMoves)) (bySeed ro
 ```
 
 1. The comment gives the reason: such seeds "say nothing about strength".
-2. `degenerateSeeds` takes the rows of the game files and returns a list of seeds.
-3. `bySeed rows` groups the rows into a map from seed to that seed's games. `Map.filter` keeps the seeds whose games all (`all`) satisfy "at most one move": `rowMoves` reads a game's length and `(<= 1)` tests it; `.` composes the two ([Appendix B, section B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)). `Map.keys` returns the seeds that remain.
+2. `degenerateSeeds` takes the rows of the game files (a `Row` is one game: its bots, seed, winner, length and times) and returns a list of seeds.
+3. `bySeed rows` groups the rows into a map (a dictionary, from the module `Data.Map` imported as `Map`) from seed to that seed's games. `Map.filter` keeps the seeds whose games all (`all`) satisfy "at most one move": `rowMoves` reads a game's length and `(<= 1)` tests it; `.` composes the two ([Appendix B, section B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)). `Map.keys` returns the seeds that remain.
 
-Dropping a seed after seeing its games might look like the peeking that section 3.7 warns against. It is not, for two reasons: the rule (drop a seed whose every game ended after one move) does not look at who won, and such a seed is 1–1 in every pair, so it would only pull every rating towards the others, by the same amount for all. The release match of section 3.2.3 dropped 12 seeds the same way, 24 games.
+Dropping a seed after seeing its games might look like the peeking that section 3.7 warns against. It is not, for two reasons: the rule (drop a seed whose every game ended after one move) does not look at who won, and such a seed is 1–1 in every pair, so keeping it would only add the same even result to every pair and shrink every rating difference towards 0, without changing the order. The release match of section 3.2.3 dropped 12 seeds the same way, 24 games.
 
 > [!WARNING]
 > **Pitfall: seeds that chose the candidate.** Before the tournament, several studies measured a bot on the same seeds that had been used to pick it among variants or to tune it. The project's summary of those studies marks every such result with a dagger and says "read such a result as optimistic". A tournament on fresh seeds, decided before any bot was tuned on them, avoids this. Even fresh seeds can repeat old openings: a later tournament noted that four seeded passes give only about 60 different openings, all of which the learned bots had already met in training. Its intervals were fair "for these openings, but this is not a test on unseen ones."
@@ -485,9 +487,9 @@ The result is **0.575 to 0.825**. Drawing single games instead, as if the 40 gam
 
 **The question.** Section 3.2.3 found +60 Elo for the faster level 5. How precisely?
 
-**The method.** `bot-tune elo match.csv --anchor l5-old --boot 1000`: the Bradley–Terry fit (with two players, simply $400 \log_{10}$ of the ratio of wins after half a win each way) and a percentile bootstrap over the 188 counted seeds, 1000 resamples. The random draws are those of Python's `random.Random(1)`, the generator of the original analysis script, so anyone can reproduce them.
+**The method.** `bot-tune elo match.csv --anchor l5-old --boot 1000`: the Bradley–Terry fit (with two players, simply $400 \log_{10}$ of the ratio of wins after half a win each way) and a percentile bootstrap over the 188 counted seeds, 1000 resamples. The random draws are those of Python's `random.Random(1)`, the generator of the original analysis script: the Haskell tool reimplements that generator, so anyone can reproduce the draws in Python.
 
-**The result.** **+60, 95% interval +28 … +98.** We reproduced it in Python (`worked.py` example 3.10): **188 seeds counted, 12 dropped**; the point estimate is **+59.6**; drawing 188 seeds with replacement with `random.Random(1).choice`, 1000 times, and sorting, the 26th and 976th values are **+27.7 and +98.4**. Figure 3.2 shows the thousand resampled ratings.
+**The result.** **+60, 95% interval +28 … +98.** We reproduced it in Python (`worked.py` example 3.10): **188 seeds counted, 12 dropped**; the point estimate is **+59.6**; taking the counted seeds in increasing order and calling `random.Random(1).choice` on that list 188 times per resample, 1000 resamples in a row, and sorting the 1000 ratings, the 26th and 976th values are **+27.7 and +98.4**. Figure 3.2 shows the thousand resampled ratings.
 
 ![A histogram of 1000 bootstrap Elo values of the release match](figures/03-bootstrap-release.svg)
 
@@ -507,20 +509,20 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 
 1. `ci k` is the interval of bot `k`. `samples Map.! k` looks up the bot's sorted bootstrap ratings.
 2. With no resamples (`--boot 0`) there is no interval.
-3. Otherwise, with `m` sorted values `xs`,
+3. Otherwise, with `m` sorted values `xs`, lines 4–5 give the interval:
 4. the interval is the element at index $\lfloor 0.025m \rfloor$ and the one at $\min(m-1, \lfloor 0.975m \rfloor)$. `truncate` rounds towards zero; `xs !! i` is the element at index `i`; `:: Double` says the product is a floating-point number.
 
-**What it means.** The interval lies wholly above 0, so the match is strong evidence that the faster level 5 is not weaker, and good evidence that it is stronger. It does not pin the gain down: anything from about +28 to +98 is consistent with the games. The project had expected about +123 from an earlier measurement of what speed is worth (chapter 10); +123 lies outside the interval, so the expectation was too optimistic, but "that expectation was not a criterion" (section 3.7).
+**What it means.** The interval lies wholly above 0, so the match is strong evidence that the faster level 5 is not weaker, and good evidence that it is stronger. It does not pin the gain down: anything from about +28 to +98 is consistent with the games. The project had expected about $119 \log_2 s$ Elo for a speed-up $s$, from an earlier measurement of what speed is worth (chapter 10); for $s = 2.05$ that is $119 \cdot 1.036 \approx$ +123, which lies outside the interval, so the expectation was too optimistic, but "that expectation was not a criterion" (section 3.7).
 
 > [!NOTE]
-> **Run it yourself.** Build `bot-tune` (Appendix E; `cabal build exe:bot-tune`) and run, from the repository root:
+> **Run it yourself.** Build `bot-tune` (Appendix E describes the set-up; in short, with GHC 9.10 and `cabal` installed, run `cabal build exe:bot-tune` in the repository root) and run, from the repository root:
 >
 > ```bash
 > cabal run -v0 bot-tune -- elo --anchor l5-old --boot 1000 \
 >     .ai/specs/research/2026-12-16-faster-l5-release/match/match.csv
 > ```
 >
-> In under a second it prints, among other tables:
+> In under a second it prints, among other tables (seed 9401 is one of the dropped ones, so the counted seeds start at 9402):
 >
 > ```text
 > games: 376 on 188 seeds (9402-9600); dropped degenerate seeds: [9401, 9408, 9415, 9457, 9464, 9471, 9513, 9520, 9527, 9569, 9576, 9583] (24 games); cut off at 300 moves: 0
@@ -530,10 +532,10 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 >
 > The same numbers without Haskell: `python3 docs/book/tools/worked.py 3.10`.
 
-**Differences between two bots.** Each rating's interval is relative to the anchor. To compare two bots that both played the same openings, the right interval is that of their **difference**, computed from the same resamples: in each resample, subtract one bot's rating from the other's, then take percentiles of the differences. Because the two bots met the same openings in each resample, much of the noise cancels. The project's script `diff.py` does this. On the tournament of 2026-11-30, the goal-access search minus the trap-aware search is **+136 (95% +89 to +181)**. In the final tournament of the first learned evaluations (chapter 4 introduces them) the differences decided the verdicts: the linear loop's last champion (`it24`) minus the trap-aware search was **+133 (+99 to +169)** by node count, clearly above zero, while the first linear learned evaluation (G3) minus the goal-access search was **+57 (+15 to +99)** by node count but **+34 (−11 to +81)** on the one-second clock, an interval that includes zero, so "a small loss there cannot be ruled out".
+**Differences between two bots.** Each rating's interval is relative to the anchor. To compare two bots that both played the same openings, the right interval is that of their **difference**, computed from the same resamples: in each resample, subtract one bot's rating from the other's, then take percentiles of the differences. Because the two bots met the same openings in each resample, much of the noise cancels. The project's script `diff.py` does this. On the tournament of 2026-11-30, the goal-access search minus the trap-aware search is **+136 (95% +89 to +181)**. A later tournament added two bots whose evaluation was *learned* from games rather than written by hand (chapter 4 introduces them; call them learned bot 1 and learned bot 2, ids `search-learned:200000` and `search-learned-g3:200000`). It was played twice: once with every bot on a node budget, and once with the search bots on the server's one-second clock. The differences decided its verdicts. Learned bot 1 minus the trap-aware search was **+133 (+99 to +169)** by node count, clearly above zero. Learned bot 2 minus the goal-access search was **+57 (+15 to +99)** by node count, but **+34 (−11 to +81)** on the clock, an interval that includes zero, so "a small loss there cannot be ruled out".
 
 > [!WARNING]
-> **Pitfall: overlapping intervals.** Two ratings whose intervals overlap may still differ clearly, and two whose intervals do not overlap are sure to. Do not compare two bots by eye from their intervals against the anchor; compute the interval of their difference from the same resamples.
+> **Pitfall: overlapping intervals.** Two ratings whose intervals overlap may still differ clearly. Each rating's interval contains noise that the two bots share (both are measured against the same anchor, on the same openings), and that shared noise cancels in their difference. Do not compare two bots by eye from their intervals against the anchor; compute the interval of their difference from the same resamples (Exercise 3.15 shows a case).
 
 ## 3.6 Sample size and the resolution of a match
 
@@ -552,7 +554,7 @@ $$
 (This is the **delta method**.) The half-width of a 95% interval is $1.96\,\mathrm{SE}(D)$. Its value depends on the score through $g'(p)$ and on $n$ through $1/\sqrt{n}$. At $p = 0.5$, $g'(0.5) = 694.9$ (section 3.2.2), and (`worked.py` example 3.11):
 
 - **400 games at 50%:** $1.96 \cdot 694.9 \cdot \sqrt{0.25/400} = 1.96 \cdot 694.9 \cdot 0.025 =$ **±34.0 Elo**. This is the project's rule of thumb, "400 games resolve about ±35 Elo".
-- **376 games at the release score** $p = 220/376$: the slope is larger away from 50%, and the result is **±35.6 Elo**, the half-width of the bootstrap interval of section 3.5.3 within a point: $(98 - 28)/2 = 35$.
+- **376 games at the release score** $p = 220/376 = 0.5851$: the slope is larger away from 50%, $400/(2.302585 \cdot 0.5851 \cdot 0.4149) = 715.5$, the standard error of the score is $\sqrt{0.5851 \cdot 0.4149/376} = 0.0254$, and the half-width is $1.96 \cdot 715.5 \cdot 0.0254 =$ **±35.6 Elo**, the half-width of the bootstrap interval of section 3.5.3 within a point: $(98 - 28)/2 = 35$.
 - **20 games at 50%:** **±152 Elo**. The ±21.9 points of section 3.1.2 are ±152 Elo. A 20-game series is a very coarse ruler.
 
 Turn the formula round to plan a match. For a half-width $h$ at $p \approx 0.5$, solve $h = 1.96 \cdot 694.9 \cdot 0.5/\sqrt{n}$ for $n$:
@@ -571,9 +573,9 @@ Two corrections to this formula matter in the project. First, the games are clus
 
 **The method.** The project wrote, before any game: "400 games resolve about ±35 Elo, so the match cannot confirm the expected gain. It is there to catch a regression the benchmark misses." A match of 400 one-second games took 69 minutes on the project's 4-core development machine. Resolving the expected gain precisely would have needed many times that.
 
-**The result.** As section 3.5.3 showed: +60, interval +28 … +98, a half-width of 35, exactly the resolution the rule predicted.
+**The result.** As section 3.5.3 showed: +60, interval +28 … +98, a half-width of about 35, the resolution the rule predicted.
 
-**Other matches, other resolutions.** Earlier screenings, run on a shared machine, used 20 games per pair where the plan asked for 40, accepting ±22 points of noise. At the other extreme, the final tournament of the networks (chapter 5) counted **16 740 games on 186 openings**, and its intervals reached about 19 Elo on each side of the estimate: for example +403 with an interval of +384 to +422 for the released network. That is fine enough to see that two network variants were level with each other: their difference was −2, with an interval of −21 to +15.
+**Other matches, other resolutions.** Earlier screenings, run on a shared machine, used 20 games per pair where the plan asked for 40, accepting ±22 points of noise. At the other extreme, the final tournament of the networks (chapter 5) counted **16 740 games on 186 openings**, and its intervals reached about 19 Elo on each side of the estimate: for example +403 with an interval of +384 to +422 for the released network. That is fine enough to see that two variants of the network, trained from different starting points, were level with each other: their difference was −2, with an interval of −21 to +15.
 
 ## 3.7 Decision rules committed before the results
 
@@ -587,10 +589,10 @@ The cure is to **write the rule down first**: which number will be measured, how
 
 A decision rule maps data to a decision. Like any test it can be wrong in two ways: it can act when it should not (a **false positive**) or fail to act when it should (a **false negative**). For a rule based on a 95% interval, the false positive rate is controlled. A rule "act if the interval lies wholly above 0" acts, when the truth is 0, only if the lower end lands above 0, which happens with probability about 2.5%.
 
-That guarantee holds **for one test, chosen in advance**. Suppose you test $m$ things, each at a false positive rate $\alpha$, and nothing is really there. If the tests are independent, the chance that at least one of them "succeeds" is
+That guarantee holds **for one test, chosen in advance**. Suppose you test $M$ things, each at a false positive rate $\alpha$, and nothing is really there. If the tests are independent, the chance that at least one of them "succeeds" is
 
 $$
-1 - (1 - \alpha)^m.
+1 - (1 - \alpha)^M.
 $$
 
 **Worked example (`worked.py` example 3.12).** A normal variable lies more than 2 standard deviations from its mean with probability **0.0455**. A tournament of six bots has 15 pairs. If the Bradley–Terry model were exactly right, the chance that at least one pair deviates by more than 2 standard deviations is $1 - (1 - 0.0455)^{15} =$ **0.50**, and on average **0.68** pairs would. (The 15 pairs are not quite independent, but the order of magnitude stands.) Finding one such pair in the tournament (section 3.8) is therefore no surprise. And if you try five variants of an idea and test each at 5%, the chance that at least one passes by luck alone is $1 - 0.95^5 =$ **0.226**. Peeking at a running match and stopping when it looks good is the same problem in time: each peek is another test.
@@ -605,11 +607,11 @@ $$
 
 **The question.** Should the faster level 5 replace the one on the server?
 
-**The rule.** The note that answers it begins with a sentence that is the point of this section: "The sections up to and including 'Release rule' were committed and pushed before any match game started." The rule, decided by the owner on 2026-12-15, has three parts and a list of what does not count:
+**The rule.** The note that answers it begins with a sentence that is the point of this section: "The sections up to and including 'Release rule' were committed and pushed before any match game started." The rule, decided by the owner on 2026-12-15, has three parts (1–3) and a list of what does not count (4):
 
-1. **The bar decides the release.** The combined speed-up $s$ is the ratio of the new build's median rate (positions examined per second, over a fixed benchmark of 300 positions) to the old build's, three runs each, interleaved, on an idle machine. Release only if $s \ge 1.1$ and every run gives the same checksum of moves as the reference (chapter 10 explains the checksum). Otherwise, no release.
+1. **The bar decides the release.** The combined speed-up $s$ (here $s$ is a speed ratio, not a score) is the ratio of the new build's median rate (a benchmark program searches 300 fixed positions with a fixed node budget and reports the positions examined per second) to the old build's, three runs each, interleaved, on an idle machine. Release only if $s \ge 1.1$ and every run gives the same checksum of moves as the reference (chapter 10 explains the checksum). Otherwise, no release.
 2. **The guard can only stop the release.** The timed match gives the new build's Elo against the old one with a 95% interval from 1000 bootstrap resamples over seeds. "Release unless the whole interval lies below 0, that is, unless its upper end is < 0."
-3. **Validity.** The match counts if all 400 games finish and the program refereeing the match never finds the two builds' positions out of step; "nothing else is a reason to discard or replay games".
+3. **Validity.** The match counts if all 400 games finish and the referee (a small program that plays the two builds against each other, described below) never finds that the two builds disagree about the current position; "nothing else is a reason to discard or replay games".
 4. **Reported only, not part of the rule:** nodes per move, depth, time per move, score by game length. And an expectation, "about +38" for a 1.25× speed-up or "about +119" for 2×, explicitly "not a decision criterion".
 
 Look at the shape of the guard. It is deliberately one-sided and lenient: a negative point estimate whose interval reaches 0 still releases. If the new build were truly equal to the old, the guard would stop it only about 2.5% of the time (section 3.7.2). If it were truly 35 Elo *weaker*, the point estimate would sit near −35 and the upper end near 0, so the guard would stop it about half the time: a 400-game guard catches only large regressions. That is acceptable here because the bar, not the guard, carries the decision, and the bar measures something the project had shown does not change moves.
@@ -652,7 +654,7 @@ $$
 \text{dof} = \binom{m}{2} - (m - 1)
 $$
 
-degrees of freedom. A value near dof, within a couple of $\sqrt{2\,\text{dof}}$, says the ratings explain the table about as well as chance allows; a value far above says there is structure the ratings miss. The **p-value**, $P(\chi^2_{\text{dof}} \ge \text{observed})$, is the probability of a misfit at least this large if the model were right. For even dof it has a closed form, $e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$, which is what `worked.py` uses.
+degrees of freedom. (We state this correction without proof; it is the standard result for a χ² statistic whose expectations come from parameters fitted to the same data.) A value near dof, within a couple of $\sqrt{2\,\text{dof}}$, says the ratings explain the table about as well as chance allows; a value far above says there is structure the ratings miss. The **p-value**, $P(\chi^2_{\text{dof}} \ge \text{observed})$, is the probability of a misfit at least this large if the model were right; a small p-value (say below 0.05) means the model is hard to believe. For even dof it has a closed form, $e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$, which is what `worked.py` uses.
 
 The same caveats as before apply: games of one seed are correlated, so the binomial standard deviation is only approximately right, and the half win added each way shifts the ratings slightly. Read χ² as a diagnostic, not a precise test.
 
@@ -670,7 +672,7 @@ Summing the squared residuals over all 15 pairs gives $\chi^2 =$ **18.66**, on *
 
 **The tournament of 2026-11-30.** The project's report: "χ² = 18.7 on 10 degrees of freedom: close to transitive", where about $10 \pm 4$ is expected. One pair deviated by more than 2σ, the one computed above. By the arithmetic of section 3.7.2, one pair in fifteen beyond 2σ is about what chance alone gives, and a p-value of 0.045 for the whole table is borderline. The ratings are a fair summary, with a hint of style.
 
-The hint becomes clear when the games are split by length, counted in complete moves after the opening:
+The hint becomes clear when the games are split by length, counted in complete moves after the opening (four of the six bots shown; the record has all six):
 
 | bot | under 30 | 30–44 | 45 and more |
 |---|---|---|---|
@@ -681,7 +683,7 @@ The hint becomes clear when the games are split by length, counted in complete m
 
 The trap-aware search wins every short game and loses most long ones; alpha-beta with goal access is the reverse. "One Elo number hides the styles below." The project also noted an **intransitivity**: the goal-access search leads the table but beat alpha-beta with the phase-aware evaluation only 50 of 94. Chapter 6 returns to non-transitivity, where it decides whether beating the latest champion means beating all.
 
-**The final tournament of the first learned evaluations (2026-12-04).** With two learned bots added to the six, eight bots on the same 47 openings, 2632 counted games, the fit was poor: "χ² = 51.7, where about 21 ± 6 is expected." The largest residual explains it: alpha-beta with the trap-aware evaluation, a weak bot overall, won 42 of 94 against the first linear learned evaluation, "where its rating predicts 28" ($|z| = 3.2$). The learned bots had a **blind spot**, which a rating alone would have hidden, and which no part of their training would have found: their control panel had no such opponent. A poor fit also has a practical consequence the project wrote down: "The order of close bots therefore depends on who else plays." In this larger panel, alpha-beta with goal access fell from +138 to +124 and below the trap-aware alpha-beta (+135), although not one of their games against each other changed.
+**The final tournament of the first learned evaluations (2026-12-04).** With the two learned bots of section 3.5.3 added to the six, eight bots on the same 47 openings, 2632 counted games, the fit was poor: "χ² = 51.7, where about 21 ± 6 is expected." The largest residual explains it: alpha-beta with the trap-aware evaluation, a weak bot overall, won 42 of 94 against learned bot 2, "where its rating predicts 28" ($|z| = 3.2$). The learned bots had a **blind spot**, which a rating alone would have hidden, and which no part of their training would have found: their control panel had no such opponent. A poor fit also has a practical consequence the project wrote down: "The order of close bots therefore depends on who else plays." In this larger panel, alpha-beta with goal access fell from +138 to +124 and below the trap-aware alpha-beta (+135), although not one of their games against each other changed.
 
 > [!TIP]
 > **Key idea.** Ratings answer "who is stronger on average against this panel". The win matrix and its residuals answer "against whom, and how". Always look at both.
@@ -733,7 +735,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:259-272`
 
 <details><summary>Answer</summary>
 
-Because its 95% resolution is about ±35 Elo (section 3.6.2): a true difference of +20 would give a measured value anywhere from about −15 to +55, an interval that includes 0. To resolve ±20 Elo you need about 1 160 games at an even score.
+Because its 95% resolution is about ±35 Elo (section 3.6.2): a true difference of +20 would typically give a measured value somewhere from about −15 to +55, and its interval would then usually include 0, so the match could not tell +20 from no difference. Even a half-width of ±20 Elo, about 1 160 games at an even score, only just excludes 0 when the estimate is +20; reliably *detecting* a 20-Elo difference needs more still (chapter 11, statistical power).
 
 </details>
 
@@ -741,7 +743,7 @@ Because its 95% resolution is about ±35 Elo (section 3.6.2): a true difference 
 
 <details><summary>Answer</summary>
 
-No. Elo ratings are defined only up to an additive constant (Bradley–Terry strengths up to a common factor), so one player is fixed at 0, the anchor. 0 means "the reference point", and every other rating is a difference from it. The guard-only search was chosen as the anchor because it is the simplest bot, a search with no evaluation.
+No. Elo ratings are defined only up to an additive constant (Bradley–Terry strengths up to a common factor), so one player is fixed at 0, the anchor. 0 means "the reference point", and every other rating is a difference from it. The guard-only search was chosen as the anchor because it is the simplest bot, a search with no evaluation (it is also the weakest of the six).
 
 </details>
 
@@ -791,7 +793,7 @@ That one number per bot does not explain the win matrix well: about $21 \pm 6$ w
 
 ### With the code
 
-**Exercise 3.12.** Build `bot-tune` (Appendix E: `cabal build exe:bot-tune`; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
+**Exercise 3.12.** Build `bot-tune` (Appendix E; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
 
 ```bash
 T=.ai/specs/research/2026-11-30-bot-tournament
@@ -802,7 +804,7 @@ Then run it again with `--boot 200` and `--boot 5000`. Which numbers change, whi
 
 **Exercise 3.13.** With the same tool, fit (a) `round1.csv` alone (five bots, before the goal-access search joined) and (b) the tournament files together with the two files of the learned bots' final tournament, `.ai/specs/research/2026-12-learned-eval/final/counts-learned.csv` and `counts-g3.csv`. Compare the order and ratings of alpha-beta with goal access, the trap-aware search and alpha-beta with the trap-aware evaluation across the three fits. What does this tell you about ratings of close bots?
 
-**Exercise 3.14.** Write a short Python script (standard library only) that reads the release match, `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv`, drops the degenerate seeds, and computes a 95% percentile bootstrap interval of the faster level 5's Elo (half a win each way) twice: resampling seeds, and resampling single games. Use 1000 resamples and `random.Random(1)`. Compare the two intervals with each other and with the published +28 … +98.
+**Exercise 3.14.** Write a short Python script (standard library only) that reads the release match, `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv`, drops the degenerate seeds (the file has one row per game with, among others, the columns `seed`, `winner` (`l5-new` or `l5-old`) and `moves`, the game's length in complete moves), and computes a 95% percentile bootstrap interval of the faster level 5's Elo (half a win each way) twice: resampling seeds, and resampling single games. Use 1000 resamples and `random.Random(1)`; to reproduce the project's draws, take the counted seeds in increasing order and call `choice` once per seed of a resample. Compare the two intervals with each other and with the published +28 … +98.
 
 **Exercise 3.15.** Run the project's script for differences on the tournament files:
 
@@ -818,50 +820,50 @@ Compare the interval of each difference with the two bots' individual intervals 
 
 | Claim | Source |
 |---|---|
-| The ordering test: seeds 1–20, colours alternating, four random opening passes; more than half, 70% for search levels, the exception for level 3; the reason "a slim margin cannot pass for an ordering"; level 5 wins 14 of 20, margin one game | `test/BotSpec.hs:263-298`, `test/BotSpec.hs:316-321` |
-| The goal-access search won 15 of 20 against the trap-aware search, 14 needed; 28 of 40 with colours swapped; lost seeds; deterministic, margin one game | `.ai/specs/research/2026-11-30-bot-tournament/README.md:138-145` |
-| 20 games ±22 points, 40 ±15, 60 ±13, 100 ±10 (95%); screening at 20 games per pair on a shared machine | `docs/engine.md:228` |
-| One standard deviation of a win count at 40 games is about ±3 games | `docs/engine.md:370` |
-| Binomial noise by match length; 15/20 = 0.75, SE 0.0968, interval 0.560 to 0.940; pass probabilities 0.4119, 0.0577, 0.6080, 0.7858; 14 wins | derived: `worked.py` examples 3.1, 3.2, 3.3 |
-| 54% is +27.9; 0.640 at +100, 0.760 at +200; the 70% bar is +147.2; 6.95 Elo per point at 50% | derived: `worked.py` examples 3.4, 3.11 |
-| The faster level 5: 220/376 (59%), +60, 95% interval +28 … +98; 12 degenerate seeds, 24 games dropped; 376 games on 188 seeds | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:86-95`, `.ai/specs/research/2026-12-16-faster-l5-release/match/elo.txt:1-9` |
-| +59.7 raw, +59.6 with half a win, +645.1 for a 20–0 sweep | derived: `worked.py` example 3.5 |
-| `bot-tune elo`: Bradley–Terry by MM, half a win each way per pair, Elo = 400·log₁₀ of the strength ratio, anchor, bootstrap over seeds, χ², port of the analysis script with its random numbers | `docs/engine.md:155`, `src/PaperSoccer/TournamentElo.hs:1-18` |
-| The MM iteration, normalisation and stopping rule | `src/PaperSoccer/TournamentElo.hs:115-135` |
+| Ordering test: seeds, bars, reasons, level 5's 14 of 20 | `test/BotSpec.hs:263-298`, `test/BotSpec.hs:316-321` |
+| Gate pair of 2026-11-30: 15 of 20, 28 of 40, deterministic | `.ai/specs/research/2026-11-30-bot-tournament/README.md:138-145` |
+| ±22/15/13/10 points; screening at 20 games | `docs/engine.md:228` |
+| About ±3 games at 40 | `docs/engine.md:370` |
+| Example values 3.1–3.3 | derived: `worked.py` examples 3.1, 3.2, 3.3 |
+| Example values 3.4, 3.11 | derived: `worked.py` examples 3.4, 3.11 |
+| Release match: 220/376, +60, +28 … +98, dropped seeds | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:86-95`, `.ai/specs/research/2026-12-16-faster-l5-release/match/elo.txt:1-9` |
+| Example values 3.5 | derived: `worked.py` example 3.5 |
+| `bot-tune elo`: method; port of the analysis script | `docs/engine.md:155`, `src/PaperSoccer/TournamentElo.hs:1-18` |
+| MM iteration | `src/PaperSoccer/TournamentElo.hs:115-135` |
 | Ratings from strengths | `src/PaperSoccer/TournamentElo.hs:145-148` |
-| The hand-made file with strengths 4 : 2 : 1 | `test/TournamentEloSpec.hs:38-60` |
-| The 4 : 2 : 1 check, one MM round (1.50, 1.00, 0.50; 1.6510, 1.1006, 0.5503; ratio 3.0), 32 rounds, +240.8 and +120.4 | derived: `worked.py` example 3.6 |
-| The record's tests reproduce the published table, χ² 18.7 and "about 10 ± 4" | `test/TournamentEloSpec.hs:114-131` |
-| Before the tournament: studies on their own panels and overlapping seeds 1–100, some of which chose the candidate; "There is no single scale" | `.ai/specs/2026-11-30-tournament-and-search-access.md:19` |
-| Results measured on seeds that chose the candidate are marked and "optimistic" | `.ai/specs/research/2026-11-30-bot-tournament/history.md:9` |
-| The tournament: files and games per round, seeds 1001–1050, deterministic bots, budgets, paired openings, one round robin in two rounds, cut-off, degenerate seeds 1001, 1008, 1015 (90 games), Elo method, intervals over seeds, fit check | `.ai/specs/research/2026-11-30-bot-tournament/README.md:9-40` |
-| The replay check: 60 games matched move for move | `.ai/specs/research/2026-11-30-bot-tournament/README.md:16` |
-| Times compare bots within one file, not across machines | `.ai/specs/research/2026-11-30-bot-tournament/README.md:66` |
-| The tournament table: 1410 games on 47 seeds; ratings, intervals, scores | `.ai/specs/research/2026-11-30-bot-tournament/README.md:70-79` |
-| Unrounded ratings +242.88 … +0.00 | derived: `worked.py` example 3.7 |
-| The goal-access search +136 over the trap-aware search; it became level 4 | `.ai/specs/2026-11-30-tournament-and-search-access.md:9`, `docs/engine.md:55` |
-| The bots of the tournament and what they are | `docs/engine.md:272-278`, `docs/engine.md:300-305` |
-| χ² 18.7 on 10, the pair beyond 2σ (65 of 94 against 53); the intransitivity, 50 of 94; "one Elo number hides the styles" | `.ai/specs/research/2026-11-30-bot-tournament/README.md:85-93` |
+| The 4 : 2 : 1 file | `test/TournamentEloSpec.hs:38-60` |
+| Example values 3.6 | derived: `worked.py` example 3.6 |
+| Published table, χ², "about 10 ± 4" reproduced | `test/TournamentEloSpec.hs:114-131` |
+| "There is no single scale" | `.ai/specs/2026-11-30-tournament-and-search-access.md:19` |
+| Results on seeds that chose the candidate are optimistic | `.ai/specs/research/2026-11-30-bot-tournament/history.md:9` |
+| Tournament method | `.ai/specs/research/2026-11-30-bot-tournament/README.md:9-40` |
+| Replay check: 60 games | `.ai/specs/research/2026-11-30-bot-tournament/README.md:16` |
+| Times compare bots within one file | `.ai/specs/research/2026-11-30-bot-tournament/README.md:66` |
+| Tournament table | `.ai/specs/research/2026-11-30-bot-tournament/README.md:70-79` |
+| Example values 3.7 | derived: `worked.py` example 3.7 |
+| +136 over `strong`; levels then and now | `.ai/specs/2026-11-30-tournament-and-search-access.md:9`, `docs/engine.md:55` |
+| The six bots | `docs/engine.md:272-278`, `docs/engine.md:300-305` |
+| χ² 18.7, the 2σ pair, 50 of 94 | `.ai/specs/research/2026-11-30-bot-tournament/README.md:85-93` |
 | Score by game length | `.ai/specs/research/2026-11-30-bot-tournament/README.md:95-104` |
-| Games of a round robin: 1500, 1000, 500, 1410, 470 | derived: `worked.py` example 3.8 |
-| The plan: every unordered pair, both orders, seed by seed | `src/PaperSoccer/Tournament.hs:55-63` |
-| The degenerate-seed rule | `src/PaperSoccer/TournamentElo.hs:70-73` |
-| The seat of the first argument by the seed's parity | `src/PaperSoccer/Tournament.hs:164-169` |
-| The percentile indices of the intervals | `src/PaperSoccer/TournamentElo.hs:215-219` |
-| Bootstrap over clusters of seeds (`--clusters`) | `src/PaperSoccer/TournamentElo.hs:150-162`, `docs/engine.md:22` |
-| The gate pair's wins per seed (1, 10 and 9 seeds with 0, 1, 2 wins; 28 of 40; 15 of 20); intervals 0.575 to 0.825 by seed, 0.550 to 0.850 by game; variances 0.34 and 0.42 | derived: `worked.py` example 3.9 from `.ai/specs/research/2026-11-30-bot-tournament/gate.csv` |
-| The release interval reproduced: 188 seeds, 12 dropped, +59.6, +27.7 and +98.4 | derived: `worked.py` example 3.10 from `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv` |
-| The difference +136 (95% +89 to +181) | derived: `python3 .ai/specs/research/2026-12-learned-eval/final/diff.py search-access:200000 strong -- round1.csv round2.csv` (the tournament files) |
-| Differences of the first learned evaluations: +133 (+99 to +169); +57 (+15 to +99) by count, +34 (−11 to +81) on the clock; "a small loss there cannot be ruled out" | `.ai/specs/research/2026-12-learned-eval/README.md:395-406` |
-| The openings are not new to the learned bots (about 60 different openings) | `.ai/specs/research/2026-12-learned-eval/README.md:350` |
-| The learned bots' final tournament: 2632 games on 47 seeds; the blind spot (42 of 94, predicts 28); χ² 51.7, about 21 ± 6; the order depends on who else plays | `.ai/specs/research/2026-12-learned-eval/README.md:360-381` |
-| In that fit, alpha-beta with goal access +124 and the trap-aware alpha-beta +135; $\lvert z \rvert$ = 3.2 | `.ai/specs/research/2026-12-learned-eval/final/counts-elo.md:1-35` |
-| Resolution: slope 694.9; ±34.0 at 400 games, ±35.6 at 376 at the release score, ±152 at 20 games; 1160 games for ±20, 4638 for ±10 | derived: `worked.py` example 3.11 |
-| The network tournament: 16 740 games on 186 openings; +403 (+384 to +422); variants differ by −2 (−21 to +15) | `.ai/specs/research/2026-12-learned-eval/README.md:582`, `.ai/specs/research/2026-12-learned-eval/README.md:589-599`, `.ai/specs/research/2026-12-learned-eval/README.md:615-621` |
-| The release rule (bar, guard, validity, reported only, expectation not a criterion), committed before any game; seeds 9401–9600; the match took 69 min; bar 2.05×; verdict | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:5`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:14-23`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:51`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:82`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:117-123` |
+| Example values 3.8 | derived: `worked.py` example 3.8 |
+| Tournament plan | `src/PaperSoccer/Tournament.hs:55-63` |
+| Degenerate-seed rule | `src/PaperSoccer/TournamentElo.hs:70-73` |
+| Seats by seed parity | `src/PaperSoccer/Tournament.hs:164-169` |
+| Percentile indices | `src/PaperSoccer/TournamentElo.hs:215-219` |
+| Clustered bootstrap, `--clusters` | `src/PaperSoccer/TournamentElo.hs:150-162`, `docs/engine.md:22` |
+| Example values 3.9 | derived: `worked.py` example 3.9 from `.ai/specs/research/2026-11-30-bot-tournament/gate.csv` |
+| Example values 3.10 | derived: `worked.py` example 3.10 from `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv` |
+| +136 (+89 to +181) | derived: `python3 .ai/specs/research/2026-12-learned-eval/final/diff.py search-access:200000 strong -- round1.csv round2.csv` (the tournament files) |
+| Learned bots' differences | `.ai/specs/research/2026-12-learned-eval/README.md:395-406` |
+| Openings not new to the learned bots | `.ai/specs/research/2026-12-learned-eval/README.md:350` |
+| Learned bots' tournament: 2632 games, blind spot, χ² 51.7 | `.ai/specs/research/2026-12-learned-eval/README.md:360-381` |
+| +124, +135; z of 3.2 | `.ai/specs/research/2026-12-learned-eval/final/counts-elo.md:1-35` |
+| Example values 3.11 | derived: `worked.py` example 3.11 |
+| Network tournament: 16 740 games, +403, −2 | `.ai/specs/research/2026-12-learned-eval/README.md:582`, `.ai/specs/research/2026-12-learned-eval/README.md:589-599`, `.ai/specs/research/2026-12-learned-eval/README.md:615-621` |
+| Release rule, seeds, 69 min, bar, verdict | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:5`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:14-23`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:51`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:82`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:117-123` |
 | Disturbances reported, not corrected | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:20`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:110-115` |
-| A timed game depends on the machine and is not reproducible | `src/PaperSoccer/Tournament.hs:98-102` |
-| Multiple comparisons: 0.0455, 0.50, 0.68, 0.226 | derived: `worked.py` example 3.12 |
-| The largest residual: −43.66, 0.4375, 41.13, 4.81, −2.52; χ² 18.66 on 15 − 5 = 10; p-value 0.045 | derived: `worked.py` example 3.13 |
-| The χ² computation | `src/PaperSoccer/TournamentElo.hs:259-272` |
-| Figures 3.1 and 3.2 | derived: `python3 docs/book/tools/examples/ch03.py figures` |
+| Timed games not reproducible | `src/PaperSoccer/Tournament.hs:98-102` |
+| Example values 3.12 | derived: `worked.py` example 3.12 |
+| Example values 3.13 | derived: `worked.py` example 3.13 |
+| χ² code | `src/PaperSoccer/TournamentElo.hs:259-272` |
+| Figures 3.1, 3.2 | derived: `python3 docs/book/tools/examples/ch03.py figures` |

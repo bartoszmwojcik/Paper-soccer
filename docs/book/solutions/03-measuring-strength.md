@@ -26,7 +26,7 @@ $$
 
 Only the ratio $r = \pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ell(r) = w \ln r - (w + l)\ln(1 + r)$. Then $\ell'(r) = w/r - (w + l)/(1 + r) = 0$ gives $w(1 + r) = (w + l) r$, so $w = l r$ and $r = w/l$. The second derivative, $-w/r^2 + (w+l)/(1+r)^2$, equals $-l^2/w + l^2/(w+l) < 0$ at $r = w/l$, so this is a maximum. The Elo difference is $400 \log_{10} r = 400 \log_{10}(w/l)$.
 
-**One MM round.** From $\pi = (1, 1)$ the denominators are $n/(1 + 1) = (w+l)/2$, so $\pi_1^{\text{new}} = w / ((w+l)/2) = 2w/(w+l)$ and $\pi_2^{\text{new}} = 2l/(w+l)$. Their ratio is already $w/l$; rescaling to geometric mean 1 does not change the ratio. One more round leaves the ratio unchanged, so the iteration stops: with two players MM converges in one step.
+**One MM round.** From $\pi = (1, 1)$ the denominators are $n_{12}/(\pi_1 + \pi_2) = (w+l)/2$, so $\pi_1^{\text{new}} = w / ((w+l)/2) = 2w/(w+l)$ and $\pi_2^{\text{new}} = 2l/(w+l)$. Their ratio is already $w/l$; rescaling to geometric mean 1 does not change the ratio. One more round leaves the ratio unchanged, so the iteration stops: with two players MM converges in one step.
 
 **When $l = 0$.** Then $\ell(r) = w \ln r - w \ln(1+r) = w \ln\frac{r}{1+r}$, which increases for every $r$ and approaches 0 as $r \to \infty$: there is no maximum, and the rating would be infinite. Adding half a win each way replaces $w, l$ by $w + \frac12, \frac12$, so $r = 2w + 1$ is finite. For a 20–0 sweep, $400 \log_{10} 41 = 645.1$ Elo, which is what the project's test "a clean sweep stays finite" checks (`test/TournamentEloSpec.hs`, the case with `400 * logBase 10 41`).
 
@@ -51,7 +51,7 @@ Only the ratio $r = \pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ell(r) = w
 
 ## Exercise 3.11
 
-The difference is $D = 242.88 - 181.17 = 61.71$. The expected score: $E = 1/(1 + 10^{-61.71/400}) = 1/(1 + 10^{-0.15428}) = 1/(1 + 0.70100) = 0.5879$. Expected wins: $94 \cdot 0.5879 = 55.26$ (the table prints 55). Standard deviation: $\sqrt{94 \cdot 0.5879 \cdot 0.4121} = 4.77$. Residual: $z = (50 - 55.26)/4.77 = -1.10$.
+The difference is $D = 242.88 - 181.17 = 61.71$. The expected score: $E = 1/(1 + 10^{-61.71/400}) = 1/(1 + 10^{-0.15428}) = 1/(1 + 0.70100) = 0.5879$. Expected wins: $94 \cdot 0.5879 = 55.26$ (the tournament record's win matrix, and `bot-tune elo`, print it rounded, 55). Standard deviation: $\sqrt{94 \cdot 0.5879 \cdot 0.4121} = 4.77$. Residual: $z = (50 - 55.26)/4.77 = -1.10$.
 
 $\lvert z \rvert = 1.10 < 2$, so the pair is not among those beyond 2σ. The goal-access search beat the phase-aware alpha-beta less often than its rating predicts, which the project called an intransitivity, but by a margin chance explains easily. Its squared residual, 1.22, is one of the fifteen terms of $\chi^2 = 18.66$.
 
@@ -91,7 +91,7 @@ The first prints the published table exactly. The rating tables of the three run
 | 5 | `ab-trap:4` | +102 | +56 … +152 | 214/470 (46%) |
 ```
 
-The ratings, scores, win matrix and χ² do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 2 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase.
+The ratings, scores, win matrix and χ² (the other tables the command prints) do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 2 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase.
 
 ## Exercise 3.13
 
@@ -166,4 +166,4 @@ search-access:200000 - ab-phase:4: +62 (95% +18 to +106), above in 99.4% of the 
 - Goal-access search against the trap-aware search: the individual intervals do not overlap (150 < 197), and the difference's interval, +89 to +181, is far from 0. Both views agree.
 - Goal-access search against the phase-aware alpha-beta: the individual intervals **overlap** (from +197 to +226), yet the difference's interval, +18 to +106, lies wholly above 0, and the goal-access search is ahead in 99.4% of the resamples. The difference is clear.
 
-Why the intervals mislead: each individual interval also contains the noise of the anchor's rating, which moves both bots up and down together from resample to resample. The difference cancels that shared noise. Comparing intervals by overlap throws this away, so it is too cautious; compute the difference.
+Why the intervals mislead (section 3.5.3, the pitfall on overlapping intervals): each individual interval contains noise that both bots share, because both are measured against the same anchor on the same resampled openings, so from resample to resample they move up and down together. The difference cancels that shared noise. Comparing intervals by overlap throws this away, so it is too cautious; compute the difference.
