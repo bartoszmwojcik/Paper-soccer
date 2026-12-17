@@ -25,7 +25,7 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 8 | Diagnosing a learned model | Label noise and noise ceilings, rank correlation, playouts as ground truth, more data, extra targets. | about 1 h |
 | 9 | Experimental design: where does the bot lose? | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h |
 | 10 | Search versus knowledge: speed is strength | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h |
-| 11 | Openings and the limits of measurement | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h |
+| 11 | [Openings and the limits of measurement](11-openings-and-limits.md) | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h |
 | 12 | Lessons on research method | What the project's method was, what it would do again, and the paths not taken. | 30 min |
 
 Chapters without a link are not written yet; they are added in order (the plan is in [`.ai/specs/briefs/2026-12-17-ml-textbook.md`](../../.ai/specs/briefs/2026-12-17-ml-textbook.md)).
