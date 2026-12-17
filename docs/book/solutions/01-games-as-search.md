@@ -4,17 +4,17 @@ Solutions to the pen-and-paper and code exercises of [chapter 1](../01-games-as-
 
 ## Exercise 1.6
 
-**1. Minimax.** The opponent picks the smallest value under each of our moves: under $a$, $\min(2, 5, 3) = 2$; under $b$, $\min(1, 8, 6) = 1$; under $c$, $\min(4, 0, 7) = 0$. We pick the largest: $\max(2, 1, 0) = 2$. **The value is 2 and the best move is $a$.**
+**1. Minimax.** The opponent picks the smallest value under each of our moves: under $m_1$, $\min(2, 5, 3) = 2$; under $m_2$, $\min(1, 8, 6) = 1$; under $m_3$, $\min(4, 0, 7) = 0$. We pick the largest: $\max(2, 1, 0) = 2$. **The value is 2 and the best move is $m_1$.**
 
 **2. Alpha-beta, left to right.** In negamax form the root searches each move with the window $(-\beta, -\alpha)$ seen from the opponent; it is easier to follow in our own view, with $\alpha$ the best we are guaranteed so far.
 
-- Move $a$ is searched with $\alpha = -\infty$: nothing can be cut, so all three replies are evaluated (2, 5, 3) and $a$ is worth 2. Now $\alpha = 2$.
-- Move $b$: the first reply gives 1. The opponent can hold us to at most 1 under $b$, and $1 \le \alpha = 2$, so $b$ cannot beat $a$: **cut-off**. The leaves 8 and 6 are never evaluated.
-- Move $c$: the first reply gives 4, which is above $\alpha$, so no cut yet; the second gives 0, and $0 \le 2$: **cut-off**. The leaf 7 is never evaluated.
+- Move $m_1$ is searched with $\alpha = -\infty$: nothing can be cut, so all three replies are evaluated (2, 5, 3) and $m_1$ is worth 2. Now $\alpha = 2$.
+- Move $m_2$: the first reply gives 1. The opponent can hold us to at most 1 under $m_2$, and $1 \le \alpha = 2$, so $m_2$ cannot beat $m_1$: **cut-off**. The leaves 8 and 6 are never evaluated.
+- Move $m_3$: the first reply gives 4, which is above $\alpha$, so no cut yet; the second gives 0, and $0 \le 2$: **cut-off**. The leaf 7 is never evaluated.
 
-**The leaves never evaluated are 8 and 6 under $b$, and 7 under $c$**: 6 of the 9 leaves are evaluated.
+**The leaves never evaluated are 8 and 6 under $m_2$, and 7 under $m_3$**: 6 of the 9 leaves are evaluated.
 
-**3. Best order.** The best move $a$ is already first, and under it every reply must be evaluated whatever the order (to prove that $a$ is worth *at least* 2, all of the opponent's replies must be seen). Under $b$ the refutation 1 is already first. Under $c$, put the refutation 0 first: then $c$ is cut after one leaf. Alpha-beta evaluates $3 + 1 + 1 = 5$ leaves, exactly $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1 = 3^1 + 3^1 - 1 = 5$ for $b = 3$, $d = 2$: the minimal tree.
+**3. Best order.** The best move $m_1$ is already first, and under it every reply must be evaluated whatever the order (to prove that $a$ is worth *at least* 2, all of the opponent's replies must be seen). Under $m_2$ the refutation 1 is already first. Under $m_3$, put the refutation 0 first: then $m_3$ is cut after one leaf. Alpha-beta evaluates $3 + 1 + 1 = 5$ leaves, exactly $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1 = 3^1 + 3^1 - 1 = 5$ for $b = 3$, $d = 2$: the minimal tree.
 
 ## Exercise 1.7
 
@@ -40,7 +40,7 @@ $$
 
 Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the same three keys in again: $h' \oplus K_{\text{ball}}(j) \oplus K_{\text{ball}}(i) \oplus K_{\text{seg}}(e) = h$, because XOR is commutative and associative and $x \oplus x = 0$ for each of the three keys.
 
-**2.** If two positions differ in exactly one fact, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = K$, the key of that one fact. The hashes are equal exactly when $K = 0$. For the key of the first player to move this is so by construction (the project uses 0 for it), but then the *other* position has the second player's key, which is not 0; for every other fact the key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$. So positions that differ in one fact have different hashes unless the key of that fact happens to be 0, which in practice it is not.
+**2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = K_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
 
 **3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ (chapter, section 1.6.2). Treating it as the exact probability $q$ of a collision per table, the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
 
@@ -64,7 +64,7 @@ With $c = 0.7$, **UCT selects $C$**: its mean is the worst, but it has been trie
 
 ## Exercise 1.11
 
-The command (about a minute; the depth-6 alpha-beta is the slowest) prints:
+The command (a few seconds once built) prints:
 
 ```text
 ab2          0 /   1 safe (0%)
@@ -84,7 +84,7 @@ strong       1 /   1 safe (100%)
 
 - **The alpha-beta levels at any depth** search only the 12 moves the simple static score likes best at each node (section 1.3.3). In the running example the 15 best moves by that score, all tied at -24, are all unsafe, so the 12 moves at the root are unsafe whatever the depth. More depth searches those 12 more carefully; it cannot bring in a move that was cut.
 - **The Monte Carlo bot** keeps the 10 best moves by the same score at each node (section 1.9.3), all unsafe for the same reason.
-- **`search-old:1`** is the engine's search with the simple score at its leaves and a budget of one node. Its root trap filter gets a quarter of the budget, which is 0 nodes, so it gives up at once; its first iteration (depth 1) always completes. At depth 1, the 51 moves that lose at once are terminal leaves, and the threat check at each of the other 134 leaves sees whether the owner can score; the 119 moves after which the owner can are scored as losses. Only the 15 safe moves are left with ordinary scores, so the search plays one of them.
+- **`search-old:1`** is the engine's search with the simple score at its leaves and a budget of one node. Its root trap filter gets a quarter of the budget, which is 0 nodes, so it gives up after its first check; its first iteration (depth 1) always completes. At depth 1, the 51 moves that lose at once are terminal leaves, and the threat check at each of the other 134 leaves sees whether the owner can score; the 119 moves after which the owner can are scored as losses. Only the 15 safe moves are left with ordinary scores, so the search plays one of them.
 - **`search:2000`** and **`strong`** (the trap-aware search at 2000 and 200 000 nodes) do the same and more: they also have the trap filter and, for `strong`, a second iteration.
 
 ## Exercise 1.12
@@ -130,11 +130,16 @@ safe: 15
 depth 1 after 125324: N SW N SE S NW E SW NW a reply traps
 ```
 
-The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes only depth 1, after 125 324 nodes, and plays a move after which the opponent has a reply that leaves us only losing moves. Its root trap filter, whose cap is a quarter of the budget (50 000 nodes), did not remove that move, so it must have given up, as the project's notes record ("the filter gives up on the largest case at that budget"); and depth 1 cannot see a stuck trap. The search with the endgame solver, at 1 000 000 nodes, passes all 44 cases (section 1.8.3).
+The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes only depth 1, after 125 324 nodes, and plays a move after which the opponent has a reply that leaves us only losing moves. Its root trap filter, whose cap is a quarter of the budget (50 000 nodes), did not remove that move: most likely it gave up, as the project's notes record ("the filter gives up on the largest case at that budget"), although a reply whose generation hit the safety cap would also count as no trap. And depth 1 cannot see a stuck trap. The search with the endgame solver, at 1 000 000 nodes, passes all 44 cases (section 1.8.3).
 
 ## Exercise 1.13
 
-Add these lines to the end of the script of the next section (it already imports `sortOn` and `Down`; `orderedMoves` of `Bot.hs` sorts the moves of `completeMoves` the same way):
+The part of the script's output that counts the moves at each static score (last section of this file) shows 15 moves at -24, none safe, then 37 moves at -208, of which 4 are safe. The beam takes the 15 moves at -24 first, then the moves at -208 in the generator's order.
+
+- **Smallest $k$ that could include a safe move: 16**, if a safe move is the first of the 37 tied at -208.
+- **Smallest $k$ sure to include one: 49**, if the 33 unsafe moves at -208 all come before the 4 safe ones: $15 + 33 + 1 = 49$.
+
+In the engine's actual order the first safe move is at rank 16. To see it, add these lines to the end of the script (it already imports `sortOn` and `Down`; `orderedMoves` of `Bot.hs` sorts the moves of `completeMoves` the same way):
 
 ```text
 let ranked = sortOn (Down . Bot.evaluate me . snd) (Bot.completeMoves p)
@@ -154,7 +159,7 @@ best 40: 4 safe
 first safe move at rank 16
 ```
 
-**A beam of 16** would have let a safe move into the old bots' search at the root of the running example; 10 and 12 do not, and neither would 15. (Ties are broken by the generator's order, so with a different tie order among the 37 moves at -208 the first safe move could sit anywhere from rank 16 to rank 49. And searching a safe move is not choosing it: the bot would still need its depth-2 or depth-4 search to prefer that move, which with the simple score, which dislikes stepping back, is not guaranteed.)
+Searching a safe move is not choosing it: the bot would still need its search, with a score that dislikes stepping back, to prefer that move.
 
 ## How the running example's numbers were produced
 

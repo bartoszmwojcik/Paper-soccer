@@ -35,7 +35,7 @@ def _():
     mins = {m: min(v) for m, v in tree.items()}
     root = max(mins.values())
     # Negamax: each node maximises the negation of its children's values;
-    # a leaf is scored from the side to move there (the opponent), so -v.
+    # the leaves (us to move again) keep v, and the opponent's node takes max(-v).
     opp = {m: max(-x for x in v) for m, v in tree.items()}
     root_neg = max(-opp[m] for m in tree)
     return [
