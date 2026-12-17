@@ -140,3 +140,17 @@ Last filed: 2026-12-16
 | E50-S01d | #278 | The owner reads whether ~4 s for level 5's first 10 own moves (2M nodes against 500k) wins games that differ, with the rule committed before the results | #266 | E50-S01b (#274) | no |
 | E50-S02 | #268 | The owner has an opening book built offline for level 5's first moves, read at server start | #266 | E50-S01b (#274) | no |
 | E50-S03 | #269 | The owner releases level 5 with the book after a timed match, with the rule committed first | #266 | E50-S02 (#268) | no |
+
+## .ai/specs/briefs/2026-12-17-ml-textbook.md
+Backlog source: .ai/specs/briefs/2026-12-17-ml-textbook.md
+Last filed: 2026-12-17
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E51 | #283 | A student textbook on neural networks and machine learning, taught through this project | — | — | no |
+| E51-S01 | #284 | The book's skeleton and chapter 0: contents, chapter map, the game, the project and the running example | #283 | — | no |
+| E51-S02 | #285 | Chapters 1–3: games as search, evaluation by hand, measuring strength | #283 | E51-S01 | no |
+| E51-S03 | #286 | Chapters 4–6: supervised learning, neural networks, self-play | #283 | E51-S01 | no |
+| E51-S04 | #287 | Chapters 7–9: representations, diagnosing a model, experimental design | #283 | E51-S01 | no |
+| E51-S05 | #288 | Chapters 10–12: speed as strength, limits of measurement, research method | #283 | E51-S01 | no |
+| E51-S06 | #289 | Appendices, solutions, bibliography and a consistency pass | #283 | E51-S02–S05 | no |
