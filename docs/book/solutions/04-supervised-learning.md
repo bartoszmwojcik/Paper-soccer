@@ -55,7 +55,7 @@ The bias, 4.9422, dominates: with its own goal sealed the owner cannot lose by a
 
 The probabilities $\sigma(z)$ are 0.5198, 0.4886, 0.5363, 0.4614, 0.5658, 0.4553 (bot, owner, bot, owner, bot, owner). The positives (the owner's positions, $y = 1$) have 0.4886, 0.4614, 0.4553; the negatives (the bot's, $y = 0$) 0.5198, 0.5363, 0.5658. Every one of the $3 \times 3 = 9$ pairs has the negative above the positive, so $\mathrm{AUC} = 0/9 = 0$: perfectly wrong.
 
-The log-loss: for the bot's positions $-\ln(1 - p)$, for the owner's $-\ln p$: $0.7335, 0.7162, 0.7685, 0.7735, 0.8342, 0.7867$, mean **0.7688**, worse than a coin's 0.6931.
+The log-loss: for the bot's positions $-\ln(1 - p)$, for the owner's $-\ln p$: $0.7335, 0.7163, 0.7685, 0.7734, 0.8342, 0.7867$, mean **0.7688**, worse than a coin's 0.6931.
 
 So in the opening the model leaned the wrong way: it slightly favoured the bot, who moved first, while the owner won. The margins are tiny (all six probabilities are within 0.07 of one half), and one game decides nothing: the chapter's AUC of 0.9423 for the whole game comes from the moves after the seal. It illustrates the project's finding (chapter 8) that a static evaluation knows little in the early game.
 
@@ -87,7 +87,7 @@ in agreement with `worked.py` example 4.3 (z = 2.6576, p = 0.9345). The position
 | space | −5 | −0.0005 | +0.0025 |
 | space_parity | +1 | −0.3389 | −0.3389 |
 
-They sum to −0.5157, which is $2.6576 - 3.1733$. The signs are not a player's: in this state the model gives the owner *less* for a ball further forward (`progress`, negative weight) and *less* for a further reachable end point (`reply_best`), and the largest single term in the bot's favour is the parity of the free space. The model's reasons are not a player's reasons: it fitted the averages of 20 868 positions with the owner's goal sealed, not this position.
+They sum to −0.5157, which is $2.6576 - 3.1733$. The signs are not a player's: in this state the model gives the owner *less* for a ball further forward (`progress`, negative weight) and *less* for a further reachable end point (`reply_best`), and the largest single term in the bot's favour is the parity of the free space. The model's reasons are not a player's reasons: it fitted the averages of the nine tenths of the 20 868 positions it was fitted on with the owner's goal sealed, not this position.
 
 ## Exercise 4.12
 
@@ -173,7 +173,7 @@ learn/runs/linear/models/it00.json: log-loss 0.6404, AUC 0.6243
   0.9-1.0:   1146 rows, predicted 0.945, won 0.966
 ```
 
-The numbers agree with section 4.7.3 and `worked.py` example 4.13. The loop's first model (`it00`) is furthest from the diagonal in the middle bins: of the positions it gives 0.3–0.4, the side to move won 0.508 (predicted 0.372), and of those it gives 0.6–0.7 only 0.499 (predicted 0.626). It has learned the extremes (sealed goals, bins 0.0–0.1 and 0.9–1.0, are close) but its middle-game judgement is close to noise, which its AUC of 0.6243 also shows. It was fitted to the games of a bot whose search used zero weights, which teach little about ordinary positions.
+The numbers agree with section 4.7.3 and `worked.py` example 4.13. The loop's first model (`it00`) is furthest from the diagonal in the 0.7–0.8 bin (0.906 won, 0.753 predicted), and almost as far in the middle bins: of the positions it gives 0.3–0.4, the side to move won 0.508 (predicted 0.372), and of those it gives 0.6–0.7 only 0.499 (predicted 0.626). It has learned the extremes (sealed goals, bins 0.0–0.1 and 0.9–1.0, are close) but its middle-game judgement is close to noise, which its AUC of 0.6243 also shows. It was fitted to the games of a bot whose search used zero weights, which teach little about ordinary positions.
 
 ## Exercise 4.13
 
