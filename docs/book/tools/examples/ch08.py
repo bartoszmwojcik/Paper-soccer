@@ -200,6 +200,9 @@ def _():
         ("linear: safe above unsafe", f"{gl:g} of {nl}"),
         ("linear: AUC", f"{al:.4f}"),
         ("tau-b, network", f"{tn:.3f}"),
+        ("all pairs", f"$n_{{\\mathrm{{p}}}} = $ {len(net) * (len(net) - 1) // 2}"),
+        ("pairs ordered by the score", f"{kendall([s for s, _ in net], [ok for _, ok in net])[2]}"),
+        ("tau-b numerator", f"$1619 - 166 = $ {kendall([s for s, _ in net], [ok for _, ok in net])[0] - kendall([s for s, _ in net], [ok for _, ok in net])[1]}"),
         ("tau-b, linear", f"{tl:.3f}".replace("-", "−")),
     ]
 

@@ -1,6 +1,6 @@
 # Solutions to chapter 8
 
-Solutions to the pen-and-paper and code exercises of [chapter 8](../08-diagnosing-a-model.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's development machine; the Python commands need numpy and each ran in under ten seconds, and the GHCi session (Exercise 8.12) needs the build of Appendix E and runs in a few seconds once built.
+Solutions to the pen-and-paper and code exercises of [chapter 8](../08-diagnosing-a-model.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's development machine; the Python commands need numpy and each ran in under ten seconds, and the GHCi session (Exercise 8.12) needs the build of section 2.2.2 (Appendix E will describe it) and runs in a few seconds once built.
 
 ## Exercise 8.6
 
@@ -29,7 +29,7 @@ Dividing by $n - 1$: $E[\bar y(1-\bar y)]/(n-1) = v(1-v)/n$, which is exactly th
 | 2, 4 | 1 < 2 | 0.4 < 0.7 | concordant |
 | 3, 4 | 2 = 2 | 0.5 < 0.7 | tied in $x$ |
 
-**(b)** $n_{\mathrm{c}} = 4$, $n_{\mathrm{d}} = 1$, $n_0 = 6$, $n_x = 1$, $n_y = 0$. So $\tau_a = (4 - 1)/6 = 0.5$ and $\tau_b = 3/\sqrt{(6 - 1)(6 - 0)} = 3/\sqrt{30} = 0.548$. Tau-b is larger because the tied pair is removed from the score's side of the denominator.
+**(b)** $n_{\mathrm{c}} = 4$, $n_{\mathrm{d}} = 1$, $n_{\mathrm{p}} = 6$, $n_x = 1$, $n_y = 0$. So $\tau_a = (4 - 1)/6 = 0.5$ and $\tau_b = 3/\sqrt{(6 - 1)(6 - 0)} = 3/\sqrt{30} = 0.548$. Tau-b is larger because the tied pair is removed from the score's side of the denominator.
 
 **(c)** The truth orders the moves 2, 3, 1, 4. Raising move 4's score above 3 (for example to 4) gives $x = (3, 1, 2, 4)$, whose order 2, 3, 1, 4 matches the truth exactly: all six pairs concordant, no ties, $\tau_b = 1$. No other single change does as well: the pair (1, 4) is discordant and (3, 4) tied, and only a change of move 4's score fixes both.
 
@@ -70,7 +70,7 @@ The command prints a JSON report. Its key parts:
 "verdict": { "chosen_nodes": 200000, "stage1": "pass" }
 ```
 
-Both depths pass (above 0.4622 and 0.0200); the verdict chooses 200 000 nodes. Without the 7 forced positions the teacher's early correlation is 0.084, against 0.026 for the wider refitted network: both a coin.
+(The fields named `a128_…` are the wider refitted network's numbers, which the research notes call A128.) Both depths pass (above 0.4622 and 0.0200); the verdict chooses 200 000 nodes. Without the 7 forced positions the teacher's early correlation is 0.084, against 0.026 for the wider refitted network: both a coin.
 
 A recomputation with the standard library, written for this solution and run from the repository root (illustration):
 
@@ -92,7 +92,7 @@ It prints `93 0.0839` (`statistics.correlation` is Pearson's $r$; Python 3.10 or
 
 ## Exercise 8.11
 
-The section 8.4 command prints the committed report: ceiling 0.2382, static 0.0431, 10 000 nodes 0.0117, 200 000 nodes 0.0946, verdict `"ranking gap in both"`. With the two more-data fits added (about 8 seconds):
+The section 8.4 command prints the committed report: ceiling 0.2382, static 0.0431, 10 000 nodes 0.0117, 200 000 nodes 0.0946, verdict `"ranking gap in both"`. With the two more-data fits added (about 9 seconds):
 
 ```bash
 M=.ai/specs/research/2026-12-13-move-ranking
