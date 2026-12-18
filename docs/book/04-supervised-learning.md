@@ -199,7 +199,7 @@ where $\tilde{\mathbf{x}}_i = (1, x_{i1}, \dots, x_{in_f})$ is the feature vecto
 > [!TIP]
 > **Key idea.** Logistic regression is a linear score passed through the sigmoid. Maximum likelihood gives the log-loss $\ln(1 + e^{z}) - yz$, which is convex, and whose gradient is the error times the features: $(p - y)\,\tilde{\mathbf{x}}$.
 
-### 4.2.3 Case study: the running example under the first linear model
+### 4.2.3 Case study: the running example under the first linear learned evaluation
 
 **The question.** The project's first linear learned evaluation (G3 in the project) was fitted once, by logistic regression, to the 642 008 rows of section 4.1.3. What does it say about the running example, the position after 148 passes in which the Monte Carlo bot was to move and chose a losing move ([section 0.5](00-preface-and-the-game.md#05-the-running-example))?
 
@@ -260,7 +260,7 @@ The linear loop's last champion (`it24`, section 4.8), trained from zero on the 
 Second, the probability does not choose a move. Score each of the bot's 185 moves as a search of depth one would ([chapter 1](01-games-as-search.md#122-the-mathematics-minimax-negamax-and-the-horizon)): the first linear learned evaluation's score for the owner after the move, negated. 51 moves end the game at once (all losses, the attacked goal being sealed); of the other 134 the model ranks the safe move `SE S S E NE E NW` first, at −2658 (after it the owner's logit is z = 2.6576, p = 0.9345). But it puts the other 14 safe moves between 49th and 133rd, and the losing `N SW` 101st. The model does not see the owner's bounce route down the lower middle, which chapter 2's fitted evaluation caught better ([section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)). Bots using the model find safe moves because their search examines the owner's replies.
 
 > [!NOTE]
-> **Run it yourself.** In GHCi over the library at the book pin (after the build described in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example), `cabal build lib:paper-soccer exe:bot-tune`, which the planned Appendix E will describe; a session starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` and type the lines below. Besides some warnings, it prints the seal state and features above, the two logits `-3.066073187704` and `-2.875019717239999`, the pair `(-3066,-2875)`, `185`, the ranks of the safe moves `[1,49,50,52,66,109,110,118,123,124,125,128,129,132,133]`, `51` (moves that end the game), `(-2658,[SE,S,S,E,NE,E,NW])` and `[101]` (the rank of `N SW`).
+> **Run it yourself.** In GHCi over the library at the book pin (after the build described in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example), `cabal build lib:paper-soccer exe:bot-tune`, which [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes; a session starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` and type the lines below. Besides some warnings, it prints the seal state and features above, the two logits `-3.066073187704` and `-2.875019717239999`, the pair `(-3066,-2875)`, `185`, the ranks of the safe moves `[1,49,50,52,66,109,110,118,123,124,125,128,129,132,133]`, `51` (moves that end the game), `(-2658,[SE,S,S,E,NE,E,NW])` and `[101]` (the rank of `N SW`).
 
 ```text
 import PaperSoccer.Board
@@ -772,7 +772,7 @@ Strength is in **Elo** ([chapter 3](03-measuring-strength.md#32-elo-and-the-expe
 **What it means.**
 
 - **A loss is not a strength.** The champion's held-out log-loss was lower than the first linear learned evaluation's (0.62337 against 0.639), yet it played 44 Elo weaker by node count. The losses were measured on different games, and on the same games (section 4.7.3) they differ by less than a thousandth. A bot needs to rank the positions its search compares; a summary loss says little about that. The project judged models by play.
-- **The data, not only the model, made the difference.** The first linear learned evaluation and the champion have the same 15 features and the same 64-parameter form. Only their training games differed. The record concludes that "other training games may still give a linear model something". Chapter 8 returns to the question of which data teach a model most.
+- **The data, not only the model, made the difference.** The first linear learned evaluation and the champion have the same 15 features and the same 64-parameter form. Only their training games differed. The record concludes that "other training games may still give a linear model something". [Chapter 8](08-diagnosing-a-model.md#85-learning-curves-does-more-data-help) returns to the question of which data teach a model most.
 - **What it took.** In the record's words: "Fifteen hand-made features, 64 linear weights and six iterations of about 5 000 games." The project then asked whether a non-linear model on the same features could pass the linear ceiling: [chapter 5](05-neural-networks.md)'s network.
 
 > [!NOTE]
@@ -848,11 +848,11 @@ Compute the logit term by term, the owner's win probability and the log-loss of 
 
 **Exercise 4.9.** Continue the worked example of section 4.3.2. (a) Take the second step with $\eta = 0.1$ from $b = 0$, $w = 0.125$ and compute the new loss. (b) Start again from zero with $\eta = 1$ and take two steps. What happens to the loss? (c) Show that the loss on these two positions has no minimum: find parameters with a loss below any $\varepsilon > 0$. What would L2 regularisation change? Relate this to [chapter 2](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s four-game fit.
 
-**Exercise 4.10.** The first six move starts of the running example's game have first-linear-model logits $0.0792, -0.0458, 0.1454, -0.1546, 0.2647, -0.1792$; the bot was to move at the first, third and fifth, and the owner won the game. Compute the six probabilities, the AUC and the mean log-loss. What does the result say about the model in the opening?
+**Exercise 4.10.** The first six move starts of the running example's game have logits under the first linear learned evaluation $0.0792, -0.0458, 0.1454, -0.1546, 0.2647, -0.1792$; the bot was to move at the first, third and fifth, and the owner won the game. Compute the six probabilities, the AUC and the mean log-loss. What does the result say about the model in the opening?
 
 ### With the code
 
-**Exercise 4.11.** After the build of Appendix E (for now: `cabal build lib:paper-soccer exe:bot-tune`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)), run the GHCi session of section 4.2.3. Then compute the features and the first linear learned evaluation's logit of the position after the safe move `SE S S E NE E NW` (`B.replay Size10x8 (map dir (take 148 toks) ++ [SE,S,S,E,NE,E,NW])`) and check `worked.py` example 4.3. Which features differ from the position after `N SW`, and how much of the difference in the logit does each explain?
+**Exercise 4.11.** After the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) (`cabal build lib:paper-soccer exe:bot-tune`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)), run the GHCi session of section 4.2.3. Then compute the features and the first linear learned evaluation's logit of the position after the safe move `SE S S E NE E NW` (`B.replay Size10x8 (map dir (take 148 toks) ++ [SE,S,S,E,NE,E,NW])`) and check `worked.py` example 4.3. Which features differ from the position after `N SW`, and how much of the difference in the logit does each explain?
 
 **Exercise 4.12.** Write a NumPy script that reads `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz` (gzip CSV with a header; the columns `seal`, 0 to 3 for neither, own, attacked, both; the 15 features from `progress` on; and the label `result`, last) and a linear model file (JSON: `sets.<state>.bias` and `sets.<state>.weights`), and prints its log-loss, its AUC (ties counted half) and its reliability table with ten bins. Run it on the three models of section 4.7.3 (`learn/runs/g3-sanity/models/it02.json`, `learn/runs/linear/models/it24.json`, `learn/runs/linear/models/it00.json`) and check the numbers of the chapter. Which bins of the loop's first model are furthest from the diagonal?
 
@@ -875,7 +875,7 @@ Compute the logit term by term, the owner's win probability and the log-loss of 
 | Control match: 131 of 180, 35/44/52, +314 (+250 to +384) | `.ai/specs/research/2026-12-learned-eval/README.md:236-252` |
 | The loop: +236 to +282, flat; 5 000 games, 100-game gate; held-out 0.62–0.65; repeated games 65%, 39%, 94–96%; block hours; the linear ceiling | `.ai/specs/research/2026-12-learned-eval/README.md:259-335` |
 | Training and held-out losses per iteration (0.65219, 0.62987, 0.62337) | `learn/runs/linear/log.csv:1-26` |
-| Final tournament: openings, +285, +242, +229, differences; weights learned (−0.46, +0.17, ±0.68); answer to Q1; 6 hours to replay | `.ai/specs/research/2026-12-learned-eval/README.md:342-457` |
+| Final tournament: openings, +285, +242, +229, differences; weights learned (−0.46, +0.17; −0.68 and +0.67); answer to Q1; 6 hours to replay | `.ai/specs/research/2026-12-learned-eval/README.md:342-457` |
 | The bot-game rows: 940 games, 43 816 positions; epochs chosen by validation; `result` "kept for reference only" | `.ai/specs/research/2026-12-13-a-more/README.md:206-230`, `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, `src/PaperSoccer/SelfPlay.hs:724-732` |
 | The running example: 148 passes, 185 moves, 15 safe moves | `test/fixtures/owner-trap-1.txt`, `test/fixtures/tactics.txt:3` |
 | Features, logits and move ranks of the running example; logits of every move start | derived: the GHCi session of section 4.2.3 at the pin |

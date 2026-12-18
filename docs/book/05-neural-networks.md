@@ -278,7 +278,7 @@ $$
 The network gives the bot about a **7% chance** of winning from here, against the linear part's 33%. The leaf score the search would use is $\mathrm{round}(1000 \times (-2.5604)) = -2560$.
 
 > [!NOTE]
-> **Run it yourself.** The features, in GHCi over the library at the book pin (build it once with `cabal build lib:paper-soccer`; Appendix E will describe the build). Run `cabal repl -v0 lib:paper-soccer` in the repository and type:
+> **Run it yourself.** The features, in GHCi over the library at the book pin (build it once with `cabal build lib:paper-soccer`; [Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions) describes the set-up). Run `cabal repl -v0 lib:paper-soccer` in the repository and type:
 >
 > ```text
 > import PaperSoccer.Board
@@ -302,7 +302,7 @@ The network gives the bot about a **7% chance** of winning from here, against th
 >
 > prints `-2.560375921577421 -2560`: the logit and the leaf score. The two implementations agree to the last digit.
 
-**What it means, and what it does not.** The network's judgement is much gloomier than the linear part's, and the game agrees with it: the owner won. That is one position, not evidence that the network is right in general; chapter 8 asks how well its probabilities match what happens when such positions are played out. No single unit decides: 36 units nudge the logit up and down, with no "rule" you can read off.
+**What it means, and what it does not.** The network's judgement is much gloomier than the linear part's, and the game agrees with it: the owner won. That is one position, not evidence that the network is right in general; [chapter 8](08-diagnosing-a-model.md#83-playouts-as-ground-truth-teacher-and-student) asks how well its probabilities match what happens when such positions are played out. No single unit decides: 36 units nudge the logit up and down, with no "rule" you can read off.
 
 ## 5.4 Backpropagation and the computational graph
 
@@ -510,7 +510,7 @@ Excerpt: `learn/train_mlp.py@84a9a61:297-317`
 
 | Lines | What they do |
 |---|---|
-| 1–3 | Measure the start model's held-out loss and keep it as the best so far (epoch 0). Line 3, and lines 9–11 below, concern the extra targets of chapter 8, unused here. |
+| 1–3 | Measure the start model's held-out loss and keep it as the best so far (epoch 0). Line 3, and lines 9–11 below, concern the extra targets of [chapter 8](08-diagnosing-a-model.md#86-auxiliary-extra-training-targets), unused here. |
 | 4–7 | Each epoch: a random permutation of the `n` training rows ($N$ in the text) from the seeded generator, cut into batches of `BATCH` = 1024. `ts`, `tx`, `ty` are the training rows' seal states, features and labels. |
 | 8 | Clear the previous step's gradients (PyTorch accumulates them). |
 | 12–15 | The batch loss (mean log-loss plus the linear part's L2, section 5.7), backpropagation, one Adam step. |
@@ -610,7 +610,7 @@ That is why the training step of section 5.5.3 adds `l2 / (2 * n) * model.penalt
 
 **Early stopping.** Let $L_{\text{held}}(e)$ be the held-out loss after epoch $e$, with $e = 0$ the start. Early stopping keeps the parameters of $e^* = \arg\min_e L_{\text{held}}(e)$. It regularises because the parameters move away from the simple start a little each epoch, and stopping limits how far, much as a penalty would. The chosen epoch is itself fitted to the held-out data, so its held-out loss is slightly optimistic; an untouched *test set* ([chapter 4](04-supervised-learning.md#452-the-mathematics-held-out-estimates-cross-validation-and-leakage)) gives an unbiased estimate.
 
-**A scale for the loss.** A model that always says $p = 1/2$ has log-loss $\ln 2 = 0.6931$ on every row. The released network's held-out log-loss, 0.6325, is 8.7% lower (`worked.py` example 5.10). That sounds small, and it is meant to: the label is the result of a whole game played afterwards from the position, much of which the position does not decide. Chapter 8 studies how much of this noise is irreducible.
+**A scale for the loss.** A model that always says $p = 1/2$ has log-loss $\ln 2 = 0.6931$ on every row. The released network's held-out log-loss, 0.6325, is 8.7% lower (`worked.py` example 5.10). That sounds small, and it is meant to: the label is the result of a whole game played afterwards from the position, much of which the position does not decide. [Chapter 8](08-diagnosing-a-model.md#81-label-noise-and-the-noise-ceiling) studies how much of this noise is irreducible.
 
 ### 5.7.3 Case study: the training log of the from-scratch run
 
@@ -871,7 +871,7 @@ Turn each logit into a probability. Which seal state is the real one, and which 
 
 **Exercise 5.12.** Write a short Python script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` and `mlp.logits` from `learn/mlp.py`, and on the running example (seal state 2, the features above) prints (a) the number of active hidden units, and (b) for each of the 15 features, the change in the logit when that feature alone is raised by 1. Which three features move the logit most? Is the network's response to a change in `k_own` trustworthy here? Then run `python3 learn/test_mlp.py` and say what its first test checks.
 
-**Exercise 5.13.** Run the test that compares the Haskell forward pass with numpy (it needs the build of Appendix E, or [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)'s build command `cabal build lib:paper-soccer exe:bot-tune`; the test suite compiles in about a minute the first time, and the selected tests run in seconds). The option `-p '/forward pass/'` runs only the tests whose name, or whose group's name, contains "forward pass":
+**Exercise 5.13.** Run the test that compares the Haskell forward pass with numpy (it needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), or [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)'s build command `cabal build lib:paper-soccer exe:bot-tune`; the test suite compiles in about a minute the first time, and the selected tests run in seconds). The option `-p '/forward pass/'` runs only the tests whose name, or whose group's name, contains "forward pass":
 
 ```bash
 cabal test --test-options='-p "/forward pass/"'

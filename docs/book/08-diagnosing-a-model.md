@@ -1,6 +1,6 @@
 # Chapter 8. Diagnosing a learned model
 
-**Prerequisites:** chapters 3 (win rates, the bootstrap, decision rules), 4 (log-loss, held-out sets, AUC), 5 (the released network) and 6 (Monte Carlo value targets, self-play); chapter 7 (features) is helpful, not required. From your courses: variance and expectation, conditional expectation, the chain rule.
+**Prerequisites:** chapters [3](03-measuring-strength.md) (win rates, the bootstrap, decision rules), [4](04-supervised-learning.md) (log-loss, held-out sets, AUC), [5](05-neural-networks.md) (the released network) and [6](06-self-play.md) (Monte Carlo value targets, self-play); [chapter 7](07-representations.md) (features) is helpful, not required. From your courses: variance and expectation, conditional expectation, the chain rule.
 **Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
 
 ## Learning objectives
@@ -18,7 +18,7 @@ After this chapter you can:
 
 ## Summary
 
-A learned model that is not good enough can fail for several reasons: its labels are too noisy, its inputs miss what matters, it has too little data, or it learns the wrong thing. Diagnosis asks which, with measurements cheaper than the cure. This chapter teaches six such measurements on the project's released network. *Label noise* sets a floor under any model's loss, a *noise ceiling* on what it can achieve; the project measured it by playing positions out many times, and found that early positions do have values (they are not coin flips) which the network barely sees. *Rank correlation*, Kendall's tau, measures what a search needs from an evaluation: the right order of moves, not the right values. *Playouts* give a ground truth for both, and a deeper search can act as a *teacher* for a *student* network, if it is sharper; a cheap test showed that on early positions it was sharper only where it could prove a win. A *move-ranking* study then found that neither the network nor its deep search orders early moves the way the playouts do. *More data* helped a little, almost all of it late in the game; *extra training targets* made the model slightly worse. On the running example the network puts all 15 safe moves among its top 35 of 134; the first linear model scored them worse than chance. Most verdicts are negative, and each is taught as a result.
+A learned model that is not good enough can fail for several reasons: its labels are too noisy, its inputs miss what matters, it has too little data, or it learns the wrong thing. Diagnosis asks which, with measurements cheaper than the cure. This chapter teaches six such measurements on the project's released network. *Label noise* sets a floor under any model's loss, a *noise ceiling* on what it can achieve; the project measured it by playing positions out many times, and found that early positions do have values (they are not coin flips) which the network barely sees. *Rank correlation*, Kendall's tau, measures what a search needs from an evaluation: the right order of moves, not the right values. *Playouts* give a ground truth for both, and a deeper search can act as a *teacher* for a *student* network, if it is sharper; a cheap test showed that on early positions it was sharper only where it could prove a win. A *move-ranking* study then found that neither the network nor its deep search orders early moves the way the playouts do. *More data* helped a little, almost all of it late in the game; *extra training targets* made the model slightly worse. On the running example the network puts all 15 safe moves among its top 35 of 134; the first linear learned evaluation scored them worse than chance. Most verdicts are negative, and each is taught as a result.
 
 ## 8.1 Label noise and the noise ceiling
 
@@ -35,7 +35,7 @@ flowchart TD
   Q4 --> N
 ```
 
-*Figure 8.1.* The diagnosis of the released network, 12–14 December 2026, as a chain of questions. Each box is a research note with its own decision rule; chapter 9 takes up the last arrow.
+*Figure 8.1.* The diagnosis of the released network, 12–14 December 2026, as a chain of questions. Each box is a research note with its own decision rule; [chapter 9](09-where-does-the-bot-lose.md) takes up the last arrow.
 
 ### 8.1.1 Intuition: grading a forecaster by single days
 
@@ -110,7 +110,7 @@ the sample variance of the observed win rates minus their average $\bar y(1-\bar
 
 ### 8.1.3 Case study: are early positions decided?
 
-**The question.** Chapter 7 tells how the project compared its 15 designed features with a richer description of the board (the "node matrix") and found the richer input worse. Along the way it measured held-out log-loss by the move's place in the game, on 1 400 self-play games of the window that trained the released network: the tenth of the games the training loop itself had held out. The models: a linear model of the 15 features refitted on the same games (*the linear model*); a network of the released shape refitted on them (*the refitted network*, 64 hidden units; the note's *model A*); its twin with 128 units (*the wider refitted network*); and a richer-input network. With $k$ the number of a *searched move* in its game, that is a complete move chosen by the search, counting both sides' moves, from 0 after the four random opening moves (a coin scores 0.6931):
+**The question.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11) tells how the project compared its 15 designed features with a richer description of the board (the "node matrix") and found the richer input worse. Along the way it measured held-out log-loss by the move's place in the game, on 1 400 self-play games of the window that trained the released network: the tenth of the games the training loop itself had held out. The models: a linear model of the 15 features refitted on the same games (*the linear model*); a network of the released shape refitted on them (*the refitted network*, 64 hidden units; the note's *model A*); its twin with 128 units (*the wider refitted network*); and a richer-input network. With $k$ the number of a *searched move* in its game, that is a complete move chosen by the search, counting both sides' moves, from 0 after the four random opening moves (a coin scores 0.6931):
 
 | searched move $k$ | rows | linear | wider refitted network | richer input |
 |---|---|---|---|---|
@@ -242,12 +242,12 @@ There are $6 \times 5/2 = 15$ pairs. Order the children by win rate: 1, 2, 6, 5,
 
 ### 8.2.3 Case study: the running example's 185 moves under the released network
 
-**The question.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot had 185 distinct complete moves, of which 15 are **safe**, proved by exhaustive enumeration ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)), and the bot chose the losing `N SW`. [Chapter 5](05-neural-networks.md#533-case-study-the-released-networks-verdict-on-the-running-example) computed the released network's verdict on the position itself: about a 7% chance for the bot. But a value does not choose a move; an order does. How does the network *order* the 185 moves, and how does that compare with the first linear model, which [chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model) ranked the same way? Here the truth is not a noisy playout but a proof: a move is safe or it is not.
+**The question.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot had 185 distinct complete moves, of which 15 are **safe**, proved by exhaustive enumeration ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)), and the bot chose the losing `N SW`. [Chapter 5](05-neural-networks.md#533-case-study-the-released-networks-verdict-on-the-running-example) computed the released network's verdict on the position itself: about a 7% chance for the bot. But a value does not choose a move; an order does. How does the network *order* the 185 moves, and how does that compare with the first linear learned evaluation, which [chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) ranked the same way? Here the truth is not a noisy playout but a proof: a move is safe or it is not.
 
 **The method.** As in chapter 4, score every move as a search of depth one would: the model's leaf score of the position after the move, which is from the owner's view (the owner is to move there), negated to the bot's view. The 51 moves that end the game at once all lose (the bot's attacked goal is sealed, so it cannot score) and are put last. The other 134 are sorted from best to worst; a move's *rank* is its place in that order. The measures: the ranks of the 15 safe moves, and the AUC of the score for "safe" against "unsafe"; for comparison, Kendall's tau-b of the score against the safe-or-not label.
 
 > [!NOTE]
-> **Run it yourself.** In GHCi over the library at the book pin (build it once with `cabal build lib:paper-soccer`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); Appendix E will describe the build; a session starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. Besides some warnings it prints `185`, `134`, the ranks of the safe moves `[3,7,10,11,16,17,18,19,21,22,23,24,29,31,35]`, the three best moves `[(-2447,[SE,S,SW,S]),(-2469,[SE,S,SW,SE,W]),(-2474,[SE,S,SW,SE,S,NW])]`, the rank of `N SW`, `[109]`, and `(1619.0,0.9070028011204482)`: the number of (safe, unsafe) pairs ordered right and the AUC. Replace the model file by `learn/runs/g3-sanity/models/it02.json` (the first linear model) for chapter 4's ranking, or by any other model file of `learn/runs/`.
+> **Run it yourself.** In GHCi over the library at the book pin (build it once with `cabal build lib:paper-soccer`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); [Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions) describes the set-up; a session starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. Besides some warnings it prints `185`, `134`, the ranks of the safe moves `[3,7,10,11,16,17,18,19,21,22,23,24,29,31,35]`, the three best moves `[(-2447,[SE,S,SW,S]),(-2469,[SE,S,SW,SE,W]),(-2474,[SE,S,SW,SE,S,NW])]`, the rank of `N SW`, `[109]`, and `(1619.0,0.9070028011204482)`: the number of (safe, unsafe) pairs ordered right and the AUC. Replace the model file by `learn/runs/g3-sanity/models/it02.json` (the first linear learned evaluation) for chapter 4's ranking, or by any other model file of `learn/runs/`.
 
 ```text
 import PaperSoccer.Board
@@ -280,19 +280,19 @@ The lines replay the first 148 passes, list every distinct complete move with `e
 | model | (safe, unsafe) pairs ordered right | AUC | tau-b, score against safe or not |
 |---|---|---|---|
 | the released network | 1619 of 1785 | **0.9070** | 0.368 |
-| the first linear model (chapter 4) | 457 of 1785 (456 right, 2 tied) | **0.2560** | −0.220 |
+| the first linear learned evaluation (chapter 4) | 457 of 1785 (456 right, 2 tied) | **0.2560** | −0.220 |
 
 Counting the 51 moves that end the game too, which every model puts last, the network orders 2384 of 2550 pairs right, an AUC of 0.9349. Figure 8.3 draws both orders.
 
 ![The running example's 134 moves ranked by each model, safe moves marked](figures/08-running-example-ranking.svg)
 
-*Figure 8.3.* The bot's 134 moves that do not end the game in the running example, best first from left to right by each model's depth-one score; a tall green mark is one of the 15 proved safe moves. The network gathers them at the left; the first linear model scatters them, mostly to the right. Made with `python3 docs/book/tools/examples/ch08.py figures` from the scores of the GHCi session above.
+*Figure 8.3.* The bot's 134 moves that do not end the game in the running example, best first from left to right by each model's depth-one score; a tall green mark is one of the 15 proved safe moves. The network gathers them at the left; the first linear learned evaluation scatters them, mostly to the right. Made with `python3 docs/book/tools/examples/ch08.py figures` from the scores of the GHCi session above.
 
 Why is tau-b only 0.368 when the AUC is 0.9070? Its numerator is $1619 - 166 = $ 1453, but its denominator also counts the (unsafe, unsafe) and (safe, safe) pairs that the score orders and the label cannot judge: of the $n_{\mathrm{p}} = $ 8911 pairs, the score orders 8752 and the label 1785, so $\tau_b = 1453/\sqrt{8752 \times 1785}$. With a two-valued truth, report the AUC; tau suits a truth with many values, as in section 8.4.
 
 **What it means.**
 
-- **The network ranks this late position well.** A static score, with no look-ahead, puts every safe move in the top 35 of 134, roughly the top quarter. The first linear model ranked its single favourite correctly (rank 1) and the other 14 safe moves between 49th and 133rd: worse than a random order, since an AUC of 0.2560 is below one half. The network's gain over the linear model is visible here as a gain in *ordering*.
+- **The network ranks this late position well.** A static score, with no look-ahead, puts every safe move in the top 35 of 134, roughly the top quarter. The first linear learned evaluation ranked its single favourite correctly (rank 1) and the other 14 safe moves between 49th and 133rd: worse than a random order, since an AUC of 0.2560 is below one half. The network's gain over the linear model is visible here as a gain in *ordering*.
 - **A value can be right and an order wrong, or the reverse.** The linear model also gave the bot a small chance in this position (chapter 4); it was not miscalibrated so much as unable to tell the safe moves from the unsafe ones.
 - **It is not enough to play from.** The two best-scored moves are unsafe; a bot relies on its search, which examines the owner's replies, to reject them.
 - **One position, late in a game.** The running example comes after 148 passes, with one goal sealed; the playouts of section 8.1 show that late positions are where the models know something. Section 8.4 asks the same question about early positions, with playouts as the truth.
@@ -515,12 +515,12 @@ The project's network was trained on one window of about 14 000 self-play games,
 **A learning curve from few points.** The full curve needs fits at many sizes. A cheaper version compares two or three sizes on the same test set. With so few points, the question becomes: is the larger fit's test loss lower than the smaller one's by more than chance? Both fits are scored on the *same* test rows, so we use the **paired difference** per row,
 
 $$
-\Delta = \frac{1}{m_{\text{test}}} \sum_{i} \bigl( \ell_i^{\text{more}} - \ell_i^{\text{base}} \bigr),
+D_{\text{more}} = \frac{1}{m_{\text{test}}} \sum_{i} \bigl( \ell_i^{\text{more}} - \ell_i^{\text{base}} \bigr),
 $$
 
 which cancels the noise that both share (a hard row is hard for both). Its interval comes from a bootstrap that resamples **whole test games** with all their rows ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)), since rows of one game are not independent. The project's function for it is `paired` in `learn/matrix_compare.py` (2 000 resamples).
 
-**A margin worth acting on.** Chapter 7's comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear model and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $\delta = 0.00849 / 3 = $ 0.00283, very roughly 35 Elo.
+**A margin worth acting on.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11)'s comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear learned evaluation and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $\Delta = 0.00849 / 3 = $ 0.00283, very roughly 35 Elo.
 
 ### 8.5.3 Case study: more of the same games, and other bots' positions
 
@@ -532,14 +532,14 @@ which cancels the noise that both share (a hard row is hard for both). Its inter
 - **Fixed test.** The same validation (1 367 games) and test (1 400 games, 56 611 rows) as section 8.1, for every fit.
 - **Fit.** Model A with 64 hidden units, every setting as before (Adam, 30 epochs, the epoch with the lowest validation loss kept, chapter 5). A check: the base fit must reproduce the earlier test log-loss (0.63230) to within 0.0001; it did, to five decimals.
 
-**The rule, committed before the fits.** The A-more fit is whichever of more3-22 and more6-22 has the lower **validation** loss (the test set never chooses). With $\Delta$ its paired test difference against base and its 95% interval:
+**The rule, committed before the fits.** The A-more fit is whichever of more3-22 and more6-22 has the lower **validation** loss (the test set never chooses). With $D_{\text{more}}$ its paired test difference against base and its 95% interval:
 
-1. **better, worth control matches** if the interval lies below 0 and $\Delta \le -\delta$;
-2. **better, small** if the interval lies below 0 and $\Delta > -\delta$;
+1. **better, worth control matches** if the interval lies below 0 and $D_{\text{more}} \le -\Delta$;
+2. **better, small** if the interval lies below 0 and $D_{\text{more}} > -\Delta$;
 3. **no gain** if the interval contains 0;
 4. **worse** if it lies above 0.
 
-A second verdict applies the same $\Delta$ to the early test rows ($k$ 0–19): *improves* if its interval lies below 0, *worse* if above, *no change* otherwise.
+A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 0–19): *improves* if its interval lies below 0, *worse* if above, *no change* otherwise.
 
 **The result, part 1.** Run on 2026-12-13/14 on a home machine, 3 cores, 1.9 hours for part 1.
 
@@ -554,7 +554,7 @@ A second verdict applies the same $\Delta$ to the early test rows ($k$ 0–19): 
 | **more3-22, all test rows** | **−0.00101** | **−0.00182 to −0.00022** |
 | more3-22, early rows | −0.00013 | −0.00062 to +0.00038 |
 
-**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $\Delta = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $0.00101 / 0.00849 \times 110 = $ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
+**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $0.00101 / 0.00849 \times 110 = $ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
 
 **Reported only: where the gain is.** By searched move $k$, almost all the gain is after move 20 (at $k$ 20–29, 0.6735 for base against 0.6729; at 30–44, 0.5808 against 0.5785; at 0–4, 0.6915 against 0.6926). On the playout positions of section 8.1, the early correlation with the win rate *fell*, from 0.51 for base to 0.12 for more3-22, while the late one stayed at 0.58; on the move-ranking children of section 8.4, no fit ordered early children better than chance (more3-22: tau −0.022, −0.098 to 0.056). The note's reading, not tested: the extra games were played by other champions, whose early positions are worth other amounts under their play, so they dilute the early signal of the window that the playouts measure.
 
@@ -583,13 +583,13 @@ $$
 
 Only $z$ is exported and used in play; $\mathbf{o}$ exists during training only, so the engine, the model file and the cost of a leaf do not change.
 
-**Targets with classes: the softmax.** Some extra targets take one of $n_{\text{cl}}$ classes (the number of paths into a goal, capped at 3, has $n_{\text{cl}} = 4$ values: 0, 1, 2, 3). For such a target, $n_{\text{cl}}$ outputs $o_1, \dots, o_{n_{\text{cl}}}$ are turned into probabilities by the **softmax**,
+**Targets with classes: the softmax.** Some extra targets take one of $n_{\text{class}}$ classes (the number of paths into a goal, capped at 3, has $n_{\text{class}} = 4$ values: 0, 1, 2, 3). For such a target, $n_{\text{class}}$ outputs $o_1, \dots, o_{n_{\text{class}}}$ are turned into probabilities by the **softmax**,
 
 $$
-\hat q_c = \frac{e^{o_c}}{\sum_{c'=1}^{n_{\text{cl}}} e^{o_{c'}}}, \qquad c = 1, \dots, n_{\text{cl}},
+\hat q_c = \frac{e^{o_c}}{\sum_{c'=1}^{n_{\text{class}}} e^{o_{c'}}}, \qquad c = 1, \dots, n_{\text{class}},
 $$
 
-which are positive and sum to 1; with $n_{\text{cl}} = 2$ it reduces to the sigmoid of $o_2 - o_1$. The loss for a true class $c^\ast$ is the cross-entropy $-\ln \hat q_{c^\ast}$, chapter 4's log-loss for more than two outcomes. A target with a number as its answer (the moves left in the game) uses the squared error instead.
+which are positive and sum to 1; with $n_{\text{class}} = 2$ it reduces to the sigmoid of $o_2 - o_1$. The loss for a true class $c^\ast$ is the cross-entropy $-\ln \hat q_{c^\ast}$, chapter 4's log-loss for more than two outcomes. A target with a number as its answer (the moves left in the game) uses the squared error instead.
 
 **The combined loss.** With the value loss $L_v$ (log-loss against the game result), $J$ extra losses $L_1, \dots, L_J$ (indexed by $r$) and a weight $\omega \ge 0$ (the project's notes call it λ; in this book $\lambda$ is the strength of L2 regularisation),
 
@@ -646,16 +646,16 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 3. **Line 10.** The seventh loss: the mean squared error of the last output against the moves left.
 4. **Line 11.** The seven losses as one tensor. In the training loop the loss of a batch is the value's log-loss plus `lam` times the mean of these seven plus the L2 term: the formula of section 8.6.2 with $J = 7$.
 
-**The rule, committed before any full run.** $\omega^\ast$ is the $\omega > 0$ with the lowest validation loss of the value; $\Delta = \mathrm{LL}(\omega^\ast) - \mathrm{LL}(\text{A})$, the difference of the test log-losses (LL) per row, with its 95% bootstrap interval over games; $\delta = 0.00283$.
+**The rule, committed before any full run.** $\omega^\ast$ is the $\omega > 0$ with the lowest validation loss of the value; $D_{\text{aux}} = \mathrm{LL}(\omega^\ast) - \mathrm{LL}(\text{A})$, the difference of the test log-losses (LL) per row, with its 95% bootstrap interval over games; $\Delta = 0.00283$.
 
-1. **Help** if the upper end of $\Delta$'s interval is below 0 and $\Delta \le -\delta$;
-2. **help, below the control-match margin** if the upper end is below 0 but $\Delta > -\delta$;
+1. **Help** if the upper end of $D_{\text{aux}}$'s interval is below 0 and $D_{\text{aux}} \le -\Delta$;
+2. **help, below the control-match margin** if the upper end is below 0 but $D_{\text{aux}} > -\Delta$;
 3. **hurt** if the lower end of the interval is above 0;
 4. **no measurable effect** otherwise.
 
 **The result.** Run on 2026-12-13 on the development machine, 3 cores, 11 minutes in all:
 
-| model | epoch | validation | test | $\Delta$ = test − A (95%) |
+| model | epoch | validation | test | $D_{\text{aux}}$ = test − A (95%) |
 |---|---|---|---|---|
 | A ($\omega = 0$) | 28 | 0.62770 | 0.63263 | — |
 | **$\omega = 0.1$** ($\omega^\ast$) | 28 | **0.62846** | 0.63342 | **+0.00079 (+0.00047 to +0.00109)** |
@@ -663,7 +663,7 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 | $\omega = 1$ | 28 | 0.62983 | 0.63468 | +0.00204 (+0.00158 to +0.00253) |
 | $\omega = 3$ | 28 | 0.63054 | 0.63536 | +0.00273 (+0.00207 to +0.00339) |
 
-**The verdict by the rule: extra targets hurt (rule 3).** The lower end of $\Delta$'s interval, +0.00047, is above 0. The loss is small, 0.28 of the margin (`worked.py` example 8.9), but reliable, and it grows with $\omega$.
+**The verdict by the rule: extra targets hurt (rule 3).** The lower end of $D_{\text{aux}}$'s interval, +0.00047, is above 0. The loss is small, 0.28 of the margin (`worked.py` example 8.9), but reliable, and it grows with $\omega$.
 
 **Reported only: the heads did learn.** At the chosen epoch, the validation losses of the extra heads, against what a prediction from the train frequencies alone (without the position) would score:
 
@@ -693,7 +693,7 @@ At $\omega = 0.1$ the head halves the uncertainty about one's own goal access tw
 - **Kendall's tau** counts pairs ordered alike, $(1 + \tau)/2$ of them right, and ignores increasing transformations: the measure of what a search needs. With a two-valued truth, use the AUC.
 - A **teacher** is worth distilling only where it is sharper than the student. The deep search passed its test only through seven forced wins. Check a measure without the cases that could carry it.
 - Against a **split-half noise ceiling**, the released network ordered open early moves at 0.18 of the ceiling, its 200 000-node search at 0.40: a ranking gap in both.
-- On the running example, a late position, the network put all 15 safe moves in its top 35 of 134 (AUC 0.9070); the first linear model scored them worse than chance (0.2560).
+- On the running example, a late position, the network put all 15 safe moves in its top 35 of 134 (AUC 0.9070); the first linear learned evaluation scored them worse than chance (0.2560).
 - **More data** helped by about a third of the bar, almost all after move 20; **other bots' positions** had no effect; **extra targets** made the value slightly worse although their heads learned. Together these rule-fixed verdicts located the problem: the early game.
 
 ## Exercises
@@ -765,7 +765,7 @@ Find in the output the early correlation and mean distance at each depth, the nu
 
 **Exercise 8.11.** Run the section 8.4 command (Run it yourself box) and check its numbers against the chapter. Then add the static scores of the more-data fits as extra scorers, for example `base64=.ai/specs/research/2026-12-13-a-more/s01/score-base-64.csv more=.ai/specs/research/2026-12-13-a-more/s01/score-more3-22-64.csv`, and say whether more data closed the ranking gap.
 
-**Exercise 8.12.** (Needs the build of section 2.2.2, which Appendix E will describe; under a minute.) In the GHCi session of section 8.2.3, replace the released network by the linear loop's last champion (chapter 6), `learn/runs/linear/models/it24.json`. Report the ranks of the safe moves, the rank of `N SW` and the AUC. Where does the champion stand between the first linear model and the network, and what does that suggest about what the network gained?
+**Exercise 8.12.** (Needs the build of section 2.2.2, which [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes; under a minute.) In the GHCi session of section 8.2.3, replace the released network by the linear loop's last champion (chapter 6), `learn/runs/linear/models/it24.json`. Report the ranks of the safe moves, the rank of `N SW` and the AUC. Where does the champion stand between the first linear learned evaluation and the network, and what does that suggest about what the network gained?
 
 ## Sources
 
@@ -783,8 +783,8 @@ Find in the output the early correlation and mean distance at each depth, the nu
 | Kendall's tau-b of one position (seed 1072329, $k$ 8): win rates, static scores, 11 and 4 pairs | derived: `worked.py` example 8.4 from `.ai/specs/research/2026-12-13-move-ranking/playouts.csv` and `score-static.csv` |
 | The running example: 185 moves, 15 safe; the safe list | `test/fixtures/tactics.txt:3`, `test/fixtures/owner-trap-1.txt` |
 | The released network's model file; its verdict of about 7% | `learn/runs/mlp-a/models/it08.json`; derived: chapter 5, section 5.3.3 |
-| The network's ranks of the safe moves, `N SW` 109th, the best three moves, AUC 0.9070 (1619 of 1785) and 0.9349 over 185; the first linear model's AUC 0.2560; tau-b 0.368 and −0.220 | derived: the GHCi session of section 8.2.3 at the pin (`learn/runs/mlp-a/models/it08.json`, `learn/runs/g3-sanity/models/it02.json`), `worked.py` example 8.5 |
-| The first linear model's ranks of the safe moves (1, then 49th to 133rd) | derived: chapter 4, section 4.2.3, and the GHCi session of section 8.2.3 with `learn/runs/g3-sanity/models/it02.json` |
+| The network's ranks of the safe moves, `N SW` 109th, the best three moves, AUC 0.9070 (1619 of 1785) and 0.9349 over 185; the first linear learned evaluation's AUC 0.2560; tau-b 0.368 and −0.220 | derived: the GHCi session of section 8.2.3 at the pin (`learn/runs/mlp-a/models/it08.json`, `learn/runs/g3-sanity/models/it02.json`), `worked.py` example 8.5 |
+| The first linear learned evaluation's ranks of the safe moves (1, then 49th to 133rd) | derived: chapter 4, section 4.2.3, and the GHCi session of section 8.2.3 with `learn/runs/g3-sanity/models/it02.json` |
 | The search-score brief: teacher, cost, the label scale, the 0.0028 margin, the known limits | `.ai/specs/briefs/2026-12-13-search-score-labels.md:9-55`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:79`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:95-100` |
 | Step 0: question, method, rule, limits | `.ai/specs/research/2026-12-13-search-score-step0/README.md:7-43` |
 | Step 0 results: 12 minutes, 61 s and 231 s; the table; the verdict; the forced positions and the measures without them; what it means | `.ai/specs/research/2026-12-13-search-score-step0/README.md:45-80`, `.ai/specs/research/2026-12-13-search-score-step0/step0.log`, `.ai/specs/research/2026-12-13-search-score-step0/report.json` |

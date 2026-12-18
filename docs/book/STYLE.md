@@ -177,6 +177,21 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 | `mlp-a-gate` | the network's run with the stricter gate (from zero) |
 | the stricter gate (#199) | the stricter gate (400 games at 54%, also against the two previous champions) |
 | `mlp-b`, variant (b) | the network started from the linear weights |
+| model A, A64; A128 | the refitted network (the released shape, 64 hidden units, refitted on the released network's window by the comparison's tool); the wider refitted network (128 hidden units) |
+| A-more, `more3-22`, `more6-22`, `base` | the more-data fit (iterations 3–22 or 6–22), the base fit (the window alone) |
+| `it06` (of `mlp-a`) | the playing champion (the network of iteration 6, which played the games of the window's later iterations and the playouts) |
+| #205, "are early positions decided?" | the playout test |
+| step 0 (#218), E39, search-score labels | step 0; search-score labels (a deeper search as the teacher) |
+| E40–E42 | the bulk labelling and the student fits of the search-score programme (not run at the pin) |
+| E43 (#226, #231, #232) | the move-ranking study |
+| E44 (#227, #233, #234) | the more-data study (part 1: more self-play games; part 2: other bots' positions) |
+| E45 (#228, #235, #236) | the extra-targets study |
+| E46 | the ranking-target work (training on the search's chosen move; not started) |
+| `BotFirst`, `RandomFirst`, `Random2` … `Random5` | the arms of a playout: the bot's own first move; a random first move that does not lose at once |
+| "tau" of the playout note (the spread of true win rates) | the spread $\sigma_v$ (the book keeps $\tau$ for Kendall's tau) |
+| λ of the extra-targets note | the weight $\omega$ of the extra losses (the book keeps $\lambda$ for L2 regularisation) |
+| $k$ (in the research notes) | the searched move $k$ (the bot's move number in its game, from 0 after the four random opening moves) |
+| `bot-tune score`, `bot-tune playouts` | (commands, named as such) |
 | control match (`learn/runs/*/control*`) | the control match: a fixed panel of five bots, 60 games each |
 | `L2`, `L4` (the loop's rules) | the gate, the stop rule |
 | `bot-tune leafcost` | the leaf-cost measurement |
@@ -197,8 +212,13 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 | `bench/corpus.csv` | the bench corpus (300 positions) |
 | `bench/ref-*-250000.csv` | the reference results (identity references) |
 | `l5match` | the referee (the program that played the release match) |
-| measurement 1, measurement 1b (of `2026-12-14-where-it08-loses`) | the first and the second doubling measurement (level 5 at 75 000 nodes against 150 000 and 300 000; at 250 000 against 500 000 and 1 000 000) |
+| measurement 1, measurement 1b (of `2026-12-14-where-it08-loses`) | the first and the second doubling measurement (level 5 at 75 000 nodes against 150 000 and 300 000; at 250 000 against 500 000 and 1 000 000); chapter 9 also says "measurement 1" and "measurement 1b", as the note does, because its rules refer to them by number |
 | measurement 2b (of `2026-12-14-where-it08-loses`) | the study of where level 5 loses (the replays of its lost games from given points) |
+| where-it08-loses note | the where-it-loses note (the study of where level 5 loses) |
+| measurement 2 | the planned cause profile (measurement 2b is the run that was made: 250 000 against 500 000 nodes, 30 losses, 16 jittered replays per point) |
+| cause point C, visibility point V | the cause point; the visibility point (defined, not measured) |
+| `bot-tune from-positions` | the tool that replays lost games from their positions |
+| `ab-retreat:4` as a probe (E47) | the retreat bot as a control (a probe opponent, reported apart from the Elo) |
 | E50 | the opening programme |
 | E50-S01 (`2026-12-15-opening-ceiling`) | the ceiling match (from the empty board) |
 | E50-S01b (`2026-12-16-opening-confirmation`) | the confirmation run (two random moves) |
@@ -286,16 +306,17 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 | Symmetry and mirror images as a property of features; data augmentation and symmetrised predictions | 7 |
 | The cost of a feature against the speed of the search | 7 |
 | Calibrating an offline measure on a known difference, and a margin from it; off-policy data | 7 |
-| Label noise and the noise ceiling | 8 |
-| Rank correlation: Kendall's tau | 8 |
+| Label noise and the noise ceiling; binary entropy and the Kullback–Leibler divergence (the log-loss as a noise floor plus a removable part); the law of total variance applied to labels; the split-half noise ceiling | 8 |
+| Rank correlation: Kendall's tau; Pearson correlation (by contrast) | 8 |
 | Playouts as ground truth; teacher and student (distillation) | 8 |
-| Learning curves: does more data help? | 8 |
-| Auxiliary (extra) training targets | 8 |
+| Learning curves: does more data help?; the paired comparison of two models on the same test rows, with a bootstrap over games | 8 |
+| Auxiliary (extra) training targets; multi-task learning, shared layers and conflicting gradients; the softmax and the cross-entropy for several classes | 8 |
 | Move ranking as a diagnostic | 8 |
-| Causal questions, confounding, ablation, intervention | 9 |
+| Causal questions, potential outcomes, confounding and selection bias, ablation and factorial designs (main effects, interaction), intervention | 9 |
+| The operating point of an experiment | 9 |
 | Replaying from positions; jittered budgets as controlled variation | 9 |
-| Cause profiles: where a bot loses | 9 |
-| Knowledge versus search | 9 |
+| Cause profiles: where a bot loses (the gap, the variance of the win chance over 1 − p₀) | 9 |
+| Knowledge versus search (knowledge priced in doublings; a control opponent of another style) | 9 |
 | Profiling and benchmarks; total versus median rate; Amdahl's law | 10 |
 | Identity checksums; optimisation that keeps behaviour; reference implementations kept for property tests | 10 |
 | Runtime and garbage-collector settings (allocation area, parallel collector) | 10 |

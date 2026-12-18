@@ -8,7 +8,7 @@ The game is **paper soccer**, a pencil-and-paper game for two. The project behin
 
 **Book pin:** `84a9a61de218ad75102a6cde36436ae627f3ac10`
 
-The project's history is kept in git, where a *commit* is a saved version of the whole repository, named by a hash like the one above, and `main` is the project's main line of history. The book describes the project as it was at this commit on `main` (2026-12-17). Every code excerpt and every data file the book cites is read at the pin; later changes to the code do not change the book. To see the repository as the book sees it, run `git checkout 84a9a61` (see [Appendix E](#appendices)).
+The project's history is kept in git, where a *commit* is a saved version of the whole repository, named by a hash like the one above, and `main` is the project's main line of history. The book describes the project as it was at this commit on `main` (2026-12-17). Every code excerpt and every data file the book cites is read at the pin; later changes to the code do not change the book. To see the repository as the book sees it, run `git checkout 84a9a61` (see [Appendix E](appendix-e-running-the-code.md#e2-the-repository-at-the-book-pin)).
 
 ## Contents
 
@@ -22,8 +22,8 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 5 | [Neural networks](05-neural-networks.md) | From the perceptron to the multilayer perceptron, backpropagation, SGD and Adam, initialisation, regularisation; the 19 → 64 → 1 network and its forward pass in Haskell. | about 1 h 15 min |
 | 6 | [Self-play and reinforcement learning](06-self-play.md) | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h 15 min |
 | 7 | [Representations and features](07-representations.md) | Designed features against raw input: what the project tried and what helped. | about 1 h 15 min |
-| 8 | [Diagnosing a learned model](08-diagnosing-a-model.md) | Label noise and noise ceilings, rank correlation, playouts as ground truth, more data, extra targets. | about 1 h |
-| 9 | [Experimental design: where does the bot lose?](09-where-does-the-bot-lose.md) | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h |
+| 8 | [Diagnosing a learned model](08-diagnosing-a-model.md) | Label noise and noise ceilings, rank correlation, playouts as ground truth, more data, extra targets. | about 1 h 15 min |
+| 9 | [Experimental design: where does the bot lose?](09-where-does-the-bot-lose.md) | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h 15 min |
 | 10 | [Search versus knowledge: speed is strength](10-speed-is-strength.md) | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h 30 min |
 | 11 | [Openings and the limits of measurement](11-openings-and-limits.md) | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h 15 min |
 | 12 | Lessons on research method | What the project's method was, what it would do again, and the paths not taken. | 30 min |
@@ -39,8 +39,8 @@ Chapters without a link are not written yet; they are added in order (the plan i
 | C | [Notation](appendix-c-notation.md) | Every symbol, where it is defined, and what it means. |
 | D | [Glossary and index of project terms](appendix-d-glossary.md) | Machine-learning terms in one line each; the project's shorthand mapped to the names the text uses. |
 | E | [Running the code](appendix-e-running-the-code.md) | Building the engine, running `bot-tune`, and the Python tools, on a laptop. |
-| F | Solutions | The solutions to the pen-and-paper and code exercises, one file per chapter in [`solutions/`](solutions/). |
-| G | Bibliography | The standard texts each chapter points to. |
+| F | [Solutions](appendix-f-solutions.md) | An index of the solutions to the pen-and-paper and code exercises, one file per chapter in [`solutions/`](solutions/), and what each chapter's code exercises need. |
+| G | [Bibliography](appendix-g-bibliography.md) | The standard texts and papers the chapters cite, by topic, with where each is cited. |
 
 ## How the chapters depend on each other
 
@@ -51,9 +51,12 @@ graph TD
   C0["0 Preface and the game"] --> C1["1 Games as search"]
   C1 --> C2["2 Evaluation by hand"]
   C0 --> C3["3 Measuring strength"]
+  C1 -.-> C3
+  C2 -.-> C3
   C2 -.-> C4["4 Supervised learning"]
   C3 --> C4
   C4 --> C5["5 Neural networks"]
+  C2 --> C5
   C5 --> C6["6 Self-play"]
   C3 --> C6
   C2 --> C7["7 Representations"]
@@ -65,6 +68,7 @@ graph TD
   C1 --> C10["10 Speed is strength"]
   C3 --> C10
   C3 --> C11["11 Openings and limits"]
+  C1 --> C11
   C9 -.-> C11
   C9 --> C12["12 Research method"]
   C11 --> C12
@@ -82,14 +86,14 @@ Every chapter starts with its prerequisites, learning objectives and a one-parag
 
 ## How to use the book
 
-- **Exercises** come at three levels: *check yourself* (the answer is right under the question, folded), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/). A code exercise needs only this repository at the book pin, a laptop CPU and at most ten minutes.
+- **Exercises** come at three levels: *check yourself* (the answer is right under the question, folded), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/), indexed in [Appendix F](appendix-f-solutions.md). A code exercise needs only this repository at the book pin, a laptop CPU and at most ten minutes.
 - **Boxes.** A *pitfall* box warns of a mistake the project made or nearly made. A *run it yourself* box gives a command you can run on a laptop in at most ten minutes. A *how this was produced* box says how a result was made (the command, the machine, the hours) and what of it is not in the repository: most self-play training data is not, and some runs used a rented cloud machine. No box asks you to rent one.
 - **Numbers** in the text come from committed files in this repository. Each chapter ends with a sources table that names the file and line of every number. Every hand computation in the text is also computed by [`tools/worked.py`](tools/worked.py), so you can check the arithmetic.
 - **Code excerpts** are at most 40 lines, quoted exactly from the file at the book pin, and followed by a line-by-line reading.
 
 ## What this book does not cover
 
-The project is small, so the book teaches the slice of machine learning the project used, and teaches the rest of each topic as theory where it matters. These topics are not covered; each has a standard text:
+The project is small, so the book teaches the slice of machine learning the project used, and teaches the rest of each topic as theory where it matters. These topics are not covered; each has a standard text ([Appendix G](appendix-g-bibliography.md) gives the full references):
 
 | Topic | Why it is not here | Where to learn it |
 |---|---|---|

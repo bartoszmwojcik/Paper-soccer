@@ -1,6 +1,6 @@
 # Chapter 11. Openings and the limits of measurement
 
-**Prerequisites:** [chapter 3](03-measuring-strength.md) (win rates, Elo, the bootstrap, the resolution of a match, decision rules), [chapter 0](00-preface-and-the-game.md) (positions, complete moves, seeds), and [chapter 1, section 1.7](01-games-as-search.md#17-node-budgets-clocks-and-nodes-per-second) (node budgets and the clock). From your courses: the normal distribution, variance and covariance of sums, and a little counting. Chapter 9 (replays from positions, jittered budgets) helps but is not needed.
+**Prerequisites:** [chapter 3](03-measuring-strength.md) (win rates, Elo, the bootstrap, the resolution of a match, decision rules), [chapter 0](00-preface-and-the-game.md) (positions, complete moves, seeds), and [chapter 1, section 1.7](01-games-as-search.md#17-node-budgets-clocks-and-nodes-per-second) (node budgets and the clock). From your courses: the normal distribution, variance and covariance of sums, and a little counting. [Chapter 9](09-where-does-the-bot-lose.md#94-replaying-from-positions-jittered-budgets-as-controlled-variation) (replays from positions, jittered budgets) helps but is not needed.
 **Reading time:** about 1 h 15 min, plus about 1 h for the exercises.
 
 ## Learning objectives
@@ -62,7 +62,7 @@ $$
 
 of the final gap, where $k_{\text{end}}$ is a point late in the game. This assumes that the opening's improvement leaves the later play as it was, and it measures both gaps against the same baseline: the bot's score over all games. (Taking $k_{\text{end}}$ at the very end of a lost game, where the win rate is 0, would give a slightly smaller share; the study measured up to move 40.)
 
-**Worked example (`worked.py` example 11.1).** An earlier study of where level 5 loses (chapter 9 tells it) took 30 games that level 5 at 250 000 nodes had lost against level 5 at 500 000 nodes, replayed each 16 times from given points with small random variations of the node budget, and measured the weaker side's win rate from each point. Its baseline, its score over all games of that pairing, was 0.335; from the lost games' positions after 10 complete moves the win rate was 0.242, and after 40 it was 0.034.
+**Worked example (`worked.py` example 11.1).** An earlier study of where level 5 loses ([chapter 9](09-where-does-the-bot-lose.md#953-case-study-measurement-2b-where-level-5s-losses-begin) tells it) took 30 games that level 5 at 250 000 nodes had lost against level 5 at 500 000 nodes, replayed each 16 times from given points with small random variations of the node budget, and measured the weaker side's win rate from each point. Its baseline, its score over all games of that pairing, was 0.335; from the lost games' positions after 10 complete moves the win rate was 0.242, and after 40 it was 0.034.
 
 1. The gap at move 10: $0.335 - 0.242 =$ 0.093.
 2. The gap at move 40: $0.335 - 0.034 =$ 0.301.
@@ -109,7 +109,7 @@ budgetLevel b j = case (buOpening b, levelAlgorithm l) of
 5. Line 6: in every other case (no opening budget, or move `k` or later), the ordinary level `l`.
 6. Lines 7–8: `l` is the player's base level, `buLevel b`.
 
-**The games.** Every game started from the empty board, with no random opening passes. Each move's node budget was the mover's nominal budget for that move, *jittered* by a random amount within ±15%, drawn from a seed per game and move. The jitter stands in for the clock's natural variation from move to move, and it is reproducible: a rerun gives the same games (chapter 9 uses the same device to replay games from a position). Fresh seeds 9001–9200, both seats per seed, made 400 games.
+**The games.** Every game started from the empty board, with no random opening passes. Each move's node budget was the mover's nominal budget for that move, *jittered* by a random amount within ±15%, drawn from a seed per game and move. The jitter stands in for the clock's natural variation from move to move, and it is reproducible: a rerun gives the same games ([chapter 9](09-where-does-the-bot-lose.md#94-replaying-from-positions-jittered-budgets-as-controlled-variation) uses the same device to replay games from a position). Fresh seeds 9001–9200, both seats per seed, made 400 games.
 
 **The cost.** The brief had asked for eight times the budget. Two calibration games settled it: at 2 000 000 nodes the deep side's first move from the empty board took 198 s, and 400 games would take about 10 hours on three cores; at 1 000 000, 76 s and about 4.5 hours. The note chose four times.
 
@@ -555,7 +555,7 @@ The note also reported a sensitivity check, not committed in advance: with each 
 With three random moves the clusters are small and the design effect almost vanishes (1.05, 1.06). With seeds as the unit, the last run's is *below* 1 (0.97): the two games of a seed, colours swapped, are slightly negatively correlated, as [chapter 3](03-measuring-strength.md#342-the-mathematics-pairing-and-its-variance) predicted for paired openings.
 
 > [!NOTE]
-> **Run it yourself.** Build `bot-tune` (Appendix E, not yet written, will describe the set-up; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the book's ten-minute limit for code exercises). Then, from the repository root:
+> **Run it yourself.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes the set-up; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the book's ten-minute limit for code exercises). Then, from the repository root:
 >
 > ```bash
 > R=.ai/specs/research/2026-12-16-opening-confirmation
@@ -822,7 +822,7 @@ Because the board and both goals are symmetric about the middle column. A start 
 
 ### With the code
 
-**Exercise 11.12.** Build `bot-tune` (Appendix E, when written; in short, `cabal build exe:bot-tune` in the repository root, with GHC 9.10 and `cabal` installed; the build does not count towards the ten minutes). Count the starts of 1, 2, 3 and 4 random moves on 200 seeds and on 10 000 seeds:
+**Exercise 11.12.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, `cabal build exe:bot-tune` in the repository root, with GHC 9.10 and `cabal` installed; the build does not count towards the ten minutes). Count the starts of 1, 2, 3 and 4 random moves on 200 seeds and on 10 000 seeds:
 
 ```bash
 for r in 1 2 3 4; do

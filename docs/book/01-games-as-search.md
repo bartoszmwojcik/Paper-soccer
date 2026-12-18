@@ -66,7 +66,7 @@ flowchart TD
 *Figure 1.1.* The first two levels of the running example's tree, grouped: root moves that end the game at once (left), let the owner score with a reply (middle; the bot's move `N SW` is one), or are safe (right). Counts from the engine at the book pin.
 
 > [!NOTE]
-> **How this was produced.** A short script for the Haskell interpreter (`cabal repl`) loads the running example from the first case (third line) of `test/fixtures/tactics.txt`, `owner-trap-1-148`,, lists the moves with the search's generator `Search.moves` and classifies each. The script, its command and its full output are in the [solutions file](solutions/01-games-as-search.md#how-the-running-examples-numbers-were-produced). It needs the project built (`cabal build exe:bot-tune`, with GHC 9.10 and cabal installed; Appendix E), takes under a minute, and uses no randomness.
+> **How this was produced.** A short script for the Haskell interpreter (`cabal repl`) loads the running example from the first case (third line) of `test/fixtures/tactics.txt`, `owner-trap-1-148`,, lists the moves with the search's generator `Search.moves` and classifies each. The script, its command and its full output are in the [solutions file](solutions/01-games-as-search.md#how-the-running-examples-numbers-were-produced). It needs the project built (`cabal build exe:bot-tune`, with GHC 9.10 and cabal installed; [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine)), takes under a minute, and uses no randomness.
 
 ## 1.2 Minimax and negamax
 
@@ -262,7 +262,7 @@ Then sort the running example's 185 moves by this score and mark the safe ones (
 > **Pitfall: pruning with a weak evaluation.** A cut by a static score makes a search exactly as blind as that score. Prefer orderings, which change only the speed; if you must cut, cut by a *proved* test, such as "this move loses at once".
 
 > [!NOTE]
-> **Run it yourself.** With the build of Appendix E, put the running example's case in a file of its own and ask several levels for their move (a few seconds):
+> **Run it yourself.** With the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), put the running example's case in a file of its own and ask several levels for their move (a few seconds):
 >
 > ```bash
 > grep '^owner-trap-1-148' test/fixtures/tactics.txt > /tmp/one.txt
@@ -782,7 +782,7 @@ The specification asked for 90%, `39.6` of 44 (`worked.py` example 1.12), so 40 
 **What it means: search and knowledge.** Seeing every one-move threat is not playing well. In the tournament of 2026-11-30 ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30)) the trap-aware search won all 111 of its games shorter than 30 complete moves, but only `68/315 = 21.6%` of those of 45 moves or more (`worked.py` example 1.12): short games are decided by tactics, long ones by slow positional questions ([chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)) that a two-move search with a weak evaluation misses. Search and evaluation complement each other; most of this book is about the evaluation.
 
 > [!NOTE]
-> **Run it yourself.** The tactical suite at three budgets of the trap-aware search (`search:N`), about ten seconds after the build of Appendix E:
+> **Run it yourself.** The tactical suite at three budgets of the trap-aware search (`search:N`), about ten seconds after the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine):
 >
 > ```bash
 > cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt search:2000 search:60000 strong
@@ -1047,7 +1047,7 @@ The threat check at the leaves of the first iteration, which always completes wh
 
 ### With the code
 
-**Exercise 1.11.** (Needs the build of Appendix E; a few seconds.) Put the running example's case in a file of its own and run:
+**Exercise 1.11.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); a few seconds.) Put the running example's case in a file of its own and run:
 
 ```bash
 grep '^owner-trap-1-148' test/fixtures/tactics.txt > /tmp/one.txt
@@ -1056,7 +1056,7 @@ cabal run -v0 bot-tune -- tactics /tmp/one.txt ab2 ab:3 ab4 ab:6 mcts search-old
 
 Which levels play a safe move? Explain each result with sections 1.3, 1.8 and 1.9: why does more depth not help the alpha-beta levels, and why does one node suffice for `search-old:1`?
 
-**Exercise 1.12.** (Needs the build of Appendix E; about 10 seconds.) Run the whole tactical suite for the Monte Carlo bot and three budgets of the trap-aware search:
+**Exercise 1.12.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); about 10 seconds.) Run the whole tactical suite for the Monte Carlo bot and three budgets of the trap-aware search:
 
 ```bash
 cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt mcts search:2000 search:20000 strong
@@ -1064,7 +1064,7 @@ cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt mcts search:2000 sea
 
 Compare with the table of section 1.8.3. Which case does every budget of the search miss? Read its line in `test/fixtures/tactics.txt` (fields separated by `|`: the name, the board size, the passes before the position, the safe moves separated by `;`, and the number of moves) and, using section 1.8.2, suggest what kind of trap it is and why the search might miss it.
 
-**Exercise 1.13.** (Needs the build of Appendix E; under a minute.) Run the script of the [solutions file](solutions/01-games-as-search.md#how-the-running-examples-numbers-were-produced) that classifies the running example's 185 moves, and read the part of its output that counts the moves and the safe moves at each static score. The old bots sort the moves by this score, best first, and keep the first $k$. Ties are broken by the generator's order, which the output does not show. What is the smallest $k$ that could include a safe move, and the smallest $k$ that is sure to, whatever the order of ties?
+**Exercise 1.13.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); under a minute.) Run the script of the [solutions file](solutions/01-games-as-search.md#how-the-running-examples-numbers-were-produced) that classifies the running example's 185 moves, and read the part of its output that counts the moves and the safe moves at each static score. The old bots sort the moves by this score, best first, and keep the first $k$. Ties are broken by the generator's order, which the output does not show. What is the smallest $k$ that could include a safe move, and the smallest $k$ that is sure to, whatever the order of ties?
 
 ## Sources
 

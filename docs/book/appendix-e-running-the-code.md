@@ -155,7 +155,7 @@ The first time, this compiles the test suite (82 s here, with the test libraries
 
 ## E.9 What each chapter needs
 
-Every "Run it yourself" box and "With the code" exercise of the chapters written so far, and what it needs. *Python* means the standard library only; *NumPy* adds NumPy; *bot-tune* means the build of [E.6](#e6-building-the-engine), run with `cabal run` or `$B`; *GHCi* means the session of [E.8](#e8-ghci-sessions) (after the same build). The times are those the chapters state, or measured here.
+Every "Run it yourself" box and "With the code" exercise of chapters 0–11, and what it needs. *Python* means the standard library only; *NumPy* adds NumPy; *bot-tune* means the build of [E.6](#e6-building-the-engine), run with `cabal run` or `$B`; *GHCi* means the session of [E.8](#e8-ghci-sessions) (after the same build). The times are those the chapters state, or measured here.
 
 | Chapter | Box or exercise | Needs | Time |
 |---|---|---|---|
@@ -180,12 +180,16 @@ Every "Run it yourself" box and "With the code" exercise of the chapters written
 | 6 | box in 6.6.3 (the promoted candidates) | Python | under a second |
 | 6 | exercise 6.11 (`unittest test_loop -k …`) | NumPy | about 18 s (15 tests) |
 | 6 | exercises 6.12, 6.13 (gates and the ledger of hours) | Python | seconds |
+| 7 | exercise 7.12 (the node matrix, move distances) | GHCi | seconds |
+| 7 | exercise 7.13 (`gen.py`, `count.py`); exercise 7.14 (`report.json`) | Python | seconds |
+| 8 | box in 8.2.3; exercise 8.12 (ranking the running example's moves) | GHCi | under a minute |
+| 8 | box in 8.4.3; exercises 8.10, 8.11 (step 0, the move-ranking statistics) | NumPy | 2 s to 6 s a run |
+| 9 | box in 9.4.3; exercise 9.12 (`tournament`, `from-positions`) | bot-tune | about 15 s for the match, then the replays |
+| 9 | exercise 9.11 (`analyse.py`); exercise 9.13 (the retreat-bot probe) | Python | under a second |
 | 10 | box in 10.2.3; exercises 10.11, 10.13 (`bench`) | bot-tune (as `$B`) | about 10 s a run |
 | 10 | exercises 10.12, 10.14 (checksums, the profile) | Python | seconds |
 | 11 | box in 11.2.3 (`classes.py`); exercise 11.14 | Python | under a second |
 | 11 | box in 11.3.3; exercises 11.12, 11.13 (`elo --clusters`, `starts`) | bot-tune | seconds |
-
-Chapters 7, 8, 9 and 12 are not written yet; this table will grow with them.
 
 ## E.10 Troubleshooting
 

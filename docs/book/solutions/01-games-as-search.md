@@ -201,7 +201,7 @@ putStrLn ("solver, 200 000 nodes, running example: " ++ show (S.solvedProof (S.s
 putStrLn ("solver, 200 000 nodes, after N SW: " ++ show (S.solve 200000 q))
 ```
 
-Then, from the repository's root, after the build of Appendix E, run them in the Haskell interpreter with the library compiled (the first run compiles the library, about half a minute; later runs take a few seconds):
+Then, from the repository's root, after the build of [Appendix E](../appendix-e-running-the-code.md#e6-building-the-engine), run them in the Haskell interpreter with the library compiled (the first run compiles the library, about half a minute; later runs take a few seconds):
 
 ```bash
 cabal repl lib:paper-soccer -v0 --repl-options=-fobject-code --repl-options=-O1 < /tmp/running-example.ghci

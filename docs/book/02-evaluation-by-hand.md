@@ -25,7 +25,7 @@ A search cannot look to the end of a game, so at the edge of its tree it needs a
 
 A strong chess player walking past a game can say within seconds "White is better". They do not calculate every continuation; they weigh a few impressions (material, king safety, active pieces) into one judgement. It can be wrong, but it is fast, and good enough to decide which lines deserve calculation.
 
-A game program needs the same thing. The *search* of [chapter 1](01-games-as-search.md#11-game-trees) looks at its moves, the replies, its answers, and so on, a fixed number of complete moves deep (the *depth*). It cannot reach the end of the game, because the tree grows far too fast. At the bottom of the tree, at the *leaves*, it must stop and ask "how good does this position look?" The function that answers is the **evaluation function**. The search then assumes both sides play their best (*minimax*, [chapter 1](01-games-as-search.md#12-minimax-and-negamax)) and backs the leaf scores up to the root to choose a move. The evaluation is the program's judgement at a glance; the search is its calculation. Chapter 9 asks which of the two the project's bots needed more.
+A game program needs the same thing. The *search* of [chapter 1](01-games-as-search.md#11-game-trees) looks at its moves, the replies, its answers, and so on, a fixed number of complete moves deep (the *depth*). It cannot reach the end of the game, because the tree grows far too fast. At the bottom of the tree, at the *leaves*, it must stop and ask "how good does this position look?" The function that answers is the **evaluation function**. The search then assumes both sides play their best (*minimax*, [chapter 1](01-games-as-search.md#12-minimax-and-negamax)) and backs the leaf scores up to the root to choose a move. The evaluation is the program's judgement at a glance; the search is its calculation. [Chapter 9](09-where-does-the-bot-lose.md#96-knowledge-versus-search) asks which of the two the project's bots needed more.
 
 ### 2.1.2 The mathematics: features, weights and zero-sum scores
 
@@ -186,7 +186,7 @@ The fitted evaluation prefers the safe move by 781 points. Over all 185 moves th
 Figure 2.1 shows the touched points of the lower middle that the fill bounces through, which is why the owner's best-end feature is 10, the largest possible.
 
 > [!NOTE]
-> **Run it yourself.** All the numbers of this section, in GHCi over the library at the book pin (Appendix E, not yet written, will describe the build: install GHC 9.10 and `cabal`, then run `cabal build lib:paper-soccer exe:bot-tune` once in the repository; a session then starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. After two warnings about optimisation flags (and one about an incomplete pattern in `let Just …`, harmless here) it prints the features, the pair `(424,-475)` (hand-picked, fitted), the 13 end points, `185`, and the three best moves by the fitted score, `[(-1222,[SE,S,S,E,NE,E,NW]),(-1319,[SE,S,W,NW]),(-1440,[SE,S,S,E,NE,NE])]`. Replace `Bot.trapAware` by `Bot.evaluate`, `Bot.retreat` or `Bot.accessEval Bot.defaultAccess` to rank by the other evaluations of this chapter; that is how every rank in the chapter was computed.
+> **Run it yourself.** All the numbers of this section, in GHCi over the library at the book pin ([Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions) describes the set-up; in short: install GHC 9.10 and `cabal`, then run `cabal build lib:paper-soccer exe:bot-tune` once in the repository; a session then starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. After two warnings about optimisation flags (and one about an incomplete pattern in `let Just …`, harmless here) it prints the features, the pair `(424,-475)` (hand-picked, fitted), the 13 end points, `185`, and the three best moves by the fitted score, `[(-1222,[SE,S,S,E,NE,E,NW]),(-1319,[SE,S,W,NW]),(-1440,[SE,S,S,E,NE,NE])]`. Replace `Bot.trapAware` by `Bot.evaluate`, `Bot.retreat` or `Bot.accessEval Bot.defaultAccess` to rank by the other evaluations of this chapter; that is how every rank in the chapter was computed.
 
 ```text
 import PaperSoccer.Board
@@ -362,7 +362,7 @@ The matches had 20 games on 10 × 8, colours alternating, each game starting fro
 
 In the tactical suite the retreat bot played the safe move in 42 of 44 cases, its progress twin in 2. Of 36 526 guard checks on the root moves of the four specification matches that needed full generation (a sample of the checks the search makes), none hit the cap.
 
-The hypothesis won, for alpha-beta. But *why*? The project ran an **ablation**, removing one ingredient at a time (chapter 9 teaches ablation as a tool of causal analysis), with temporary bots that are not in the repository, 20 games each against level 2:
+The hypothesis won, for alpha-beta. But *why*? The project ran an **ablation**, removing one ingredient at a time ([chapter 9](09-where-does-the-bot-lose.md#92-interventions-and-ablations) teaches ablation as a tool of causal analysis), with temporary bots that are not in the repository, 20 games each against level 2:
 
 | Bot | Won against level 2 | Tactical cases solved |
 |---|---|---|
@@ -627,7 +627,7 @@ A *sensitivity test* tried $S \in \{10\,000, 20\,000\}$, $G \in \{1\,000, 2\,000
 | the trap-aware alpha-beta bot | 78/82 | 32/48 | 104/340 |
 | the guard-only bot | 24/101 | 7/49 | 107/320 |
 
-**What it means.** The trap-aware search won every short game; the goal-access and phase evaluations won the long ones, where the board's structure decides. Under the trap-aware search's machinery, candidate C's evaluation went from 1 of 81 short games to 20 of 45, and kept its long-game strength. Knowledge and search did different jobs; the best bot combined them (chapter 9 measures the trade-off).
+**What it means.** The trap-aware search won every short game; the goal-access and phase evaluations won the long ones, where the board's structure decides. Under the trap-aware search's machinery, candidate C's evaluation went from 1 of 81 short games to 20 of 45, and kept its long-game strength. Knowledge and search did different jobs; the best bot combined them ([chapter 9](09-where-does-the-bot-lose.md#96-knowledge-versus-search) measures the trade-off).
 
 > [!WARNING]
 > **Pitfall: correlation is not causation.** "The side whose own goal is sealed wins" (58 of 61 games) was measured in bots that did not *aim* for sealed goals; opponents of a bot that does may respond. The specification said so in advance: the battle test, not the analysis, decides. Indeed the mechanism held but did not deliver everything hoped for.
@@ -757,7 +757,7 @@ Second, the weights tell a story the hand did not expect:
 Third, the project kept the weights *only because they won in play* and solved as many tactical cases. A lower prediction error is not the goal; winning is.
 
 > [!NOTE]
-> **Run it yourself.** The fit is deterministic: the same seeds give the same games and weights on any machine. The 240-game run exceeds this book's 10-minute limit, but smaller ones show how the fit depends on the amount of data. After the build of Appendix E, these took about 5 s, 23 s and 50 s on a 4-core machine. With 4 games the fit "explains" the data well (0.11546) with absurd weights (−6965 and +6822 for the densities): it has memorised four games. With more games the error rises towards 0.25 and the weights settle; the best end point (420, 381, 411, and 393 with 240 games) and the negative tempo are stable from the start.
+> **Run it yourself.** The fit is deterministic: the same seeds give the same games and weights on any machine. The 240-game run exceeds this book's 10-minute limit, but smaller ones show how the fit depends on the amount of data. After the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), these took about 5 s, 23 s and 50 s on a 4-core machine. With 4 games the fit "explains" the data well (0.11546) with absurd weights (−6965 and +6822 for the densities): it has memorised four games. With more games the error rises towards 0.25 and the weights settle; the best end point (420, 381, 411, and 393 with 240 games) and the negative tempo are stable from the start.
 
 ```console
 $ cabal run -v0 bot-tune -- fit --seeds 4

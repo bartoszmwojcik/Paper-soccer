@@ -57,7 +57,7 @@ The probabilities $\sigma(z)$ are 0.5198, 0.4886, 0.5363, 0.4614, 0.5658, 0.4553
 
 The log-loss: for the bot's positions $-\ln(1 - p)$, for the owner's $-\ln p$: $0.7335, 0.7163, 0.7685, 0.7734, 0.8342, 0.7867$, mean **0.7688**, worse than a coin's 0.6931.
 
-So in the opening the model leaned the wrong way: it slightly favoured the bot, who moved first, while the owner won. The margins are tiny (all six probabilities are within 0.07 of one half), and one game decides nothing: the chapter's AUC of 0.9423 for the whole game comes from the moves after the seal. It illustrates the project's finding (chapter 8) that a static evaluation knows little in the early game.
+So in the opening the model leaned the wrong way: it slightly favoured the bot, who moved first, while the owner won. The margins are tiny (all six probabilities are within 0.07 of one half), and one game decides nothing: the chapter's AUC of 0.9423 for the whole game comes from the moves after the seal. It illustrates the project's finding ([chapter 8](../08-diagnosing-a-model.md#813-case-study-are-early-positions-decided)) that a static evaluation knows little in the early game.
 
 ## Exercise 4.11
 

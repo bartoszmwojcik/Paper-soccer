@@ -515,7 +515,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 **What it means.** The interval lies wholly above 0, so the match is strong evidence that the faster level 5 is not weaker, and good evidence that it is stronger. It does not pin the gain down: anything from about +28 to +98 is consistent with the games. The project had expected about 119 Elo per doubling of speed, $119 \log_2$ of the speed-up, from an earlier measurement of what speed is worth ([chapter 10](10-speed-is-strength.md#1013-case-study-what-twice-the-nodes-is-worth)); for a speed-up of 2.05 that is $119 \cdot 1.036 \approx$ +123, which lies outside the interval, so the expectation was too optimistic, but "that expectation was not a criterion" (section 3.7).
 
 > [!NOTE]
-> **Run it yourself.** Build `bot-tune` (Appendix E describes the set-up; in short, with GHC 9.10 and `cabal` installed, run `cabal build exe:bot-tune` in the repository root) and run, from the repository root:
+> **Run it yourself.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes the set-up; in short, with GHC 9.10 and `cabal` installed, run `cabal build exe:bot-tune` in the repository root) and run, from the repository root:
 >
 > ```bash
 > cabal run -v0 bot-tune -- elo --anchor l5-old --boot 1000 \
@@ -812,7 +812,7 @@ That one number per bot does not explain the win matrix well: about $21 \pm 6$ w
 
 ### With the code
 
-**Exercise 3.12.** Build `bot-tune` (Appendix E; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
+**Exercise 3.12.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
 
 ```bash
 T=.ai/specs/research/2026-11-30-bot-tournament
