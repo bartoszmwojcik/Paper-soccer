@@ -26,7 +26,7 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 9 | [Experimental design: where does the bot lose?](09-where-does-the-bot-lose.md) | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h 15 min |
 | 10 | [Search versus knowledge: speed is strength](10-speed-is-strength.md) | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h 30 min |
 | 11 | [Openings and the limits of measurement](11-openings-and-limits.md) | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h 15 min |
-| 12 | Lessons on research method | What the project's method was, what it would do again, and the paths not taken. | 30 min |
+| 12 | [Lessons on research method](12-research-method.md) | What the project's method was, what it would do again, and the paths not taken. | 30 min |
 
 Chapters without a link are not written yet; they are added in order (the plan is in [`.ai/specs/briefs/2026-12-17-ml-textbook.md`](../../.ai/specs/briefs/2026-12-17-ml-textbook.md)).
 
