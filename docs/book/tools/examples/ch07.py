@@ -60,9 +60,9 @@ def _():
     g_lin, g_a, g_b = coin - lin, coin - a128, coin - b128
     return [
         ("coin", f"ln 2 = {coin:.4f}"),
-        ("linear on the 15", f"gain {g_lin:.5f} nats"),
-        ("network on the 15 (A128)", f"gain {g_a:.5f} nats"),
-        ("network on the node matrix (B128)", f"gain {g_b:.5f} nats"),
+        ("linear on the 15", f"{g_lin:.5f}"),
+        ("network on the 15 (A128)", f"{g_a:.5f}"),
+        ("network on the node matrix (B128)", f"{g_b:.5f}"),
         ("A128 over linear", f"{100 * (g_a / g_lin - 1):.1f}% more"),
         ("A128 gain in bits", f"{g_a / coin:.4f} bits per position"),
     ]
@@ -99,11 +99,11 @@ def _():
     return [
         ("points", f"{len(m)} points"),
         ("empty board", f"{inner} + {top_bottom} + {left_right} + {corners} = {empty}"),
-        ("running example", f"sum {sum(m.values())}"),
+        ("running example", f"{sum(m.values())}"),
         ("difference", f"{empty} - {sum(m.values())} = {empty - sum(m.values())} = 2 x {len(passes)}"),
-        ("odd counts", f"odd number of drawn segments at {odd}"),
-        ("ball value", f"value at the ball (2, 5): {m[(2, 5)]}"),
-        ("bounce points", f"{sum(1 for v in m.values() if v < 8)} of 99 points below 8"),
+        ("odd counts", ", ".join(f"({a}, {b})" for a, b in odd)),
+        ("ball value", f"{m[(2, 5)]}"),
+        ("bounce points", f"{sum(1 for v in m.values() if v < 8)} of 99 points bounce"),
     ]
 
 
@@ -114,10 +114,9 @@ def _():
     mirror = 9 * y + (WIDTH - x)
     rotated = 98 - i
     return [
-        ("index", f"i = 9 x 5 + 2 = {i}"),
+        ("index", f"9 x 5 + 2 = {i}"),
         ("mirror", f"9 x 5 + (8 - 2) = {mirror}"),
         ("rotation", f"98 - {i} = {rotated}, the point ({WIDTH - x}, {LENGTH - y})"),
-        ("centre", f"centre = -|2 - 4| = {-abs(x - 4)}, mirrored -|6 - 4| = {-abs(WIDTH - x - 4)}"),
     ]
 
 
@@ -125,11 +124,10 @@ def _():
 def _():
     d, m, n, k = 6, 4, 65, 7  # derived in the text; the engine prints [5,5,4,4,6,6,65,65]
     return [
-        ("r", f"r = m / d = {m}/{d} = {m / d:.4f}"),
-        ("q", f"q = m / n = {m}/{n} = {m / n:.4f}"),
-        ("k5", f"k = {k}, capped at 5: {min(k, 5)}"),
-        ("n", f"n = 7 x 9 + 2 = {7 * 9 + 2}"),
-        ("bound", f"m <= d - 1 = {d - 1}"),
+        ("r", f"m / d = {m}/{d} = {m / d:.4f}"),
+        ("q", f"m / n = {m}/{n} = {m / n:.4f}"),
+        ("k5", f"{k}, capped at 5: {min(k, 5)}"),
+        ("n", f"7 x 9 + 2 = {7 * 9 + 2}"),
     ]
 
 
@@ -142,7 +140,7 @@ def _():
     safe_d = {3: 3, 4: 4, 5: 7, 6: 1}
     unsafe_d = {1: 2, 2: 9, 3: 4, 4: 2, 5: 87, 6: 15}
     return [
-        ("moves", f"{sum(safe_m.values())} safe + {sum(unsafe_m.values())} unsafe = {sum(safe_m.values()) + sum(unsafe_m.values())}"),
+        ("moves", f"{sum(safe_m.values()) + sum(unsafe_m.values())}"),
         ("m after safe moves", "m = 1 after all 15 safe moves"),
         ("m after unsafe moves", "m = 0 after all 119 unsafe moves"),
         ("d after safe moves", f"pass distance {min(safe_d)} to {max(safe_d)} after the safe moves"),
@@ -177,7 +175,7 @@ def _():
     return [
         ("n in the running example", f"n = 65 - 1 - 50 = {n_run}"),
         ("weight", f"w(q_own) = {wq:.4f}"),
-        ("at n = 60", f"one more move of m_own adds {wq / 60:.4f} to z"),
+        ("at n = 60", f"{wq / 60:.4f}"),
         ("at n = 30", f"{wq / 30:.4f}"),
         ("at n = 14", f"{wq / n_run:.4f}"),
     ]
@@ -190,13 +188,12 @@ def _():
     delta = c["diff"] / 3
     b, cc = r["primary"]["B128-A128"], r["primary"]["C128-A128"]
     return [
-        ("gap", f"LL(linear) - LL(A64) = {c['diff']:.5f}"),
-        ("margin", f"delta = {c['diff']:.5f} / 3 = {delta:.5f}"),
-        ("B", f"B128 - A128 = {b['diff']:+.5f}, upper end {b['high']:.5f}"),
-        ("C", f"C128 - A128 = {cc['diff']:+.5f}, upper end {cc['high']:.5f}"),
+        ("gap", f"{c['diff']:.5f}"),
+        ("margin", f"{c['diff']:.5f} / 3 = {delta:.5f}"),
+        ("B", f"{b['diff']:+.5f}"),
+        ("C", f"{cc['diff']:+.5f}"),
         ("B in gaps", f"{b['diff'] / c['diff']:.2f} linear-to-network gaps"),
         ("C in gaps", f"{cc['diff'] / c['diff']:.2f} gaps"),
-        ("margin in Elo", f"110 / 3 = {110 / 3:.1f} Elo"),
     ]
 
 
@@ -206,7 +203,7 @@ def _():
     gap = r["calibration"]["diff"]
     an = r["primary"]["AN128-A128"]
     return [
-        ("AN128 - A128", f"{an['diff']:+.5f} ({an['low']:+.5f} to {an['high']:+.5f})"),
+        ("AN128 - A128", f"{-an['diff']:.5f}"),
         ("share of the gap", f"{-an['diff'] / gap:.2f} of the linear-to-network gap"),
         ("rough Elo", f"about {-an['diff'] / gap * 110:.0f} Elo"),
     ]
