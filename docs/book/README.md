@@ -34,11 +34,11 @@ Chapters without a link are not written yet; they are added in order (the plan i
 
 | | Appendix | In one line |
 |---|---|---|
-| A | Mathematics refresher | The calculus, linear algebra and probability the book uses, with pointers to where. |
+| A | [Mathematics refresher](appendix-a-mathematics.md) | The calculus, linear algebra and probability the book uses, with pointers to where. |
 | B | [Reading Haskell for this book](appendix-b-reading-haskell.md) | Enough Haskell to read every excerpt: types, functions, pattern matching, records, `where`, folds. |
 | C | [Notation](appendix-c-notation.md) | Every symbol, where it is defined, and what it means. |
 | D | [Glossary and index of project terms](appendix-d-glossary.md) | Machine-learning terms in one line each; the project's shorthand mapped to the names the text uses. |
-| E | Running the code | Building the engine, running `bot-tune`, and the Python tools, on a laptop. |
+| E | [Running the code](appendix-e-running-the-code.md) | Building the engine, running `bot-tune`, and the Python tools, on a laptop. |
 | F | Solutions | The solutions to the pen-and-paper and code exercises, one file per chapter in [`solutions/`](solutions/). |
 | G | Bibliography | The standard texts each chapter points to. |
 
