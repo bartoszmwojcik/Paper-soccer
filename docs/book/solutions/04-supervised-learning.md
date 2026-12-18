@@ -20,7 +20,7 @@ For $\sigma < 1/3$, that is $z < -\ln 2$, the last factor is positive and $g'' <
 
 ## Exercise 4.7
 
-The weight set `own` of the first linear model has bias 4.9422. The non-zero products of weight and feature (`mobility` has weight 0; `k_own` and `d_own` are 0 because the owner's own goal is sealed):
+The weight set `own` of the first linear learned evaluation has bias 4.9422. The non-zero products of weight and feature (`mobility` has weight 0; `k_own` and `d_own` are 0 because the owner's own goal is sealed):
 
 | Feature | Weight | Value | Product |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The bias, 4.9422, dominates: with its own goal sealed the owner cannot lose by a
 
 **(b)** With $\eta = 1$ the first step gives $b = 0$, $w = 1.25$: logits 6.25 and 12.5, probabilities 0.9981 and 1.0000, and a loss of 3.126 (the first position, a loss for the bot, is now predicted as a near-certain win). The second step gives $b = -0.4990$, $w = -1.2452$ and a loss of 6.4759. The loss rises at every step: the step is too long for the curvature, as in the quadratic of section 4.3.2 with $\eta > 2/c$. (Here $c = \tfrac14 \cdot \tfrac12(5^2 + 10^2) = 15.6$ in the direction of $w$, so $\eta$ must be below about 0.13; 0.1 was safe, 1 is not.)
 
-**(c)** The two positions are *separable*: any $w > 0$ with $b = -7.5 w$ gives the first a logit of $-2.5w$ and the second $+2.5w$. As $w \to \infty$ both predictions go to the correct label and the loss $\ln(1 + e^{-2.5w})$ goes to 0, without ever reaching it. For any $\varepsilon > 0$, $w > \ln(1/(e^{\varepsilon} - 1))/2.5$ gives a loss below $\varepsilon$. So the minimum does not exist, and gradient descent with a small step would grow $w$ for ever, ever more slowly. An L2 penalty $\tfrac{\lambda}{2}w^2$ grows without limit as $w$ grows, so the penalised loss has a finite minimum. With 2 positions and 2 parameters the data can be fitted perfectly; chapter 2's fit to four games, ten weights reaching the thousands, is the same phenomenon in a softer form: too few rows for the parameters.
+**(c)** The two positions are *separable*: any $w > 0$ with $b = -7.5 w$ gives the first a logit of $-2.5w$ and the second $+2.5w$. As $w \to \infty$ both predictions go to the correct label and the loss $\ln(1 + e^{-2.5w})$ goes to 0, without ever reaching it. For any $\varepsilon > 0$, $w > \ln(1/(e^{\varepsilon} - 1))/2.5$ gives a loss below $\varepsilon$. So the minimum does not exist, and gradient descent with a small step would grow $w$ for ever, ever more slowly. An L2 penalty $\tfrac{\lambda}{2}w^2$ grows without limit as $w$ grows, so the penalised loss has a finite minimum. With 2 positions and 2 parameters the data can be fitted perfectly; [chapter 2](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s fit to four games, ten weights reaching the thousands, is the same phenomenon in a softer form: too few rows for the parameters.
 
 ## Exercise 4.10
 
@@ -252,7 +252,7 @@ OK
 The test `test_the_fit_is_the_minimum` fits `train.fit(x, y, 5.0)` to 400 random rows of four features on very different scales, and checks that
 
 $$
-\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + 5.0\, \mathbf{w} \odot \mathbf{s} \approx \mathbf{0},
+\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + 5.0\, \mathbf{w} \odot \boldsymbol{\sigma} \approx \mathbf{0},
 $$
 
-where $\mathbf{a}$ holds the standardised features, $\mathbf{w}$ the raw weights, $\mathbf{s}$ the standard deviations and $\odot$ the element-wise product. The trainer minimises the summed log-loss plus $\tfrac{\lambda}{2}\lVert\mathbf{w}'\rVert^2$ over the *standardised* weights $\mathbf{w}'$ (section 4.3.3). Its gradient with respect to $\mathbf{w}'$ is $\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + \lambda\mathbf{w}'$ (section 4.2.2, summed; plus the penalty's gradient), and at a minimum of a convex differentiable function the gradient is zero. The file stores raw weights, $w_j = w'_j / s_j$ (section 4.4.2), so $\mathbf{w}' = \mathbf{w} \odot \mathbf{s}$: that is why the test multiplies by the standard deviations. The bias is not in $\mathbf{a}$ here because its own condition is the one of Exercise 4.8. The test passes when every component is below $10^{-4}$, which shows the returned weights are the minimum, not merely a point with a low loss.
+where $\mathbf{a}$ holds the standardised features, $\mathbf{w}$ the raw weights, $\boldsymbol{\sigma}$ the standard deviations and $\odot$ the element-wise product. The trainer minimises the summed log-loss plus $\tfrac{\lambda}{2}\lVert\mathbf{w}'\rVert^2$ over the *standardised* weights $\mathbf{w}'$ (section 4.3.3). Its gradient with respect to $\mathbf{w}'$ is $\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + \lambda\mathbf{w}'$ (section 4.2.2, summed; plus the penalty's gradient), and at a minimum of a convex differentiable function the gradient is zero. The file stores raw weights, $w_j = w'_j / \sigma_j$ (section 4.4.2), so $\mathbf{w}' = \mathbf{w} \odot \boldsymbol{\sigma}$: that is why the test multiplies by the standard deviations. The bias is not in $\mathbf{a}$ here because its own condition is the one of Exercise 4.8. The test passes when every component is below $10^{-4}$, which shows the returned weights are the minimum, not merely a point with a low loss.

@@ -18,7 +18,7 @@ $$
 
 **(b)** Removing a part entirely is the limit $\mu \to \infty$, $q \to 1/(1 - \omega)$. The whole leaf evaluation: $1/(1 - 0.41) = 1/0.59 = 1.69$. The whole move generation: $1/(1 - 0.37) = 1/0.63 = 1.59$. Neither alone could have given the 2.05 the programme reached; it took work on both, plus the table.
 
-**(c)** Solve $1.156 = 1/((1 - 0.13) + 0.13/\mu)$: $(1 - 0.13) + 0.13/\mu = 1/1.156 = 0.8651$, so $0.13/\mu = 0.8651 - 0.87 = -0.0049$. That would need $\mu < 0$: impossible. With the profile's share, no speed-up of the generator's own work, however large, can give 1.156; the bound is $1/0.87 = 1.149$. The resolution is in section 10.4.3: the share was measured before steps 1–3, which made everything else faster. If they left the generator's own work alone, its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 = 0.180$. Then $0.82 + 0.18/\mu = 0.8651$, $0.18/\mu = 0.045$, $\mu \approx 4.0$: the generator's own work would have become about four times faster, which is possible. The lesson: an Amdahl calculation needs the share *at the time of the change*, not a share measured before other changes (and even then the profile's shares are approximate, as the table step showed).
+**(c)** Solve $1.156 = 1/((1 - 0.13) + 0.13/\mu)$: $(1 - 0.13) + 0.13/\mu = 1/1.156 = 0.8651$, so $0.13/\mu = 0.8651 - 0.87 = -0.0049$. That would need $\mu < 0$: impossible. With the profile's share, no speed-up of the generator's own work, however large, can give 1.156; the bound is $1/0.87 = 1.149$. The resolution is in [section 10.4.3](../10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity): the share was measured before steps 1–3, which made everything else faster. If they left the generator's own work alone, its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 = 0.180$. Then $0.82 + 0.18/\mu = 0.8651$, $0.18/\mu = 0.045$, $\mu \approx 4.0$: the generator's own work would have become about four times faster, which is possible. The lesson: an Amdahl calculation needs the share *at the time of the change*, not a share measured before other changes (and even then the profile's shares are approximate, as the table step showed).
 
 ## Exercise 10.7
 
@@ -57,7 +57,7 @@ is then *smaller* than the independent formula's $20.2^2 + 20.7^2$, that is, sma
 
 The shortcut "sum plus $w_s$" would give $(-0) + (-0) = -0$. The two differ in the sign of the zero. They compare equal, but they are different bit patterns, and later operations can tell them apart (for example $1/(+0) = +\infty$ and $1/(-0) = -\infty$; and, as the code's comment on `relu` notes, `max 0 v` for zeros of opposite sign depends on the argument order). A checksum over scores computed from them could differ.
 
-**(b)** Line 3 of the excerpt, the guard `ws /= 0`. Since $-0 = 0$ as numbers, `ws /= 0` is false for $w_s = -0$, and line 4 computes the unit the old way, `old i`. The shortcut is used only when $w_s$ is not a zero, which is exactly when the argument of section 10.4.3 shows it exact.
+**(b)** Line 3 of the excerpt, the guard `ws /= 0`. Since $-0 = 0$ as numbers, `ws /= 0` is false for $w_s = -0$, and line 4 computes the unit the old way, `old i`. The shortcut is used only when $w_s$ is not a zero, which is exactly when the argument of [section 10.4.3](../10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) shows it exact.
 
 ## Exercise 10.10
 
@@ -231,7 +231,7 @@ checksum a099023dab56f56b
   Productivity  92.0% of total user, 91.9% of total elapsed
 ```
 
-The pattern of section 10.5.3 reappears on 20 positions. In the plain `-N` setting the nursery is collected 4 315 times, every collection in parallel (`par`), and the collector takes about 9% of the elapsed time. `-A64m` cuts the collections to 66 (a factor of about 65) and the collector's time to almost nothing, and is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster); it also uses the most memory (274 MiB). `-N1` keeps the number of collections but runs them on one thread (`0 par`), and lands in between. The checksum is the same in all three: the runtime settings change only the speed. (A run of 20 positions is short and noisy; the note's 300-position runs, three of each, are the measurement.)
+The pattern of [section 10.5.3](../10-speed-is-strength.md#1053-case-study-the-runtime-sweep) reappears on 20 positions. In the plain `-N` setting the nursery is collected 4 315 times, every collection in parallel (`par`), and the collector takes about 9% of the elapsed time. `-A64m` cuts the collections to 66 (a factor of about 65) and the collector's time to almost nothing, and is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster); it also uses the most memory (274 MiB). `-N1` keeps the number of collections but runs them on one thread (`0 par`), and lands in between. The checksum is the same in all three: the runtime settings change only the speed. (A run of 20 positions is short and noisy; the note's 300-position runs, three of each, are the measurement.)
 
 ## Exercise 10.14
 

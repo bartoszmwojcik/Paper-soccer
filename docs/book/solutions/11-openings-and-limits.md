@@ -18,7 +18,7 @@ $$
 
 **(b)** Each cluster has $m_j = 2$, so $\tilde m = \sum_j 4 / 400 = 800/400 = 2$, and $\mathrm{DEFF} = 1 + (-0.1)(2 - 1) = 0.9$. The effective number of games is $400 / 0.9 = 444.4$: pairing the colours makes the 400 games worth more than 400 independent ones.
 
-**(c)** With seeds as clusters, $\tilde m = 2$ again, so $0.97 = 1 + \rho(2 - 1)$ and $\rho = -0.03$: a slight negative correlation between the two games of a seed. (With the unrounded design effect 0.967, seeds as the unit as `worked.py` example 11.6 computes it, $\rho = -0.033$; the script of exercise 11.14 groups by start clusters instead and prints 1.059.) It is small, and with 200 seeds it is within noise of 0; but it has the sign chapter 3 predicts for colours swapped.
+**(c)** With seeds as clusters, $\tilde m = 2$ again, so $0.97 = 1 + \rho(2 - 1)$ and $\rho = -0.03$: a slight negative correlation between the two games of a seed. (With the unrounded design effect 0.967, seeds as the unit as `worked.py` example 11.6 computes it, $\rho = -0.033$; the script of exercise 11.14 groups by start clusters instead and prints 1.059.) It is small, and with 200 seeds it is within noise of 0; but it has the sign [chapter 3](../03-measuring-strength.md#342-the-mathematics-pairing-and-its-variance) predicts for colours swapped.
 
 ## Exercise 11.8
 
@@ -53,13 +53,13 @@ With $\delta_{\text{eq}} = 35$:
 
 | interval | verdict | why |
 |---|---|---|
-| (a) +63 (+37 … +92) | gain shown | $L = 37 > 0$; not equivalence, since $U > 35$ |
-| (b) +44 (−2 … +86) | not proven | $L \le 0 \le U$, and $U = 86 > 35$ |
-| (c) +17 (−10 … +44) | not proven | $U = 44 > 35$ |
+| (a) +63 (+37 … +92) | gain shown | $\theta_- = 37 > 0$; not equivalence, since $\theta_+ > 35$ |
+| (b) +44 (−2 … +86) | not proven | $\theta_- \le 0 \le \theta_+$, and $\theta_+ = 86 > 35$ |
+| (c) +17 (−10 … +44) | not proven | $\theta_+ = 44 > 35$ |
 | (d) −2 (−21 … +15) | equivalence | $-35 < -21$ and $15 < 35$ |
-| (e) +30 (−5 … +66) | not proven | $U = 66 > 35$ |
+| (e) +30 (−5 … +66) | not proven | $\theta_+ = 66 > 35$ |
 
-(Verdict (a) is from the ceiling match, whose interval section 11.2 showed to be too narrow; the classification applies the rule to the interval as given.)
+(Verdict (a) is from the ceiling match, whose interval [section 11.2](../11-openings-and-limits.md#112-games-that-do-not-vary) showed to be too narrow; the classification applies the rule to the interval as given.)
 
 With a margin of 50 instead, (c) would become **equivalence** ($-50 < -10$ and $44 < 50$); (b) and (e) stay "not proven" (86 and 66 exceed 50). A wide enough margin turns any interval into "equivalence". That is why the margin must be fixed before the data, from what matters for the decision (here, for example, the Elo a product change would have to gain to be worth its cost), not chosen afterwards to fit the interval.
 
@@ -76,7 +76,7 @@ The six commands print:
 10000 seeds (1 to 10000), 3 random complete moves from the empty board: 512 distinct starts, 257 clusters (a start and its mirror image), largest cluster 67 seeds
 ```
 
-- One move: 8 starts and 5 clusters, as in exercise 11.8. Two moves: 54 of the 56 starts on 200 seeds, all 56 on 10 000, and 29 clusters, as in section 11.3.2.
+- One move: 8 starts and 5 clusters, as in exercise 11.8. Two moves: 54 of the 56 starts on 200 seeds, all 56 on 10 000, and 29 clusters, as in [section 11.3.2](../11-openings-and-limits.md#1132-the-mathematics-starts-clusters-and-the-design-effect).
 - Three moves: 175 starts on 200 seeds and 512 on 10 000. Three moves have hundreds of starts, so 200 seeds land mostly on different ones (a cluster holds at most 5 seeds). Their clusters are about half the starts ($257 \approx (512 + 2)/2$), as the mirror pairing predicts.
 - Four moves: 197 distinct starts in 200 seeds, almost one per seed.
 

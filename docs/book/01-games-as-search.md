@@ -499,7 +499,7 @@ legalMask p
 
 A finished game has no legal pass; otherwise the geometry mask at the ball (`geomAt`, read from a precomputed array with `!`, which between an array and an index reads an element, unlike the strictness mark of [Appendix B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)), *and* the complement of the used directions: the formula of section 1.5.2.
 
-**The result.** The two engines agree on every position of the agreement suite (chapter 0, [section 0.2.3](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules)), and the search runs on the fast one. How much bitboards alone sped up the search is not measured in the repository; chapter 10 measures how the project later made the bitboard engine itself faster without changing a single move.
+**The result.** The two engines agree on every position of the agreement suite (chapter 0, [section 0.2.3](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules)), and the search runs on the fast one. How much bitboards alone sped up the search is not measured in the repository; [chapter 10](10-speed-is-strength.md#104-optimisation-that-keeps-behaviour) measures how the project later made the bitboard engine itself faster without changing a single move.
 
 **What it means.** Bitboards compute the same answers with fewer instructions, and make cheap the *flood fill* ("which points can a chain reach?") that the threat check of section 1.8 runs at almost every leaf.
 
@@ -585,7 +585,7 @@ A search can be limited by the *work* it may do or by the *time* it may take. Th
 
 **The budget.** A search with a budget deepens until the nodes spent, counted over all iterations, would pass the budget; the iteration in progress is abandoned and the last finished one's move is played. Same position, budget and settings: same work in the same order, same move, on any machine.
 
-**The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time), because the slow positions are also slow per node and dominate the total time; and it depends on the machine, its load and the program's version. After the speed work of chapter 10, the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
+**The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time), because the slow positions are also slow per node and dominate the total time; and it depends on the machine, its load and the program's version. After the speed work of [chapter 10](10-speed-is-strength.md#1063-case-study-the-release-of-the-faster-level-5), the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
 
 **Spent and played.** A search on the clock reports the nodes of the iteration it *played*, but it also spent nodes on the next iteration, abandoned when time ran out. On the benchmark (run with budgets of 250 000 nodes), a budget of 250 000 nodes played iterations with a median of 110 229 nodes, `110 229 / 250 000 = 0.44` of the nodes spent (`worked.py` example 1.8). One project note read the clock's "nodes per move" as nodes spent and concluded that level 5 searched about 250 000 nodes per move on the server; a later note compared like with like and corrected this to about 500 000. The book uses the corrected figure.
 
@@ -630,7 +630,7 @@ Excerpt: `src/PaperSoccer/Bot.hs@84a9a61:845-864`
 **What it means.** By nodes, a game is a function of its seed and replays exactly; on the clock, the depth, and so the move, depends on the machine and its load.
 
 > [!WARNING]
-> **Pitfall: comparing timed games across machines.** A match on the clock measures the bots *and the machine*. Results from two machines, or one machine under different loads (four games at once cost each game about 16% of its node rate in one of the project's measurements, chapter 10), are not on one scale. The project measures by node count and keeps clock results, with their machine and load, apart.
+> **Pitfall: comparing timed games across machines.** A match on the clock measures the bots *and the machine*. Results from two machines, or one machine under different loads (four games at once cost each game about 16% of its node rate in one of the project's measurements, [chapter 10](10-speed-is-strength.md#1053-case-study-the-runtime-sweep)), are not on one scale. The project measures by node count and keeps clock results, with their machine and load, apart.
 
 > [!WARNING]
 > **Pitfall: the first iteration is not bounded by the budget.** "The search stops when the budget runs out" holds only from the second iteration. With thousands of moves the first may cost millions of nodes: a small-budget test can take minutes. The project limits the first iteration's threat checks for the learned bots (`soFirst`) and caps every timed move at 10 s.
@@ -867,7 +867,7 @@ iterateTree c0 g t
 3. Lines 14–22: selection. Each child scores infinity (`1 / 0`) if never visited, so every child is tried once, otherwise its win rate for the parent's mover plus `0.7 * sqrt (log parentN / n)`: UCT with $c = 0.7$.
 4. Lines 23–32: the best child is played out if new, otherwise searched recursively; `record` adds a visit and the result.
 
-`expand` keeps a move that wins at once, alone, if there is one; otherwise the **10 best moves by the simple static score**, the bot's *width*. A playout goes pass by pass for up to 300 passes: it takes a goal if it can, avoids an own goal if it can, and otherwise plays the pass the static score likes best with probability 0.7, a random one with probability 0.3; a playout cut off is scored by a logistic function of the static score (an S-shaped map from a score to a number between 0 and 1, chapter 4). The final move is the root child with the most visits.
+`expand` keeps a move that wins at once, alone, if there is one; otherwise the **10 best moves by the simple static score**, the bot's *width*. A playout goes pass by pass for up to 300 passes: it takes a goal if it can, avoids an own goal if it can, and otherwise plays the pass the static score likes best with probability 0.7, a random one with probability 0.3; a playout cut off is scored by a logistic function of the static score (an S-shaped map from a score to a number between 0 and 1, [chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient)). The final move is the root child with the most visits.
 
 With 3000 iterations and 10 root children, each child gets about `3000 / 10 = 300` visits if they share evenly (`worked.py` example 1.11). But those 10 are the 10 best by the static score, and section 1.3.3 showed that the 15 best by that score are all unsafe. **The Monte Carlo bot never considered a safe move.**
 
@@ -884,7 +884,7 @@ The measured series against alpha-beta, on 10 × 8 with colours alternating (eac
 
 More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second), so the bot stayed at 3000 and the new search went above it; later an alpha-beta bot with a better evaluation ([chapter 2](02-evaluation-by-hand.md#23-retreat-and-the-no-concede-guard)) replaced it at level 3.
 
-**What it means.** The bot shared the old alpha-beta bots' fatal cut, and its greedy pass-by-pass playouts were, in the specification's words, a poor stand-in for a position's value "in a game of forced bounce lines". Strong Monte Carlo programs replace both with learned networks, AlphaZero's design (chapter 6, as theory); the project chose alpha-beta with a learned evaluation instead.
+**What it means.** The bot shared the old alpha-beta bots' fatal cut, and its greedy pass-by-pass playouts were, in the specification's words, a poor stand-in for a position's value "in a game of forced bounce lines". Strong Monte Carlo programs replace both with learned networks, AlphaZero's design ([chapter 6](06-self-play.md#69-alphazero-style-search-with-policy-and-value-networks-theory-not-used-in-this-project), as theory); the project chose alpha-beta with a learned evaluation instead.
 
 ## 1.10 The endgame solver
 

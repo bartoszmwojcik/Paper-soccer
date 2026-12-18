@@ -8,7 +8,7 @@ The pen-and-paper and code exercises of [chapter 7](../07-representations.md). T
 
 (b) Each of the three points is an inner point ($c_0 = 8$) with two drawn segments: $(4, 5)$ has the segments to $(5, 4)$ and to $(4, 4)$; $(5, 4)$ those to $(4, 5)$ and $(4, 4)$; $(4, 4)$ those to $(5, 4)$ and $(4, 5)$. So $v = 8 - 2 = 6$ at all three, and 8 at every other inner point. Handshake: $\sum c_0 - \sum v = 3 \times 2 = 6 = 2 \times 3$ segments.
 
-(c) Every count $e_s(u)$ is even (2 or 0), so the parity rule finds no odd point: this is the exception of section 7.3.2, a ball back on the kick-off point. The line is closed (a triangle), its two ends coincide, and the matrix cannot say where the ball is.
+(c) Every count $e_s(u)$ is even (2 or 0), so the parity rule finds no odd point: this is the exception of [section 7.3.2](../07-representations.md#732-the-mathematics-degrees-a-handshake-count-and-what-is-lost), a ball back on the kick-off point. The line is closed (a triangle), its two ends coincide, and the matrix cannot say where the ball is.
 
 (d) No. Every other point has its empty-board value, so no drawn segment touches it; any drawing with this matrix uses only segments between the three points $(4, 5)$, $(5, 4)$, $(4, 4)$. Those three are pairwise neighbours, so there are exactly three possible segments (one diagonal, one horizontal, one vertical). Each point needs two segments, so $2 \times 3 / 2 = 3$ segments are needed: all three. The drawing is unique. (The matrix still does not say whose turn it is or that the mover is in the middle of a move.)
 
@@ -49,7 +49,7 @@ The pen-and-paper and code exercises of [chapter 7](../07-representations.md). T
 | 4. the reading (network) | interval of $\mathrm{LL}(NQ128) - \mathrm{LL}(NB128)$ | contains 0? | −0.00063 to +0.00129 | level |
 | 4. the reading (linear, reported) | interval of $\mathrm{LL}(\text{linear-NQ}) - \mathrm{LL}(\text{linear-NB})$ | below 0? | −0.00362 to −0.00100 | $\mu/N_{\text{free}}$ better |
 
-The gain of the 21: $0.00422 / 0.00849 = 0.50$ of the linear-to-network gap; at about 110 Elo per gap, about 55 Elo. Why this is not a measurement: (1) the exchange rate comes from one pair of models (the linear model and the network), and the 110 Elo itself has an interval; (2) log-loss averages over all positions while a search needs the order of close alternatives, and the chapter shows offline and in-play results parting (the linear models on the new features matched or beat the linear model on the 15 offline, yet their bots played 78 and 95 Elo below G3); (3) the test is off-policy: a bot on the new features would play other positions.
+The gain of the 21: $0.00422 / 0.00849 = 0.50$ of the linear-to-network gap; at about 110 Elo per gap, about 55 Elo. Why this is not a measurement: (1) the exchange rate comes from one pair of models (the linear model and the network), and the 110 Elo itself has an interval; (2) log-loss averages over all positions while a search needs the order of close alternatives, and the chapter shows offline and in-play results parting (the linear models on the new features matched or beat the linear model on the 15 offline, yet their bots played 78 and 95 Elo below the first linear learned evaluation); (3) the test is off-policy: a bot on the new features would play other positions.
 
 ## Exercise 7.12
 
@@ -107,7 +107,7 @@ Position 3: candidate segments 84, segment sets with this matrix: 5540; odd-degr
    connected through the kick-off point (reachable in play): 5540
 ```
 
-The handshake count holds in all three ($24 = 2 \times 12$, $60 = 2 \times 30$, $114 = 2 \times 57$). The odd points are always the kick-off point $(4, 5)$ and the ball. The counts of drawings are those of section 7.3.2: 32, 342, 5,540, of which 32, 336, 5,540 are reachable in play. In position 3 the ball is at $(1, 0)$ and the matrix there shows 0: no pass is left, the player to pass is stuck (the random walk stopped after 57 passes for that reason).
+The handshake count holds in all three ($24 = 2 \times 12$, $60 = 2 \times 30$, $114 = 2 \times 57$). The odd points are always the kick-off point $(4, 5)$ and the ball. The counts of drawings are those of [section 7.3.2](../07-representations.md#732-the-mathematics-degrees-a-handshake-count-and-what-is-lost): 32, 342, 5,540, of which 32, 336, 5,540 are reachable in play. In position 3 the ball is at $(1, 0)$ and the matrix there shows 0: no pass is left, the player to pass is stuck (the random walk stopped after 57 passes for that reason).
 
 ## Exercise 7.14
 
@@ -137,4 +137,4 @@ linear-N-linear-A  +0.00077 (-0.00169 to +0.00317) hold: no
 AN128-A128         -0.00419 (-0.00538 to -0.00304) add: yes
 ```
 
-The verdicts match the note's verdicts 1–3 of section 7.5.3: the six do not hold (narrowly, network and linear), and added to the 15 they help. (The file of the later note carries the earlier note's predictions unchanged, since both use the same cache and calibration; its `primary` entries are those of the move-feature experiment.)
+The verdicts match the note's verdicts 1–3 of [section 7.5.3](../07-representations.md#753-case-study-six-features-in-place-of-fifteen-2026-12-12): the six do not hold (narrowly, network and linear), and added to the 15 they help. (The file of the later note carries the earlier note's predictions unchanged, since both use the same cache and calibration; its `primary` entries are those of the move-feature experiment.)

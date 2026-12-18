@@ -4,7 +4,7 @@ Solutions to the pen-and-paper and code exercises of [chapter 5](../05-neural-ne
 
 ## Exercise 5.6
 
-**Parameters.** A dense layer with $n$ inputs and $H$ outputs has $nH + H$ parameters.
+**Parameters.** A dense layer with $n$ inputs and $n_h$ outputs has $n\,n_h + n_h$ parameters.
 
 | Layer | Count |
 |---|---|
@@ -160,7 +160,7 @@ active 36 logit -2.560375921577421
 
 (b) The three largest changes are `k_own` (−0.9720), `reply_best` (+0.5450) and `k_attacked` (−0.3935).
 
-The response to `k_own` is not trustworthy. `k_own` is capped at 3 (section 5.2.3), so the value 4 never occurs: the network is being asked about an input outside its training data, an extrapolation as in exercise 5.11. The same holds for `k_attacked` = 1 in the seal state "attacked", which says the attacked goal is sealed and so forces `k_attacked` = 0. Raising `reply_best` (the best reachable end point, chapter 2) from 5 to 6 is a realistic change, and the network says it helps the bot: a move that can retreat further from its own goal line is better, which is plausible in a position where the bot cannot score. A unit step is also not the same as the gradient: because the network is piecewise linear, a step of 1 can switch units on or off. Mobility changes nothing, as exercise 5.8 explains.
+The response to `k_own` is not trustworthy. `k_own` is capped at 3 (section 5.2.3), so the value 4 never occurs: the network is being asked about an input outside its training data, an extrapolation as in exercise 5.11. The same holds for `k_attacked` = 1 in the seal state "attacked", which says the attacked goal is sealed and so forces `k_attacked` = 0. Raising `reply_best` (the best reachable end point, [chapter 2](../02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)) from 5 to 6 is a realistic change, and the network says it helps the bot: a move that can retreat further from its own goal line is better, which is plausible in a position where the bot cannot score. A unit step is also not the same as the gradient: because the network is piecewise linear, a step of 1 can switch units on or off. Mobility changes nothing, as exercise 5.8 explains.
 
 Then:
 

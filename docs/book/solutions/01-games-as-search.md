@@ -42,7 +42,7 @@ Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the s
 
 **2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = Z_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
 
-**3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ (chapter, section 1.6.2). Treating it as the exact probability $q$ of a collision per table, the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
+**3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ ([section 1.6.2](../01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores)). Treating it as the exact probability $q$ of a collision per table, the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
 
 ## Exercise 1.9
 
@@ -82,8 +82,8 @@ search:2000   1 /   1 safe (100%)
 strong       1 /   1 safe (100%)
 ```
 
-- **The alpha-beta levels at any depth** search only the 12 moves the simple static score likes best at each node (section 1.3.3). In the running example the 15 best moves by that score, all tied at -24, are all unsafe, so the 12 moves at the root are unsafe whatever the depth. More depth searches those 12 more carefully; it cannot bring in a move that was cut.
-- **The Monte Carlo bot** keeps the 10 best moves by the same score at each node (section 1.9.3), all unsafe for the same reason.
+- **The alpha-beta levels at any depth** search only the 12 moves the simple static score likes best at each node ([section 1.3.3](../01-games-as-search.md#133-case-study-levels-1-and-2-and-the-15-moves-the-simple-score-liked)). In the running example the 15 best moves by that score, all tied at -24, are all unsafe, so the 12 moves at the root are unsafe whatever the depth. More depth searches those 12 more carefully; it cannot bring in a move that was cut.
+- **The Monte Carlo bot** keeps the 10 best moves by the same score at each node ([section 1.9.3](../01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)), all unsafe for the same reason.
 - **`search-old:1`** is the engine's search with the simple score at its leaves and a budget of one node. Its root trap filter gets a quarter of the budget, which is 0 nodes, so it gives up after its first check; its first iteration (depth 1) always completes. At depth 1, the 51 moves that lose at once are terminal leaves, and the threat check at each of the other 134 leaves sees whether the owner can score; the 119 moves after which the owner can are scored as losses. Only the 15 safe moves are left with ordinary scores, so the search plays one of them.
 - **`search:2000`** and **`strong`** (the trap-aware search at 2000 and 200 000 nodes) do the same and more: they also have the trap filter and, for `strong`, a second iteration.
 
@@ -102,9 +102,9 @@ strong      43 /  44 safe (98%)
   missed: ab2-ab4-s5-145
 ```
 
-The Monte Carlo bot's 2 of 44 and the trap-aware search's 43 of 44 agree with the table of section 1.8.3. Every budget of the search misses **`ab2-ab4-s5-145`**. Its line in `test/fixtures/tactics.txt` lists 15 safe moves out of 120.
+The Monte Carlo bot's 2 of 44 and the trap-aware search's 43 of 44 agree with the table of [section 1.8.3](../01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite). Every budget of the search misses **`ab2-ab4-s5-145`**. Its line in `test/fixtures/tactics.txt` lists 15 safe moves out of 120.
 
-Section 1.8.2 says what to suspect: a trap of type (ii), a reply after which every one of our moves loses at once (a *stuck trap*), which the threat check sees only at depth 2 and the root trap filter sees only if it does not run out of nodes first. Classifying that case's moves with the script of the last section of this file, with the case name changed, confirms it:
+[Section 1.8.2](../01-games-as-search.md#182-the-mathematics-the-leaf-value-and-cheap-proofs) says what to suspect: a trap of type (ii), a reply after which every one of our moves loses at once (a *stuck trap*), which the threat check sees only at depth 2 and the root trap filter sees only if it does not run out of nodes first. Classifying that case's moves with the script of the last section of this file, with the case name changed, confirms it:
 
 ```text
 :set -Wno-incomplete-uni-patterns -Wno-x-partial -Wno-unused-matches
@@ -130,7 +130,7 @@ safe: 15
 depth 1 after 125324: N SW N SE S NW E SW NW a reply traps
 ```
 
-The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes only depth 1, after 125 324 nodes, and plays a move after which the opponent has a reply that leaves us only losing moves. Its root trap filter, whose cap is a quarter of the budget (50 000 nodes), did not remove that move: most likely it gave up, as the project's notes record ("the filter gives up on the largest case at that budget"), although a reply whose generation hit the safety cap would also count as no trap. And depth 1 cannot see a stuck trap. The search with the endgame solver, at 1 000 000 nodes, passes all 44 cases (section 1.8.3).
+The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes only depth 1, after 125 324 nodes, and plays a move after which the opponent has a reply that leaves us only losing moves. Its root trap filter, whose cap is a quarter of the budget (50 000 nodes), did not remove that move: most likely it gave up, as the project's notes record ("the filter gives up on the largest case at that budget"), although a reply whose generation hit the safety cap would also count as no trap. And depth 1 cannot see a stuck trap. The search with the endgame solver, at 1 000 000 nodes, passes all 44 cases ([section 1.8.3](../01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)).
 
 ## Exercise 1.13
 

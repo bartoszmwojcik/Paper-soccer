@@ -165,19 +165,61 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 | `ab-access:4` (candidate C) | the goal-access alpha-beta bot (candidate C of the battle test) |
 | `mcts` | the Monte Carlo tree search bot (short: the Monte Carlo bot) |
 | `master` | the search with the endgame solver |
-| G3, `search-learned-g3` | the first linear learned evaluation (fitted once to 15 000 self-play games) |
+| G3, `search-learned-g3` | the first linear learned evaluation (fitted once to 15 000 self-play games; not "the first linear model", not "learned bot 2") |
+| `it00` (of the linear run) | the loop's first model (iteration 0) |
+| block R1 | the self-play block of the first linear learned evaluation (15 000 games) |
+| `bots.csv.gz` (`.ai/specs/research/2026-12-13-a-more/s02/`) | the committed bot-game positions (43 816 positions of 940 games among five hand-written bots, round 1 of the tournament of 2026-11-30) |
 | `it24`, `search-learned` | the linear loop's last champion (`search-learned` is the search with it) |
-| `it08`, `mlp-a` | the released network (the eighth-generation champion of the from-scratch network run) |
-| `mlp-b` | the network started from the linear weights |
+| `it08` (of `mlp-a`) | the released network (the champion of iteration 8 of the from-scratch network run) |
+| `mlp-a` (the run), variant (a) | the from-scratch network run |
+| `itNN` (iteration NN's model of a run) | inside chapter 6's case studies only, as a short label introduced as "the champion of iteration NN"; elsewhere the descriptive names above |
+| `mlp-a-strict` | the replay under the stricter gate |
+| `mlp-a-gate` | the network's run with the stricter gate (from zero) |
+| the stricter gate (#199) | the stricter gate (400 games at 54%, also against the two previous champions) |
+| `mlp-b`, variant (b) | the network started from the linear weights |
+| control match (`learn/runs/*/control*`) | the control match: a fixed panel of five bots, 60 games each |
+| `L2`, `L4` (the loop's rules) | the gate, the stop rule |
+| `bot-tune leafcost` | the leaf-cost measurement |
+| node matrix study (#202, #204); `A`, `B`, `C`; `A64`, `A128`, `B64`, … | the offline comparison of 2026-12-11: A = the 15-feature network (64 or 128 hidden units), B = the node-matrix network with `k`, C = the node-matrix network with `k` and `d` |
+| `linear`, `linear-A` | the linear model on the 15 features (fitted on the comparison's training games) |
+| #206, `N`, `N64`, `N128`, `linear-N` | the move features (six: κ capped at 5, the distance in moves μ and r = μ/δ, per goal); their networks and linear model |
+| `AN`, `AN128`, `linear-AN` | the 15 features plus the move features (21) |
+| `NB` | the move features with the ball's place (eight: the six, `progress`, `centre`) |
+| #209, `NQ`, `NQR`, `AQ` | the move features with q = μ/N_free and the ball's place (eight); the same with the reachable free points; the 15 plus κ₅, μ, q (21) |
+| `search-moves:N`, `search-moves:N@FILE` | the bot with hand weights on the move features; the bot with the fitted linear model on them |
+| `search-moveq:N`, `search-moveq:N@FILE` | the same two bots on the move features with q |
+| `m`, `r`, `q`, `free_field`, `free_points` (data columns) | μ, μ/δ, μ/N_free, the free field points N_free, the reachable free points |
+| δ (the margin in the notes of chapter 7's studies) | the margin Δ (a third of the calibration gap) |
+| E48 | the speed programme |
+| E49 | the later phase of behaviour-changing speed-ups and parallel search (parked) |
+| class 1, class 2 (of the speed programme) | a behaviour-preserving change, a behaviour-changing change |
+| the bench, `bot-tune bench` | the benchmark |
+| `bench/corpus.csv` | the bench corpus (300 positions) |
+| `bench/ref-*-250000.csv` | the reference results (identity references) |
+| `l5match` | the referee (the program that played the release match) |
+| measurement 1, measurement 1b (of `2026-12-14-where-it08-loses`) | the first and the second doubling measurement (level 5 at 75 000 nodes against 150 000 and 300 000; at 250 000 against 500 000 and 1 000 000) |
+| measurement 2b (of `2026-12-14-where-it08-loses`) | the study of where level 5 loses (the replays of its lost games from given points) |
+| E50 | the opening programme |
+| E50-S01 (`2026-12-15-opening-ceiling`) | the ceiling match (from the empty board) |
+| E50-S01b (`2026-12-16-opening-confirmation`) | the confirmation run (two random moves) |
+| E50-S01c (`2026-12-16-opening-random3`) | the follow-up with three random moves |
+| E50-S01d (`2026-12-16-opening-clock4`) | the last run, at the server's budget (four seconds' worth for the first 10 moves) |
+| `SEARCH+open:K:N1` (e.g. `search-learned-mlp:250000+open:10:1000000`) | the deep opening (N1 nodes for its own first K moves, then the base budget) |
+| `--empty --random R` | random starts: R random complete moves from the empty board |
+| N1–N8, T4–T8, V1–V5 (items of a specification) | not used in the text; sources only |
 | `l5-new`, `l5-old` | the faster level 5, the old level 5 (the two builds of the release match) |
 | battle test (E19, E22) | the acceptance test of a candidate bot against a fixed panel |
 | `bot-tune fit` | the fit of the trap-aware weights |
 | the gate (of the loop) | the acceptance match of a new generation |
 | the gate (of the test suite) | the ordering test of the levels |
 | node budget | node budget (define it: the number of positions the search may expand) |
-| path B | (define where used) |
+| path A, path B | a learned evaluation inside alpha-beta (path A); an AlphaZero-style search (path B, not taken) |
 | prodesk1 | the project's 4-core development machine |
+| hp-g6 | a laptop in the owner's household (the machine that ran the opening matches) |
 | pod, RunPod | a rented cloud machine |
+| `cpu3c-16-32` | the 16-core CPU machine (rented) |
+| block R0 … R5, A1, B1, A2, FT, G1 | blocks of time on the rented machine (named only in tables and the ledger) |
+| `runpod-hours.csv` | the ledger of rented hours |
 
 Add a row here (and in Appendix D) when a chapter needs a new name; keep one name per thing across the book.
 
@@ -216,31 +258,34 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 | Decision rule committed before the results; multiple comparisons and false positives | 3 |
 | χ² check of a model's fit to a win matrix | 3 |
 | Supervised learning: data, labels, model, loss | 4 |
-| Logistic regression, the sigmoid, log-loss (cross-entropy) as a negative log-likelihood (maximum likelihood itself: link back to chapter 3) | 4 |
-| Gradient descent and the learning rate | 4 |
+| Logistic regression, the sigmoid, log-loss (cross-entropy) as a negative log-likelihood (maximum likelihood itself: link back to chapter 3); separable data, where the maximum-likelihood estimate does not exist | 4 |
+| Gradient descent and the learning rate; Newton's method and the line search (the project's linear trainer) | 4 |
 | Feature scaling | 4 |
-| Train, validation and test sets; cross-validation | 4 |
+| Train, validation and test sets; cross-validation; leakage and grouped (by game) splits | 4 |
 | Overfitting, the bias–variance trade-off, L2 regularisation | 4 |
-| Calibration; AUC | 4 |
+| Calibration; AUC and the ROC curve | 4 |
 | A piecewise model: one weight set per seal state | 4 |
 | Perceptron, multilayer perceptron, activation functions (ReLU) | 5 |
-| Backpropagation, the computational graph | 5 |
+| Backpropagation, the computational graph; the gradient check by finite differences | 5 |
 | Stochastic and mini-batch gradient descent, Adam | 5 |
 | Initialisation, early stopping, regularisation of networks | 5 |
-| Exporting a model and its forward pass in another language; inference cost per search node | 5 |
+| A residual design: a network added to a linear model, its output layer started at zero | 5 |
+| Extrapolation outside the training inputs | 5 |
+| Exporting a model and its forward pass in another language (folding the standardisation into the first layer); inference cost per search node | 5 |
 | Floating-point determinism (the same data gives the same model) | 5 |
-| Reinforcement learning: agent, environment, reward, value function | 6 |
+| Reinforcement learning: agent, environment, reward, value function; policy, return, discount factor; the Bellman equation and policy improvement (informally) | 6 |
 | Monte Carlo value targets (training on final results) | 6 |
-| Self-play, the generation loop, the acceptance gate, the champion | 6 |
+| Self-play, the generation loop, the acceptance gate (its power and false-promotion rate), the champion | 6 |
 | Non-transitivity (beating the latest champion is not beating all) | 6 |
 | Exploration through random openings | 6 |
 | Compute budget of training | 6 |
-| Temporal-difference learning (theory, not used) | 6 |
-| AlphaZero-style search with a policy and value network (theory, not used) | 6 |
-| Representation, feature design versus raw input | 7 |
-| The node matrix, move-distance features, relative distance | 7 |
-| Symmetry and mirror images as a property of features | 7 |
+| Temporal-difference learning, TD(λ) (theory, not used) | 6 |
+| AlphaZero-style search with a policy and value network, PUCT (theory, not used) | 6 |
+| Representation, feature design versus raw input; the best model on a representation and its floor; refinement | 7 |
+| The node matrix (the handshake lemma as its check), move-distance features (the 0-1 breadth-first search), relative distance; a proxy feature (a hidden clock) | 7 |
+| Symmetry and mirror images as a property of features; data augmentation and symmetrised predictions | 7 |
 | The cost of a feature against the speed of the search | 7 |
+| Calibrating an offline measure on a known difference, and a margin from it; off-policy data | 7 |
 | Label noise and the noise ceiling | 8 |
 | Rank correlation: Kendall's tau | 8 |
 | Playouts as ground truth; teacher and student (distillation) | 8 |
@@ -251,14 +296,14 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 | Replaying from positions; jittered budgets as controlled variation | 9 |
 | Cause profiles: where a bot loses | 9 |
 | Knowledge versus search | 9 |
-| Profiling and benchmarks | 10 |
-| Identity checksums; optimisation that keeps behaviour | 10 |
-| Runtime and garbage-collector settings | 10 |
-| The value of speed in Elo | 10 |
+| Profiling and benchmarks; total versus median rate; Amdahl's law | 10 |
+| Identity checksums; optimisation that keeps behaviour; reference implementations kept for property tests | 10 |
+| Runtime and garbage-collector settings (allocation area, parallel collector) | 10 |
+| The value of speed in Elo (Elo per doubling of nodes) | 10 |
 | Ceilings of an idea; measuring the best case first | 11 |
 | Games that do not vary; random starts | 11 |
-| Clusters of games and clustered intervals (in depth); statistical power | 11 |
-| The verdict "not proven" | 11 |
+| Clusters of games and clustered intervals (in depth): the design effect, the intra-cluster correlation, the effective sample size; statistical power and the minimum detectable effect | 11 |
+| The verdict "not proven"; the equivalence margin (as an idea) | 11 |
 | Research method: hypotheses, pre-registration, negative results, paths not taken | 12 |
 
 ## 8. Exercises
@@ -301,4 +346,4 @@ All three run in the `docs` CI job.
 
 ## 11. Shared files
 
-When several chapters are written at once, each author edits only their chapter, its solutions file, its figures (`figures/NN-*`) and its examples module (`tools/examples/chNN.py`). Additions to the shared files (this guide's tables, the README, Appendices B, C and D) go into `tools/additions/NN.md` (a list of the rows to add, per file), which the editor folds in and deletes.
+When several chapters are written at once, each author edits only their chapter, its solutions file, its figures (`figures/NN-*`) and its examples module (`tools/examples/chNN.py`). Additions to the shared files (this guide's tables, the README, Appendices B, C and D) go into `tools/additions/NN.md` (a list of the rows to add, per file), which the editor folds in and deletes. Cross-references to chapters and appendices not yet written stay plain text; [`tools/additions/pending.md`](tools/additions/pending.md) lists them with their targets, for the editor pass that links them.

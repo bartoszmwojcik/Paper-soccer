@@ -72,4 +72,4 @@ bot: 26 moves, 92 passes, 66 bounced
 human: 26 moves, 66 passes, 40 bounced
 ```
 
-This agrees with section 0.5.1: 92 + 66 = 158 passes in 26 + 26 = 52 moves. Notice that in each line, passes − moves = bounces ($92 - 26 = 66$, $66 - 26 = 40$). That is no coincidence: every move ends with exactly one pass that does not bounce (the last pass into the goal is recorded as not bouncing, too), and every other pass of the move bounced.
+This agrees with [section 0.5.1](../00-preface-and-the-game.md#051-the-game): 92 + 66 = 158 passes in 26 + 26 = 52 moves. Notice that in each line, passes − moves = bounces ($92 - 26 = 66$, $66 - 26 = 40$). That is no coincidence: every move ends with exactly one pass that does not bounce (the last pass into the goal is recorded as not bouncing, too), and every other pass of the move bounced.

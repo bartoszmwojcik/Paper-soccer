@@ -26,6 +26,22 @@ ballKey i = zobrist ! (512 + i)
 2. `zobrist ! (512 + i)` reads element `512 + i` of the array `zobrist` (arrays are in B.7).
 3. The pragma: inline `ballKey` wherever it is used.
 
+A pragma at the top of a file, before the `module` line, applies to the whole module. The learned evaluation, whose forward pass [chapter 5](05-neural-networks.md#583-case-study-the-leaf-cost-and-the-forward-pass-in-haskell) reads, starts with three:
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:20-22`
+
+```haskell
+{-# OPTIONS_GHC -O2 #-}
+{-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE OverloadedStrings #-}
+```
+
+1. `OPTIONS_GHC -O2` passes the compiler an option for this module only: full optimisation.
+2. `BangPatterns` allows the `!` before a variable (B.8).
+3. `OverloadedStrings` lets a string literal such as `"format"` stand for other text types as well (the module reads JSON files).
+
+None of them changes what the code computes, only how it is compiled or which syntax is allowed.
+
 ## B.2 Types and type signatures
 
 Most definitions are preceded by a **type signature**, a line with `::` ("has type"):
@@ -60,7 +76,7 @@ Common types in the excerpts:
 | `Maybe a` | either `Nothing` or `Just x` with `x` of type `a` | `None` or a value |
 | `Either e a` | either `Left err` (a failure) or `Right x` (a success) | an exception, or a result |
 | `Word64` | an unsigned 64-bit machine word, used for bitboards | `int` masked to 64 bits |
-| `Word8` | an unsigned 8-bit machine word (0 to 255), used for small sets such as the eight directions | `int` masked to 8 bits |
+| `Word8` | an unsigned 8-bit machine word (0 to 255), used for small sets such as the eight directions (the drawn directions of a point, `usedMaskAt` in [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity)) | `int` masked to 8 bits |
 
 A **type synonym** gives a new name to an existing type:
 
@@ -72,7 +88,17 @@ type Point = (Int, Int)
 
 1. A `Point` is a pair of integers, `(x, y)`.
 
-A type annotation can also appear **inside an expression**, to fix the type of a value the compiler could read several ways: `(0 :: Int)` is the integer zero, `2 ^ (20 :: Int)` raises to an `Int` power, and `(0.025 * fromIntegral m :: Double)` says that the product is a `Double`.
+A type annotation can also appear **inside an expression**, to fix the type of a value the compiler could read several ways: `(0 :: Int)` is the integer zero, `2 ^ (20 :: Int)` raises to an `Int` power, and `(0.025 * fromIntegral m :: Double)` says that the product is a `Double`. The annotation covers the whole expression to its left, up to the nearest opening parenthesis or `=`: in `cap = fromIntegral leafCap :: Double` ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model), B.5) it is the converted value that is a `Double`. Chapters [6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game) and [11](11-openings-and-limits.md#1122-the-mathematics-distinct-games-and-the-effective-number) write `(4 :: Int)` for the number of random opening passes.
+
+**Arguments that are functions.** An argument's type in parentheses with an arrow inside is itself a function. [Chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) reads this signature:
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:251-251`
+
+```haskell
+firstUnit :: Layer -> VU.Vector Double -> Int -> (Int -> Double) -> Int -> Double
+```
+
+1. `firstUnit` takes a layer, a vector of numbers (B.7), an `Int`, then a function `(Int -> Double)` from an index to a number, then another `Int`, and returns a `Double`. Without the parentheses the arrows would read as more arguments; with them, the fourth argument is one function. In Python it is an argument you call, `old(i)`.
 
 ## B.3 Data types
 
@@ -212,7 +238,41 @@ evaluate pl p = case B.ending p of
 3. If it has, with ending `e`, the two guards choose the result: `winScore` if `pl` won, `negate winScore` otherwise. Each guard of an alternative is `| condition -> result`.
 4. The alternative `Nothing ->` (the game goes on) continues with the score itself.
 
+The pattern and its guard may share a line. When the guard fails, the next alternative is tried, as when the pattern does not match. From the relative distance of [chapter 7](07-representations.md#763-case-study-the-owners-correction-tested-2026-12-13):
+
+Excerpt: `src/PaperSoccer/MoveFeatures.hs@84a9a61:119-121`
+
+```haskell
+qOf a = case maMoves a of
+  Just m | n > 0 -> fromIntegral m / fromIntegral n
+  _ -> 0
+```
+
+1. `qOf a` looks at the goal's distance in moves, a `Maybe Int`.
+2. If it is `Just m` **and** `n > 0`, the result is `m / n`; both are converted to `Double` first (`fromIntegral`, B.5), since `/` does not divide integers.
+3. In every other case (`Nothing`, or `n` is 0) the result is 0. `_` matches anything.
+
+[Chapter 11](11-openings-and-limits.md#1113-case-study-the-openings-ceiling)'s `budgetLevel` combines both forms: ``(Just (k, n), Search c) | j < k -> …`` matches a pair, takes a `Just` and a `Search` apart inside it, and adds a guard.
+
 A `case` can also take several values apart at once by matching a tuple, as in `case (a, b) of (True, False) -> …`, and `_` in a tuple pattern ignores that field: `(z, _, _)` names the first of three values and ignores the rest.
+
+**Patterns on lists and constructors in equations.** The patterns of B.7 (`[]`, `(x : xs)`) and of a constructor with fields can stand in an equation's arguments, too. The reference forward pass of [chapter 5](05-neural-networks.md#583-case-study-the-leaf-cost-and-the-forward-pass-in-haskell):
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:267-271`
+
+```haskell
+netOutputReference (Net layers) s xs = go layers (referenceInput s xs)
+  where
+    go [l] h = dot l 0 h
+    go (l : ls) h = go ls (VU.generate (VU.length (lyBias l)) (\i -> max 0 (dot l i h)))
+    go [] _ = 0 -- never: 'decodeModel' requires an output layer
+```
+
+1. The argument pattern `(Net layers)` takes a `Net` value apart and names its one field, the list of layers. `dot (Layer n w b) i h` does the same with the three fields of a `Layer`.
+2. `go` walks the layers, with `h` the current input vector.
+3. `[l]` matches a list of exactly one element: the last layer gives the output, unit 0.
+4. `(l : ls)` matches a list with a first layer `l` and the rest `ls`: compute the layer's outputs with ReLU (`max 0`, B.5), then go on with the rest. The vector functions are in B.7.
+5. `[]` matches the empty list. The equations are tried in order, so a one-element list never reaches the second one.
 
 **Pattern guards.** A guard of the form `| pattern <- expression` succeeds when the value of the expression matches the pattern, and then binds the pattern's variables for the result:
 
@@ -242,7 +302,7 @@ centre s = (sizeWidth s `div` 2, sizeLength s `div` 2)
 ```
 
 1. The centre of a board of size `s`: half its width, half its length.
-2. A function name in backquotes is used as an operator: ``a `div` b`` is `div a b`, integer division rounding down (Python's `a // b`). ``a `mod` b`` is the remainder.
+2. A function name in backquotes is used as an operator: ``a `div` b`` is `div a b`, integer division rounding down (Python's `a // b`). ``a `mod` b`` is the remainder: ``ms !! (i `mod` length ms)`` in [chapter 6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game) turns a random number `i` into an index of the list `ms` (Python's `ms[i % len(ms)]`).
 
 Other operators you will meet:
 
@@ -265,6 +325,11 @@ Other operators you will meet:
 | `1 / 0` | infinity, for a `Double` | `math.inf` |
 | `abs`, `sqrt`, `exp`, `log`, `logBase 10` | absolute value, square root, $e^x$, the **natural** logarithm, the base-10 logarithm | `abs`, `math.sqrt`, `math.exp`, `math.log`, `math.log10` |
 | `truncate`, `floor`, `min`, `max` | round towards zero, round down, the smaller and the larger of two | `int`, `math.floor`, `min`, `max` |
+| `round x`, `negate x` | the nearest integer (a half goes to the even neighbour); `-x` | `round(x)` (the same rule), `-x` |
+| `uncurry f p` | `f a b` for a pair `p = (a, b)`: a function of two arguments applied to a pair | `f(*p)` |
+| `flip f` | `f` with its two arguments swapped: `flip f a b` is `f b a` | `lambda a, b: f(b, a)` |
+| `f <$> m` | `fmap f m` (B.7) written as an operator: `winner <$> B.ending final` is `Just` the winner, or `Nothing` | `None if m is None else f(m)` |
+| `x <$ action` | run the action, ignore its result and return `x` | `action(); return x` |
 
 Several of these meet in the error function of [chapter 2](02-evaluation-by-hand.md#26-fitting-the-weights-to-game-results)'s weight fitting:
 
@@ -284,6 +349,24 @@ texelError k w xs = sum [(r - predict f) ^ (2 :: Int) | (f, r) <- xs] / fromInte
 4. `ws` is the list of weights, converted to `Double`.
 5. `predict f` is the logistic $1/(1 + 10^{-f/K})$ of the position's score: `zipWith (*)` multiplies weights and features, `sum` adds them, `negate` flips the sign and `10 ** …` is the floating-point power.
 
+The leaf score of the learned evaluation ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model)) uses `round`, `uncurry` and an annotation:
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:177-181`
+
+```haskell
+modelScore :: Model -> B.Position -> Int
+modelScore m p = round (max (negate cap) (min cap (1000 * uncurry (modelLogit m) (featureVector p))))
+  where
+    -- clamped before rounding, so a huge score cannot overflow 'Int'
+    cap = fromIntegral leafCap :: Double
+```
+
+1. `modelScore` turns a position into an integer score.
+2. Read from the inside out: `featureVector p` is a pair (seal state, features); `uncurry (modelLogit m)` passes its two parts as the two last arguments of `modelLogit m` (a partial application, B.2); the logit is multiplied by 1000, clamped between `negate cap` and `cap` by `min` and `max`, and rounded to an `Int`.
+3. `cap` is the limit `leafCap`, converted to a `Double`; `:: Double` fixes the type of the conversion (B.2).
+
+[Chapter 6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game) plays a whole move with ``foldl (flip B.passUnchecked) p m``: `B.passUnchecked d p` takes a direction first and a position second, `foldl` (B.7) wants the running position first, and `flip` swaps the two. ``tab <$ write t j k e`` in [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) writes an entry and returns the table `tab`.
+
 
 ## B.6 `let`, `where` and local definitions
 
@@ -299,7 +382,7 @@ step d (x, y) = let (dx, dy) = delta d in (x + dx, y + dy)
 1. `step` moves a point one step in a direction.
 2. `let (dx, dy) = delta d` takes the step apart (a pattern again); `in (x + dx, y + dy)` is the result.
 
-`where` does the same after the expression, which reads "the result is …, where …". A `where` belongs to the whole equation, so its names can be used in every branch of a `case` or every guard above it. This excerpt computes the learned evaluation's *logit* (chapter 4 defines it: the score that becomes a win probability): the linear part plus, if the model has one, the network's output:
+`where` does the same after the expression, which reads "the result is …, where …". A `where` belongs to the whole equation, so its names can be used in every branch of a `case` or every guard above it. This excerpt computes the learned evaluation's *logit* ([chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) defines it: the score that becomes a win probability): the linear part plus, if the model has one, the network's output. Chapters [4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model) and [5](05-neural-networks.md#513-case-study-a-hand-made-interaction-the-seal-states) read it:
 
 Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:185-191`
 
@@ -314,13 +397,53 @@ modelLogit m s xs = case mdNet m of
 ```
 
 1. `modelLogit` takes a model `m`, a *seal state* `s` (one of four categories of position, by whether either goal can still be reached; [chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow) explains sealed goals) and a list of integer features `xs`, and returns a `Double`.
-2. `mdNet m` is a `Maybe`: the model may or may not have a neural network. Without one, the result is `v`.
+2. `mdNet m` is a `Maybe`: the model may or may not have a neural network. A `case` on a `Maybe` has one alternative for `Nothing` and one for `Just`, which names the value inside. Without a network, the result is `v`.
 3. With a network `net`, the result is `v` plus the network's output.
 4. `where` introduces the names used above.
 5. `WeightSet b ws = weightSet m s`: pick the weight set for the seal state, and take it apart into a bias `b` and a list of weights `ws`.
 6. `v` is `b` plus the sum of the products of each weight with its feature. `zipWith f ws xs` walks the two lists in step and applies `f` to each pair; `\w x -> w * fromIntegral x` is the function that multiplies a weight by a feature converted to `Double`.
 
 In Python, line 6 is `v = b + sum(w * float(x) for w, x in zip(ws, xs))`.
+
+**Several bindings, and guards on a name.** One `let` may define several names, one per line, aligned; each may use the others. A name without arguments may also have guards, which choose its value. From the self-play game of [chapter 6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game), inside a `let` whose `in` comes later:
+
+Excerpt: `src/PaperSoccer/SelfPlay.hs@84a9a61:226-230`
+
+```haskell
+status
+  | n <= 1 && isJust win = Degenerate
+  | null rows = NoRows
+  | otherwise = Kept
+kept = status == Kept
+```
+
+1. `status` is `Degenerate` if the game lasted at most one move and has a winner (`isJust win`: `win` is a `Just`, B.7), else `NoRows` if the list `rows` is empty (`null`), else `Kept`. In Python: `status = DEGENERATE if … else NO_ROWS if not rows else KEPT`.
+2. `kept`, the next binding of the same `let`, uses `status`.
+
+**A `where` inside a local definition.** A name defined in a `where` (or a `let`) may have its own `where`, whose names it alone can use. From the distance in moves of [chapter 7](07-representations.md#753-case-study-six-features-in-place-of-fifteen-2026-12-12):
+
+Excerpt: `src/PaperSoccer/Bitboard.hs@84a9a61:811-824`
+
+```haskell
+layer !c visited frontier = close visited frontier emptyBB
+  where
+    -- spread over bounces at cost c, collecting the free points found
+    close vis fr free =
+      let next = minusBB (stepArcs cols es es (minusBB fr goals)) vis
+       in if not (nullBB (andBB next target))
+            then Just c
+            else
+              let bounce = minusBB (andBB next occupied) goals
+                  free' = orBB free (minusBB (minusBB next occupied) goals)
+                  vis' = orBB vis (minusBB next goals)
+               in if nullBB bounce
+                    then if nullBB free' then Nothing else layer (c + 1) vis' free'
+                    else close vis' bounce free'
+```
+
+1. `layer` is defined in the `where` of `goalMoves`; its own `where` defines `close`, which can use `layer`'s argument `c` as well as the names of the outer `where` (`cols`, `goals`, `target`, …).
+2. `close` is a `let … in if … then … else …`; the `else` branch has a second `let` with three bindings, whose `in` holds a nested `if`.
+3. `layer` and `close` call each other: this is how the code loops (B.8).
 
 ## B.7 Lists, comprehensions and the standard functions
 
@@ -362,9 +485,13 @@ Standard functions on lists:
 | `nub xs` | `xs` without repeated elements, first occurrences kept | `list(dict.fromkeys(xs))` |
 | `tails xs` | `xs` and all its suffixes, down to `[]` | `[xs[i:] for i in range(len(xs) + 1)]` |
 | `foldl f z xs` | the left fold without the strictness of `foldl'`; the same result | `functools.reduce(f, xs, z)` |
+| `foldr f z xs` | the right fold: `f x1 (f x2 (… (f xn z)))`, the last element combined first | `functools.reduce(lambda a, x: f(x, a), reversed(xs), z)` |
 | `[0 ..]` | the infinite list 0, 1, 2, …, safe to `zip` with a finite list (laziness, B.8): `zip [0 ..] xs` numbers the elements | `enumerate(xs)` |
 | `fmap f m` | `f` applied to the value inside: `fmap f (Just x)` is `Just (f x)`, `fmap f Nothing` is `Nothing`; on a computation, `f` applied to its result | |
 | `maybe d f m` | `d` if `m` is `Nothing`, `f x` if `m` is `Just x` | `d if m is None else f(m)` |
+| `isJust m` | `True` if `m` is a `Just` (from `Data.Maybe`) | `m is not None` |
+| `null xs`, `reverse xs` | is the list empty; the list in reverse order | `not xs`, `xs[::-1]` |
+| `fst p`, `snd p` | the first, the second part of a pair | `p[0]`, `p[1]` |
 
 **Comprehensions with several generators and patterns.** The plan of a round-robin tournament ([chapter 3](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)):
 
@@ -382,9 +509,40 @@ tournamentPlan with ids seeds =
 3. `where` defines `pairs`.
 4. `(a : bs) <- tails (nub ids)` walks the suffixes of the list of distinct ids; a suffix that does not match the pattern (here the empty one) is simply skipped, so `a` is each id in turn and `bs` the ids after it. `b <- bs` pairs `a` with each later id. The last condition keeps every pair when `with` is `Nothing`, and only the pairs that contain `w` when it is `Just w`.
 
-The same rule makes `[c | Just c <- xs]` keep only the values inside the `Just`s of `xs`. A `let` inside a comprehension names a value for the rest of it.
+The same rule makes `[c | Just c <- xs]` keep only the values inside the `Just`s of `xs`. A pattern in a generator may be any tuple, with `_` for the parts not needed. The rows of a self-play game ([chapter 6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game)):
 
-**Dictionaries and arrays.** `Data.Map.Strict`, usually imported as `Map`, is a dictionary: `m Map.! k` looks up a key that must be present, `Map.keys m` lists the keys, `Map.filter p m` keeps the entries whose value satisfies `p`, and `Map.fromList pairs` builds a map. `Data.Array.Unboxed` gives arrays: `listArray (lo, hi) xs` builds one from a list, and `arr ! i` reads element `i` (this `!` is an operator, not the strictness mark of B.8). An array of type `UArray (Int, Int) Int` is indexed by pairs: `w ! (i, j)` reads row `i`, column `j`.
+Excerpt: `src/PaperSoccer/SelfPlay.hs@84a9a61:222-225`
+
+```haskell
+rows =
+  [ Row seed k (sideNo side) (sealIndex st) xs (result side)
+  | (k, side, (st, xs), _) <- reverse starts
+  ]
+```
+
+1. `rows` is a list comprehension written over three lines.
+2. Each element is a `Row` built from the parts named by the pattern.
+3. `starts` holds one quadruple per move the bot chose, newest first; `reverse` puts them in playing order. The pattern names the move number `k`, the side to move `side` and the feature pair `(st, xs)` (a tuple inside the tuple), and ignores the fourth part, the position, with `_`.
+
+A `let` inside a comprehension names values for the rest of it; it takes no `in`, and several names go on aligned lines. The node matrix of [chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11):
+
+Excerpt: `src/PaperSoccer/Bitboard.hs@84a9a61:771-777`
+
+```haskell
+nodeMatrix p =
+  [ popCount (g .&. complement (usedMaskAt p i g))
+  | y <- [0 .. sizeLength s]
+  , x <- [0 .. sizeWidth s]
+  , let i = indexOf t (x, y)
+        g = tGeom t ! i
+  ]
+```
+
+1. For every row `y` and, inside it, every column `x` (two generators, B.7 above)…
+2. …`let` names the point's index `i` and its geometry mask `g`. `tGeom t ! i` reads element `i` of the array `tGeom t` (the `!` of arrays, below).
+3. The element is the number of directions the board allows at the point and no segment uses yet (the bit operations are in B.10).
+
+**Dictionaries and arrays.** `Data.Map.Strict`, usually imported as `Map`, is a dictionary: `m Map.! k` looks up a key that must be present, `Map.keys m` lists the keys, `Map.filter p m` keeps the entries whose value satisfies `p`, and `Map.fromList pairs` builds a map. `Data.Array.Unboxed` gives arrays: `listArray (lo, hi) xs` builds one from a list, and `arr ! i` reads element `i` (this `!` is an operator between two values, not the strictness mark of B.8 that stands before a variable: `tGeom t ! i` above, `perUnit ! i` in [chapter 11](11-openings-and-limits.md#1133-case-study-the-confirmation-run)). An array of type `UArray (Int, Int) Int` is indexed by pairs: `w ! (i, j)` reads row `i`, column `j`.
 
 Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 
@@ -402,6 +560,28 @@ ci k = case samples Map.! k of
 4. `let m = length xs in …` names the number of values.
 5. The result is the pair of the values at index $\lfloor 0.025B \rfloor$ and at $\min(B - 1, \lfloor 0.975B \rfloor)$, where $B$ = `m` is the number of resamples: `truncate` rounds towards zero, `:: Double` makes the product a floating-point number, and `xs !! i` picks the element at index `i`.
 
+**Unboxed vectors.** `Data.Vector.Unboxed`, imported as `VU`, gives arrays of plain machine numbers stored side by side, without the pointers a list needs; the network's forward pass ([chapters 5](05-neural-networks.md#583-case-study-the-leaf-cost-and-the-forward-pass-in-haskell) and [10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity)) uses them. A `VU.Vector Double` is such a vector of `Double`s, indexed from 0. The input of the reference forward pass is built in one line:
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:275-276`
+
+```haskell
+referenceInput :: SealState -> [Int] -> VU.Vector Double
+referenceInput s xs = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(featureCount + sealIndex s, 1)]
+```
+
+1. From a seal state and the integer features, a vector of `Double`s.
+2. Read from the inside out: the features converted to `Double`, followed (`<>` joins two lists, B.5) by one 0 per seal state (`replicate n x`, a list of `n` copies of `x`); `VU.fromListN k xs` makes a vector of the first `k` elements of that list; `v VU.// [(i, x)]` is a copy of `v` with element `i` set to `x`, here the seal state's place set to 1 (a *one-hot* code, [section 5.2.3](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network)).
+
+The other vector functions in the excerpts:
+
+| Haskell | Meaning | Python (numpy) |
+|---|---|---|
+| `VU.generate k f` | the vector of length `k` whose element `i` is `f i` | `np.array([f(i) for i in range(k)])` |
+| `VU.length v` | the number of elements | `len(v)` |
+| `VU.unsafeIndex v i` | element `i`, **without** checking that `i` is in range: faster, and a wrong `i` is a bug the program does not catch | `v[i]` |
+
+The mutable vectors of `Data.Vector.Unboxed.Mutable` (`VUM`), which can change in place inside `ST`, are in B.9.
+
 
 ## B.8 Laziness, strictness and the bang
 
@@ -416,6 +596,31 @@ Laziness can also keep unevaluated work in memory. Code that must be fast forces
 You can read all three as "no hidden work is left for later"; they do not change the result.
 
 `seq` is often written between its arguments (B.5): ``it `seq` Just (it, rest)`` evaluates `it` and then returns `Just (it, rest)`.
+
+**A loop with bang patterns.** Haskell has no `for` loop; a loop is a local function that calls itself with the next values, and the bangs keep its counter and running sum evaluated at each step. One output of a network layer, from [chapter 5](05-neural-networks.md#583-case-study-the-leaf-cost-and-the-forward-pass-in-haskell):
+
+Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:279-286`
+
+```haskell
+dot :: Layer -> Int -> VU.Vector Double -> Double
+dot (Layer n w b) i h = loop 0 (VU.unsafeIndex b i)
+  where
+    base = i * n
+    loop !j !acc
+      | j >= n = acc
+      | otherwise = loop (j + 1) (acc + VU.unsafeIndex w (base + j) * VU.unsafeIndex h j)
+{-# INLINE dot #-}
+```
+
+1. `dot` takes a layer (taken apart into its input count `n`, its weights `w` and its biases `b`, B.4), a unit number `i` and the input vector `h` (B.7).
+2. The result is `loop` started at input 0 with the unit's bias.
+3. `where` names `base`, where row `i` of the weights starts in the flat vector `w`, and the loop.
+4. `loop !j !acc`: the input index and the running sum, both strict.
+5. When `j` reaches `n`, the sum is the result.
+6. Otherwise, add weight times input and go on with `j + 1`.
+7. The pragma of B.1.
+
+In Python: `acc = b[i]; for j in range(n): acc += w[i*n + j] * h[j]`. The bang may also mark one argument of a longer function, as in `play g p !n acc` of [chapter 6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game), where only the move count `n` is strict.
 
 **The lazy list of iterations.** `Control.Monad.ST.Lazy`, imported as `L`, is a variant of `ST` (B.9) whose steps run only when their results are needed. The search writes its iterative deepening ([section 1.4](01-games-as-search.md#14-iterative-deepening-principal-variation-search-and-late-move-reductions)) as a lazy computation that returns the list of iterations at depth 1, 2, 3, …; whoever reads the list decides how many of them run:
 
@@ -443,7 +648,7 @@ main = do
 
 `x <- action` runs the action and names its result. In Python this is ordinary sequential code.
 
-`ST` is a cousin of `IO` that allows mutable arrays inside a function that is pure from outside; chapter 10 explains why the search's transposition table (a cache of positions already searched, [chapter 1](01-games-as-search.md#16-transposition-tables-and-zobrist-hashing)) uses it.
+`ST` is a cousin of `IO` that allows mutable arrays inside a function that is pure from outside; [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) explains why the search's transposition table (a cache of positions already searched, [chapter 1](01-games-as-search.md#16-transposition-tables-and-zobrist-hashing)) uses it.
 
 **`do` in other computations.** The `do` notation works for every type of computation, not only `IO` and `ST`. The search runs in its own type, `M s`: a computation over `ST` that also carries the search's state (the table, the killer moves, the count of nodes) and can stop when the node budget runs out. Read its `do` blocks as step-by-step code. Inside `do`, `let` has no `in`: its names hold for the lines below. `pure x` is the computation that does nothing and returns `x`.
 
@@ -465,6 +670,39 @@ if alpha' >= beta
 3. `modifyS (\s -> s {stKillers = …})` updates the search's state with a record update (B.3): in the dictionary `stKillers` it stores, for this ply, the killer moves `qk` followed by the old killers without `qk` (`filter (/= qk)`, an operator section), at most two (`take 2`).
 4. `pure (best', bestKey')` returns the result; otherwise the loop goes on with the next move.
 
+**Mutable vectors, type variables and `()`.** The transposition table of [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) is a mutable unboxed vector (`Data.Vector.Unboxed.Mutable`, imported as `VUM`; the immutable kind is in B.7) that changes in place inside `ST`:
+
+Excerpt: `src/PaperSoccer/Search/Table.hs@84a9a61:49-52`
+
+```haskell
+new :: Int -> ST s (Table s)
+new cap = do
+  t <- VUM.replicate (4 * initialSlots) 0
+  pure (Table t 0 cap)
+```
+
+1. `new` takes the capacity and returns an `ST` computation whose result is a `Table s`. The lower-case `s` is a **type variable**: it stands for any type, as `a` does in `[a]`. Here it names the `ST` computation the table belongs to; because `runST` accepts only a computation that works for every `s`, a table made inside one `runST` cannot be used outside it. You can read `ST s` as "`ST`" and `Table s` as "a table".
+2. `VUM.replicate n 0` creates a new mutable vector of `n` zeros (4 `Int`s per slot).
+3. `pure (Table t 0 cap)`: the table, with no keys yet.
+
+Excerpt: `src/PaperSoccer/Search/Table.hs@84a9a61:113-119`
+
+```haskell
+write :: VUM.MVector s Int -> Int -> Int -> Entry -> ST s ()
+write t j k (Entry d b v best) = do
+  VUM.unsafeWrite t j k
+  VUM.unsafeWrite t (j + 1) (d `shiftL` 2 .|. encodeBound b)
+  VUM.unsafeWrite t (j + 2) v
+  VUM.unsafeWrite t (j + 3) best
+{-# INLINE write #-}
+```
+
+1. `write` takes the vector, a slot index `j`, a key `k` and an entry (taken apart into its four fields, B.4). Its result type `ST s ()` is a computation with no useful result: `()`, the **unit** type, has the single value `()`, like Python's `None` returned by a function that only does something.
+2. Lines 3–6: `VUM.unsafeWrite t i x` sets element `i` of `t` to `x`, without a range check (as `VU.unsafeIndex`, B.7). The second word packs the depth and the bound into one `Int` (B.10).
+3. The pragma of B.1.
+
+`VUM.unsafeRead t i` reads element `i` (a step of `do`: `m <- VUM.unsafeRead t (j + 1)`), and `VUM.length t` is the length. `pure ()` is the computation that does nothing and returns `()`: the reference `store` that [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) compares the table with has the type `M ()` (the search's type, above) and returns `pure ()` when the table is switched off (`| not (soTable o) = pure ()`).
+
 ## B.10 Bits and bitboards
 
 The fast engine stores sets of board points as bits of machine words ([chapter 1](01-games-as-search.md#15-bitboards)). The operations you will see come from `Data.Bits`:
@@ -477,9 +715,45 @@ The fast engine stores sets of board points as bits of machine words ([chapter 1
 | `popCount a` | the number of 1 bits | `bin(a).count("1")` |
 | `testBit a i`, `setBit a i` | read bit `i`, set bit `i` | `a >> i & 1`, `a \| 1 << i` |
 
+**Hexadecimal literals.** A number written `0x…` is in base 16, as in Python: `0xff` is 255. The checksum of [chapter 10](10-speed-is-strength.md#1042-the-mathematics-identity-checksums-and-floating-point)'s benchmark is the FNV-1a hash, whose two constants are written that way:
+
+Excerpt: `src/PaperSoccer/Bench.hs@84a9a61:293-294`
+
+```haskell
+fnv1a64 :: String -> Word64
+fnv1a64 = foldl' (\h c -> (h `xor` fromIntegral (fromEnum c)) * 0x100000001b3) 0xcbf29ce484222325
+```
+
+1. `fnv1a64` hashes a string to a 64-bit word.
+2. It is a strict fold (B.7) over the characters, starting from `0xcbf29ce484222325`: for each character `c`, its code `fromEnum c` (Python's `ord(c)`), converted to `Word64`, is combined into `h` with exclusive or, and the result is multiplied by the FNV prime `0x100000001b3`. Arithmetic on a `Word64` wraps around at $2^{64}$, as the hash wants. The definition names no argument: `fnv1a64 = foldl' f z` is the fold still waiting for its list (partial application, B.2).
+
+`fromEnum` turns any value of an `Enum` type into its position as an `Int`: a character's code, or `fromEnum NE` = 1 for the directions of B.3.
+
+**How tightly a backquoted function binds.** Every operator has a *precedence* from 0 to 9, and application binds tighter than any of them (B.5). A function in backquotes gets 9 unless its module says otherwise; `Data.Bits` declares `shiftL` and `shiftR` as `infixl 8`, tighter than `*` (7), `+` (6) and the comparisons (4). From the table's `store` in [chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity):
+
+Excerpt: `src/PaperSoccer/Search/Table.hs@84a9a61:103-103`
+
+```haskell
+if 2 * (c + 1) > VUM.length t `shiftR` 2
+```
+
+1. This is ``(2 * (c + 1)) > ((VUM.length t) `shiftR` 2)``: is twice the new number of keys more than the number of slots (the vector's length divided by 4)? In Python, `2 * (c + 1) > len(t) >> 2`, with the same grouping.
+
 ## B.11 Type classes, briefly
 
 A signature such as `sum :: Num a => [a] -> a` has a **constraint** before `=>`: `sum` works for any type `a` that is a number (`Num`). `Eq a`, `Ord a` and `Show a` say that values of `a` can be compared for equality, ordered and printed. You can ignore constraints when reading: they say which types a function accepts, not what it does.
+
+Several constraints are written as a tuple. A local helper of the clustered bootstrap in [chapter 11](11-openings-and-limits.md#1133-case-study-the-confirmation-run):
+
+Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:178-179`
+
+```haskell
+addAll :: (Num e, IArray UArray e) => [UArray (Int, Int) e] -> UArray (Int, Int) e
+addAll ms = listArray ((0, 0), (k - 1, k - 1)) (foldr (zipWith (+) . elems) (replicate (k * k) 0) ms)
+```
+
+1. `(Num e, IArray UArray e) =>` reads "for any type `e` that is a number type and can be stored in an unboxed array": `addAll` adds a list of $k \times k$ tables of such numbers, element by element. It is used for both the win counts and the game counts.
+2. `elems` lists an array's elements in order; `foldr (zipWith (+) . elems) z ms` adds each table's element list to the running list `z`, which starts as $k^2$ zeros; `listArray` (B.7) turns the sum back into a $k \times k$ array.
 
 ## B.12 Where to learn more
 
