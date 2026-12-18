@@ -33,7 +33,7 @@ Start of game 4 (after game 3): A 0.5005, B 0.5140, C 0.6355; $\eta = 0.1$; upda
 **(c)** Any two of:
 
 - the two results used for the prediction (59 and 58 of 100) are themselves noisy, with standard errors of about 0.05 each, and their errors add up in the predicted difference;
-- the case was picked *because* it looks strange: among the many gates of the runs, some triple will look like a cycle by chance (multiple comparisons, section 3.7);
+- the case was picked *because* it looks strange: among the many gates of the runs, some triple will look like a cycle by chance (multiple comparisons, [section 3.7](../03-measuring-strength.md#37-decision-rules-committed-before-the-results));
 - each seed is played twice with colours swapped, so the 100 games are not 100 independent games;
 - gate 20 and gate 21 used different seeds (different openings), so the three results do not compare the bots on the same positions.
 

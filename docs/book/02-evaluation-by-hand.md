@@ -17,7 +17,7 @@ After this chapter you can:
 
 ## Summary
 
-A search cannot look to the end of a game, so at the edge of its tree it needs a number that says how good a position looks: an *evaluation function*. This chapter builds the project's hand-written evaluations one at a time: one that rewards progress towards the opponent's goal; one that adds up ten *features* of the position with ten *weights*; one that flips the sign of progress and adds a hard rule never to concede a goal (the rule turned out to carry most of its strength); one that changes its mind as the board fills up; and one that treats the board as a graph and asks whether a goal can still be reached, and by how many separate routes, a maximum-flow problem. Each is applied to the running example, and they disagree about it in instructive ways. Finally we fit the ten weights to the results of 240 self-played games, the project's first piece of learning. The fit lowered a squared error from 0.2456 to 0.2415, only a little better than guessing, and the fitted weights were kept because they won more games. Chapter 4 turns this fit into logistic regression.
+A search cannot look to the end of a game, so at the edge of its tree it needs a number that says how good a position looks: an *evaluation function*. This chapter builds the project's hand-written evaluations one at a time: one that rewards progress towards the opponent's goal; one that adds up ten *features* of the position with ten *weights*; one that flips the sign of progress and adds a hard rule never to concede a goal (the rule turned out to carry most of its strength); one that changes its mind as the board fills up; and one that treats the board as a graph and asks whether a goal can still be reached, and by how many separate routes, a maximum-flow problem. Each is applied to the running example, and they disagree about it in instructive ways. Finally we fit the ten weights to the results of 240 self-played games, the project's first piece of learning. The fit lowered a squared error from 0.2456 to 0.2415, only a little better than guessing, and the fitted weights were kept because they won more games. [Chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) turns this fit into logistic regression.
 
 ## 2.1 What an evaluation function does
 
@@ -419,7 +419,7 @@ In the running example itself $\text{prog} = 0$ and the escape terms are 0, so t
 **The question.** The analysis of 2026-11-29 (its harness and seeds are not in the repository) found:
 
 - against a bot with the guard and *no evaluation* (every open position scores 0: *the guard-only bot*, `ab-guard`), retreat won 64 of 100 and progress 27 of 60, over depths 2, 3 and 4, with the same picture at each depth;
-- in the guard-only bot's self-play nothing predicted the result before about move 20, while from about move 30 the split of free points between the halves did (by a measure chapter 4 defines, the AUC, on which 0.5 means no better than chance and 1 a perfect separation: 0.83 at moves 30–40, 0.96 at 40–50);
+- in the guard-only bot's self-play nothing predicted the result before about move 20, while from about move 30 the split of free points between the halves did (by a measure [chapter 4](04-supervised-learning.md#472-the-mathematics-reliability-tables-the-roc-curve-and-the-auc) defines, the AUC, on which 0.5 means no better than chance and 1 a perfect separation: 0.83 at moves 30–40, 0.96 at 40–50);
 - retreat lost almost every game under 30 moves (2–18 against the trap-aware evaluation with the guard) through own goals, getting stuck and traps near its goal, and won almost every game of 45 moves or more (27–4);
 - the number of reachable end points, alone as an evaluation, won 41 of 60 against the guard-only bot, the best single feature.
 
@@ -473,7 +473,7 @@ The phase-aware alpha-beta bot averaged about 0.3 s per move, under the bar (its
 Neither candidate is a final answer. The phase-aware alpha-beta bot still lost short games: against the trap-aware search it won 1 of its 15 games under 30 moves, and 21 of 24 of 45 moves or more.
 
 > [!WARNING]
-> **Pitfall: the seeds that chose also judged.** The decision totals include the screening games, which were used to choose the variant. History notes of the project mark such results as optimistic. On the seeds that did not screen, A beat the retreat bot 51 of 60, still far above the bar. When you select among variants on some games, judge the winner on others (chapter 4 makes this the rule of separate training, validation and test sets).
+> **Pitfall: the seeds that chose also judged.** The decision totals include the screening games, which were used to choose the variant. History notes of the project mark such results as optimistic. On the seeds that did not screen, A beat the retreat bot 51 of 60, still far above the bar. When you select among variants on some games, judge the winner on others ([chapter 4](04-supervised-learning.md#45-training-validation-and-test-sets) makes this the rule of separate training, validation and test sets).
 
 ## 2.5 Goal access: sealed goals and maximum flow
 
@@ -640,7 +640,7 @@ The ten weights of section 2.2 were first picked by hand. Are they right? There 
 
 ### 2.6.2 The mathematics: a logistic of the score, squared error, coordinate descent
 
-**The data.** $m$ positions with feature vectors $\mathbf{x}_i$ and results $r_i$: 1 if the side to move in position $i$ went on to win, 0 if it lost. (Chapter 4 calls $r_i$ the *label* $y$; here $y$ is a row of the board.)
+**The data.** $m$ positions with feature vectors $\mathbf{x}_i$ and results $r_i$: 1 if the side to move in position $i$ went on to win, 0 if it lost. ([Chapter 4](04-supervised-learning.md#412-the-mathematics-examples-a-model-family-and-a-loss) calls $r_i$ the *label* $y$; here $y$ is a row of the board.)
 
 **From a score to a probability.** The score $f = \mathbf{w}^\top\mathbf{x}$ can be any integer; a probability must lie between 0 and 1. The project uses the *logistic* function with a scale $K > 0$:
 
@@ -664,7 +664,7 @@ $$
 Q(\mathbf{w}) = \frac{1}{m} \sum_{i=1}^{m} \bigl(r_i - p_i\bigr)^2.
 $$
 
-A perfect predictor has $Q = 0$. Predicting $p = 1/2$ everywhere gives $(1 - \tfrac12)^2 = (0 - \tfrac12)^2 = \tfrac14$ per position, so $Q = 0.25$ exactly, whatever the results: the baseline to beat. (Chapter 4 explains why machine learning usually prefers the log-loss for probabilities, and fits such models by gradient descent.)
+A perfect predictor has $Q = 0$. Predicting $p = 1/2$ everywhere gives $(1 - \tfrac12)^2 = (0 - \tfrac12)^2 = \tfrac14$ per position, so $Q = 0.25$ exactly, whatever the results: the baseline to beat. ([Chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) explains why machine learning usually prefers the log-loss for probabilities, and fits such models by gradient descent.)
 
 **The scale and the weights are tied.** Multiplying every weight and $K$ by the same $c > 0$ leaves $f/K$, every prediction and $Q$ unchanged, so the data cannot tell them apart. The project therefore fixes $K$ first: it tries 100, 200, …, 1000, then 1500, 2000, …, 60 000, and keeps the value at which the *hand-picked* weights have the smallest error. Then it fits the weights with $K$ fixed, which keeps them in whole points on the hand-picked scale. (To the search the scale does not matter anyway, section 2.1.2.)
 
@@ -696,7 +696,7 @@ Now one pass of coordinate descent from the hand-picked weights at step 16, on t
 - weights moved: centre -16, mobility -16, best end +16, average end +16, own-goal density +16, their-goal density -16, tempo -16;
 - after one pass: error 0.21886.
 
-Progress, few ends and all own half did not move: their features are 0 in both positions. The other seven moved; after the pass the scores are first still 424, second 556 to 1260 (`worked.py` example 2.10), so the gain came from raising the second, and the error fell fast. But weights that fit two positions mean nothing for a third: with 10 weights, the data must be far larger than 10 positions. Chapter 4 calls this *overfitting* and detects it with held-out data.
+Progress, few ends and all own half did not move: their features are 0 in both positions. The other seven moved; after the pass the scores are first still 424, second 556 to 1260 (`worked.py` example 2.10), so the gain came from raising the second, and the error fell fast. But weights that fit two positions mean nothing for a third: with 10 weights, the data must be far larger than 10 positions. [Chapter 4](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation) calls this *overfitting* and detects it with held-out data.
 
 Here is the project's code for the error and the fit:
 
@@ -775,12 +775,12 @@ fitted weights: [57,109,-96,411,-46,51,-47,25,-2,-795]
 ```
 
 > [!WARNING]
-> **Pitfall: weights trusted only because they win.** A lower fitting error is not evidence of a better bot. It is measured on the games the weights were fitted to, so it is optimistic (chapter 4: hold data out). The data come from one bot playing itself, so the fit learns what predicts *that bot's* games. And the 40-game series that judged the weights used seeds 1–40, among the 240 fitting seeds, so the project's history marks them as optimistic. Judging by play, and saying how the weights were chosen, was the right answer.
+> **Pitfall: weights trusted only because they win.** A lower fitting error is not evidence of a better bot. It is measured on the games the weights were fitted to, so it is optimistic ([chapter 4](04-supervised-learning.md#452-the-mathematics-held-out-estimates-cross-validation-and-leakage): hold data out). The data come from one bot playing itself, so the fit learns what predicts *that bot's* games. And the 40-game series that judged the weights used seeds 1–40, among the 240 fitting seeds, so the project's history marks them as optimistic. Judging by play, and saying how the weights were chosen, was the right answer.
 
 > [!NOTE]
 > **How this was produced.** The 240-game fit's numbers are recorded in `docs/engine.md` and above the weights in `src/PaperSoccer/Eval.hs`; its rows are not committed (the command regenerates them). The smaller runs above were made for this book at the pin.
 
-The project later learned a linear model of 15 features, with one weight set for each of four *seal states* (neither goal sealed, the own, the attacked, both), and then a small neural network, from self-play games. Chapter 4 teaches that model and generalises this fit into logistic regression with the log-loss and gradient descent; chapter 7 asks which features were worth having.
+The project later learned a linear model of 15 features, with one weight set for each of four *seal states* (neither goal sealed, the own, the attacked, both), and then a small neural network, from self-play games. [Chapter 4](04-supervised-learning.md#48-a-piecewise-model-one-weight-set-per-seal-state) teaches that model and generalises this fit into logistic regression with the log-loss and gradient descent; [chapter 7](07-representations.md#78-what-helped-what-did-not-and-why-offline-is-not-enough) asks which features were worth having.
 
 ## Key takeaways
 
@@ -790,7 +790,7 @@ The project later learned a linear model of 15 features, with one weight set for
 - The **phase-aware** evaluation slides from retreat to progress as segments accumulate. It passed a rule fixed in advance (85 of 100 against the retreat bot); a rival candidate won 54 of 100, two games short of the bar, and was rejected.
 - **Goal access** treats the board as a graph whose edges only disappear: a **sealed** goal stays sealed. The number of **edge-disjoint paths** to a goal equals the smallest cut (**Menger**) and is found by **augmenting paths** in the residual graph (max flow). In the running example the bot's attacked goal is already sealed.
 - On the running example the evaluations disagree: progress ranks the losing move first, retreat's favourites park the ball in front of its own goal, goal access scores 134 moves the same, and the fitted ten-feature evaluation ranks 14 of the 15 safe moves at the top.
-- The weights were **fitted** to self-play results with a logistic of the score, squared error and coordinate descent: error 0.2456 → 0.2415, barely below the coin's 0.25. They were kept because they **won in play**; chapter 4 turns this into logistic regression with held-out data.
+- The weights were **fitted** to self-play results with a logistic of the score, squared error and coordinate descent: error 0.2456 → 0.2415, barely below the coin's 0.25. They were kept because they **won in play**; [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) turns this into logistic regression with held-out data.
 
 ## Exercises
 

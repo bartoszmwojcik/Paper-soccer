@@ -18,14 +18,14 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 1 | [Games as search](01-games-as-search.md) | Game trees, minimax and alpha-beta, iterative deepening, transposition tables, node budgets and clocks; the engine's search. | about 1 h 30 min |
 | 2 | [Evaluation functions by hand](02-evaluation-by-hand.md) | Features and heuristics, phases, and fitting the weights of a hand-written evaluation to game results. | about 1 h 30 min |
 | 3 | [Measuring strength](03-measuring-strength.md) | Win rates, Elo and Bradley–Terry, confidence intervals, the bootstrap and the clustered bootstrap, sample size, rules committed before results. | about 1 h 30 min |
-| 4 | [Supervised learning](04-supervised-learning.md) | Logistic regression, log-loss, gradient descent, calibration, train/validation/test, cross-validation, overfitting, bias and variance; the linear learned evaluation. | about 1 h |
-| 5 | [Neural networks](05-neural-networks.md) | From the perceptron to the multilayer perceptron, backpropagation, SGD and Adam, initialisation, regularisation; the 19 → 64 → 1 network and its forward pass in Haskell. | about 1 h |
-| 6 | [Self-play and reinforcement learning](06-self-play.md) | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h |
-| 7 | [Representations and features](07-representations.md) | Designed features against raw input: what the project tried and what helped. | about 1 h |
+| 4 | [Supervised learning](04-supervised-learning.md) | Logistic regression, log-loss, gradient descent, calibration, train/validation/test, cross-validation, overfitting, bias and variance; the linear learned evaluation. | about 1 h 15 min |
+| 5 | [Neural networks](05-neural-networks.md) | From the perceptron to the multilayer perceptron, backpropagation, SGD and Adam, initialisation, regularisation; the 19 → 64 → 1 network and its forward pass in Haskell. | about 1 h 15 min |
+| 6 | [Self-play and reinforcement learning](06-self-play.md) | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h 15 min |
+| 7 | [Representations and features](07-representations.md) | Designed features against raw input: what the project tried and what helped. | about 1 h 15 min |
 | 8 | [Diagnosing a learned model](08-diagnosing-a-model.md) | Label noise and noise ceilings, rank correlation, playouts as ground truth, more data, extra targets. | about 1 h |
 | 9 | Experimental design: where does the bot lose? | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h |
-| 10 | [Search versus knowledge: speed is strength](10-speed-is-strength.md) | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h |
-| 11 | [Openings and the limits of measurement](11-openings-and-limits.md) | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h |
+| 10 | [Search versus knowledge: speed is strength](10-speed-is-strength.md) | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h 30 min |
+| 11 | [Openings and the limits of measurement](11-openings-and-limits.md) | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h 15 min |
 | 12 | Lessons on research method | What the project's method was, what it would do again, and the paths not taken. | 30 min |
 
 Chapters without a link are not written yet; they are added in order (the plan is in [`.ai/specs/briefs/2026-12-17-ml-textbook.md`](../../.ai/specs/briefs/2026-12-17-ml-textbook.md)).
@@ -96,9 +96,9 @@ The project is small, so the book teaches the slice of machine learning the proj
 | Convolutional and recurrent networks, attention and transformers | The project's network is a small fully connected one on designed features. | Goodfellow, Bengio and Courville, *Deep Learning* (2016), chapters 9–10; Bishop and Bishop, *Deep Learning: Foundations and Concepts* (2024). |
 | Unsupervised learning (clustering, dimensionality reduction, generative models) | Every model in the project is trained on labelled data. | Bishop, *Pattern Recognition and Machine Learning* (2006), chapters 9 and 12. |
 | Policy networks (a network that proposes moves) | The project learns only a value: how good a position is. | Sutton and Barto, *Reinforcement Learning: An Introduction* (2nd ed., 2018), chapter 13; Silver et al., "Mastering the game of Go without human knowledge" (2017). |
-| Monte Carlo tree search guided by a network (AlphaZero) | The project's search is alpha-beta; AlphaZero is taught as theory in chapter 6 and as a path not taken in chapter 12. | Silver et al., "A general reinforcement learning algorithm that masters chess, shogi, and Go through self-play" (*Science*, 2018). |
-| Temporal-difference learning in practice | The project trained on final game results (Monte Carlo targets); TD learning is taught as theory in chapter 6. | Sutton and Barto (2018), chapters 6–7; Tesauro, "Temporal difference learning and TD-Gammon" (1995). |
-| Large-scale training (GPUs, distributed training) | The network has about 1 400 parameters and trains on a CPU. | Goodfellow, Bengio and Courville (2016), chapter 12. |
+| Monte Carlo tree search guided by a network (AlphaZero) | The project's search is alpha-beta; AlphaZero is taught as theory in [chapter 6](06-self-play.md#69-alphazero-style-search-with-policy-and-value-networks-theory-not-used-in-this-project) and as a path not taken in chapter 12. | Silver et al., "A general reinforcement learning algorithm that masters chess, shogi, and Go through self-play" (*Science*, 2018). |
+| Temporal-difference learning in practice | The project trained on final game results (Monte Carlo targets); TD learning is taught as theory in [chapter 6](06-self-play.md#68-temporal-difference-learning-theory-not-used-in-this-project). | Sutton and Barto (2018), chapters 6–7; Tesauro, "Temporal difference learning and TD-Gammon" (1995). |
+| Large-scale training (GPUs, distributed training) | The network has about 1 400 parameters ([chapter 5](05-neural-networks.md)) and trains on a CPU. | Goodfellow, Bengio and Courville (2016), chapter 12. |
 
 ## Licence
 

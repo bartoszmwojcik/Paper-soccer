@@ -49,10 +49,10 @@ $$
 
 The ideal book stores every position the bot can meet in its first moves, so $\mathrm{book}(s) = \mathrm{deep}(s)$ wherever it matters, and by **determinism** ([chapter 0, section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)) the bot with the ideal book plays exactly the same games as the bot that runs the deep search live (in the project's matches the budgets are jittered, but by draws fixed by the seed, so the ideal book is the one computed with those same draws). Their Elo is the same. A real book covers fewer positions and falls back on the plain move elsewhere, which is not *guaranteed* to be worse but has no reason to be better: deeper search is the only thing the book adds.
 
-**What a ceiling experiment decides.** Let $\hat D$ be the measured Elo of the ideal version with a 95% interval $[L, U]$ ($L$ and $U$, the lower and upper ends, as the project's notes write them; in this chapter $L$ is never a loss as in chapter 4) (in the project, always against the plain bot, so the baseline is 0). The decision rule of a ceiling is one-sided:
+**What a ceiling experiment decides.** Let $\hat D$ be the measured Elo of the ideal version with a 95% interval $[\theta_-, \theta_+]$ (as in [section 3.5.2](03-measuring-strength.md#352-the-mathematics-the-percentile-bootstrap); in the project, always against the plain bot, so the baseline is 0). The decision rule of a ceiling is one-sided:
 
-- if $L > 0$, the best case is a real gain: building is worth trying (it is not yet proven that the build will capture it);
-- if $L \le 0$, the best case is not shown to gain, and the build is not justified *by this evidence*. Whether that means "stop" depends on whether the experiment could have seen a gain of the size that matters, which is the question of power (section 11.4).
+- if $\theta_- > 0$, the best case is a real gain: building is worth trying (it is not yet proven that the build will capture it);
+- if $\theta_- \le 0$, the best case is not shown to gain, and the build is not justified *by this evidence*. Whether that means "stop" depends on whether the experiment could have seen a gain of the size that matters, which is the question of power (section 11.4).
 
 **A ceiling from a decomposition.** A second kind of ceiling asks how much of a problem the idea could possibly touch. If a bot's losses build up over a game, a perfect opening can at best remove the part of the deficit that exists by the end of the opening; what goes wrong later remains. If $\mathrm{gap}(k)$ is the gap between the bot's chances in its lost games and its chances in all games, measured after $k$ complete moves, then an opening that is perfect for the first $k_0$ moves can recover at most the fraction
 
@@ -115,9 +115,9 @@ budgetLevel b j = case (buOpening b, levelAlgorithm l) of
 
 **The rule**, committed to the repository before any game (a review amended rule 2 and the cost while the match ran, before any result was read):
 
-1. **Build the book** if $L > 0$.
-2. **No book at 4×** if $L \le 0$: "A search four times deeper in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo)." The 8× point would then be run before the book was dropped.
-3. If $U < 0$, the deep opening measurably *loses*, which would point at a bug in the first moves, not at the book.
+1. **Build the book** if $\theta_- > 0$.
+2. **No book at 4×** if $\theta_- \le 0$: "A search four times deeper in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo)." The 8× point would then be run before the book was dropped.
+3. If $\theta_+ < 0$, the deep opening measurably *loses*, which would point at a bug in the first moves, not at the book.
 
 A **diagnostic** was run alongside, reported only: on positions from the plain side's own games, how often does the 1 000 000-node search choose a different move from the 250 000-node one?
 
@@ -128,7 +128,7 @@ A **diagnostic** was run alongside, reported only: on positions from the plain s
 | the deep opening | **+63** | **+37 … +92** | 236/400 (59%) |
 | plain level 5 | 0 | — | 164/400 (41%) |
 
-"Verdict by the committed rule: rule 1, build the book." $L = +37 > 0$.
+"Verdict by the committed rule: rule 1, build the book." $\theta_- = +37 > 0$.
 
 **What it means.** By the rule, the ceiling had passed with room to spare. The project did not build the book, because the same note had a second section: "Read before acting on the verdict: the games are few distinct lines". Section 11.2 explains it.
 
@@ -243,7 +243,7 @@ The choice is not random at all: it is the seed's remainder modulo the number of
 4. In 2 of the 56 residue classes the fourth pass has only 6 choices (an earlier pass returned to a visited point). There the fourth choice depends on $\mathit{sd}''' \bmod 6$, that is on $\mathit{sd}''' \bmod 2$ and $\mathit{sd}''' \bmod 3$. Modulo 2, $31 \equiv 7 \equiv 1$, so $\mathit{sd}''' \equiv \mathit{sd} + 1 \pmod 2$, already fixed by $\mathit{sd} \bmod 8$. Modulo 3, $31 \equiv 1$ and $7 \equiv 1$, so $\mathit{sd}''' \equiv \mathit{sd} + 3 \cdot 1 \equiv \mathit{sd} \pmod 3$: new information, the seed's remainder modulo 3. It splits each of the 2 classes into 3. Total: $56 - 2 + 2 \cdot 3 =$ 60 openings.
 5. The pattern repeats with period $\operatorname{lcm}(8, 7, 6) =$ 168 seeds.
 
-So the four seeded passes have **only 60 values for all seeds**; the book's author confirmed this with the engine over seeds 1–10 000 (box below). The tournament of chapter 3, on 50 seeds, happened to hit 50 different openings; the release match's 200 seeds could hit at most 60. A seed is a label, not a fresh random draw, unless the generator behind it is a good one.
+So the four seeded passes have **only 60 values for all seeds**; the book's author confirmed this with the engine over seeds 1–10 000 (box below). The tournament of [chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30), on 50 seeds, happened to hit 50 different openings; the release match's 200 seeds could hit at most 60. A seed is a label, not a fresh random draw, unless the generator behind it is a good one.
 
 > [!NOTE]
 > **How this was produced.** The book's author counted the distinct seeded openings with the engine's own functions, at the pin, in `cabal repl` (a few seconds):
@@ -339,7 +339,7 @@ $$
 **How many starts do $n$ seeds reach?** Let there be $N_s$ equally likely starts and $n$ seeds, each drawing a start independently. Let $I_k = 1$ if start $k$ is reached by at least one seed, else 0. A given seed misses start $k$ with probability $1 - 1/N_s$, so all $n$ seeds miss it with probability $(1 - 1/N_s)^n$, and
 
 $$
-E[\text{distinct starts}] = E\Big[\sum_{k=1}^{N_s} I_k\Big] = \sum_{k=1}^{N_s} P(I_k = 1) = N_s\left(1 - \left(1 - \tfrac{1}{N_s}\right)^n\right),
+\mathbb{E}[\text{distinct starts}] = \mathbb{E}\Big[\sum_{k=1}^{N_s} I_k\Big] = \sum_{k=1}^{N_s} P(I_k = 1) = N_s\left(1 - \left(1 - \tfrac{1}{N_s}\right)^n\right),
 $$
 
 by linearity of expectation (which needs no independence between the $I_k$). For clusters, a self-mirror cluster holds one start (probability $1/N_s$ per seed), a pair cluster two ($2/N_s$).
@@ -352,7 +352,7 @@ by linearity of expectation (which needs no independence between the $I_k$). For
 
 The confirmation run's 200 seeds reached 54 distinct starts in 29 clusters, as expected. Note what this means: **200 seeds already reach almost every start that two random moves can make.** A thousand seeds would add at most two starts and no cluster.
 
-**The variance of a score over clusters.** Now the central derivation. A match has $n$ games in $n_{\text{cl}}$ clusters; cluster $j$ has $m_j$ games, $\sum_j m_j = n$. Let $X_i \in \{0, 1\}$ be the deep side's result in game $i$, with $E[X_i] = p$ and $\mathrm{Var}(X_i) = \sigma^2 = p(1-p)$ ($\sigma$ here is a standard deviation, not the sigmoid of chapter 4). The model takes the same $p$ for every game, ignoring for simplicity that the first mover may have an advantage; the colours are swapped within each seed, so that advantage shows up only as a (negative) correlation inside a seed. Model the dependence with one number, the **intra-cluster correlation** $\rho$ (not the row count $\rho(y)$ of chapter 2):
+**The variance of a score over clusters.** Now the central derivation. A match has $n$ games in $n_{\text{cl}}$ clusters; cluster $j$ has $m_j$ games, $\sum_j m_j = n$. Let $X_i \in \{0, 1\}$ be the deep side's result in game $i$, with $\mathbb{E}[X_i] = p$ and $\mathrm{Var}(X_i) = \sigma^2 = p(1-p)$ ($\sigma$ here is a standard deviation, not the sigmoid of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)). The model takes the same $p$ for every game, ignoring for simplicity that the first mover may have an advantage; the colours are swapped within each seed, so that advantage shows up only as a (negative) correlation inside a seed. Model the dependence with one number, the **intra-cluster correlation** $\rho$ (not the row count $\rho(y)$ of [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)):
 
 $$
 \mathrm{Cov}(X_i, X_{i'}) = \begin{cases} \sigma^2 & i = i', \\ \rho\,\sigma^2 & i \ne i' \text{ in the same cluster,} \\ 0 & \text{different clusters.} \end{cases}
@@ -496,10 +496,10 @@ bootstrapClustered boot anchor clusters an = map sort (transposeN k (go (max 0 b
     transposeN m xss = [map (!! i) xss | i <- [0 .. m - 1]]
 ```
 
-1. Lines 1–5, the comment: each resample draws as many clusters as there are, with replacement, and counts every game of a drawn cluster. With one cluster per seed it is the seed bootstrap of chapter 3, "draw for draw".
-2. Lines 6–7: the inputs are the number of resamples `boot`, the anchor, the clusters as lists of seeds (`[[Int]]`) and the games; the output is, per bot, its sorted resampled ratings. The random generator `pyRandom 1` copies Python's generator with seed 1, so a Python script can reproduce the draws (chapter 3); `transposeN` (line 25) regroups "per resample, a rating per bot" into "per bot, a list of resamples".
+1. Lines 1–5, the comment: each resample draws as many clusters as there are, with replacement, and counts every game of a drawn cluster. With one cluster per seed it is the seed bootstrap of [chapter 3](03-measuring-strength.md#352-the-mathematics-the-percentile-bootstrap), "draw for draw".
+2. Lines 6–7: the inputs are the number of resamples `boot`, the anchor, the clusters as lists of seeds (`[[Int]]`) and the games; the output is, per bot, its sorted resampled ratings. The random generator `pyRandom 1` copies Python's generator with seed 1, so a Python script can reproduce the draws ([chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5)); `transposeN` (line 25) regroups "per resample, a rating per bot" into "per bot, a list of resamples".
 3. Lines 9–13: the bots, their number `k`, a dictionary from name to index, the number of clusters `nUnits`, and the key step: for each cluster `c`, its **win table** and **games table**, summed over its seeds (`winsOf` per seed, `addAll` to add them), stored in an array indexed by the cluster's number (`listArray`, [Appendix B, section B.7](appendix-b-reading-haskell.md#b7-lists-comprehensions-and-the-standard-functions)). From here on a cluster is one unit.
-4. Lines 14–22, one resample: `draws nUnits g` picks `nUnits` cluster numbers, each uniform below `nUnits` (`pyRandBelow`), passing the generator's state from draw to draw; their tables are added (a cluster drawn twice counts twice); chapter 3's Bradley–Terry fit (`btStrengths`) and conversion to Elo (`eloFrom`) give one rating per bot; then the next resample.
+4. Lines 14–22, one resample: `draws nUnits g` picks `nUnits` cluster numbers, each uniform below `nUnits` (`pyRandBelow`), passing the generator's state from draw to draw; their tables are added (a cluster drawn twice counts twice); [chapter 3's Bradley–Terry fit](03-measuring-strength.md#332-the-mathematics-the-likelihood-and-its-maximum) (`btStrengths`) and conversion to Elo (`eloFrom`) give one rating per bot; then the next resample.
 5. Lines 23–24: `addAll` adds tables entry by entry: `elems` lists a table's entries, `zipWith (+)` adds two lists, and `foldr` does that for each table in turn, starting from zeros. Its type says it works for tables of any number type `e` (wins are halves, `Double`; game counts are `Int`).
 
 **The rule**, committed before any game (a review amended rule 3's follow-up while the match ran, before any Elo or class count was computed), with two new **validity checks** that test whether the games now differ:
@@ -507,12 +507,12 @@ bootstrapClustered boot anchor clusters an = map sort (transposeN k (go (max 0 b
 - (a) at least 25 clusters among the counted seeds;
 - (b) the largest (seat, winner, length) class holds at most 5% of the games (20 of 400).
 
-If either failed, no verdict. With valid games, $\hat D$ the measured Elo and $(L, U)$ the clustered interval:
+If either failed, no verdict. With valid games, $\hat D$ the measured Elo and $(\theta_-, \theta_+)$ the clustered interval:
 
-1. **The opening route goes ahead** if $L > 0$.
-2. **No book and no opening clock** if $L \le 0$ and $\hat D < +35$.
-3. **Not settled** if $L \le 0$ and $\hat D \ge +35$: the gain may be real but smaller than the run resolves. Here the rule did something unusual: it named its own follow-up in advance. "More games from the same 2-move starts would not help much: 200 seeds already reach 54 of the 56 starts, and the clustered interval is limited by the 29 clusters, not by games per cluster." The follow-up would be 400 more games with **three** random moves, pooled with these under the same rule.
-4. If $U < 0$, rule 2, and the note says so.
+1. **The opening route goes ahead** if $\theta_- > 0$.
+2. **No book and no opening clock** if $\theta_- \le 0$ and $\hat D < +35$.
+3. **Not settled** if $\theta_- \le 0$ and $\hat D \ge +35$: the gain may be real but smaller than the run resolves. Here the rule did something unusual: it named its own follow-up in advance. "More games from the same 2-move starts would not help much: 200 seeds already reach 54 of the 56 starts, and the clustered interval is limited by the 29 clusters, not by games per cluster." The follow-up would be 400 more games with **three** random moves, pooled with these under the same rule.
+4. If $\theta_+ < 0$, rule 2, and the note says so.
 
 Rule 3 is section 11.3.2's floor turned into a plan: since the clusters, not the games, limit the interval, the follow-up must bring new clusters.
 
@@ -523,7 +523,7 @@ Rule 3 is section 11.3.2's floor turned into a plan: since the clusters, not the
 | the deep opening | **+44** | **−2 … +86** | +5 … +79 | 225/400 (56%) |
 | plain level 5 | 0 | — | — | 175/400 (44%) |
 
-"Verdict by the committed rule: rule 3, not settled." $L = -2 \le 0$ and $\hat D = +44 \ge +35$.
+"Verdict by the committed rule: rule 3, not settled." $\theta_- = -2 \le 0$ and $\hat D = +44 \ge +35$.
 
 The games now differed, by every count the note had defined in advance:
 
@@ -552,7 +552,7 @@ The note also reported a sensitivity check, not committed in advance: with each 
 | pooled (156 clusters) | +17.4 | 1.08 | 1.29 | ±27.4 |
 | last run (3 moves, 131 clusters) | +29.6 | 0.97 | 1.06 | ±35.2 |
 
-With three random moves the clusters are small and the design effect almost vanishes (1.05, 1.06). With seeds as the unit, the last run's is *below* 1 (0.97): the two games of a seed, colours swapped, are slightly negatively correlated, as chapter 3 predicted for paired openings.
+With three random moves the clusters are small and the design effect almost vanishes (1.05, 1.06). With seeds as the unit, the last run's is *below* 1 (0.97): the two games of a seed, colours swapped, are slightly negatively correlated, as [chapter 3](03-measuring-strength.md#342-the-mathematics-pairing-and-its-variance) predicted for paired openings.
 
 > [!NOTE]
 > **Run it yourself.** Build `bot-tune` (Appendix E, not yet written, will describe the set-up; in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the book's ten-minute limit for code exercises). Then, from the repository root:
@@ -595,7 +595,7 @@ $$
 
 where the middle step standardises: $(\hat D - \Delta)/\mathrm{SE} = Z$, so $\hat D > 1.96\,\mathrm{SE}$ exactly when $Z > 1.96 - \Delta/\mathrm{SE}$. At $\Delta = 0$ the power is $\Phi(-1.96) = 0.025$, the false-positive rate of [chapter 3, section 3.7.2](03-measuring-strength.md#372-the-mathematics-error-rates-and-multiple-comparisons). The power reaches one half when $\Delta = 1.96\,\mathrm{SE}$, the half-width of the interval: a gain as large as the match's resolution is found only half the time.
 
-**The standard error of a match.** At an even score the slope of Elo against score is $694.9$ Elo per unit (chapter 3), and one game's result has standard deviation $0.5$, so one game carries an Elo standard deviation of $\sigma_1 = 694.9 \cdot 0.5 = 347.4$, and $n$ independent games give $\mathrm{SE} = \sigma_1/\sqrt{n}$. With clusters, multiply by $\sqrt{\mathrm{DEFF}}$ (section 11.3.2).
+**The standard error of a match.** At an even score the slope of Elo against score is $694.9$ Elo per unit ([chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), and one game's result has standard deviation $0.5$, so one game carries an Elo standard deviation of $\sigma_1 = 694.9 \cdot 0.5 = 347.4$, and $n$ independent games give $\mathrm{SE} = \sigma_1/\sqrt{n}$. With clusters, multiply by $\sqrt{\mathrm{DEFF}}$ (section 11.3.2).
 
 **The minimum detectable effect.** The gain that a match finds with probability 0.80 solves $\Phi(\Delta/\mathrm{SE} - 1.96) = 0.80$, that is $\Delta/\mathrm{SE} - 1.96 = 0.8416$:
 
@@ -609,7 +609,7 @@ $$
 n_{80}(\Delta) = \left(\frac{(1.96 + 0.8416)\,\sigma_1}{\Delta}\right)^2 .
 $$
 
-Halving the gain to be found quadruples the games, the $\sqrt n$ law of chapter 3 once more.
+Halving the gain to be found quadruples the games, the $\sqrt n$ law of [chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) once more.
 
 **Worked example (`worked.py` example 11.7): the power of a 400-game match.**
 
@@ -633,7 +633,7 @@ Figure 11.1 draws the power against the true gain for 400, 800 and 1 600 indepen
 
 **The question.** The confirmation run had stopped at rule 3, "not settled". Its rule had named the follow-up: does the gain hold when the evidence comes from many more clusters?
 
-**The method.** As committed in the confirmation run's rule 3, with fresh seeds 9601–9800 (the seeds 9401–9600 the rule had named were taken in the meantime by the release match of chapter 3): 400 new games with three random moves, the same players. Before any game, `bot-tune starts` counted the new starts: **163 distinct starts in 127 clusters**, the largest cluster 4 seeds. The new games and the confirmation run's 400 were analysed together, **800 games in 156 clusters**, the 2-move and 3-move clusters kept apart.
+**The method.** As committed in the confirmation run's rule 3, with fresh seeds 9601–9800 (the seeds 9401–9600 the rule had named were taken in the meantime by the release match of [chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5)): 400 new games with three random moves, the same players. Before any game, `bot-tune starts` counted the new starts: **163 distinct starts in 127 clusters**, the largest cluster 4 seeds. The new games and the confirmation run's 400 were analysed together, **800 games in 156 clusters**, the 2-move and 3-move clusters kept apart.
 
 The new rule kept rules 1, 2 and 4 and the validity checks (now on 800 games: the largest class at most 40). It replaced rule 3: if the result were again not settled, "no further run at this point (250k against 1M for 10 moves) is recommended", because "with 156 clusters the interval is limited by the games per cluster, not by the openings, so it would take more than 800 more games of this kind to resolve". The clusters now hold one to four seeds, so more games would mostly mean more clusters; the point is that no affordable number of them would resolve a small gain. The rule had become a statement about power.
 
@@ -647,7 +647,7 @@ The note also listed what pooling does: it "mixes two populations of openings", 
 | new 400 (3 moves) | −9 | −42 … +28 (127 clusters) | −44 … +23 | 195/400 (49%) |
 | the confirmation run's 400 (2 moves) | +44 | −2 … +86 (29 clusters) | +5 … +79 | 225/400 (56%) |
 
-"Verdict by the committed rule: rule 2, no book and no opening clock." $L = -10 \le 0$ and $\hat D = +17 < +35$.
+"Verdict by the committed rule: rule 2, no book and no opening clock." $\theta_- = -10 \le 0$ and $\hat D = +17 < +35$.
 
 "The two halves disagree in sign": +44 on the 29 clusters of two-move starts, −9 on the 127 clusters of three-move starts. Their intervals overlap. "With 4× as many clusters, the 3-move half is the more reliable of the two, and it shows no gain."
 
@@ -672,14 +672,14 @@ There is a way to show that an effect is *small*, and it is not "the interval in
 
 ### 11.5.2 The mathematics: four outcomes and an equivalence margin
 
-Let $[L, U]$ be a 95% interval for a true gain $\Delta$, and let $\delta_{\text{eq}} > 0$ be a margin fixed before the data: gains with $\lvert \Delta \rvert < \delta_{\text{eq}}$ do not matter for the decision. There are four outcomes:
+Let $[\theta_-, \theta_+]$ be a 95% interval for a true gain $\Delta$, and let $\delta_{\text{eq}} > 0$ be a margin fixed before the data: gains with $\lvert \Delta \rvert < \delta_{\text{eq}}$ do not matter for the decision. There are four outcomes:
 
 | the interval | the verdict |
 |---|---|
-| $L > 0$ | a gain is shown (of at least about $L$) |
-| $U < 0$ | a loss is shown |
-| $-\delta_{\text{eq}} < L$ and $U < \delta_{\text{eq}}$ | **equivalence**: no gain or loss as large as the margin |
-| otherwise ($L \le 0 \le U$, and the interval leaves the margin) | **not proven** |
+| $\theta_- > 0$ | a gain is shown (of at least about $\theta_-$) |
+| $\theta_+ < 0$ | a loss is shown |
+| $-\delta_{\text{eq}} < \theta_-$ and $\theta_+ < \delta_{\text{eq}}$ | **equivalence**: no gain or loss as large as the margin |
+| otherwise ($\theta_- \le 0 \le \theta_+$, and the interval leaves the margin) | **not proven** |
 
 (The first and third can hold together, for a gain that is real but smaller than the margin.) The formal version of the equivalence row is the *two one-sided tests* procedure, which uses a 90% interval to keep a 5% error rate; for this book the idea is what matters: equivalence must be *shown*, by an interval narrow enough to fit inside the margin.
 
@@ -710,7 +710,7 @@ So the server's level 5 searches about 500 000 nodes per move, not 250 000; the 
 
 **The method.** The deep opening at 2 000 000 nodes for its first 10 own moves, then 500 000 (`search-learned-mlp:500000+open:10:2000000`), against plain level 5 at 500 000: "The ratio of 4 is exactly the clock ratio the owner asked about, whatever the rate." Three random moves, fresh seeds 10001–10200, both seats: 400 games; known before any game, 154 starts in 131 clusters.
 
-**The rule**, committed before any game, analysed alone (not pooled with runs "which measured another budget"): validity as before; **rule 1**, the release route goes ahead, if $L > 0$, and even then it "releases nothing by itself: it only starts a timed match with its own committed release rule"; **rule 2**, no opening clock, if $L \le 0$: "The opening program stops at 'not proven'." The rule also counted its tests: this was the third test of the opening idea in games that differ, each with its own 95% rule.
+**The rule**, committed before any game, analysed alone (not pooled with runs "which measured another budget"): validity as before; **rule 1**, the release route goes ahead, if $\theta_- > 0$, and even then it "releases nothing by itself: it only starts a timed match with its own committed release rule"; **rule 2**, no opening clock, if $\theta_- \le 0$: "The opening program stops at 'not proven'." The rule also counted its tests: this was the third test of the opening idea in games that differ, each with its own 95% rule.
 
 **The result.** Valid: 131 clusters; the largest class 14 games (3.5%).
 
@@ -719,7 +719,7 @@ So the server's level 5 searches about 500 000 nodes per move, not 250 000; the 
 | the deep opening, 4 s worth | **+30** | **−5 … +66** | −2 … +65 | 217/400 (54%) |
 | plain level 5 | 0 | — | — | 183/400 (46%) |
 
-"Verdict by the committed rule: rule 2, no opening clock." $L = -5 \le 0$; and $U = +66 > 0$, so the deep opening does not measurably lose either. "The opening program stops at **'not proven'**."
+"Verdict by the committed rule: rule 2, no opening clock." $\theta_- = -5 \le 0$; and $\theta_+ = +66 > 0$, so the deep opening does not measurably lose either. "The opening program stops at **'not proven'**."
 
 Figure 11.2 puts the whole programme on one axis.
 

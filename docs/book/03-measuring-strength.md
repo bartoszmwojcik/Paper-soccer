@@ -41,10 +41,10 @@ $$
 P(k = j) = \binom{n}{j} p^j (1 - p)^{n - j}, \qquad j = 0, 1, \dots, n.
 $$
 
-The **measured win rate** (also called the *score*) is $\hat{p} = k / n$. From the binomial distribution, $E[k] = np$ and $\mathrm{Var}(k) = np(1 - p)$, so
+The **measured win rate** (also called the *score*) is $\hat{p} = k / n$. From the binomial distribution, $\mathbb{E}[k] = np$ and $\mathrm{Var}(k) = np(1 - p)$, so
 
 $$
-E[\hat{p}] = \frac{np}{n} = p, \qquad \mathrm{Var}(\hat{p}) = \frac{np(1-p)}{n^2} = \frac{p(1 - p)}{n}.
+\mathbb{E}[\hat{p}] = \frac{np}{n} = p, \qquad \mathrm{Var}(\hat{p}) = \frac{np(1-p)}{n^2} = \frac{p(1 - p)}{n}.
 $$
 
 The first equation says $\hat{p}$ is *unbiased*: on average it is right. The second says how far it typically misses. The square root of the variance of an estimate is its **standard error**:
@@ -122,7 +122,7 @@ Under "more than half", two *equal* levels pass 41% of the time. Under the 70% b
 But the test does not fail at random: it plays the same twenty games on every run. The randomness in the table is in *which twenty openings* seeds 1–20 happen to give. The project knows its margin is thin: "the gate is deterministic, but the margin is one game: a change to either bot re-measures the pair before it touches the bar."
 
 > [!WARNING]
-> **Pitfall: deterministic games that do not vary.** A deterministic test with fixed seeds gives the same answer every time, which feels like certainty; the noise is still there, frozen into the choice of seeds. Chapter 11 measures how much variety the project's openings really give.
+> **Pitfall: deterministic games that do not vary.** A deterministic test with fixed seeds gives the same answer every time, which feels like certainty; the noise is still there, frozen into the choice of seeds. [Chapter 11](11-openings-and-limits.md#112-games-that-do-not-vary) measures how much variety the project's openings really give.
 
 ## 3.2 Elo and the expected score
 
@@ -154,7 +154,7 @@ $$
 D(p) = 400 \log_{10} \frac{p}{1 - p}.
 $$
 
-Written with the natural logarithm and the logistic function $\sigma(z) = 1/(1 + e^{-z})$ (chapter 4 makes it the centre of logistic regression), $E(D) = \sigma(D \ln 10 / 400)$, because $10^{-D/400} = e^{-D \ln 10 / 400}$. The Elo curve is a logistic curve with its horizontal axis stretched. Figure 3.1 draws it.
+Written with the natural logarithm and the logistic function $\sigma(z) = 1/(1 + e^{-z})$ ([chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) makes it the centre of logistic regression), $E(D) = \sigma(D \ln 10 / 400)$, because $10^{-D/400} = e^{-D \ln 10 / 400}$. The Elo curve is a logistic curve with its horizontal axis stretched. Figure 3.1 draws it.
 
 ![The expected score as a function of the Elo difference](figures/03-expected-score.svg)
 
@@ -181,7 +181,7 @@ At $p = 0.5$ this is $400 / (2.302585 \cdot 0.25) =$ 694.9 Elo per unit of score
 
 ### 3.2.3 Case study: the faster level 5's score
 
-**The question.** In mid-December the project made level 5's search about twice as fast while keeping, at a fixed node budget, the same move, score, depth and node count on all 300 positions of its benchmark (chapter 10 tells how). On the server, level 5 thinks for about one second per move, so a faster search looks deeper in that second. Is the faster level 5 stronger on the clock than the one the server ran?
+**The question.** In mid-December the project made level 5's search about twice as fast while keeping, at a fixed node budget, the same move, score, depth and node count on all 300 positions of its benchmark ([chapter 10](10-speed-is-strength.md#104-optimisation-that-keeps-behaviour) tells how). On the server, level 5 thinks for about one second per move, so a faster search looks deeper in that second. Is the faster level 5 stronger on the clock than the one the server ran?
 
 **The method.** A match of 400 games between the new build (`l5-new`) and the old one (`l5-old`), each thinking for about one second per move, on 200 seeds, each seed played twice with colours swapped. Section 3.7 gives the full rule the project fixed before the match.
 
@@ -467,7 +467,7 @@ The spread of the $\hat\theta^*$ around $\hat\theta$ imitates the spread of $\ha
 
 The interval also has **Monte Carlo error**: with $B = 1000$, the 2.5% point is the 26th of 1000 sorted values, and a different random draw would give a slightly different one. More resamples reduce this error but not the real uncertainty, which comes from the $n$ units.
 
-**Which unit: games, seeds or clusters.** If units are dependent, drawing them independently gets the spread wrong. The fix is to draw **clusters**: groups of observations that may depend on each other inside, but are independent of other groups. The project's unit is the **seed**: "all games of a seed are resampled together". This is the **clustered bootstrap**, with one seed per cluster. When several seeds can share the same start (as they did in the project's later opening experiments, where a start and its mirror image are the same game in effect), the cluster becomes a *group of seeds*; the tool takes a label per seed (`bot-tune elo --clusters FILE`) and draws whole groups. Chapter 11 goes deeper into clusters and shows when they widen an interval a lot.
+**Which unit: games, seeds or clusters.** If units are dependent, drawing them independently gets the spread wrong. The fix is to draw **clusters**: groups of observations that may depend on each other inside, but are independent of other groups. The project's unit is the **seed**: "all games of a seed are resampled together". This is the **clustered bootstrap**, with one seed per cluster. When several seeds can share the same start (as they did in the project's later opening experiments, where a start and its mirror image are the same game in effect), the cluster becomes a *group of seeds*; the tool takes a label per seed (`bot-tune elo --clusters FILE`) and draws whole groups. [Chapter 11](11-openings-and-limits.md#113-random-starts-and-clusters-of-games) goes deeper into clusters and shows when they widen an interval a lot.
 
 **Worked example: a bootstrap interval from a small table (`worked.py` example 3.9).** The ordering test's pair of 2026-11-30, the goal-access search against the trap-aware search on seeds 1–20, both colours: the goal-access search's wins on each seed, seeds 1 to 20 in order, are
 
@@ -512,7 +512,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 3. Otherwise, with `m` sorted values `xs` (`m` is $B$, the number of resamples), lines 4–5 give the interval:
 4. the interval is the element at index $\lfloor 0.025B \rfloor$ and the one at $\min(B-1, \lfloor 0.975B \rfloor)$. `truncate` rounds towards zero; `xs !! i` is the element at index `i`; `:: Double` says the product is a floating-point number.
 
-**What it means.** The interval lies wholly above 0, so the match is strong evidence that the faster level 5 is not weaker, and good evidence that it is stronger. It does not pin the gain down: anything from about +28 to +98 is consistent with the games. The project had expected about 119 Elo per doubling of speed, $119 \log_2$ of the speed-up, from an earlier measurement of what speed is worth (chapter 10); for a speed-up of 2.05 that is $119 \cdot 1.036 \approx$ +123, which lies outside the interval, so the expectation was too optimistic, but "that expectation was not a criterion" (section 3.7).
+**What it means.** The interval lies wholly above 0, so the match is strong evidence that the faster level 5 is not weaker, and good evidence that it is stronger. It does not pin the gain down: anything from about +28 to +98 is consistent with the games. The project had expected about 119 Elo per doubling of speed, $119 \log_2$ of the speed-up, from an earlier measurement of what speed is worth ([chapter 10](10-speed-is-strength.md#1013-case-study-what-twice-the-nodes-is-worth)); for a speed-up of 2.05 that is $119 \cdot 1.036 \approx$ +123, which lies outside the interval, so the expectation was too optimistic, but "that expectation was not a criterion" (section 3.7).
 
 > [!NOTE]
 > **Run it yourself.** Build `bot-tune` (Appendix E describes the set-up; in short, with GHC 9.10 and `cabal` installed, run `cabal build exe:bot-tune` in the repository root) and run, from the repository root:
@@ -532,7 +532,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 >
 > The same numbers without Haskell: `python3 docs/book/tools/worked.py 3.10`.
 
-**A correction: seeds that repeat openings.** The release note says its seeded passes "give 200 different openings". The code says otherwise. The four opening passes of a seed are chosen by the seed modulo the number of legal passes, so seeds that differ by a multiple of 56 get the same four passes. The committed results show it: the twelve dropped seeds come in three runs, 9401, 9457, 9513, 9569 (56 apart), and likewise from 9408 and from 9415. In fact seeds 9401–9600 give only 60 distinct openings, and the 188 counted seeds fall into 57 groups of up to 4 seeds that share an opening. On the clock, two games from the same opening are not identical (thinking time varies), but they are far from independent, so the seed is not the right unit here: the group of seeds with the same opening is. Bootstrapping over those groups gives **+13 … +109**. The interval is wider, and still wholly above 0, so the release verdict stands. (The tournament of section 3.3.3 is not affected: its 50 seeds give 50 distinct openings.) Chapter 11 tells how the project discovered the same effect in its opening experiments.
+**A correction: seeds that repeat openings.** The release note says its seeded passes "give 200 different openings". The code says otherwise. The four opening passes of a seed are chosen by the seed modulo the number of legal passes, so seeds that differ by a multiple of 56 usually get the same four passes ([chapter 11](11-openings-and-limits.md#1122-the-mathematics-distinct-games-and-the-effective-number) shows that the exact period is 168 and that the rule of 56 holds for 9 643 of the first 10 000 seeds). The committed results show it: the twelve dropped seeds come in three runs, 9401, 9457, 9513, 9569 (56 apart), and likewise from 9408 and from 9415. In fact seeds 9401–9600 give only 60 distinct openings, and the 188 counted seeds fall into 57 groups of up to 4 seeds that share an opening. On the clock, two games from the same opening are not identical (thinking time varies), but they are far from independent, so the seed is not the right unit here: the group of seeds with the same opening is. Bootstrapping over those groups gives **+13 … +109**. The interval is wider, and still wholly above 0, so the release verdict stands. (The tournament of section 3.3.3 is not affected: its 50 seeds give 50 distinct openings.) [Chapter 11](11-openings-and-limits.md#1123-case-study-the-games-are-few-distinct-lines) tells how the project discovered the same effect in its opening experiments.
 
 > [!NOTE]
 > **How this was produced.** The book's author grouped the seeds by their opening position with the engine's own functions, at the pin, in `cabal repl` (a few seconds), and passed the groups to `bot-tune elo` as a cluster file (columns `seed,moves,cluster`; `moves` is not read):
@@ -549,7 +549,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 >
 > Then `cabal run -v0 bot-tune -- elo --anchor l5-old --boot 1000 --clusters /tmp/starts.csv .ai/specs/research/2026-12-16-faster-l5-release/match/match.csv` prints "57 clusters, largest 4 seeds" and `l5-new` +60, +13 … +109. The cluster file is not in the repository. `M.size ids` is 60; the same count over seeds 1001–1050 is 50.
 
-**Differences between two bots.** Each rating's interval is relative to the anchor. To compare two bots that both played the same openings, the right interval is that of their **difference**, computed from the same resamples: in each resample, subtract one bot's rating from the other's, then take percentiles of the differences. Because the two bots met the same openings in each resample, much of the noise cancels. The project's script `diff.py` does this. On the tournament of 2026-11-30, the goal-access search minus the trap-aware search is **+136 (95% +89 to +181)**. A later tournament added two bots with a *learned* evaluation (chapter 4): the search with *the linear loop's last champion* (`search-learned:200000`) and with *the first linear learned evaluation* (`search-learned-g3:200000`), played once by node budget and once on the one-second clock. Its differences decided its verdicts. The linear loop's last champion minus the trap-aware search was **+133 (+99 to +169)** by node count, clearly above zero. The first linear learned evaluation minus the goal-access search was **+57 (+15 to +99)** by node count, but **+34 (−11 to +81)** on the clock, an interval that includes zero, so "a small loss there cannot be ruled out".
+**Differences between two bots.** Each rating's interval is relative to the anchor. To compare two bots that both played the same openings, the right interval is that of their **difference**, computed from the same resamples: in each resample, subtract one bot's rating from the other's, then take percentiles of the differences. Because the two bots met the same openings in each resample, much of the noise cancels. The project's script `diff.py` does this. On the tournament of 2026-11-30, the goal-access search minus the trap-aware search is **+136 (95% +89 to +181)**. A later tournament added two bots with a *learned* evaluation ([chapter 4](04-supervised-learning.md#483-case-study-the-linear-learned-evaluation-from-the-first-fit-to-the-final-tournament)): the search with *the linear loop's last champion* (`search-learned:200000`) and with *the first linear learned evaluation* (`search-learned-g3:200000`), played once by node budget and once on the one-second clock. Its differences decided its verdicts. The linear loop's last champion minus the trap-aware search was **+133 (+99 to +169)** by node count, clearly above zero. The first linear learned evaluation minus the goal-access search was **+57 (+15 to +99)** by node count, but **+34 (−11 to +81)** on the clock, an interval that includes zero, so "a small loss there cannot be ruled out".
 
 > [!WARNING]
 > **Pitfall: overlapping intervals.** Two ratings whose intervals overlap may still differ clearly. Each rating's interval contains noise that the two bots share (both are measured against the same anchor, on the same openings), and that shared noise cancels in their difference. Do not compare two bots by eye from their intervals against the anchor; compute the interval of their difference from the same resamples (Exercise 3.15 shows a case).
@@ -582,7 +582,7 @@ $$
 
 For $h = 20$ Elo, **1160 games**; for $h = 10$, **4638 games**. Halving the half-width quadruples the games, as the $\sqrt{n}$ law says.
 
-Two corrections to this formula matter in the project. First, the games are clustered by seed, so the real precision depends on how the games of a seed correlate (section 3.5.2): the formula is a guide, the bootstrap the measurement. Second, the formula assumes many independent openings; if the openings repeat, the effective $n$ is smaller than the game count. Chapter 11 turns this into the notion of **statistical power** (the chance that a match detects a difference of a given size) and shows a case where it mattered.
+Two corrections to this formula matter in the project. First, the games are clustered by seed, so the real precision depends on how the games of a seed correlate (section 3.5.2): the formula is a guide, the bootstrap the measurement. Second, the formula assumes many independent openings; if the openings repeat, the effective $n$ is smaller than the game count. [Chapter 11](11-openings-and-limits.md#114-statistical-power) turns this into the notion of **statistical power** (the chance that a match detects a difference of a given size) and shows a case where it mattered.
 
 ### 3.6.3 Case study: what the release match could and could not show
 
@@ -592,7 +592,7 @@ Two corrections to this formula matter in the project. First, the games are clus
 
 **The result.** As section 3.5.3 showed: +60, interval +28 … +98, a half-width of about 35, the resolution the rule predicted for independent openings. Clustered by repeated opening (section 3.5.3), the interval is +13 … +109, a half-width of 48: the match's real resolution was coarser than planned, and its verdict still held.
 
-**Other matches, other resolutions.** Earlier screenings on a shared machine used 20 games per pair, accepting ±22 points of noise. At the other extreme, the networks' final tournament (chapter 5) counted **16 740 games on 186 openings**; the released network's +403 had an interval of +384 to +422, fine enough to show that two variants of the network were level: their difference was −2 (−21 to +15).
+**Other matches, other resolutions.** Earlier screenings on a shared machine used 20 games per pair, accepting ±22 points of noise. At the other extreme, the networks' final tournament ([chapter 5](05-neural-networks.md#5103-case-study-the-final-tournament-of-the-networks)) counted **16 740 games on 186 openings**; the released network's +403 had an interval of +384 to +422, fine enough to show that two variants of the network were level: their difference was −2 (−21 to +15).
 
 ## 3.7 Decision rules committed before the results
 
@@ -626,7 +626,7 @@ $$
 
 **The rule.** The note that answers it begins with a sentence that is the point of this section: "The sections up to and including 'Release rule' were committed and pushed before any match game started." The rule, decided by the owner on 2026-12-15, has three parts (1–3) and a list of what does not count (4):
 
-1. **The bar decides the release.** The combined speed-up is the ratio of the new build's median rate (a benchmark program searches 300 fixed positions with a fixed node budget and reports the positions examined per second) to the old build's, three runs each, interleaved, on an idle machine. Release only if the speed-up is at least 1.1 and every run gives the same checksum of moves as the reference (chapter 10 explains the checksum). Otherwise, no release.
+1. **The bar decides the release.** The combined speed-up is the ratio of the new build's median rate (a benchmark program searches 300 fixed positions with a fixed node budget and reports the positions examined per second) to the old build's, three runs each, interleaved, on an idle machine. Release only if the speed-up is at least 1.1 and every run gives the same checksum of the search's results (move, score, depth and nodes per position) as the reference ([chapter 10](10-speed-is-strength.md#1042-the-mathematics-identity-checksums-and-floating-point) explains the checksum). Otherwise, no release.
 2. **The guard can only stop the release.** The timed match gives the new build's Elo against the old one with a 95% interval from 1000 bootstrap resamples over seeds. "Release unless the whole interval lies below 0, that is, unless its upper end is < 0."
 3. **Validity.** The match counts if all 400 games finish and the referee (a small program that plays the two builds against each other, described below) never finds that the two builds disagree about the current position; "nothing else is a reason to discard or replay games".
 4. **Reported only, not part of the rule:** nodes per move, depth, time per move, score by game length.
@@ -700,7 +700,7 @@ The hint becomes clear when the games are split by length, counted in complete m
 | alpha-beta, goal access | 1/81 (1%) | 11/94 (12%) | 230/295 (78%) |
 | the trap-aware search | 111/111 (100%) | 39/44 (89%) | 68/315 (22%) |
 
-The trap-aware search wins every short game and loses most long ones; the goal-access alpha-beta bot is the reverse. "One Elo number hides the styles below." The project also noted an **intransitivity**: the goal-access search leads the table but beat the phase-aware alpha-beta bot only 50 of 94. Chapter 6 returns to non-transitivity, where it decides whether beating the latest champion means beating all.
+The trap-aware search wins every short game and loses most long ones; the goal-access alpha-beta bot is the reverse. "One Elo number hides the styles below." The project also noted an **intransitivity**: the goal-access search leads the table but beat the phase-aware alpha-beta bot only 50 of 94. [Chapter 6](06-self-play.md#65-non-transitivity-beating-the-latest-champion-is-not-beating-all) returns to non-transitivity, where it decides whether beating the latest champion means beating all.
 
 **The final tournament of the first learned evaluations (2026-12-04).** With the two learned bots of section 3.5.3 added to the six, eight bots on the same 47 openings, 2632 counted games, the fit was poor: "χ² = 51.7, where about 21 ± 6 is expected." The largest residual explains it: the trap-aware alpha-beta bot, a weak bot overall, won 42 of 94 against the first linear learned evaluation, "where its rating predicts 28" ($|z| = 3.2$). The learned bots had a **blind spot**, which a rating alone would have hidden, and which nothing in the linear loop's training would have found: its panel of control opponents had no such bot. A poor fit also has a practical consequence the project wrote down: "The order of close bots therefore depends on who else plays." In this larger panel, the goal-access alpha-beta bot fell from +138 to +124 and below the trap-aware alpha-beta (+135), although not one of their games against each other changed.
 
@@ -754,7 +754,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:259-272`
 
 <details><summary>Answer</summary>
 
-Because its 95% resolution is about ±35 Elo (section 3.6.2): a true difference of +20 would typically give a measured value somewhere from about −15 to +55, and its interval would then usually include 0, so the match could not tell +20 from no difference. Even a half-width of ±20 Elo, about 1 160 games at an even score, only just excludes 0 when the estimate is +20; reliably *detecting* a 20-Elo difference needs more still (chapter 11, statistical power).
+Because its 95% resolution is about ±35 Elo (section 3.6.2): a true difference of +20 would typically give a measured value somewhere from about −15 to +55, and its interval would then usually include 0, so the match could not tell +20 from no difference. Even a half-width of ±20 Elo, about 1 160 games at an even score, only just excludes 0 when the estimate is +20; reliably *detecting* a 20-Elo difference needs more still ([chapter 11](11-openings-and-limits.md#1142-the-mathematics-power-detectable-effects-and-sample-size), statistical power).
 
 </details>
 
@@ -877,6 +877,7 @@ Compare the interval of each difference with the two bots' individual intervals 
 | Opening passes chosen by the seed modulo the legal passes | `src/PaperSoccer/Tournament.hs:117-123` |
 | Dropped seeds 56 apart | `.ai/specs/research/2026-12-16-faster-l5-release/match/elo.txt:2` |
 | 60 and 50 distinct openings; 57 clusters; +13 … +109 | derived: the `cabal repl` script and `bot-tune elo --clusters` of section 3.5.3 |
+| Period 168; 56 apart for 9 643 of seeds 1–10 000 | derived: the `cabal repl` count of [section 11.2.2](11-openings-and-limits.md#1122-the-mathematics-distinct-games-and-the-effective-number) |
 | Learned bots' differences | `.ai/specs/research/2026-12-learned-eval/README.md:395-406` |
 | Openings not new to the learned bots | `.ai/specs/research/2026-12-learned-eval/README.md:350` |
 | Learned bots' tournament: 2632 games, blind spot, χ² 51.7 | `.ai/specs/research/2026-12-learned-eval/README.md:360-381` |

@@ -1,6 +1,6 @@
 # Chapter 6. Self-play and reinforcement learning
 
-**Prerequisites:** chapters 1 (search; Monte Carlo tree search in section 1.9), 2 (evaluation functions), 3 (win rates, Elo, intervals), 4 (a model fitted by log-loss) and 5 (the small neural network), and from your courses: expectation, the binomial distribution, conditional probability.
+**Prerequisites:** chapters [1](01-games-as-search.md) (search; Monte Carlo tree search in [section 1.9](01-games-as-search.md#19-monte-carlo-tree-search)), [2](02-evaluation-by-hand.md) (evaluation functions), [3](03-measuring-strength.md) (win rates, Elo, intervals), [4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) (a model fitted by log-loss) and [5](05-neural-networks.md#52-the-multilayer-perceptron) (the small neural network), and from your courses: expectation, the binomial distribution, conditional probability.
 **Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
 
 ## Learning objectives
@@ -26,7 +26,7 @@ A program can learn to evaluate positions without a teacher: it plays itself, an
 
 A child learning to ride a bicycle gets no table of correct handlebar angles. It tries, falls or does not, and slowly learns which situations lead to falling. The feedback is a *consequence*, and it comes late: the wobble that caused the fall happened a second before the ground arrived.
 
-Supervised learning (chapter 4) has a teacher: every example comes with its correct answer, the *label*. In a game nobody knows the true value of a middle-game position; if we did, we would not need a bot. What we get, free and unlimited, is the consequence of play: who won. Reinforcement learning studies learning from such consequences. Two things make it harder than supervised learning:
+Supervised learning ([chapter 4](04-supervised-learning.md#41-supervised-learning-data-labels-model-and-loss)) has a teacher: every example comes with its correct answer, the *label*. In a game nobody knows the true value of a middle-game position; if we did, we would not need a bot. What we get, free and unlimited, is the consequence of play: who won. Reinforcement learning studies learning from such consequences. Two things make it harder than supervised learning:
 
 1. **The feedback is delayed.** A game of paper soccer lasts about forty complete moves, and only the last says who won. Which move deserves the credit?
 2. **The learner makes its own data.** A bot that never leaves the centre never learns what happens near the edges. Change the bot and the data changes.
@@ -36,7 +36,7 @@ Supervised learning (chapter 4) has a teacher: every example comes with its corr
 A reinforcement-learning problem has five ingredients:
 
 - an **agent**, the learner that chooses actions;
-- an **environment**, everything else, in some **state** $s$ (for us, a position, chapter 0);
+- an **environment**, everything else, in some **state** $s$ (for us, a position, [chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics));
 - **actions** $a \in A(s)$ open to the agent in state $s$ (for us, complete moves);
 - a **reward** $r$, a number the environment returns after each action;
 - a **policy** $\pi$, the agent's rule for choosing actions: random, with $\pi(a \mid s)$ the probability of $a$ in $s$, or deterministic.
@@ -50,7 +50,7 @@ $$
 with a **discount factor** $\gamma \in [0, 1]$: with $\gamma < 1$ a reward now counts more than the same reward later. A game is finite, so $\gamma = 1$ is allowed, and we use it. The **value function** of a policy is the expected return from a state:
 
 $$
-v_\pi(s) = E_\pi\left[\, G_t \mid s_t = s \,\right],
+v_\pi(s) = \mathbb{E}_\pi\left[\, G_t \mid s_t = s \,\right],
 $$
 
 the expectation being over everything random after $s$.
@@ -63,7 +63,7 @@ $$
 
 Here $\pi$ is the policy of *both* players; in self-play both use the same one. This is not the *true* value of chapter 1, $V(s) = \pm 1$ under perfect play ([section 1.2](01-games-as-search.md#12-minimax-and-negamax)): a position a perfect player wins can have $v_\pi(s) = 0.3$ if the bot often misplays it. The value function depends on who plays.
 
-**The value and the evaluation.** An evaluation function ([section 2.1](02-evaluation-by-hand.md#21-what-an-evaluation-function-does)) scores a position for the side to move. A learned evaluation is a model $\hat v(s; \theta)$ of a value function, with parameters $\theta$: chapter 4's logistic model $\sigma(\mathbf{w}^\top \mathbf{x} + w_0)$ on a feature vector $\mathbf{x}$, or chapter 5's network. Write $z = \mathbf{w}^\top \mathbf{x} + w_0$, the *logit*, for the number inside $\sigma$. Since $\sigma$ is increasing, ordering positions by $\sigma(z)$ is ordering them by $z$, so the search can use $z$, scaled to an integer, as its leaf score; and since $\sigma(-z) = 1 - \sigma(z)$, negating $z$ turns the side to move's chance into the opponent's, the flip negamax makes.
+**The value and the evaluation.** An evaluation function ([section 2.1](02-evaluation-by-hand.md#21-what-an-evaluation-function-does)) scores a position for the side to move. A learned evaluation is a model $\hat v(s; \theta)$ of a value function, with parameters $\theta$: [chapter 4's logistic model](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) $\sigma(\mathbf{w}^\top \mathbf{x} + w_0)$ on a feature vector $\mathbf{x}$, or [chapter 5's network](05-neural-networks.md#52-the-multilayer-perceptron). Write $z = \mathbf{w}^\top \mathbf{x} + w_0$, the *logit*, for the number inside $\sigma$. Since $\sigma$ is increasing, ordering positions by $\sigma(z)$ is ordering them by $z$, so the search can use $z$, scaled to an integer, as its leaf score; and since $\sigma(-z) = 1 - \sigma(z)$, negating $z$ turns the side to move's chance into the opponent's, the flip negamax makes.
 
 **Two jobs.** Every reinforcement-learning method mixes **prediction** (for a fixed policy $\pi$, estimate $v_\pi$) and **control** (use the estimate to find a better policy). In a game with a search, control comes almost free: a search that scores its leaves with $\hat v$ is a policy, and a better $\hat v$ usually makes a better search (section 6.3).
 
@@ -83,11 +83,11 @@ Here $\pi$ is the policy of *both* players; in self-play both use the same one. 
 |---|---|
 | state $s$ | a position at the start of a complete move |
 | action $a$ | a complete move |
-| agent and policy $\pi$ | the engine's search (chapter 1) at a node budget, with the learned model at its leaves |
+| agent and policy $\pi$ | the engine's search ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)) at a node budget, with the learned model at its leaves |
 | environment | the rules, and the opponent: the same bot on the other side |
 | reward | 1 for a win, 0 for a loss, at the end only ($\tfrac12$ each for a game cut off at 300 moves) |
 | discount $\gamma$ | 1 |
-| value $\hat v(s; \theta)$ | first a linear model of 15 features with one weight set per *seal state* (whether each goal can still be reached), then the 19 → 64 → 1 network of chapter 5 (its 19 inputs: the 15 features and the seal state as 4 zero-or-one numbers) |
+| value $\hat v(s; \theta)$ | first a linear model of 15 features with one weight set per *seal state* (whether each goal can still be reached), then the 19 → 64 → 1 network of [chapter 5](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network) (its 19 inputs: the 15 features and the seal state as 4 zero-or-one numbers) |
 | what is learned | the value only; the policy is always "search, and score the leaves with $\hat v$" |
 
 **What it means: the slice the project used.**
@@ -95,7 +95,7 @@ Here $\pi$ is the policy of *both* players; in self-play both use the same one. 
 - **Used:** a value function learned from **Monte Carlo targets** (section 6.2), from **self-play** games, in a **generation loop** with an **acceptance gate** (sections 6.3, 6.4), with **exploration** only through random moves at the start of each game (section 6.6).
 - **Not used:** discounting; **temporal-difference learning** (section 6.8); a **policy network**, which proposes moves; **tree search guided by a network**, AlphaZero's method (section 6.9). These are taught as theory, marked "not used in this project", and chapter 12 counts them among the paths not taken.
 
-The training step itself, a log-loss fit of labelled rows, is chapter 4's supervised learning. Reinforcement learning enters through *where the labels come from*: the learner's own games, so each new model changes the data the next one learns from.
+The training step itself, a log-loss fit of labelled rows, is [chapter 4's supervised learning](04-supervised-learning.md#41-supervised-learning-data-labels-model-and-loss). Reinforcement learning enters through *where the labels come from*: the learner's own games, so each new model changes the data the next one learns from.
 
 ## 6.2 Monte Carlo value targets: training on final results
 
@@ -111,15 +111,15 @@ Positions are rarely repeated exactly, so a learned model counts more cleverly: 
 
 **Worked example (`worked.py` example 6.1).** A game has five complete moves after its random opening moves (a *ply* is one complete move by one side). The first player makes the first, third and fifth of them and wins. The targets are **1, 0, 1, 0, 1**. A real game gives more: the network run's first iteration produced 172 094 rows from 4 625 games, 37.2 rows per game.
 
-**Why the target is right on average.** By the definition of the value function, $E_\pi[\, G_t \mid s_t = s \,] = v_\pi(s)$: $G_t$ is an **unbiased** sample of $v_\pi(s)$. Each $G_t$ is 0 or 1 with mean $v_\pi(s)$, so the average of $n$ independent targets from games through $s$ has variance $v_\pi(s)(1 - v_\pi(s))/n$, the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), provided the games are independent and the policy stays the same.
+**Why the target is right on average.** By the definition of the value function, $\mathbb{E}_\pi[\, G_t \mid s_t = s \,] = v_\pi(s)$: $G_t$ is an **unbiased** sample of $v_\pi(s)$. Each $G_t$ is 0 or 1 with mean $v_\pi(s)$, so the average of $n$ independent targets from games through $s$ has variance $v_\pi(s)(1 - v_\pi(s))/n$, the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), provided the games are independent and the policy stays the same.
 
-**With a model.** We fit $\theta$ to $m$ rows $(\mathbf{x}_i, y_i)$, with $y_i$ the target of row $i$, by minimising chapter 4's **log-loss**,
+**With a model.** We fit $\theta$ to $m$ rows $(\mathbf{x}_i, y_i)$, with $y_i$ the target of row $i$, by minimising [chapter 4's](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) **log-loss**,
 
 $$
 L(\theta) = -\frac{1}{m} \sum_{i=1}^{m} \Big[ y_i \ln \hat v_i + (1 - y_i) \ln (1 - \hat v_i) \Big], \qquad \hat v_i = \hat v(s_i; \theta),
 $$
 
-plus a regularisation term, a penalty on large weights (chapter 4). Why this loss? For one position whose label is 1 with probability $q$, the expected loss of a prediction $\hat v$ is $-q \ln \hat v - (1-q) \ln(1 - \hat v)$. Its derivative, $-q/\hat v + (1-q)/(1-\hat v)$, is zero when $q(1 - \hat v) = (1-q)\hat v$, that is at $\hat v = q$, and the second derivative $q/\hat v^2 + (1-q)/(1-\hat v)^2$ is positive, so it is a minimum. **The log-loss is minimised by predicting the true probability**, here $v_\pi(s)$: a model fitted to Monte Carlo targets aims at the value of the policy that played. (A model with few parameters may not be able to represent $v_\pi$ exactly; it then gets as close as its form allows, as measured by the log-loss.)
+plus a regularisation term, a penalty on large weights ([chapter 4](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)). Why this loss? For one position whose label is 1 with probability $q$, the expected loss of a prediction $\hat v$ is $-q \ln \hat v - (1-q) \ln(1 - \hat v)$. Its derivative, $-q/\hat v + (1-q)/(1-\hat v)$, is zero when $q(1 - \hat v) = (1-q)\hat v$, that is at $\hat v = q$, and the second derivative $q/\hat v^2 + (1-q)/(1-\hat v)^2$ is positive, so it is a minimum. **The log-loss is minimised by predicting the true probability**, here $v_\pi(s)$: a model fitted to Monte Carlo targets aims at the value of the policy that played. (A model with few parameters may not be able to represent $v_\pi$ exactly; it then gets as close as its form allows, as measured by the log-loss.)
 
 **Three cautions.**
 
@@ -189,7 +189,7 @@ selfPlayTrace lvl r s seed =
 | own goal sealed | 2 212 | 0.970 | 0.977 |
 | attacked goal sealed | 2 294 | 0.039 | 0.034 |
 
-**What it means.** The Monte Carlo targets carried what a human would write down, and more: with both goals open the model learned that each way into its own goal counts against the side to move and each way into the attacked goal for it, although the weights it started from "say nothing about goal access". At 200 000 nodes it won 131 of 180 control games, +314 Elo on the scale of chapter 3's tournament. It did not start from zero, so it did not answer Q1; the loop did.
+**What it means.** The Monte Carlo targets carried what a human would write down, and more: with both goals open the model learned that each way into its own goal counts against the side to move and each way into the attacked goal for it, although the weights it started from "say nothing about goal access". At 200 000 nodes it won 131 of 180 control games, +314 Elo on the scale of [chapter 3's tournament](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30). It did not start from zero, so it did not answer Q1; the loop did.
 
 > [!WARNING]
 > **Pitfall: a feature that never varies.** The check found that `mobility` "is 0 in every row: it is constant at the start of a move, where rows are taken, so the model cannot learn a weight for it". A model learns only from variation in its data, and rows taken at one moment of each turn see a narrower world than the search sees at its leaves.
@@ -290,7 +290,7 @@ Excerpt: `learn/loop.py@84a9a61:711-743`
 
 We write it*NN* for the candidate fitted in iteration *NN* (and for the champion it may become). The linear loop ran on a rented machine on 2026-12-03 and 2026-12-04, in three blocks after a first attempt that stalled (the pitfall in section 6.7.3), with 5 000 games per iteration and a gate of 100 games at 55%. One setting changed at a time when the curve flattened: iterations 0–11 at a self-play budget of 10 000 nodes, 12–18 at 50 000, 19–24 at 10 000 with 4 random opening moves instead of 2.
 
-**The result.** Control matches, 60 games against each of three bots (the goal-access search, the trap-aware search and the guard-only bot) on seeds 3001–3030 with both colours, put the champions on the scale of chapter 3's tournament, guard-only bot at 0:
+**The result.** Control matches, 60 games against each of three bots (the goal-access search, the trap-aware search and the guard-only bot) on seeds 3001–3030 with both colours, put the champions on the scale of [chapter 3's tournament](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30), guard-only bot at 0:
 
 | champion (iteration) | self-play setting | Elo | 95% interval | a gain? |
 |---|---|---|---|---|
@@ -299,9 +299,9 @@ We write it*NN* for the candidate fitted in iteration *NN* (and for the champion
 | 12 | 50 000 nodes | +236 | +178 to +298 | no |
 | 24 | 10 000 nodes, 4 random moves | +272 | +217 to +334 | no |
 
-"The loop learned from nothing to about the level of `search-access` within six iterations, and then stayed there": on the same scale the goal-access search stood at +237 and the trap-aware search at +139 (the control fit adds the control games to chapter 3's tournament, so these differ a little from chapter 3's +243 and +107). The one-shot fit of section 6.2.3 (+314), trained on an older bot's games, was "not measurably better or worse than the loop's champions"; it simply did not start from zero. Three control matches without a gain stopped the loop after iteration 24, whose champion (`it24`) we call *the linear loop's last champion* (chapter 3's "learned bot 1"; the one-shot fit is its "learned bot 2"). Neither more iterations, "nor five times the nodes, nor more varied games made it measurably stronger". In the final tournament of 2026-12-04, on 47 openings whose seeds no model had been trained, gated or chosen on (though the same starting positions had occurred in self-play, section 6.6), it was **133 Elo above the trap-aware search** by node count (95% interval +99 to +169) and 13 above the goal-access search (−24 to +54): Q1's primary goal met, the stretch goal "not shown".
+"The loop learned from nothing to about the level of `search-access` within six iterations, and then stayed there": on the same scale the goal-access search stood at +237 and the trap-aware search at +139 (the control fit adds the control games to [chapter 3's tournament](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30), so these differ a little from chapter 3's +243 and +107). The first linear learned evaluation of section 6.2.3 (+314), trained on an older bot's games, was "not measurably better or worse than the loop's champions"; it simply did not start from zero. Three control matches without a gain stopped the loop after iteration 24, whose champion (`it24`) we call *the linear loop's last champion*, as [chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) does. Neither more iterations, "nor five times the nodes, nor more varied games made it measurably stronger". In the final tournament of 2026-12-04, on 47 openings whose seeds no model had been trained, gated or chosen on (though the same starting positions had occurred in self-play, section 6.6), it was **133 Elo above the trap-aware search** by node count (95% interval +99 to +169) and 13 above the goal-access search (−24 to +54): Q1's primary goal met, the stretch goal "not shown".
 
-**What it means.** A loop starting from nothing reached, in about six generations, the strength of the project's best hand-written evaluation. Then it stopped, and "a linear model on these 15 features seems to end here". The project kept the loop and the features and replaced the linear model by chapter 5's network. Run the same way from zero (the run `mlp-a`), its control Elo rose to +332 after two iterations and to **+412** at iteration 8, above every linear model (a control-match Elo; the larger final tournament put it at +403); in its final tournament it was about 106 Elo above the first linear learned evaluation by node count (+88 to +123), and on 2026-12-07 it became level 5, *the released network* of this book. Figure 6.3 (section 6.5) shows the control curves.
+**What it means.** A loop starting from nothing reached, in about six generations, the strength of the project's best hand-written evaluation. Then it stopped, and "a linear model on these 15 features seems to end here". The project kept the loop and the features and replaced the linear model by [chapter 5's network](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network). Run the same way from zero (the run `mlp-a`), its control Elo rose to +332 after two iterations and to **+412** at iteration 8, above every linear model (a control-match Elo; the larger final tournament put it at +403); in its final tournament it was about 106 Elo above the first linear learned evaluation by node count (+88 to +123), and on 2026-12-07 it became level 5, *the released network* of this book. Figure 6.3 (section 6.5) shows the control curves.
 
 > [!NOTE]
 > **How this was produced.** `learn/loop.sh run learn/runs/<name>` on a rented 16-core cloud machine (blocks R2–R5 for the linear loop, A1 and A2 for the network). In the repository: every model (`learn/runs/*/models/`), every gate and control result and its games (`gates.csv`, `control.csv`, `gates/`, `control/`), the fit log (`log.csv`) and the ledger of hours. **Not** in it: the self-play rows, which can be played again from the models and seeds but only with hours of many cores. The exercises read the committed decisions instead.
@@ -350,7 +350,7 @@ The four times larger sample cuts false promotions from 18% to 6% even with a lo
 
 **What the model leaves out.** A game cut off at 300 moves gives half a point to each side (no measured game reached it). Each seed is played twice with colours swapped ([section 3.4](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)), so games are not independent. And a run plays a gate every iteration: even a 6% test, repeated 20 times on equal candidates, promotes one on average, the *multiple comparisons* problem of [section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results).
 
-**The control match and the stop rule.** Progress is measured by the **control match**: after every second new champion, and at the end of each block, the champion plays a fixed panel on seeds 3001–3030, both colours, at 200 000 nodes, and its Elo is fitted together with chapter 3's tournament games, so every champion lands on one scale with an interval ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)). A control match is a **gain** if its Elo lies above the upper end of the 95% interval of the last champion that gained (the first always counts); three in a row without a gain stop the loop.
+**The control match and the stop rule.** Progress is measured by the **control match**: after every second new champion, and at the end of each block, the champion plays a fixed panel on seeds 3001–3030, both colours, at 200 000 nodes, and its Elo is fitted together with [chapter 3's tournament](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30) games, so every champion lands on one scale with an interval ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)). A control match is a **gain** if its Elo lies above the upper end of the 95% interval of the last champion that gained (the first always counts); three in a row without a gain stop the loop.
 
 Excerpt: `learn/loop.py@84a9a61:206-219`
 
@@ -471,7 +471,7 @@ The project chose random starts (section 6.2.3, lines 23–27 of the excerpt).
 
 **Worked example (`worked.py` example 6.7).** A window of the linear loop with 2 random moves (it09–it11) held 5 783 of 14 645 = 39.5% distinct games; one with 4 random moves (it22–it24), 12 970 of 13 856 = 93.6%. The record rounds them to 39% and 94%.
 
-**Repetition also leaks.** The project holds out 10% of games, chosen by seed, to measure error on unseen data (chapter 4). If two seeds give the same game, a copy of a training game can land in the held-out set, and the held-out error comes out too low: *leakage*. The record noted it: "some of them are copies of training games, and the held-out log-loss is a little optimistic."
+**Repetition also leaks.** The project holds out 10% of games, chosen by seed, to measure error on unseen data ([chapter 4](04-supervised-learning.md#45-training-validation-and-test-sets)). If two seeds give the same game, a copy of a training game can land in the held-out set, and the held-out error comes out too low: *leakage*. The record noted it: "some of them are copies of training games, and the held-out log-loss is a little optimistic."
 
 ### 6.6.3 Case study: the self-play games repeat
 
@@ -491,7 +491,7 @@ The project chose random starts (section 6.2.3, lines 23–27 of the excerpt).
 
 Why: "The search is deterministic and the seeded openings give only about 60 different starts", and "while the champion stays the same, the next iteration plays many of the same games again". The gate games, which Q6 named, did not repeat ("the 50 openings of every gate are different"); the self-play games did. On 2026-12-04 the owner decided to continue with 4 random moves (iterations 19–24).
 
-**What it means.** With 4 random moves a window held more than twice as many different games, and its champion, the linear loop's last, was "as strong as the earlier ones" (+272): "the missing variety was a fault of the data, but not what held the model back." The network runs used 4 random moves from the start, and the stricter gate plays 2 in its own games, which without them start from "about 60 different openings". Chapter 11 measures the same limit for the project's tournaments.
+**What it means.** With 4 random moves a window held more than twice as many different games, and its champion, the linear loop's last, was "as strong as the earlier ones" (+272): "the missing variety was a fault of the data, but not what held the model back." The network runs used 4 random moves from the start, and the stricter gate plays 2 in its own games, which without them start from "about 60 different openings". [Chapter 11](11-openings-and-limits.md#112-games-that-do-not-vary) measures the same limit for the project's tournaments.
 
 > [!NOTE]
 > **Run it yourself.** Every run's gate decisions are committed. This prints each run's promoted candidates, in under a second:
@@ -573,11 +573,11 @@ Self-play is search, which runs on the processor, so the GPU did not help. The p
 
 ### 6.8.1 Intuition: update a guess from the next guess
 
-On Monday a forecaster gives Friday a 0.6 chance of sun; on Tuesday, with more data, 0.8. She need not wait until Friday to learn that Monday's forecast was low: she can move it towards Tuesday's at once. That is **temporal-difference (TD) learning**: use the *next position's estimated value* as the target for this one. It learns before the game ends, but its target is a guess, so it inherits the guess's errors. Learning from one's own estimates is called *bootstrapping* (not chapter 3's statistical bootstrap).
+On Monday a forecaster gives Friday a 0.6 chance of sun; on Tuesday, with more data, 0.8. She need not wait until Friday to learn that Monday's forecast was low: she can move it towards Tuesday's at once. That is **temporal-difference (TD) learning**: use the *next position's estimated value* as the target for this one. It learns before the game ends, but its target is a guess, so it inherits the guess's errors. Learning from one's own estimates is called *bootstrapping* (not [chapter 3's statistical bootstrap](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)).
 
 ### 6.8.2 The mathematics: TD(0), the TD error, and the two-player target
 
-Write the estimate as a table, one number $\hat v(s)$ per state. After a game, the **Monte Carlo update** moves each visited state towards its return, with step size $\eta \in (0, 1]$ (chapter 4's learning rate):
+Write the estimate as a table, one number $\hat v(s)$ per state. After a game, the **Monte Carlo update** moves each visited state towards its return, with step size $\eta \in (0, 1]$ ([chapter 4's learning rate](04-supervised-learning.md#43-gradient-descent-and-the-learning-rate)):
 
 $$
 \hat v(s_t) \leftarrow \hat v(s_t) + \eta \,\big[\, G_t - \hat v(s_t) \,\big].
@@ -589,10 +589,10 @@ $$
 \hat v(s_t) \leftarrow \hat v(s_t) + \eta \, \delta_t, \qquad \delta_t = r_{t+1} + \gamma\, \hat v(s_{t+1}) - \hat v(s_t),
 $$
 
-where $\delta_t$ is the **TD error** and a terminal state's value is 0. Why is this sensible? Because $G_t = r_{t+1} + \gamma G_{t+1}$, and taking expectations given $s_t = s$, with $E[G_{t+1} \mid s_{t+1}] = v_\pi(s_{t+1})$ (by the law of total expectation, and because the future depends on the past only through the current state, the *Markov property*), gives the **Bellman equation**
+where $\delta_t$ is the **TD error** and a terminal state's value is 0. Why is this sensible? Because $G_t = r_{t+1} + \gamma G_{t+1}$, and taking expectations given $s_t = s$, with $\mathbb{E}[G_{t+1} \mid s_{t+1}] = v_\pi(s_{t+1})$ (by the law of total expectation, and because the future depends on the past only through the current state, the *Markov property*), gives the **Bellman equation**
 
 $$
-v_\pi(s) = E_\pi[\, r_{t+1} + \gamma\, v_\pi(s_{t+1}) \mid s_t = s \,].
+v_\pi(s) = \mathbb{E}_\pi[\, r_{t+1} + \gamma\, v_\pi(s_{t+1}) \mid s_t = s \,].
 $$
 
 The TD target is a one-sample version of its right-hand side, with $\hat v$ for $v_\pi$; if $\hat v = v_\pi$, TD errors average zero.
@@ -603,19 +603,19 @@ The TD target is a one-sample version of its right-hand side, with $\hat v$ for 
 - *TD(0), game 1, in order:* $A$'s target is $\hat v(B) = 0.5$, error 0, no change; the same for $B$; $C$'s next state is terminal, so its target is the reward 1 and $\hat v(C) = 0.5 + 0.1 \times 0.5$. After game 1: A 0.5000, B 0.5000, C 0.5500.
 - *Game 2:* $A$ unchanged; $B$'s target is 0.55, so $\hat v(B) = 0.5 + 0.1 \times 0.05$; $\hat v(C) = 0.55 + 0.1 \times 0.45$. After game 2: A 0.5000, B 0.5050, C 0.5950. After game 3: A 0.5005, B 0.5140, C 0.6355.
 
-Under TD(0) the news of the win travels back one state per game, while Monte Carlo moves every state at once; on this chain, where every game ends the same way, Monte Carlo is faster. TD's advantage shows when results are noisy: its target depends on one random step rather than all of them to the end, so it has **lower variance** (less scatter around its average), at the price of **bias** (its average differs from $v_\pi$ when $\hat v$ is wrong), chapter 4's bias–variance trade-off in a new place.
+Under TD(0) the news of the win travels back one state per game, while Monte Carlo moves every state at once; on this chain, where every game ends the same way, Monte Carlo is faster. TD's advantage shows when results are noisy: its target depends on one random step rather than all of them to the end, so it has **lower variance** (less scatter around its average), at the price of **bias** (its average differs from $v_\pi$ when $\hat v$ is wrong), [chapter 4's bias–variance trade-off](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation) in a new place.
 
 **The two-player target.** With values *for the side to move*, the next position belongs to the opponent, so my chance there is $1 - \hat v(s_{t+1})$, and the TD target of a non-final position is $1 - \hat v(s_{t+1})$ (the reward is 0). At the last step there is no flip: the target is the final reward alone, 1 if my move wins.
 
 **Worked example (`worked.py` example 6.11).** My position has $\hat v(s_t) = 0.45$; after my move the opponent's has $\hat v(s_{t+1}) = 0.60$. My target is $1 - 0.60 = $ 0.40, the TD error $0.40 - 0.45 = $ −0.05, and with $\eta = 0.1$ my new value is 0.445: the negamax flip again.
 
-**With a model, and TD(λ).** With a model $\hat v(s; \theta)$, TD updates $\theta \leftarrow \theta + \eta\, \delta_t \nabla_\theta \hat v(s_t; \theta)$, treating the target as a constant ($\nabla_\theta \hat v$ is the gradient of the model's output, which chapter 5 computes by backpropagation). Between TD(0) and Monte Carlo lies **TD(λ)**, whose target mixes the $k$-step returns $G_t^{(k)} = r_{t+1} + \dots + \gamma^{k-1} r_{t+k} + \gamma^k \hat v(s_{t+k})$ with weights $(1 - \lambda)\lambda^{k-1}$; $\lambda = 0$ is TD(0), $\lambda = 1$ Monte Carlo (this $\lambda$ is not chapter 4's L2 strength). Tesauro's backgammon program TD-Gammon, described in Tesauro (1995), learned a network evaluation by TD(λ) from self-play. Sutton and Barto (2018), chapters 6, 7 and 12, teach it in full.
+**With a model, and TD(λ).** With a model $\hat v(s; \theta)$, TD updates $\theta \leftarrow \theta + \eta\, \delta_t \nabla_\theta \hat v(s_t; \theta)$, treating the target as a constant ($\nabla_\theta \hat v$ is the gradient of the model's output, which [chapter 5](05-neural-networks.md#54-backpropagation-and-the-computational-graph) computes by backpropagation). Between TD(0) and Monte Carlo lies **TD(λ)**, whose target mixes the $k$-step returns $G_t^{(k)} = r_{t+1} + \dots + \gamma^{k-1} r_{t+k} + \gamma^k \hat v(s_{t+k})$ with weights $(1 - \lambda)\lambda^{k-1}$; $\lambda = 0$ is TD(0), $\lambda = 1$ Monte Carlo (this $\lambda$ is not [chapter 4's](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation) L2 strength). Tesauro's backgammon program TD-Gammon, described in Tesauro (1995), learned a network evaluation by TD(λ) from self-play. Sutton and Barto (2018), chapters 6, 7 and 12, teach it in full.
 
 ### 6.8.3 In this project: why final results, and what TD would have changed
 
 **What the project did.** Every label is its game's final result, and the fit is a batch fit to a fixed window of rows: **batch Monte Carlo**, the $\lambda = 1$ end of the family.
 
-**Why that fits the design** (reasons read from the design; the specification does not argue them): Monte Carlo targets are facts about real games, while with all weights zero every TD target would be 0.5 except at a game's end; the search already looks several moves ahead, which is TD's strength; and a batch log-loss fit is chapter 4's supervised learning, with held-out games and a reproducible result.
+**Why that fits the design** (reasons read from the design; the specification does not argue them): Monte Carlo targets are facts about real games, while with all weights zero every TD target would be 0.5 except at a game's end; the search already looks several moves ahead, which is TD's strength; and a batch log-loss fit is [chapter 4's supervised learning](04-supervised-learning.md#41-supervised-learning-data-labels-model-and-loss), with held-out games and a reproducible result.
 
 **What TD might have changed.** The project's labels are noisy, most of all early in a game (chapter 8), and lower variance is what TD offers. A related idea, training on the search's own scores of positions, was tested later and was not a gain (chapter 8). TD proper was never run; chapter 12 lists it among the paths not taken.
 
@@ -636,7 +636,7 @@ $$
 f_\theta(s) = (\mathbf{p}, \hat v), \qquad \mathbf{p} = (P(s, a))_{a \in A(s)}, \quad \sum_a P(s, a) = 1, \quad \hat v \in [-1, 1],
 $$
 
-the value on chapter 1's $\pm 1$ scale ($\hat v = 2q - 1$ for a win probability $q$). A network that returns only $\mathbf{p}$ is a **policy network**, a model that proposes moves. The project never had one: its models only score positions, and its search tries every move. Learning a policy directly is a branch of its own (*policy-gradient* methods, Sutton and Barto, chapter 13), listed among the topics this book does not cover.
+the value on [chapter 1's](01-games-as-search.md#12-minimax-and-negamax) $\pm 1$ scale ($\hat v = 2q - 1$ for a win probability $q$). A network that returns only $\mathbf{p}$ is a **policy network**, a model that proposes moves. The project never had one: its models only score positions, and its search tries every move. Learning a policy directly is a branch of its own (*policy-gradient* methods, Sutton and Barto, chapter 13), listed among the topics this book does not cover.
 
 **The search: PUCT.** Each node keeps, per move $a$, a visit count $N(s, a)$, the mean value $Q(s, a)$ of the simulations through it, and the prior $P(s, a)$. A simulation walks down from the root choosing the move that maximises
 
@@ -659,13 +659,13 @@ $$
 \ell(\theta) = (z - \hat v)^2 \;-\; \boldsymbol{\pi}^\top \ln \mathbf{p} \;+\; c_2\,\lVert \theta \rVert^2 .
 $$
 
-The first term is a **Monte Carlo value target**, the project's kind; the second, a cross-entropy (the log-loss of chapter 4 for more than two outcomes), teaches the network to suggest what the search preferred; the third, with a small constant $c_2$, is L2 regularisation, a penalty on large weights (chapter 4). AlphaZero's value learning is the project's slice; what it adds is the policy and a search that uses it. AlphaZero trained one network continually, with no gate; AlphaGo Zero still promoted a new network only after it won a match against the current best, a gate like section 6.4's.
+The first term is a **Monte Carlo value target**, the project's kind; the second, a cross-entropy (the log-loss of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) for more than two outcomes), teaches the network to suggest what the search preferred; the third, with a small constant $c_2$, is L2 regularisation, a penalty on large weights ([chapter 4](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)). AlphaZero's value learning is the project's slice; what it adds is the policy and a search that uses it. AlphaZero trained one network continually, with no gate; AlphaGo Zero still promoted a new network only after it won a match against the current best, a gate like section 6.4's.
 
 ### 6.9.3 In this project: path B, and why it was not taken
 
-**The reasons on record.** The specification's Q2 asked "Hand-designed features or the raw board?" and answered (a *convolutional network* is one built for grid-like inputs such as images): "The model learns how much each feature is worth, but it cannot discover a concept that no feature carries. The raw board (about 400 edges) needs a convolutional network and much more data, which is path B." A policy output is also awkward here: a position has from 8 to more than 100 000 distinct complete moves ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)), so a network cannot output one probability per move from a fixed list. The project's alpha-beta search was strong and fast, while its earlier Monte Carlo bot, with random playouts and no network, had been weak ([section 1.9.3](01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)): path A changed one function of a good search, path B would have replaced it. And the budget was 30 rented hours on processors, for a network of about 1 400 parameters (chapter 5).
+**The reasons on record.** The specification's Q2 asked "Hand-designed features or the raw board?" and answered (a *convolutional network* is one built for grid-like inputs such as images): "The model learns how much each feature is worth, but it cannot discover a concept that no feature carries. The raw board (about 400 edges) needs a convolutional network and much more data, which is path B." A policy output is also awkward here: a position has from 8 to more than 100 000 distinct complete moves ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)), so a network cannot output one probability per move from a fixed list. The project's alpha-beta search was strong and fast, while its earlier Monte Carlo bot, with random playouts and no network, had been weak ([section 1.9.3](01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)): path A changed one function of a good search, path B would have replaced it. And the budget was 30 rented hours on processors, for a network of about 1 400 parameters ([chapter 5](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network)).
 
-**What it means.** Path A answered its question: a learned value inside alpha-beta, trained by Monte Carlo self-play from zero, became the project's strongest bot. Whether path B would have gone further is unknown. Chapter 12 returns to it, with TD targets, training against older champions, and features learned from the raw board (chapter 7).
+**What it means.** Path A answered its question: a learned value inside alpha-beta, trained by Monte Carlo self-play from zero, became the project's strongest bot. Whether path B would have gone further is unknown. Chapter 12 returns to it, with TD targets, training against older champions, and features learned from the raw board ([chapter 7](07-representations.md#72-designed-features-against-raw-input)).
 
 ## Key takeaways
 
@@ -686,7 +686,7 @@ The first term is a **Monte Carlo value target**, the project's kind; the second
 
 <details><summary>Answer</summary>
 
-Because the model scores a position from the side to move's view, as every evaluation in a negamax search does (chapter 1). With that label one model serves both colours, and the labels of one game alternate 1, 0, 1, 0, … (example 6.1).
+Because the model scores a position from the side to move's view, as every evaluation in a negamax search does ([chapter 1](01-games-as-search.md#12-minimax-and-negamax)). With that label one model serves both colours, and the labels of one game alternate 1, 0, 1, 0, … (example 6.1).
 
 </details>
 
@@ -784,4 +784,4 @@ cd learn && python3 -m unittest test_loop -k gate -k stop -k cycle
 | The loop on a rented machine | `learn/job-loop.sh:1-19`, `learn/loop.sh:1-8` |
 | The network has about 1 400 parameters | `README.md:95` |
 | Over 100 000 moves | `docs/engine.md:90` |
-| 8 moves on the empty board | derived: chapter 0, section 0.3.2 |
+| 8 moves on the empty board | derived: chapter 0, [section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) |

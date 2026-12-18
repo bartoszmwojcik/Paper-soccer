@@ -30,7 +30,7 @@ $$
 p(f) = \frac{1}{1 + e^{-f \ln 10 / K}} = \sigma\!\left(\frac{f \ln 10}{K}\right).
 $$
 
-The project's logistic is the standard sigmoid of a rescaled score; chapter 4 uses the sigmoid directly.
+The project's logistic is the standard sigmoid of a rescaled score; [chapter 4](../04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) uses the sigmoid directly.
 
 **(b)** With weights $c\,\mathbf{w}$ and scale $cK$, the exponent is $-(c\,\mathbf{w})^\top \mathbf{x} / (cK) = -\mathbf{w}^\top\mathbf{x}/K$, the same as before, so every $p_i$, and therefore $E$, is unchanged.
 
@@ -42,7 +42,7 @@ $$
 
 By the chain rule, $dp/df = a\,p(1 - p)$. The product $p(1 - p)$ of two numbers that sum to 1 is largest when they are equal, $p = 1/2$, which happens at $f = 0$; there $dp/df = a/4 = \ln 10 / (4K)$, about $9.6 \times 10^{-5}$ per point at $K = 6000$. Far from $f = 0$ the curve is flat.
 
-What it means for the fit: by the chain rule, $\partial Q/\partial w_j = -\tfrac{2}{m}\sum_i (r_i - p_i)\, p'(f_i)\, x_{ij}$, so each position pulls on weight $j$ in proportion to its error $r_i - p_i$, its feature $x_{ij}$ and the slope $p'(f_i)$. For a given error, positions whose score is near 0 (predicted near 50%) have the largest slope, and so they pull the weights most. Positions with very large scores barely change their prediction whatever the weights do, so they hardly influence the fit, even when the prediction is confidently wrong. Chapter 4 shows that the log-loss fixes this last weakness of the squared error.
+What it means for the fit: by the chain rule, $\partial Q/\partial w_j = -\tfrac{2}{m}\sum_i (r_i - p_i)\, p'(f_i)\, x_{ij}$, so each position pulls on weight $j$ in proportion to its error $r_i - p_i$, its feature $x_{ij}$ and the slope $p'(f_i)$. For a given error, positions whose score is near 0 (predicted near 50%) have the largest slope, and so they pull the weights most. Positions with very large scores barely change their prediction whatever the weights do, so they hardly influence the fit, even when the prediction is confidently wrong. [Chapter 4](../04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) shows that the log-loss fixes this last weakness of the squared error.
 
 ## Exercise 2.8
 
@@ -60,7 +60,7 @@ Both goals are sealed, so no pass can enter a goal (there is no open edge into o
 
 **(b) $\phi = 1$.** The side to move plays a chain that ends on the one fresh point (we assume, as the question allows, that it can reach it). The move ends there, and the point is now touched. Points only ever become touched, never untouched, so no new fresh point can appear: the opponent faces $\phi = 0$ and, by (a), loses. The side to move wins.
 
-**The region** is the set of field points the ball can still reach along open segments (section 2.5.2, the note on parity).
+**The region** is the set of field points the ball can still reach along open segments ([section 2.5.2](../02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow), the note on parity).
 
 **(c) $\phi = 2$.** Call the fresh points $P_1$ and $P_2$. If the side to move ends on $P_1$ and the opponent can still reach $P_2$, the opponent ends there and the first player faces $\phi = 0$ and loses: "even $\phi$ loses", as the parity rule says. But the chain that reaches $P_1$ draws segments as it goes. If those segments cut every remaining route from $P_1$ to $P_2$, the opponent's region after the move contains no fresh point, so the opponent faces $\phi = 0$ and loses: the side to move wins with $\phi$ even. A player with the wrong parity will look for exactly such a cutting move. The parity rule counts points, but the game is decided by which points stay reachable, which is why the draft specification treats the rule as a heuristic to be measured.
 
@@ -96,7 +96,7 @@ ab-guard:2  41 /  44 safe (93%)
   missed: ab2-ab4-s5-145 ab4-ab2-s6-114 mcts-ab4-s2-148
 ```
 
-The progress bot without the guard plays the safe move in 2 cases, the running example (`owner-trap-1-148`) not among them. The guard with *no evaluation at all* solves 41, exactly as many as retreat with the guard, and misses the same three cases. So at depth 2 the evaluation contributes nothing to the tactical score: the guard (and the threat check at the leaves) does all of it. This matches the ablation of section 2.3.3, where progress with the guard solved 40 cases at depth 4 and retreat without the guard 14. The project's notes (`docs/engine.md`, the two follow-ups of the retreat evaluation) identify two of the three missed cases, `ab2-ab4-s5-145` and `mcts-ab4-s2-148`, as stuck traps (`docs/engine.md`, line 221 at the pin); the guard only covers "the opponent scores next move", not "the opponent leaves us stuck".
+The progress bot without the guard plays the safe move in 2 cases, the running example (`owner-trap-1-148`) not among them. The guard with *no evaluation at all* solves 41, exactly as many as retreat with the guard, and misses the same three cases. So at depth 2 the evaluation contributes nothing to the tactical score: the guard (and the threat check at the leaves) does all of it. This matches the ablation of [section 2.3.3](../02-evaluation-by-hand.md#233-case-study-the-retreat-experiment-of-2026-11-28), where progress with the guard solved 40 cases at depth 4 and retreat without the guard 14. The project's notes (`docs/engine.md`, the two follow-ups of the retreat evaluation) identify two of the three missed cases, `ab2-ab4-s5-145` and `mcts-ab4-s2-148`, as stuck traps (`docs/engine.md`, line 221 at the pin); the guard only covers "the opponent scores next move", not "the opponent leaves us stuck".
 
 If you have about a minute more on a 4-core machine, the same command with `ab-retreat:4 ab-guard:4 ab-trap:4 ab-phase:4 ab-access:4` prints 42, 42, 42, 41 and 41 of 44: at depth 4 too, the guard-only bot does as well as any evaluation on this suite. The evaluations differ in games, not in these one-reply traps.
 
@@ -119,7 +119,7 @@ Note the goal access: the top goal, which is the *owner's own* goal, is already 
 
 ## Exercise 2.13
 
-The command prints the three lines shown in section 2.6.3 for 20 games:
+The command prints the three lines shown in [section 2.6.3](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation) for 20 games:
 
 ```text
 900 positions from 20 games; scale k = 3000
@@ -131,4 +131,4 @@ With these weights and $\mathbf{x} = (0, -2, 7, 5, 9, 0, 0, 7, 15, 1)$: $144 \cd
 
 At $K = 3000$: $p(-51) = 1/(1 + 10^{51/3000}) = 1/(1 + 10^{0.017}) = 1/(1 + 1.0399) = 0.4902$.
 
-The 240-game weights gave $-475$ at $K = 6000$, $p = 0.4546$. Both fits put the running example slightly below even for the bot, but they disagree on how much, and on several weights (progress +144 against −3, centre −2 against +139, all own half +305 against −395; the densities keep their signs but not their sizes, +43 and −39 against +78 and −53). Across the four fits of section 2.6.3 only the best end point (420, 381, 411, 393) and the negative tempo keep their sign (the best end point also its rough size; tempo ranges from −3537 to −733); mobility is negative from 20 games on but +28 with 4. Those stable weights are the ones the data determine; the others are poorly determined by 20 games. Chapter 4 makes this precise with held-out data and the variance of an estimate.
+The 240-game weights gave $-475$ at $K = 6000$, $p = 0.4546$. Both fits put the running example slightly below even for the bot, but they disagree on how much, and on several weights (progress +144 against −3, centre −2 against +139, all own half +305 against −395; the densities keep their signs but not their sizes, +43 and −39 against +78 and −53). Across the four fits of [section 2.6.3](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation) only the best end point (420, 381, 411, 393) and the negative tempo keep their sign (the best end point also its rough size; tempo ranges from −3537 to −733); mobility is negative from 20 games on but +28 with 4. Those stable weights are the ones the data determine; the others are poorly determined by 20 games. [Chapter 4](../04-supervised-learning.md#462-the-mathematics-a-decomposition-and-a-penalty) makes this precise with held-out data and the variance of an estimate.
