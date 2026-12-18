@@ -554,7 +554,7 @@ The total cost is `$11.21`, with 6.444 h left. Block A1, ten iterations with the
 | 16-core CPU machine (`cpu5c-16-32`) | \$0.56 | 59 970 | 8.5× |
 | GPU machine, 32 virtual cores | \$0.50 | 61 026 | 8.6× |
 
-Self-play is search, which runs on the processor, so the GPU did not help. The project took the cheapest machine that was as fast and available at once. R0 used 0.847 of its planned hour, about \$0.30 (most of its tests ran on a 2-core machine at \$0.06 an hour). At about 10 minutes per iteration, "the limit is no longer the hours", and the plan moved hours into a reserve.
+Self-play is search, which runs on the processor, so the GPU did not help. The project took the cheapest machine that was as fast and available at once. R0 used 0.847 of its planned hour, about \$0.30 (part of its tests, 0.281 of those hours, ran on a 2-core machine at \$0.06 an hour). At about 10 minutes per iteration, "the limit is no longer the hours", and the plan moved hours into a reserve.
 
 **What stopping a machine taught.** Renting by the hour adds a risk: forgetting to stop. Tests before any real block showed that the provider's own automatic time limit was not enforced: a machine ran more than 5 minutes past it. So the project put a *dead-man switch* on the machine itself, a small program (a watchdog) that removes it when its time is up whatever the controlling computer does; with the script and its watchdog killed, the machine still "removed itself within 17 s of its limit". Every block also reserved 15 minutes of grace. And the first GPU job failed after 20 s because the runtime started a thread for each of the host's 256 CPUs; the job now sets its thread count.
 
