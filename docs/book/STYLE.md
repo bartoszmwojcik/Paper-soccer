@@ -148,6 +148,9 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 | Shorthand | The name the text uses |
 |---|---|
 | E06, E43, … (epic ids), S01, … (story ids) | the work's subject: "the study of move ranking", "the speed programme" |
+| D01 … D38 (owner's decisions) | the owner's decisions (decision D04, …) |
+| R17 (with D23) | the success bar (named once, glossed as the specification's requirement) |
+| S01, S01b, S01c, S01d of the opening programme (inside quotations) | the ceiling match, the confirmation run, the follow-up with three random moves, the last run |
 | `ab2`, `ab4` | level 1, level 2: alpha-beta at depth 2, at depth 4 |
 | `ab-retreat4`, `ab-retreat:D` (its offline twin) | level 3: the retreat bot |
 | `search-access` | level 4: the goal-access search |
@@ -325,7 +328,7 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 | Games that do not vary; random starts | 11 |
 | Clusters of games and clustered intervals (in depth): the design effect, the intra-cluster correlation, the effective sample size; statistical power and the minimum detectable effect | 11 |
 | The verdict "not proven"; the equivalence margin (as an idea) | 11 |
-| Research method: hypotheses, pre-registration, negative results, paths not taken | 12 |
+| Research method: questions, hypotheses and decision rules (total, unambiguous, fixed before the data); forks in the analysis; pre-registration and what a commit proves (hash chains, digests); negative results and the winner's curse; small-scale honesty (the conditions a result is about); reproducibility records (code pin, seeds, budgets, digests); fixed references against chains of comparisons; paths not taken; the owner–agent workflow and errors that survive review | 12 |
 
 ## 8. Exercises
 
@@ -367,4 +370,4 @@ All three run in the `docs` CI job.
 
 ## 11. Shared files
 
-When several chapters are written at once, each author edits only their chapter, its solutions file, its figures (`figures/NN-*`) and its examples module (`tools/examples/chNN.py`). Additions to the shared files (this guide's tables, the README, Appendices B, C and D) go into `tools/additions/NN.md` (a list of the rows to add, per file), which the editor folds in and deletes. Cross-references to chapters and appendices not yet written stay plain text; [`tools/additions/pending.md`](tools/additions/pending.md) lists them with their targets, for the editor pass that links them.
+When several chapters are written at once, each author edits only their chapter, its solutions file, its figures (`figures/NN-*`) and its examples module (`tools/examples/chNN.py`). Additions to the shared files (this guide's tables, the README, Appendices B, C and D) go into `tools/additions/NN.md` (a list of the rows to add, per file), which the editor folds in and deletes. Cross-references to chapters and appendices not yet written stay plain text; list them in `tools/additions/NN.md` with their targets, for the editor pass that links them.

@@ -155,7 +155,7 @@ The first time, this compiles the test suite (82 s here, with the test libraries
 
 ## E.9 What each chapter needs
 
-Every "Run it yourself" box and "With the code" exercise of chapters 0–11, and what it needs. *Python* means the standard library only; *NumPy* adds NumPy; *bot-tune* means the build of [E.6](#e6-building-the-engine), run with `cabal run` or `$B`; *GHCi* means the session of [E.8](#e8-ghci-sessions) (after the same build). The times are those the chapters state, or measured here.
+Every "Run it yourself" box and "With the code" exercise of chapters 0–12, and what it needs. *Python* means the standard library only; *NumPy* adds NumPy; *bot-tune* means the build of [E.6](#e6-building-the-engine), run with `cabal run` or `$B`; *GHCi* means the session of [E.8](#e8-ghci-sessions) (after the same build). The times are those the chapters state, or measured here.
 
 | Chapter | Box or exercise | Needs | Time |
 |---|---|---|---|
@@ -190,6 +190,8 @@ Every "Run it yourself" box and "With the code" exercise of chapters 0–11, and
 | 10 | exercises 10.12, 10.14 (checksums, the profile) | Python | seconds |
 | 11 | box in 11.2.3 (`classes.py`); exercise 11.14 | Python | under a second |
 | 11 | box in 11.3.3; exercises 11.12, 11.13 (`elo --clusters`, `starts`) | bot-tune | seconds |
+| 12 | box in [12.5.3](12-research-method.md#1253-case-study-the-record-of-one-run); exercises 12.11, 12.13 (`starts`, `elo`, a rule script) | bot-tune, Python | under a second each |
+| 12 | exercise 12.12 (audit of a pre-registration) | git, with the study's branch fetched | seconds |
 
 ## E.10 Troubleshooting
 

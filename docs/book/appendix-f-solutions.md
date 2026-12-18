@@ -25,8 +25,9 @@ Every chapter ends with exercises at three levels ([STYLE section 8](STYLE.md#8-
 | 9 | [Where does the bot lose?](solutions/09-where-does-the-bot-lose.md) | 4 (9.7–9.10) | 3 (9.11–9.13) | Python only; bot-tune (`tournament`, `from-positions`) for exercise 9.12 |
 | 10 | [Speed is strength](solutions/10-speed-is-strength.md) | 5 (10.6–10.10) | 4 (10.11–10.14) | bot-tune (`bench`) for exercises 10.11 and 10.13; Python only for the others |
 | 11 | [Openings and the limits of measurement](solutions/11-openings-and-limits.md) | 5 (11.7–11.11) | 3 (11.12–11.14) | bot-tune (`starts`, `elo --clusters`); Python only for exercise 11.14 |
+| 12 | [Lessons on research method](solutions/12-research-method.md) | 4 (12.7–12.10) | 3 (12.11–12.13) | bot-tune (`starts`, `elo`); git (the study's branch) for 12.12; Python only for 12.13's script |
 
-In all, chapters 0–11 have 55 pen-and-paper and 38 code exercises. No code exercise needs a rented machine or more than ten minutes on a laptop CPU once the engine is built.
+In all, chapters 0–12 have 59 pen-and-paper and 41 code exercises. No code exercise needs a rented machine or more than ten minutes on a laptop CPU once the engine is built.
 
 ## F.3 Sources
 

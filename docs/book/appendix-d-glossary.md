@@ -70,7 +70,16 @@ Two lists. The **glossary** defines the book's terms in one or two lines each, w
 | Bootstrap | Estimating the uncertainty of a statistic by recomputing it on many samples drawn with replacement from the data. | 3 |
 | Clustered bootstrap | A bootstrap that resamples groups of observations that may depend on each other (the games of a seed, or a group of seeds) instead of single observations. | 3 |
 | Resolution (of a match) | The half-width of its 95% interval: about ±35 Elo for 400 games at an even score. | 3 |
-| Decision rule | A rule that says, before the data is seen, which result leads to which decision. | 3 |
+| Decision rule | A rule that says, before the data is seen, which result leads to which decision: a function from an experiment's possible results to actions. | 3, 12 |
+| Pre-registration | Depositing the plan of analysis (the rule) somewhere tamper-evident before the data are collected. | 12 |
+| Fork in the analysis (garden of forking paths) | A choice of statistic or subset made after seeing the data, which inflates the false-positive rate like a further test. | 12 |
+| Cryptographic hash, digest | A function mapping bytes to a fixed-length fingerprint that changes completely with any change of input; SHA-256 gives 256 bits. | 12 |
+| Commit hash, hash chain | git's name for a commit, a hash of its content and its parent's hash; it proves order and content, not wall-clock time. | 12 |
+| Squash merge | Merging a branch as one commit, which drops the intermediate commits (and with them the evidence of order) from the main line. | 12 |
+| Winner's curse | Estimates selected for passing a significance bar overstate the true effect on average. | 12 |
+| File-drawer effect | The bias of a literature from which failed experiments are missing. | 12 |
+| Known limits | A research note's section, written before the results, on what the design cannot show. | 12 |
+| Path not taken | A direction set aside for a stated reason, often with a condition for revisiting it. | 12 |
 | Multiple comparisons | Running several tests, which raises the chance that one passes by luck. | 3 |
 | χ² check | The sum of squared standardised residuals of a win matrix against a model's predictions, compared with its degrees of freedom. | 3 |
 | Supervised learning | Fitting a model to examples whose correct output (the label) is known. | 4 |
@@ -259,7 +268,11 @@ The research notes, file names and commands use the project's own names. The tex
 | `mlp-a-gate` | the network's run with the stricter gate (from zero) | chapter 6 |
 | the stricter gate (#199) | 400 games at 54%, also against the two previous champions | chapter 6 |
 | `L2`, `L4` (the loop's rules) | the gate, the stop rule | chapter 6 |
-| path A, path B | a learned evaluation inside alpha-beta; an AlphaZero-style search (not taken) | chapters 6, 12 |
+| path A, path B | a learned evaluation inside alpha-beta; an AlphaZero-style search (not taken) | chapters 6, [12](12-research-method.md#127-the-paths-not-taken) |
+| D01 … D38 | the owner's decisions, in `.ai/specs/research/decisions/` (decision D04, …) | chapter 12 |
+| R17 (with D23) | the success bar of the network (a requirement of the learned-evaluation specification) | chapter 12 |
+| N08 | the product brief's out-of-scope item for path B (sources only) | chapter 12 |
+| `feat/issue-278-opening-clock4` | the last opening run's branch (named in commands only) | chapter 12 |
 | block R0 … R5, A1, B1, A2, FT, G1 | blocks of time on the rented machine | chapter 6 |
 | `cpu3c-16-32` | the 16-core CPU machine (rented) | chapter 6 |
 | `runpod-hours.csv` | the ledger of rented hours | chapter 6 |

@@ -220,6 +220,20 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $\mathbb{1}\{\mathcal{A}\}$ | the indicator of an event: 1 if it happens, 0 if not | chapter 9 |
 | $\Delta_2$, $\Delta_4$ | the Elo gain of 2× and 4× the node budget (chapter 10 uses $\Delta_2$ as the Elo per doubling) | chapters 9, 10 |
 
+## C.7 Research method (chapter 12 only)
+
+These symbols are local to chapter 12; elsewhere the letters keep the meanings above.
+
+| Symbol | Meaning | Defined in |
+|---|---|---|
+| $T(X)$ | the statistic a rule reads from the data $X$ | chapter 12 |
+| $d$, $\mathcal{A}$ | a decision rule and the set of actions | chapter 12 |
+| $h$ | a cryptographic hash function (SHA-256) | chapter 12 |
+| $b$, $a$ (in section 12.3.2) | the bar $1.96\sigma$ a result must pass, and $(b - \Delta)/\sigma$ | chapter 12 |
+| $\mu(C)$ | the expected score under conditions $C$ | chapter 12 |
+| $p_i$, $G_i$, $c_i$ | an idea's chance of working, its gain, its cost | chapter 12 |
+| $p$, $k$, $s$ (in section 12.8.2) | a check's chance of catching an error, the number of checks, the share of errors in a common blind spot | chapter 12 |
+
 ## Symbols with two meanings
 
 A few letters are standard in two fields the book joins, and renaming either would make the reader's other textbooks harder to use. Each keeps one meaning per chapter, and the form in which it appears tells them apart.

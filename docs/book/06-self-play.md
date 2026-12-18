@@ -93,7 +93,7 @@ Here $\pi$ is the policy of *both* players; in self-play both use the same one. 
 **What it means: the slice the project used.**
 
 - **Used:** a value function learned from **Monte Carlo targets** (section 6.2), from **self-play** games, in a **generation loop** with an **acceptance gate** (sections 6.3, 6.4), with **exploration** only through random moves at the start of each game (section 6.6).
-- **Not used:** discounting; **temporal-difference learning** (section 6.8); a **policy network**, which proposes moves; **tree search guided by a network**, AlphaZero's method (section 6.9). These are taught as theory, marked "not used in this project", and chapter 12 counts them among the paths not taken.
+- **Not used:** discounting; **temporal-difference learning** (section 6.8); a **policy network**, which proposes moves; **tree search guided by a network**, AlphaZero's method (section 6.9). These are taught as theory, marked "not used in this project", and [chapter 12](12-research-method.md#127-the-paths-not-taken) counts them among the paths not taken.
 
 The training step itself, a log-loss fit of labelled rows, is [chapter 4's supervised learning](04-supervised-learning.md#41-supervised-learning-data-labels-model-and-loss). Reinforcement learning enters through *where the labels come from*: the learner's own games, so each new model changes the data the next one learns from.
 
@@ -569,7 +569,7 @@ Self-play is search, which runs on the processor, so the GPU did not help. The p
 ## 6.8 Temporal-difference learning (theory, not used in this project)
 
 > [!NOTE]
-> **Not used in this project.** The project trained only on final results. Temporal-difference learning is taught here because it is central to reinforcement learning and to famous game programs, and chapter 12 counts it among the paths not taken.
+> **Not used in this project.** The project trained only on final results. Temporal-difference learning is taught here because it is central to reinforcement learning and to famous game programs, and [chapter 12](12-research-method.md#127-the-paths-not-taken) counts it among the paths not taken.
 
 ### 6.8.1 Intuition: update a guess from the next guess
 
@@ -617,12 +617,12 @@ Under TD(0) the news of the win travels back one state per game, while Monte Car
 
 **Why that fits the design** (reasons read from the design; the specification does not argue them): Monte Carlo targets are facts about real games, while with all weights zero every TD target would be 0.5 except at a game's end; the search already looks several moves ahead, which is TD's strength; and a batch log-loss fit is [chapter 4's supervised learning](04-supervised-learning.md#41-supervised-learning-data-labels-model-and-loss), with held-out games and a reproducible result.
 
-**What TD might have changed.** The project's labels are noisy, most of all early in a game ([chapter 8](08-diagnosing-a-model.md#813-case-study-are-early-positions-decided)), and lower variance is what TD offers. A related idea, training on the search's own scores of positions, was tested cheaply first; the test suggested it would not fix the early game, and the full run was not made ([chapter 8](08-diagnosing-a-model.md#833-case-study-step-0-is-the-teacher-sharper-early)). TD proper was never run; chapter 12 lists it among the paths not taken.
+**What TD might have changed.** The project's labels are noisy, most of all early in a game ([chapter 8](08-diagnosing-a-model.md#813-case-study-are-early-positions-decided)), and lower variance is what TD offers. A related idea, training on the search's own scores of positions, was tested cheaply first; the test suggested it would not fix the early game, and the full run was not made ([chapter 8](08-diagnosing-a-model.md#833-case-study-step-0-is-the-teacher-sharper-early)). TD proper was never run; [chapter 12](12-research-method.md#127-the-paths-not-taken) lists it among the paths not taken.
 
 ## 6.9 AlphaZero-style search with policy and value networks (theory, not used in this project)
 
 > [!NOTE]
-> **Not used in this project.** The owner ruled it out at the start (decision D1: "AlphaZero-style policy/value networks with MCTS (path B) are out of scope"). It is taught as theory because it is the best-known way to learn a game by self-play, and chapter 12 counts it among the paths not taken.
+> **Not used in this project.** The owner ruled it out at the start (decision D1: "AlphaZero-style policy/value networks with MCTS (path B) are out of scope"). It is taught as theory because it is the best-known way to learn a game by self-play, and [chapter 12](12-research-method.md#127-the-paths-not-taken) counts it among the paths not taken.
 
 ### 6.9.1 Intuition: a network that suggests and a search that checks
 
@@ -665,7 +665,7 @@ The first term is a **Monte Carlo value target**, the project's kind; the second
 
 **The reasons on record.** The specification's Q2 asked "Hand-designed features or the raw board?" and answered (a *convolutional network* is one built for grid-like inputs such as images): "The model learns how much each feature is worth, but it cannot discover a concept that no feature carries. The raw board (about 400 edges) needs a convolutional network and much more data, which is path B." A policy output is also awkward here: a position has from 8 to more than 100 000 distinct complete moves ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)), so a network cannot output one probability per move from a fixed list. The project's alpha-beta search was strong and fast, while its earlier Monte Carlo bot, with random playouts and no network, had been weak ([section 1.9.3](01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)): path A changed one function of a good search, path B would have replaced it. And the budget was 30 rented hours on processors, for a network of about 1 400 parameters ([chapter 5](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network)).
 
-**What it means.** Path A answered its question: a learned value inside alpha-beta, trained by Monte Carlo self-play from zero, became the project's strongest bot. Whether path B would have gone further is unknown. Chapter 12 returns to it, with TD targets, training against older champions, and features learned from the raw board ([chapter 7](07-representations.md#72-designed-features-against-raw-input)).
+**What it means.** Path A answered its question: a learned value inside alpha-beta, trained by Monte Carlo self-play from zero, became the project's strongest bot. Whether path B would have gone further is unknown. [Chapter 12](12-research-method.md#127-the-paths-not-taken) returns to it, with TD targets, training against older champions, and features learned from the raw board ([chapter 7](07-representations.md#72-designed-features-against-raw-input)).
 
 ## Key takeaways
 
