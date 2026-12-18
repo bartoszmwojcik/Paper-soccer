@@ -35,7 +35,7 @@ The chain's total is +365.8 Elo, with standard error $\sqrt{37.9^2 + 35.3^2 + 35
 
 **(b)** From iteration 1 to 8 the chain is $77.7 + 77.7 = +155.4$ Elo, SE $\sqrt{2} \times 35.6 = 50.4$, 95% half-width 98.7. The panel puts the two champions at +332 and +412: a difference of +80. The chain is higher than the panel by 75 Elo, within its interval but in the same direction as the overstatement of section 12.3.2.
 
-**(c)** Worked example 12.5 showed a chain pointing the *wrong way* (+97.9 against −114), which is what non-transitivity does. This one points the right way but too far. That is the winner's curse of section 12.3.2 at work inside the loop: a candidate is promoted *because* its gate score is high, so the gate scores of promoted candidates are biased upwards, and a chain of them adds the biases. Both lessons say the same: read progress from the fixed reference, not from the chain.
+**(c)** Promotion selects gate matches with high scores, so by section 12.3.2 the promoted gates' estimates are biased upwards, and a chain of them adds the biases: it overstates progress. Part (b) agrees: the chain gives +155.4 where the panel gives +80. Worked example 12.5 showed a chain pointing the *wrong way* (+97.9 against −114), which is what non-transitivity does. This one points the right way but too far. That is the winner's curse of section 12.3.2 at work inside the loop: a candidate is promoted *because* its gate score is high, so the gate scores of promoted candidates are biased upwards, and a chain of them adds the biases. Both lessons say the same: read progress from the fixed reference, not from the chain.
 
 ## Exercise 12.10
 
@@ -54,7 +54,7 @@ One possible rule (any rule with the same properties is a correct answer).
 ```console
 $ cabal run -v0 bot-tune -- starts /tmp/starts.csv --random 3 --first 10001 --seeds 200
 200 seeds (10001 to 10200), 3 random complete moves from the empty board: 154 distinct starts, 131 clusters (a start and its mirror image), largest cluster 6 seeds
-wrote starts.csv
+wrote /tmp/starts.csv
 $ sha256sum /tmp/starts.csv .ai/specs/research/2026-12-16-opening-clock4/starts.csv
 deda30403e86aba024397f1a7884268efd505a982ebe33bb36bf70332f338397  /tmp/starts.csv
 deda30403e86aba024397f1a7884268efd505a982ebe33bb36bf70332f338397  .ai/specs/research/2026-12-16-opening-clock4/starts.csv
@@ -63,9 +63,9 @@ $ grep -n "deda3040" .ai/specs/research/2026-12-16-opening-clock4/README.md
 133:- `starts.csv` sha256 `deda3040…2f338397`, the same as pinned before the run;
 ```
 
-(The tool prints "wrote starts.csv" whatever the path; the file is at `/tmp/starts.csv`. Line 53 is shortened here.)
+(Line 53 is shortened here.)
 
-The three digests agree: the code at the pin, given the seeds, produces byte for byte the file the note pinned before the rule was committed and the file committed beside the results. So the starts are a function of the seeds, as the note claims, and the committed file is the one the games used.
+The three digests agree: the code at the pin, given the seeds, produces byte for byte the file the note says was computed before the rule was committed, whose digest it recorded before any game, and the file committed beside the results. So the starts are a function of the seeds, as the note claims, and the committed file is the one the games used.
 
 With `--first 10002` the tool reports 153 distinct starts and 130 clusters, and the digest is `25247e56e9ca468e6328fe4eb263b22d81d468387a2f7ee4b4cc0d7a3bd0346f`, entirely different. Shifting the seeds by one changes one seed out of 200 (10001 leaves, 10201 enters) and every line's seed number, and that is enough to change the whole digest: a digest says "this exact file", not "a similar file".
 
@@ -79,9 +79,11 @@ $ git log --format='%h %ad %s' --date=iso origin/feat/issue-278-opening-clock4 -
 1f1e3fe 2026-12-16 18:20:58 +0100 research(opening): the opening clock at the server's budget — method and decision rule, before any game (E50-S01d, #278)
 $ git diff 4c174bd 84a9a61 -- $N | grep '^@@'
 @@ -125,4 +125,68 @@ A smoke run of `oc.sh` on prodesk1, with the budgets divided by 100 and 2 seeds,
+$ git diff --numstat 4c174bd 84a9a61 -- $N
+65	1	.ai/specs/research/2026-12-16-opening-clock4/README.md
 $ git diff --numstat 1f1e3fe 4c174bd -- $N
 22	9	.ai/specs/research/2026-12-16-opening-clock4/README.md
-$ git diff 1f1e3fe 4c174bd -- $N | grep '^@@'
+$ git diff 1f1e3fe 4c174bd -- $N | grep '^@@'    # the hunk headers of the full diff
 @@ -2,7 +2,7 @@
 @@ -36,30 +36,36 @@ The coordinator's brief named 9601–9800; S01c had taken them, ...
 @@ -76,6 +82,8 @@ With valid games:
@@ -90,11 +92,11 @@ $ git diff 1f1e3fe 4c174bd -- $N | grep '^@@'
 @@ -105,7 +118,7 @@ offload --where hp-g6 --cpu 3 --mem 3G --est 6h --name e50s0 ...
 ```
 
-(Long hunk headers shortened with "...".)
+(Long hunk headers shortened with "...". The full diff of the last command, about 60 lines, is summarised below.)
 
 **After the last commit before the games**, one region changed: the hunk at line 125 holds three lines of context and then the only change, "To be added after the run." replaced by the results (`git diff --numstat 4c174bd 84a9a61 -- $N` gives 65 lines added, 1 removed). The method, the decision rule and the known limits are the same at 4c174bd and at the pin.
 
-**Between the rule's first commit and 4c174bd** the review changed the opening paragraph (to name 1f1e3fe and list the review's changes), the method (the diagnostic on seeds 10001–10030 instead of 10001–10060, the calibration's caveats, the job's `--no-fallback` flag and the time estimate), and inside the decision rule it added how $L$ is read ("as printed by `bot-tune elo` (whole Elo). A printed L of +0, 0 or −0 counts as L ≤ 0") and the sentence on the third test. Rules 1 and 2 and the validity checks did not change. The note's first paragraph discloses exactly these: "the diagnostic on 30 seeds instead of 60, the calibration's benches one after the other, `--no-fallback`, how L is read, and the caveats on the node comparison."
+**Between the rule's first commit and 4c174bd** the review changed the opening paragraph (to name 1f1e3fe and list the review's changes), the method (the diagnostic on seeds 10001–10030 instead of 10001–10060, the calibration's caveats, the job's `--no-fallback` flag and the time estimate, the "Overheads cancel" bullet, the start file's SHA-256, and an expectation "written down before the run"), the known limits (two bullets on how node mode differs from clock mode), and inside the decision rule it added how $L$ is read ("as printed by `bot-tune elo` (whole Elo). A printed L of +0, 0 or −0 counts as L ≤ 0") and the sentence on the third test. Rules 1 and 2 and the validity checks did not change. The note's first paragraph discloses most of these, the caveats broadly, but not the added digest: "the diagnostic on 30 seeds instead of 60, the calibration's benches one after the other, `--no-fallback`, how L is read, and the caveats on the node comparison."
 
 The match began at 17:27Z, that is 18:27 Central European Time, the minute of 4c174bd; the results commit, 3612fe5, has 4c174bd as an ancestor. The claim "committed and pushed before any game" is consistent with the history; that the server received 4c174bd before the job started is the author's statement, checked against the job's start time in the note.
 
