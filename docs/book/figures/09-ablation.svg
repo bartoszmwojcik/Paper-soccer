@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="340" viewBox="0 0 640 340" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<rect width="640" height="340" fill="white"/>
+<line x1="80" y1="270.0" x2="560" y2="270.0" stroke="#d9dee3"/>
+<text x="72.0" y="274.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">0.00</text>
+<line x1="80" y1="210.0" x2="560" y2="210.0" stroke="#d9dee3"/>
+<text x="72.0" y="214.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">0.25</text>
+<line x1="80" y1="150.0" x2="560" y2="150.0" stroke="#d9dee3"/>
+<text x="72.0" y="154.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">0.50</text>
+<line x1="80" y1="90.0" x2="560" y2="90.0" stroke="#d9dee3"/>
+<text x="72.0" y="94.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">0.75</text>
+<line x1="80" y1="30.0" x2="560" y2="30.0" stroke="#d9dee3"/>
+<text x="72.0" y="34.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">1.00</text>
+<text x="160.0" y="292.0" text-anchor="middle" font-size="12" fill="#1f2933" font-weight="normal">without the guard</text>
+<text x="480.0" y="292.0" text-anchor="middle" font-size="12" fill="#1f2933" font-weight="normal">with the guard</text>
+<text x="20.0" y="150.0" text-anchor="middle" font-size="12" fill="#1f2933" font-weight="normal">score</text>
+<line x1="160.0" y1="150.0" x2="480.0" y2="126.0" stroke="#8a96a3" stroke-width="2.5"/>
+<circle cx="160.0" cy="150.0" r="6" fill="white" stroke="#8a96a3" stroke-width="2"/>
+<text x="170.0" y="170.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="normal">0.50 (by symmetry)</text>
+<circle cx="480.0" cy="126.0" r="6" fill="#8a96a3" stroke="#8a96a3" stroke-width="2"/>
+<text x="490.0" y="130.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="normal">0.60</text>
+<line x1="160.0" y1="210.0" x2="480.0" y2="90.0" stroke="#2a6fb0" stroke-width="2.5"/>
+<circle cx="160.0" cy="210.0" r="6" fill="#2a6fb0" stroke="#2a6fb0" stroke-width="2"/>
+<text x="170.0" y="230.0" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">0.25</text>
+<circle cx="480.0" cy="90.0" r="6" fill="#2a6fb0" stroke="#2a6fb0" stroke-width="2"/>
+<text x="490.0" y="94.0" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">0.75</text>
+<text x="80.0" y="18.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="bold">grey: the progress evaluation</text>
+<text x="320.0" y="18.0" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="bold">blue: the retreat evaluation</text>
+<text x="80.0" y="328.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="normal">20 games each against level 2; the open circle is level 2 against itself</text>
+</svg>
