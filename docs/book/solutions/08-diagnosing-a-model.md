@@ -1,6 +1,6 @@
 # Solutions to chapter 8
 
-Solutions to the pen-and-paper and code exercises of [chapter 8](../08-diagnosing-a-model.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's development machine; the Python commands need numpy and each ran in under ten seconds, and the GHCi session (Exercise 8.12) needs the build of section 2.2.2 (Appendix E will describe it) and runs in a few seconds once built.
+Solutions to the pen-and-paper and code exercises of [chapter 8](../08-diagnosing-a-model.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's development machine; the Python commands need numpy and each ran in under ten seconds, and the GHCi session (Exercise 8.12) needs the build of section 2.2.2 ([Appendix E](../appendix-e-running-the-code.md#e6-building-the-engine) describes it) and runs in a few seconds once built.
 
 ## Exercise 8.6
 
@@ -110,7 +110,7 @@ With `learn/runs/linear/models/it24.json` in place of the network, the session p
 
 | model | safe ranks | `N SW` | AUC |
 |---|---|---|---|
-| first linear model | 1, then 49 to 133 | 101 | 0.2560 |
+| first linear learned evaluation | 1, then 49 to 133 | 101 | 0.2560 |
 | linear loop's last champion | 1, then 40 to 123 | 25 | 0.3347 |
 | released network | 3 to 35 | 109 | 0.9070 |
 

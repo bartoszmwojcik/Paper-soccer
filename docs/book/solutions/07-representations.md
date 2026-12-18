@@ -53,7 +53,7 @@ The gain of the 21: $0.00422 / 0.00849 = 0.50$ of the linear-to-network gap; at 
 
 ## Exercise 7.12
 
-It needs the library built at the book pin (`cabal build lib:paper-soccer`, Appendix E). Start `cabal repl -v0 lib:paper-soccer` in the repository and type the first lines of the session of [section 4.2.3](../04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model) up to the definitions of `p`, `ms` and `safe` (the imports of `Board`, `Bitboard as B` and `Ladder as L`, `toks`, `dir`, `at`, `p`, `ms`, `safe`), then:
+It needs the library built at the book pin (`cabal build lib:paper-soccer`, [Appendix E](../appendix-e-running-the-code.md#e6-building-the-engine)). Start `cabal repl -v0 lib:paper-soccer` in the repository and type the first lines of the session of [section 4.2.3](../04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) up to the definitions of `p`, `ms` and `safe` (the imports of `Board`, `Bitboard as B` and `Ladder as L`, `toks`, `dir`, `at`, `p`, `ms`, `safe`), then:
 
 ```text
 import qualified PaperSoccer.MoveFeatures as MF

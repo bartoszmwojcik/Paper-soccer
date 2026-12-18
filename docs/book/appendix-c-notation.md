@@ -70,7 +70,7 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $N_{\text{free}}(s)$ | the free field points: no drawn segment touches them and they are not on a side | chapter 7 |
 | $r_g = \mu_g / \delta_g$, $q_g = \mu_g / N_{\text{free}}$ | the two relative distances | chapter 7 |
 | $\mathrm{LL}(X)$ | the mean held-out log-loss per row of model $X$ | chapter 7 |
-| $\Delta$ (in chapter 7) | the margin of the offline comparisons, a third of the calibration gap (the research notes call it $\delta$) | chapter 7 |
+| $\Delta$ (in chapters 7, 8) | the margin of the offline comparisons, a third of the calibration gap, 0.00283 of log-loss (the research notes call it $\delta$) | chapter 7 |
 
 ## C.3 Learning
 
@@ -120,7 +120,25 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $k_{\min}$ | the points a candidate needs to pass a gate | chapter 6 |
 | $\mathbf{p}$, $P(s, a)$, $N(s, a)$, $Q(s, a)$, $U(s, a)$, $c_{\text{puct}}$ | AlphaZero (theory): the network's move probabilities, a move's prior, visit count, mean value and exploration bonus, the PUCT constant | chapter 6 |
 | $c_2$ | the L2 constant of AlphaZero's loss (theory) | chapter 6 |
-| $\tau$ | Kendall's rank correlation | chapter 8 |
+| $\tau$ | Kendall's rank correlation | [chapter 8](08-diagnosing-a-model.md#82-rank-correlation-kendalls-tau) |
+| $v(s)$ (as a label's mean) | the true probability that the side to move wins at $s$ under the policy that plays ($v_\pi(s)$ of chapter 6) | chapter 8 |
+| $\sigma_v$ | the spread: the standard deviation of the true values $v(s)$ over a set of positions | chapter 8 |
+| $\bar y$, $\bar y_j$ | a win rate over $n$ playouts (of a position, of child $j$) | chapter 8 |
+| $H(v)$ | the binary entropy $-v \ln v - (1-v)\ln(1-v)$, the noise floor of the log-loss at true value $v$ (always with its argument; $H$ alone is the Hessian) | chapter 8 |
+| $\mathrm{KL}(v \Vert q)$ | the Kullback–Leibler divergence of a prediction $q$ from a true value $v$ (Bernoulli) | chapter 8 |
+| $\tau_a$, $\tau_b$ | Kendall's tau without and with the tie correction | chapter 8 |
+| $n_{\mathrm{c}}$, $n_{\mathrm{d}}$ | the numbers of concordant and discordant pairs | chapter 8 |
+| $n_{\mathrm{p}}$, $n_x$, $n_y$ | all pairs, the pairs tied in $x$, the pairs tied in $y$ (tau-b) | chapter 8 |
+| $\bar\tau(x)$, $\bar\tau^\ast$ | a scorer's mean tau-b against one half of the playouts; the split-half noise ceiling | chapter 8 |
+| $r$ (in chapter 8) | the Pearson correlation | chapter 8 |
+| $p_T(s)$, $u(s)$ | the teacher's probability and score of $s$ | chapter 8 |
+| $\varepsilon$ | the probability that a playout move is random ($\epsilon$, in Adam, is a small constant) | chapter 8 |
+| $\omega$ (in chapter 8), $\omega^\ast$ | the weight of the extra (auxiliary) losses; the weight chosen by validation | chapter 8 |
+| $J$ (in chapter 8) | the number of extra losses | chapter 8 |
+| $\mathbf{o}$, $\mathbf{U}$, $\mathbf{c}$ | the extra outputs of the auxiliary head, its weights and biases | chapter 8 |
+| $n_{\text{class}}$, $\hat q_c$ | the number of classes of a target; the softmax probability of class $c$ | chapter 8 |
+| $\mathbf{g}_v$, $\mathbf{g}_x$ | the gradients of the value loss and of the extra losses with respect to the shared weights | chapter 8 |
+| $D_{\text{more}}$, $D_{\text{aux}}$ | a paired difference of test log-loss per row: the more-data fit against the base fit; the extra-target fit against model A (chapter 7 writes $D_X$) | chapter 8 |
 
 ## C.4 Measurement
 
@@ -182,6 +200,26 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $\zeta$ | a z-score: a difference divided by its standard error ($z$ is the logit) | chapter 10 |
 | $a_i$, $v_i$, $d_i$ | in the identity tuple: the move, score and depth found for benchmark position $i$ | chapter 10 |
 
+## C.6 Causal questions
+
+| Symbol | Meaning | Defined in |
+|---|---|---|
+| $T$, $Y$ (in chapter 9) | a treatment (0 or 1) and an outcome (1 if our bot wins) | chapter 9 |
+| $Y(1)$, $Y(0)$ | the potential outcomes of a unit with and without the treatment | chapter 9 |
+| $\mathrm{ACE}$ | the average causal effect, $\mathbb{E}[Y(1)] - \mathbb{E}[Y(0)]$ | chapter 9 |
+| $\mathrm{do}(T = t)$ | an intervention: $T$ set from outside | chapter 9 |
+| $A$, $B$, $\mu_{ab}$, $I$ | the two factors of a 2 × 2 design (section 9.2 only), the expected score in cell $(a, b)$, and the interaction | chapter 9 |
+| $J$ (in chapter 9) | the jitter: each move's node budget within $\pm J$ of the nominal | chapter 9 |
+| $\mu(s)$ | the win chance of position $s$ for the bot under study, under jittered play of both sides | chapter 9 |
+| $k$ (in chapter 9) | the number of complete moves before a replay starts | chapter 9 |
+| $\bar\mu(k)$, $p_0$ | the cause profile (the mean win chance of the lost games' positions after $k$ moves) and the baseline (the bot's overall score) | chapter 9 |
+| $\text{gap}(k)$ | $p_0 - \bar\mu(k)$; in expectation $\mathrm{Var}(\mu_k)/(1 - p_0)$ | chapter 9 |
+| $n_L$, $G$ (in chapter 9), $\mathcal{G}_L$ | the number of lost games of a profile; the replays per point; the set of lost games | chapter 9 |
+| $D_K$, $\rho$ (in chapter 9) | the Elo gain of a better evaluation at the same node budget; its cost ratio per node | chapter 9 |
+| $t_c$ | a clock, in seconds per move | chapter 9 |
+| $\mathbb{1}\{\mathcal{A}\}$ | the indicator of an event: 1 if it happens, 0 if not | chapter 9 |
+| $\Delta_2$, $\Delta_4$ | the Elo gain of 2× and 4× the node budget (chapter 10 uses $\Delta_2$ as the Elo per doubling) | chapters 9, 10 |
+
 ## Symbols with two meanings
 
 A few letters are standard in two fields the book joins, and renaming either would make the reader's other textbooks harder to use. Each keeps one meaning per chapter, and the form in which it appears tells them apart.
@@ -193,13 +231,20 @@ A few letters are standard in two fields the book joins, and renaming either wou
 | $\pi$ | $\pi_i$, a Bradley–Terry strength, always with a player's index (chapter 3) | $\pi$, $\pi(a \mid s)$, a policy (chapter 6) |
 | $\lambda$ | the L2 strength (chapters 4–6) | the $\lambda$ of TD($\lambda$), only inside that name (chapter 6) |
 | $N$ | the visits of a parent node (chapter 1; $N(s, a)$ in chapter 6) | the number of training rows (chapter 5, the code's `n`; chapter 5 keeps $n$ for games and $m$ for a mini-batch) |
-| $T$ | the phase threshold (chapter 2) | the last step of an episode, and in section 6.9 the temperature of a visit-count policy (chapter 6) |
+| $T$ | the phase threshold (chapter 2) | the last step of an episode, and in section 6.9 the temperature of a visit-count policy (chapter 6); a treatment (chapter 9) |
 | $z$ | a logit (chapter 4 on); $z_{ij}$ a residual (chapter 3) | the game result $\pm 1$ in the AlphaZero sketch (section 6.9) |
 | $\Phi$ | a representation (chapter 7) | $\Phi(\cdot)$, the standard normal distribution function (chapter 11) |
-| $\Delta$ | the margin of chapter 7's offline comparisons, a log-loss difference | a true Elo gain (chapter 11; $\Delta_2$ in chapter 10) |
-| $\mu$ | $\mu_j$, the mean of feature $j$ (chapters 4, 5) | $\mu_g(s)$, the distance in moves to goal $g$ (chapter 7) |
+| $\Delta$ | the margin of the offline comparisons of chapters 7 and 8, a log-loss difference | a true Elo gain (chapter 11; $\Delta_2$ in chapter 10) |
+| $\mu$ | $\mu_j$, the mean of feature $j$ (chapters 4, 5) | $\mu_g(s)$, the distance in moves to goal $g$ (chapter 7); $\mu(s)$, $\bar\mu(k)$, a win chance and the cause profile (chapter 9) |
+| $k$ | the number of games won (chapter 3) | the searched move, the bot's move number in its game (chapter 8); the moves before a replay starts (chapter 9) |
+| $J$ | the number of extra losses (chapter 8) | the jitter of a node budget (chapter 9) |
+| $G$ | the bottleneck score (chapter 2); $G_t$, the return (chapter 6) | the replays per point of a cause profile (chapter 9) |
+| $\omega$ | $\omega(\phi)$, a true share of wins (chapter 7); the weight of the extra losses (chapter 8) | the share of the time a part takes, in Amdahl's law (chapter 10) |
+| $r$ | $r_i$, a game's result (chapter 2); $r_t$, a reward (chapter 6); $r_g$, a relative distance (chapter 7) | the Pearson correlation, without an index (chapter 8) |
+| $D$ | $D = R_A - R_B$, an Elo difference (chapters 3, 9, 10); $D_K$, the Elo gain of better knowledge (chapter 9) | $D_X$, $D_{\text{more}}$, $D_{\text{aux}}$, a paired difference of log-loss (chapters 7, 8) |
+| $B$ | the bootstrap resamples (chapter 3) | a factor of a 2 × 2 design (section 9.2) and the control opponent's points (section 9.6.3) |
 | $\delta$ | $\delta_g(s)$, the pass distance (chapter 2) | $\delta_q$, an error signal (chapter 5); $\delta_t$, the TD error (chapter 6); $\delta_{\text{eq}}$, an equivalence margin (chapter 11): always with its subscript |
-| $\rho$ | $\rho(y)$, rows from one's own goal line (chapter 2) | the intra-cluster correlation (chapter 11) |
+| $\rho$ | $\rho(y)$, rows from one's own goal line (chapter 2) | the intra-cluster correlation (chapter 11); the cost ratio per node of better knowledge (chapter 9) |
 | $q$ | $q_g$, a relative distance (chapter 7) | a speed-up (chapter 10) |
 | $R$ | $R_i$, $R(\mathcal{B})$, $R(I)$: an Elo rating (chapters 3, 10, 11) | $R(\theta)$, the risk of a model (chapter 4) |
 | $g$ | a goal (chapter 2; $\mu_g$, $\delta_g$, $\kappa_g$) | $g(u)$, an activation function (chapter 5), and any model $g$ in the argument of section 7.1 |

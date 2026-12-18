@@ -88,7 +88,7 @@ type Point = (Int, Int)
 
 1. A `Point` is a pair of integers, `(x, y)`.
 
-A type annotation can also appear **inside an expression**, to fix the type of a value the compiler could read several ways: `(0 :: Int)` is the integer zero, `2 ^ (20 :: Int)` raises to an `Int` power, and `(0.025 * fromIntegral m :: Double)` says that the product is a `Double`. The annotation covers the whole expression to its left, up to the nearest opening parenthesis or `=`: in `cap = fromIntegral leafCap :: Double` ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model), B.5) it is the converted value that is a `Double`. Chapters [6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game) and [11](11-openings-and-limits.md#1122-the-mathematics-distinct-games-and-the-effective-number) write `(4 :: Int)` for the number of random opening passes.
+A type annotation can also appear **inside an expression**, to fix the type of a value the compiler could read several ways: `(0 :: Int)` is the integer zero, `2 ^ (20 :: Int)` raises to an `Int` power, and `(0.025 * fromIntegral m :: Double)` says that the product is a `Double`. The annotation covers the whole expression to its left, up to the nearest opening parenthesis or `=`: in `cap = fromIntegral leafCap :: Double` ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation), B.5) it is the converted value that is a `Double`. Chapters [6](06-self-play.md#623-case-study-the-rows-of-a-self-play-game) and [11](11-openings-and-limits.md#1122-the-mathematics-distinct-games-and-the-effective-number) write `(4 :: Int)` for the number of random opening passes.
 
 **Arguments that are functions.** An argument's type in parentheses with an arrow inside is itself a function. [Chapter 10](10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) reads this signature:
 
@@ -321,7 +321,9 @@ Other operators you will meet:
 | `x ^ n`, `x ** y` | `x` to a whole power `n` (any number type); `x` to a floating-point power `y` | `x ** n`, `x ** y` |
 | `(*)`, `(+)` | an operator in parentheses is an ordinary function: `zipWith (*) ws xs` multiplies two lists element by element | `operator.mul` |
 | `(/ g)`, `(/= qk)`, ``(`elem` xs)`` | an **operator section**, an operator with one side filled in: `(/ g)` is `\x -> x / g`, `(/= qk)` is `\x -> x /= qk`, ``(`elem` xs)`` is ``\x -> x `elem` xs`` | `lambda x: x / g` |
-| `if c then a else b` | an expression, not a statement, so both branches are required | `a if c else b` |
+| `if c then a else b` | an expression, not a statement, so both branches are required; it can stand anywhere a value can, as an argument `(if isA then a else b)` or with `case` expressions as its branches | `a if c else b` |
+| `(== aSeat) . winner` | a section composed with a function: "the winner, compared with `aSeat`" | `lambda g: winner(g) == a_seat` |
+| `even n`, ``n `mod` k`` | `True` for an even integer; the remainder of `n` divided by `k` (never negative for positive `k`) | `n % 2 == 0`, `n % k` |
 | `1 / 0` | infinity, for a `Double` | `math.inf` |
 | `abs`, `sqrt`, `exp`, `log`, `logBase 10` | absolute value, square root, $e^x$, the **natural** logarithm, the base-10 logarithm | `abs`, `math.sqrt`, `math.exp`, `math.log`, `math.log10` |
 | `truncate`, `floor`, `min`, `max` | round towards zero, round down, the smaller and the larger of two | `int`, `math.floor`, `min`, `max` |
@@ -330,6 +332,7 @@ Other operators you will meet:
 | `flip f` | `f` with its two arguments swapped: `flip f a b` is `f b a` | `lambda a, b: f(b, a)` |
 | `f <$> m` | `fmap f m` (B.7) written as an operator: `winner <$> B.ending final` is `Just` the winner, or `Nothing` | `None if m is None else f(m)` |
 | `x <$ action` | run the action, ignore its result and return `x` | `action(); return x` |
+| `mkSMGen s`, `nextDouble g` | from `System.Random.SplitMix`: start the SplitMix pseudo-random generator from the 64-bit seed `s`; return a pair of a number uniform in $[0, 1)$ and the generator's next state (the state is passed on by hand, as in `let (u, g1) = nextDouble g in …`) | `rng = random.Random(s)`, `rng.random()` |
 
 Several of these meet in the error function of [chapter 2](02-evaluation-by-hand.md#26-fitting-the-weights-to-game-results)'s weight fitting:
 
@@ -349,7 +352,7 @@ texelError k w xs = sum [(r - predict f) ^ (2 :: Int) | (f, r) <- xs] / fromInte
 4. `ws` is the list of weights, converted to `Double`.
 5. `predict f` is the logistic $1/(1 + 10^{-f/K})$ of the position's score: `zipWith (*)` multiplies weights and features, `sum` adds them, `negate` flips the sign and `10 ** …` is the floating-point power.
 
-The leaf score of the learned evaluation ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model)) uses `round`, `uncurry` and an annotation:
+The leaf score of the learned evaluation ([chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation)) uses `round`, `uncurry` and an annotation:
 
 Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:177-181`
 
@@ -382,7 +385,7 @@ step d (x, y) = let (dx, dy) = delta d in (x + dx, y + dy)
 1. `step` moves a point one step in a direction.
 2. `let (dx, dy) = delta d` takes the step apart (a pattern again); `in (x + dx, y + dy)` is the result.
 
-`where` does the same after the expression, which reads "the result is …, where …". A `where` belongs to the whole equation, so its names can be used in every branch of a `case` or every guard above it. This excerpt computes the learned evaluation's *logit* ([chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) defines it: the score that becomes a win probability): the linear part plus, if the model has one, the network's output. Chapters [4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-model) and [5](05-neural-networks.md#513-case-study-a-hand-made-interaction-the-seal-states) read it:
+`where` does the same after the expression, which reads "the result is …, where …". A `where` belongs to the whole equation, so its names can be used in every branch of a `case` or every guard above it. This excerpt computes the learned evaluation's *logit* ([chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) defines it: the score that becomes a win probability): the linear part plus, if the model has one, the network's output. Chapters [4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) and [5](05-neural-networks.md#513-case-study-a-hand-made-interaction-the-seal-states) read it:
 
 Excerpt: `src/PaperSoccer/Learned.hs@84a9a61:185-191`
 
@@ -444,6 +447,7 @@ layer !c visited frontier = close visited frontier emptyBB
 1. `layer` is defined in the `where` of `goalMoves`; its own `where` defines `close`, which can use `layer`'s argument `c` as well as the names of the outer `where` (`cols`, `goals`, `target`, …).
 2. `close` is a `let … in if … then … else …`; the `else` branch has a second `let` with three bindings, whose `in` holds a nested `if`.
 3. `layer` and `close` call each other: this is how the code loops (B.8).
+A local definition can carry its own type signature, written inside the `where` or `let` just as at the top level: in the playouts of `src/PaperSoccer/SelfPlay.hs` (lines 565–583 at the pin, read in [section 8.3.3](08-diagnosing-a-model.md#833-case-study-step-0-is-the-teacher-sharper-early)), `go :: SMGen -> …` inside the `where` says what the local loop `go` takes and returns. Nothing else changes: the signature is optional there, and the code would mean the same without it.
 
 ## B.7 Lists, comprehensions and the standard functions
 
