@@ -35,7 +35,7 @@ The pen-and-paper and code exercises of [chapter 7](../07-representations.md). T
 
 (a) Suppose $a\mu + bN + c = \mu/N$ at the four points. At $(\mu, N) = (0, 1)$: $b + c = 0$. At $(0, 2)$: $2b + c = 0$. Subtracting, $b = 0$, so $c = 0$. At $(1, 1)$: $a = 1$. At $(1, 2)$: $a = 1/2$. Contradiction: no such $a, b, c$ exist. A linear model cannot represent the ratio, nor any product of two inputs.
 
-(b) $\partial z / \partial \mu = w_q / N_{\text{free}}$: at $N_{\text{free}} = 40$, $4.0881 / 40 = 0.1022$; at 20, $0.2044$. The same extra move of distance from the own goal is worth twice as much logit when half as many free points are left.
+(b) Through the $q$ term, $\partial z / \partial \mu = w_q / N_{\text{free}}$: at $N_{\text{free}} = 40$, $4.0881 / 40 = 0.1022$; at 20, $0.2044$: twice as much logit when half as many free points are left. With the model's own weight on $\mu_{\text{own}}$, $-0.1231$, the total effect is $-0.0209$ at 40 and $+0.0813$ at 20.
 
 (c) Since $N_{\text{free}}$ is the move number in this data, $q$ hands the linear model a product of distance and time that it cannot form from $\mu$ and a clock separately (part a). A network with hidden units can approximate such interactions from its inputs; and the network on the set with $\mu/\delta$, which has no clock at all, was level with the one on $q$. So the gain of $q$ appears in the linear model and vanishes in the network.
 
@@ -49,7 +49,7 @@ The pen-and-paper and code exercises of [chapter 7](../07-representations.md). T
 | 4. the reading (network) | interval of $\mathrm{LL}(NQ128) - \mathrm{LL}(NB128)$ | contains 0? | −0.00063 to +0.00129 | level |
 | 4. the reading (linear, reported) | interval of $\mathrm{LL}(\text{linear-NQ}) - \mathrm{LL}(\text{linear-NB})$ | below 0? | −0.00362 to −0.00100 | $\mu/N_{\text{free}}$ better |
 
-The gain of the 21: $0.00422 / 0.00849 = 0.50$ of the linear-to-network gap; at about 110 Elo per gap, about 55 Elo. Why this is not a measurement: (1) the exchange rate comes from one pair of models (the linear model and the network), and the 110 Elo itself has an interval; (2) log-loss averages over all positions while a search needs the order of close alternatives, and the chapter shows the conversion failing (two fitted linear bots within a few thousandths of log-loss of G3 played 78 and 95 Elo below it); (3) the test is off-policy: a bot on the new features would play other positions.
+The gain of the 21: $0.00422 / 0.00849 = 0.50$ of the linear-to-network gap; at about 110 Elo per gap, about 55 Elo. Why this is not a measurement: (1) the exchange rate comes from one pair of models (the linear model and the network), and the 110 Elo itself has an interval; (2) log-loss averages over all positions while a search needs the order of close alternatives, and the chapter shows offline and in-play results parting (the linear models on the new features matched or beat the linear model on the 15 offline, yet their bots played 78 and 95 Elo below G3); (3) the test is off-policy: a bot on the new features would play other positions.
 
 ## Exercise 7.12
 
@@ -111,7 +111,7 @@ The handshake count holds in all three ($24 = 2 \times 12$, $60 = 2 \times 30$, 
 
 ## Exercise 7.14
 
-A solution, written for this exercise and not from the repository (illustration); run it from the repository's root; Python 3, standard library only, well under a second):
+A solution, written for this exercise and not from the repository (illustration). Run it from the repository's root; it needs Python 3 only and takes well under a second:
 
 ```python
 import json

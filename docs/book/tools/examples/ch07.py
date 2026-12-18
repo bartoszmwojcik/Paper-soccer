@@ -170,7 +170,8 @@ def _():
 
 @example("7.8", CH, "The hidden clock in q = m / n")
 def _():
-    wq = weights("2026-12-13-relative-distance-m-over-n/out/linear-NQ.txt")["neither"][5]
+    w = weights("2026-12-13-relative-distance-m-over-n/out/linear-NQ.txt")["neither"]
+    wq, wm = w[5], w[3]  # bias k5_own k5_attacked m_own m_attacked q_own ...
     n_run = 65 - 1 - 50
     return [
         ("n in the running example", f"n = 65 - 1 - 50 = {n_run}"),
@@ -178,6 +179,8 @@ def _():
         ("at n = 60", f"{wq / 60:.4f}"),
         ("at n = 30", f"{wq / 30:.4f}"),
         ("at n = 14", f"{wq / n_run:.4f}"),
+        ("weight of m_own", f"{wm:.4f}"),
+        ("total at 60, 30, 14", f"{wm + wq / 60:.4f} at the start, {wm + wq / 30:.4f} at 30 and {wm + wq / n_run:.4f} at 14"),
     ]
 
 
