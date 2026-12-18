@@ -23,7 +23,7 @@ The project's history is kept in git, where a *commit* is a saved version of the
 | 6 | [Self-play and reinforcement learning](06-self-play.md) | Value targets from game results, the generation loop, gates and champions, the compute budget; temporal-difference learning and AlphaZero as theory. | about 1 h |
 | 7 | Representations and features | Designed features against raw input: what the project tried and what helped. | about 1 h |
 | 8 | Diagnosing a learned model | Label noise and noise ceilings, rank correlation, playouts as ground truth, more data, extra targets. | about 1 h |
-| 9 | [Experimental design: where does the bot lose?](09-where-does-the-bot-lose.md) | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h |
+| 9 | [Experimental design: where does the bot lose?](09-where-does-the-bot-lose.md) | Causal questions, profiles of causes, and the trade-off between knowledge and search. | about 1 h 15 min |
 | 10 | [Search versus knowledge: speed is strength](10-speed-is-strength.md) | Profiling, benchmarks, identity checksums, optimisation that keeps behaviour, and what a faster search is worth in Elo. | about 1 h |
 | 11 | Openings and the limits of measurement | Ceilings, games that do not vary, clusters, power, and the verdict "not proven". | about 1 h |
 | 12 | Lessons on research method | What the project's method was, what it would do again, and the paths not taken. | 30 min |

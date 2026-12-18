@@ -17,7 +17,7 @@ Solutions to the pen-and-paper and code exercises of [chapter 9](../09-where-doe
 
 **(c)** At $k = 20$ the gap is 0.133, so $\mathrm{Var}(\mu_{20}) = 0.133 \times (1 - 0.335) = 0.133 \times 0.665 = 0.0884$. The won games' profile would be $0.335 + 0.0884/0.335 = 0.335 + 0.264 = 0.599$.
 
-**(d)** The assumption that the replays (both sides jittered within ±15%) follow the same random process as the original games (played at the nominal budgets, without jitter). If jitter makes the stronger side's play noisier relative to the weaker side's, or changes which moves are chosen in borderline positions, the replays' win chances are not the games' own. A second doubtful point: the 30 losses are the first 30 by seed, assumed to be representative of all the losses. If jitter helped the weaker side (more variation favours the underdog, as noise usually does), every replayed win chance would be pushed up, so the profile would sit too high and the gaps would be too small; the derivation's identity would then not hold exactly, but the order of the points along $k$ would likely survive.
+**(d)** The assumption that the replays (both sides jittered within ±15%) follow the same random process as the original games (played at the nominal budgets, without jitter). If jitter makes the stronger side's play noisier relative to the weaker side's, or changes which moves are chosen in borderline positions, the replays' win chances are not the games' own. A second doubtful point: the 30 losses are the first 30 by seed, assumed to be representative of all the losses. If jitter helped the weaker side (a conjecture, not measured: added randomness often helps the weaker player, because it blurs the stronger one's advantage), every replayed win chance would be pushed up, so the profile would sit too high and the gaps would be too small; the derivation's identity would then not hold exactly, but the order of the points along $k$ would likely survive.
 
 ## Exercise 9.8
 
@@ -26,11 +26,11 @@ Solutions to the pen-and-paper and code exercises of [chapter 9](../09-where-doe
 - $B = 18$: $s = 42/60 = 0.70$, $D = 400 \log_{10}(0.70/0.30) = 400 \times 0.3680 = 147.2$ Elo.
 - $B = 3$: $s = 57/60 = 0.95$, $D = 400 \log_{10}(19) = 400 \times 1.2788 = 511.5$ Elo.
 
-The lower end, "roughly 150", is accurate (147). The upper end, "roughly 470", is not: 3 of 60 corresponds to about 510 Elo. (470 would be about 3.3 of 60.) The rule is stated in points, so its decisions are unaffected; only its gloss in Elo is loose.
+The lower end, "roughly 150", is accurate (147). The upper end, "roughly 470", is not: 3 of 60 corresponds to about 510 Elo. (470 Elo would be about 3.8 of 60: $60/(1 + 10^{470/400}) = 3.76$.) The rule is stated in points, so its decisions are unaffected; only its gloss in Elo is loose.
 
-**(b)** With $p = 8/60$ the points have mean 8 and standard deviation $\sqrt{60 \cdot (8/60)(52/60)} = \sqrt{6.933} = 2.633$. "At least 14" with a continuity correction is $Z \ge (13.5 - 8)/2.633 = 2.09$, probability about **0.018** (without the correction, $(14-8)/2.633 = 2.28$ and about 0.011). So a model exactly as good as the released network is flagged about once in 55 to 90 control matches: rarely, which is what a flag "for a human to look at" needs. (The note's own figure used a 15% rate and a standard deviation of 2.8; the conclusion is the same.)
+**(b)** With $p = 8/60$ the points have mean 8 and standard deviation $\sqrt{60 \cdot (8/60)(52/60)} = \sqrt{6.933} = 2.633$. By the normal approximation, "at least 14" is $Z \ge (14-8)/2.633 = 2.28$, probability about **0.011**. (A common refinement, the *continuity correction*, treats the integer 14 as the interval from 13.5 up, because a continuous curve stands in for whole numbers: $Z \ge (13.5 - 8)/2.633 = 2.09$, about 0.018.) So a model exactly as good as the released network is flagged about once in 55 to 90 control matches: rarely, which is what a flag "for a human to look at" needs. (The chapter's margin used a 15% rate and a standard deviation of 2.77; the conclusion is the same.)
 
-**(c)** Seeds 3017 and 3024 gave the one-move games; each side won one game on each, so removing them removes 4 games, 2 of the retreat bot's wins and 2 of the network's. The retreat bot then has 6 of 56, the network $50/56 = 0.893$, and $D = 400 \log_{10}(50/6) = 368.3$ Elo. $B = 6$ is still within 3 to 18 (and, scaled to 60 games, $6 \times 60/56 = 6.4$), so the verdict, rule 1, does not change. The one-move pairs carry no information about strength (each side won once: section 3.4.2), and the project kept them in B because they are the same for any model.
+**(c)** Two seeds gave the one-move games; each side won one game on each, so removing them removes 4 games, 2 of the retreat bot's wins and 2 of the network's. The retreat bot then has 6 of 56, the network $50/56 = 0.893$, and $D = 400 \log_{10}(50/6) = 368.3$ Elo. $B = 6$ is still within 3 to 18 (and, scaled to 60 games, $6 \times 60/56 = 6.4$), so the verdict, rule 1, does not change. The one-move pairs carry no information about strength (each side won once: section 3.4.2), and the project kept them in B because they are the same for any model (section 9.6.3).
 
 ## Exercise 9.9
 
@@ -44,19 +44,11 @@ The lower end, "roughly 150", is accurate (147). The upper end, "roughly 470", i
 
 **(a)** $p = 202/380 = 0.5316$, $n = 380$. $\mathrm{SE}(\hat p) = \sqrt{0.5316 \cdot 0.4684/380} = 0.02560$. The slope $g'(p) = 400/(\ln 10 \cdot p(1-p)) = 400/(2.302585 \cdot 0.2490) = 697.7$. $\mathrm{SE}(D) = 697.7 \times 0.02560 = 17.86$, and the half-width is $1.96 \times 17.86 = 35.0$ Elo.
 
-**(b)** The measured interval −16 … +61 has a half-width of $(61 + 16)/2 = 38.5$, a little wider than 35.0 and narrower than the note's "±45". It is also not symmetric around +22 (−38 below, +39 above, nearly symmetric here), as a percentile bootstrap need not be.
+**(b)** The measured interval −16 … +61 has a half-width of $(61 + 16)/2 = 38.5$, a little wider than 35.0 and narrower than the note's "±45". Here it happens to be nearly symmetric around +22 (38 below, 39 above); a percentile bootstrap need not be.
 
-**(c)** The bootstrap draws whole seeds (two games each). It is **narrower** when the two games of a seed are negatively correlated (an opening that favours the first mover gives each bot one win: section 3.4.2). It is **wider** when they are positively correlated, or when seeds repeat the same opening so that the effective number of independent units is smaller than the seed count (chapter 11). It also differs by Monte Carlo error (1 000 resamples) and because the percentile interval follows the skew of the distribution. The note's ±45 was a rough planning figure that allowed for such effects.
+**(c)** The bootstrap draws whole seeds (two games each). Note also that the 190 seeds give only 60 distinct openings (section 9.3.3), which the bootstrap over seeds ignores. It is **narrower** when the two games of a seed are negatively correlated (an opening that favours the first mover gives each bot one win: section 3.4.2). It is **wider** when they are positively correlated, or when seeds repeat the same opening so that the effective number of independent units is smaller than the seed count (chapter 11). It also differs by Monte Carlo error (1 000 resamples) and because the percentile interval follows the skew of the distribution. The note's ±45 was a rough planning figure that allowed for such effects.
 
 ## Exercise 9.11
-
-**(a)** $\log_2(250\,000/75\,000) = \log_2 3.333 = 1.737$ doublings, worth $119 \times 1.737 = 206.7$ Elo by the rule of thumb. Measurement 1 measured +167 for 300 000 over 75 000, two doublings, where the rule would predict $2 \times 119 = 238$. The rule of thumb thus says the wrong operating point hid about 200 Elo, but its own prediction for measurement 1 is 71 Elo too high.
-
-**(b)** $(297 - 274)/119 = 0.19$ doublings: the first linear learned evaluation was worth about a fifth of a doubling more than the linear loop's last champion, by node count. (Their intervals, +280 to +315 and +255 to +294, overlap: the difference itself is uncertain.)
-
-**(c)** The rule was measured at 250 000 nodes. Measurement 1 shows, in the range 75 000 to 300 000, a gain that is far from a straight line in $\log_2$ of the budget: +22 for the first doubling and a further +145 for the second. A constant 119 per doubling cannot describe both; applied to 75 000 → 250 000 it is an extrapolation outside the range where it was measured (chapter 10, section 10.1.2, "Where the model fails").
-
-## Exercise 9.12
 
 **(a)** The command prints, in under a second, exactly the committed `probe/analyse.out`:
 
@@ -98,7 +90,7 @@ At 250 000, shallower (11.8%) and deeper (11.7%) balance: the note's "about 2500
 
 **(c)** The played iteration's nodes count only the last iteration the clock *completed*; the clock also spends nodes on the next iteration, which it starts and abandons when time runs out. A node budget of $\mathcal{B}$ completes an iteration only if its cumulative count fits within $\mathcal{B}$, so to reach the clock's depth the budget must be at least the cumulative count of that iteration. The played median measures neither the clock's whole spending nor the budget that reaches its depth; the balance point, 250 000, is about 2.5 times it.
 
-## Exercise 9.13
+## Exercise 9.12
 
 All runs are by node count and seeded, so they print the same on any computer. The match (about 13 s on 2 cores) and its Elo:
 
@@ -137,7 +129,7 @@ The baseline of `search:20000` in `t.csv` is its score, 11 of 20 = 0.55.
 
 **(c)** Four losses and 8 replays per point: one point's standard error is up to $\sqrt{0.25/8} = 0.18$, and the bootstrap over four games is very coarse. The profile at $k = 0$ (0.156) is far below the baseline 0.55, which with four games is mostly chance in *which* games were lost (selection by result) plus the opening passes. Measurement 2b used 30 losses and 16 replays per point, and even then one point's estimate had a standard error of about 0.11. A small run shows how the tool works, not where a bot loses.
 
-## Exercise 9.14
+## Exercise 9.13
 
 A script written for this solution, not from the repository (illustration), run from the repository's root:
 

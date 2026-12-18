@@ -35,5 +35,5 @@
 <text x="463.0" y="248.3" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">0.121</text>
 <circle cx="580.0" cy="295.4" r="5" fill="#2a6fb0"/>
 <text x="588.0" y="311.4" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">0.034</text>
-<text x="86.0" y="34.0" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">the lost games, replayed from move k (16 jittered games per point, 30 losses)</text>
+<text x="86.0" y="34.0" text-anchor="start" font-size="12" fill="#2a6fb0" font-weight="normal">the lost games, replayed from move k (16 jittered games per point; 30 losses, those still running at k)</text>
 </svg>

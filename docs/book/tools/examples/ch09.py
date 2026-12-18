@@ -27,6 +27,7 @@ def _():
         ("losses", f"{games - wins} losses"),
         ("baseline", f"{wins}/{games} = {b:.3f}"),
         ("standard error", f"{binomial_se(b, games):.3f}"),
+        ("selection at k = 0 (measurement 2b)", f"0.335 - 0.298 = {0.335 - 0.298:.3f}"),
     ]
 
 
@@ -73,8 +74,13 @@ def _():
         ("500k over 250k", 250, 376),
     ):
         s = won / n
-        out.append((label, f"{won}/{n} = {s:.4f}, {elo_from_score(s):+.1f}"))
+        half = (won + 0.5) / (n + 1)  # the tool's half win each way
+        out.append((label, f"{won}/{n} = {s:.4f}"))
+        out.append((label + ", Elo", f"{elo_from_score(s):+.1f}"))
+        out.append((label + ", with half wins", f"{elo_from_score(half):+.1f}"))
     out.append(("games per pair after the drop (measurement 1)", f"{400 - 2 * 10} games"))
+    out.append(("effect on the score of 2x", f"{202 / 380:.4f} - 0.5 = +{202 / 380 - 0.5:.4f}"))
+    out.append(("effect on the score of 4x", f"{275 / 380:.4f} - 0.5 = +{275 / 380 - 0.5:.4f}"))
     return out
 
 
@@ -140,7 +146,7 @@ def _():
     return out
 
 
-@example("9.8", CH, "The retreat bot's score against the released network")
+@example("9.9", CH, "The retreat bot's score against the released network")
 def _():
     # ab-retreat-probe README:27, 33, 37, 56
     n = 60
@@ -156,7 +162,7 @@ def _():
     ]
 
 
-@example("9.9", CH, "Knowledge priced in doublings of search")
+@example("9.8", CH, "Knowledge priced in doublings of search")
 def _():
     # network - linear: +106 by node count, +116 on the clock (learned-eval README:619);
     # per-node cost 13.26 / 11.72 microseconds (README:472-473); 119 Elo per doubling
@@ -226,7 +232,7 @@ def fig_profile():
     for k, p in zip(ks, prof):
         b += f'<circle cx="{X(k):.1f}" cy="{Y(p):.1f}" r="5" fill="{BLUE}"/>\n'
         b += _text(X(k) + 8, Y(p) + 16, f"{p:.3f}", "start", 12, BLUE)
-    b += _text(x0 + 6, y1 + 4, "the lost games, replayed from move k (16 jittered games per point, 30 losses)", "start", 12, BLUE)
+    b += _text(x0 + 6, y1 + 4, "the lost games, replayed from move k (16 jittered games per point; 30 losses, those still running at k)", "start", 12, BLUE)
     _svg(os.path.join(FIG, "09-cause-profile.svg"), w, h, b)
 
 
