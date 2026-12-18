@@ -18,7 +18,7 @@ $$
 
 **(b)** Each cluster has $m_j = 2$, so $\tilde m = \sum_j 4 / 400 = 800/400 = 2$, and $\mathrm{DEFF} = 1 + (-0.1)(2 - 1) = 0.9$. The effective number of games is $400 / 0.9 = 444.4$: pairing the colours makes the 400 games worth more than 400 independent ones.
 
-**(c)** With seeds as clusters, $\tilde m = 2$ again, so $0.97 = 1 + \rho(2 - 1)$ and $\rho = -0.03$: a slight negative correlation between the two games of a seed. (With the unrounded design effect 0.967 of the script of exercise 11.14, $\rho = -0.033$.) It is small, and with 200 seeds it is within noise of 0; but it has the sign chapter 3 predicts for colours swapped.
+**(c)** With seeds as clusters, $\tilde m = 2$ again, so $0.97 = 1 + \rho(2 - 1)$ and $\rho = -0.03$: a slight negative correlation between the two games of a seed. (With the unrounded design effect 0.967, seeds as the unit as `worked.py` example 11.6 computes it, $\rho = -0.033$; the script of exercise 11.14 groups by start clusters instead and prints 1.059.) It is small, and with 200 seeds it is within noise of 0; but it has the sign chapter 3 predicts for colours swapped.
 
 ## Exercise 11.8
 

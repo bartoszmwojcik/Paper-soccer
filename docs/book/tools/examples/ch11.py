@@ -165,6 +165,7 @@ def _():
         ("Elo slope", f"{slope:.1f}"),
         ("half-width, independent", f"±{Z95 * slope * se_b:.1f}"),
         ("half-width, clustered", f"±{Z95 * slope * se_c:.1f}"),
+        ("SE, endless games per cluster", f"{se_inf:.4f}"),
         ("half-width, endless games per cluster", f"±{Z95 * slope * se_inf:.1f}"),
     ]
 
