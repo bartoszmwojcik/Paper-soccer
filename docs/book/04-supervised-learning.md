@@ -1,7 +1,7 @@
 # Chapter 4. Supervised learning
 
 **Prerequisites:** [chapter 0](00-preface-and-the-game.md) (the game, positions, the running example) and [chapter 3](03-measuring-strength.md) (measuring strength: win rates and Elo); [chapter 2](02-evaluation-by-hand.md) helps, above all its [section 2.6](02-evaluation-by-hand.md#26-fitting-the-weights-to-game-results) on fitting weights to game results. From your courses: derivatives and the chain rule, vectors and dot products, the Bernoulli distribution and expectations.
-**Reading time:** about 1 hour 15 minutes, plus 2 hours for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus about 1 hour 45 minutes for the exercises.
 
 ## Learning objectives
 
@@ -94,7 +94,7 @@ featureVector p = (state, e08 <> access <> [space, space `mod` 2])
 
 1. **The label is very noisy.** A position early in a game between equal players is close to a coin toss, and the label records only one toss.
 2. **The rows of one game are not independent.** They share the game's result, as 1 or 0 by the side to move. Section 4.5 shows why this decides how the data must be split.
-3. **One feature carries nothing.** `mobility`, the number of free directions at the ball, is constant in the rows (7 at the start of every move; only the empty board, not a row, has 8: [exercise 5.8](05-neural-networks.md#pen-and-paper)), so no model can learn a weight for it (section 4.4).
+3. **One feature carries nothing.** `mobility`, the number of free directions at the ball, is constant in the rows (7 at the start of every move; only the empty board, not a row, has 8: [section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)), so no model can learn a weight for it (section 4.4).
 
 > [!NOTE]
 > **How this was produced.** The 15 000 games were played on a rented cloud machine with 32 virtual CPUs, in 24 minutes of a block of 0.442 hours. The rows are not in the repository; the fitted model, its training log and its checks are (`learn/runs/g3-sanity/`). The exercises use another committed file with the same 15 features: 43 816 positions of 940 games among five hand-written bots, round 1 of the project's tournament of 2026-11-30 (`mobility` varies in a few of its rows) (`.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, section 4.7).
@@ -184,9 +184,9 @@ $$
 
 where $\tilde{\mathbf{x}}_i = (1, x_{i1}, \dots, x_{in_f})$ is the feature vector with a 1 in front for the bias. The **gradient** $\nabla_\theta L$ is the vector of all the partial derivatives. In words: each example pushes the weights along its features, by its error $p - y$.
 
-**Convexity.** Differentiate once more. In $\partial \ell / \partial w_j = (p - y)\, x_j$ only $p$ depends on the weights, and by the chain rule $\partial p / \partial w_k = \sigma'(z)\, x_k = p(1 - p)\, x_k$, so $\partial^2 \ell / \partial w_j \partial w_k = p(1 - p)\, x_j x_k$ (with $x_0 = 1$ for the bias): the $(j, k)$ entry of $p(1 - p)\, \tilde{\mathbf{x}} \tilde{\mathbf{x}}^\top$. Averaged over the examples, the matrix of second derivatives (the **Hessian**) of $L$ is $H = \frac{1}{m} \sum_i p_i (1 - p_i)\, \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top$. For any vector $\mathbf{v}$, $\mathbf{v}^\top H \mathbf{v} = \frac{1}{m} \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \ge 0$, so $H$ is positive semi-definite and $L$ is **convex**: it has no local minimum that is not a global one. Whatever method we use to go downhill cannot get stuck in a bad valley. Convexity does not promise that a minimum exists, though: if some weights separate the wins from the losses perfectly, the loss keeps falling as those weights grow (Exercise 4.9(c)), and only a penalty (section 4.6) restores a minimum. [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent on the squared error had no such guarantee.
+**Convexity.** Differentiate once more. In $\partial \ell / \partial w_j = (p - y)\, x_j$ only $p$ depends on the weights, and by the chain rule $\partial p / \partial w_k = \sigma'(z)\, x_k = p(1 - p)\, x_k$, so $\partial^2 \ell / \partial w_j \partial w_k = p(1 - p)\, x_j x_k$ (with $x_0 = 1$ for the bias): the $(j, k)$ entry of $p(1 - p)\, \tilde{\mathbf{x}} \tilde{\mathbf{x}}^\top$. Averaged over the examples, the matrix of second derivatives (the **Hessian**) of $L$ is $H = \frac{1}{m} \sum_i p_i (1 - p_i)\, \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top$. For any vector $\mathbf{v}$, $\mathbf{v}^\top H \mathbf{v} = \frac{1}{m} \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \ge 0$, so $H$ is positive semi-definite and $L$ is **convex**: it has no local minimum that is not a global one. Whatever method we use to go downhill cannot get stuck in a bad valley. Convexity does not promise that a minimum exists, though: if some weights separate the wins from the losses perfectly, the loss keeps falling as those weights grow (Exercise 4.4(c)), and only a penalty (section 4.6) restores a minimum. [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent on the squared error had no such guarantee.
 
-**Why not the squared error?** [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) used $(y - p)^2$. With $p = \sigma(z)$ its derivative is $-2\,(y - p)\, p(1 - p)$. When the model is confidently wrong, say $y = 1$ and $p = 0.001$, the factor $p(1 - p)$ is about 0.001: the error that most needs correcting barely moves the weights, while the log-loss gradient is $p - y \approx -1$. And the squared error of a sigmoid is not convex in $z$ (Exercise 4.6).
+**Why not the squared error?** [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) used $(y - p)^2$. With $p = \sigma(z)$ its derivative is $-2\,(y - p)\, p(1 - p)$. When the model is confidently wrong, say $y = 1$ and $p = 0.001$, the factor $p(1 - p)$ is about 0.001: the error that most needs correcting barely moves the weights, while the log-loss gradient is $p - y \approx -1$. And the squared error of a sigmoid is not convex in $z$ (Exercise 4.2).
 
 **A worked example: the log-loss of one position.** Section 4.2.3 computes that the first linear learned evaluation gives the bot to move in the running example a probability of 0.0445 of winning. The bot lost, so $y = 0$ (`worked.py` example 4.4):
 
@@ -253,7 +253,7 @@ The first nine are the features [chapter 2](02-evaluation-by-hand.md#222-the-mat
 
 (Weights shown rounded, products from the exact ones; `mobility` has weight 0 and the other features are 0.) The sum is the logit, z = -3.0661, and the bot's win probability is p = 0.0445: odds of p / (1 - p) = 0.0466, about 1 to 21. The leaf score is -3066.
 
-The linear loop's last champion (`it24`, section 4.8), trained from zero on the loop's own games, agrees (`worked.py` example 4.3): z = -2.8750, p = 0.0534. After the bot's actual move `N SW`, with the owner to move, the first linear learned evaluation gives the owner z = 3.1733, p = 0.9598 (Exercise 4.7), and the champion z = 2.6047, p = 0.9312.
+The linear loop's last champion (`it24`, section 4.8), trained from zero on the loop's own games, agrees (`worked.py` example 4.3): z = -2.8750, p = 0.0534. After the bot's actual move `N SW`, with the owner to move, the first linear learned evaluation gives the owner z = 3.1733, p = 0.9598 (the same example), and the champion z = 2.6047, p = 0.9312.
 
 **What it means.** First, the model had judged the game long before the blunder. From the sealing of the attacked goal, 72 passes in, it gave the bot between about 3% and 9% at every one of its moves (`worked.py` example 4.12 has the logits). The largest term, three ways into its own goal costing 1.9498 of logit, says that the owner still had an open target while the bot had none.
 
@@ -340,7 +340,7 @@ With $c = 4$ and $w^{(0)} = 1$ (`worked.py` example 4.7): at eta = 0.1, factor 0
 4. The new logits are $0.125 \cdot 5$ and $0.125 \cdot 10$: 0.625 and 1.250; the new probabilities 0.6514 and 0.7773.
 5. The new loss is $\tfrac12\bigl(-\ln(1 - 0.6514) - \ln 0.7773\bigr)$ = 0.6528, down from 0.6931.
 
-The step raised both predictions, because both features are positive. The second position is now better predicted, the first worse. The next gradient is dL/db = 0.2143, dL/dw = 0.5149: the bias now wants to go *down* to bring the first prediction back. Exercise 4.9 takes the second step, and asks what happens with $\eta = 1$ instead of 0.1, and where this descent ends (the answer is surprising: nowhere).
+The step raised both predictions, because both features are positive. The second position is now better predicted, the first worse. The next gradient is dL/db = 0.2143, dL/dw = 0.5149: the bias now wants to go *down* to bring the first prediction back. Exercise 4.4 takes the second step, and asks what happens with $\eta = 1$ instead of 0.1, and where this descent ends (the answer is surprising: nowhere).
 
 **Newton's method.** Gradient descent uses only the slope. If the curvature is known, we can do better: on the quadratic above, the step $\eta = 1/c$ reaches the minimum at once. In many dimensions, minimise the second-order Taylor model $L + \mathbf{g}^\top\boldsymbol{\delta} + \tfrac12\boldsymbol{\delta}^\top H \boldsymbol{\delta}$ (with $\mathbf{g} = \nabla L$): its gradient $\mathbf{g} + H\boldsymbol{\delta}$ vanishes at $\boldsymbol{\delta} = -H^{-1}\mathbf{g}$. This is **Newton's method**,
 
@@ -394,12 +394,12 @@ def fit(x: np.ndarray, y: np.ndarray, l2: float) -> tuple[float, np.ndarray, flo
 
 1. `fit` takes the features `x` (one row per position), the labels `y` and the penalty `l2`, and returns the bias, the weights for the *raw* features, and the length of the standardised weights (the training log records it).
 2. `live` marks the features whose standard deviation exceeds $10^{-9}$. `a` is the design matrix: a column of ones, then the live features standardised (section 4.4).
-3. `pen` is `l2` for every weight and $10^{-6}$ for the bias (Exercise 4.8 says why). `loss(w)` is the summed log-loss plus $\tfrac12 \sum_j \text{pen}_j w_j^2$.
+3. `pen` is `l2` for every weight and $10^{-6}$ for the bias (Exercise 4.3 says why). `loss(w)` is the summed log-loss plus $\tfrac12 \sum_j \text{pen}_j w_j^2$.
 4. From zero weights, at most 100 iterations: the predictions `p` (logits clipped to ±500 so `np.exp` cannot overflow); the summed gradient plus the penalty's `pen * w`; the Hessian $\sum_i p_i(1 - p_i)\, \mathbf{a}_i \mathbf{a}_i^\top$ plus the penalty's diagonal (`(a * (p * (1 - p))[:, None])` multiplies each row of `a` by its $p_i(1 - p_i)$); the Newton step, by solving $H\,\text{step} = \text{grad}$.
 5. A **line search**: halve the step while the loss would rise; stop if even a tiny step does not help, or when the gain is below $10^{-12}$ of the loss.
 6. The last three lines undo the standardisation (section 4.4): raw weights, 0 for a dead feature, and the matching bias.
 
-**The result.** The fit converges in a few iterations. The project's tests check that it is the minimum: at the returned weights, the gradient of the penalised loss is zero to $10^{-4}$ (Exercise 4.14 runs that test). The trainer also sorts the rows by seed before fitting and runs NumPy's linear algebra on one thread, so the same data give the same model file, byte for byte, on any machine.
+**The result.** The fit converges in a few iterations. The project's tests check that it is the minimum: at the returned weights, the gradient of the penalised loss is zero to $10^{-4}$ (Exercise 4.9 runs that test). The trainer also sorts the rows by seed before fitting and runs NumPy's linear algebra on one thread, so the same data give the same model file, byte for byte, on any machine.
 
 **What it means.** For a convex problem with 16 parameters per seal state, Newton's method is the right tool: no learning rate, an exact minimum. Gradient descent earns its place when the model is too large for a Hessian: [chapter 5](05-neural-networks.md#52-the-multilayer-perceptron)'s network.
 
@@ -429,7 +429,7 @@ with mean 0 and standard deviation 1 over those rows. Then $\mathbb{E}[x_j'^2] =
 | `k_own` | 2.50, 1.02 | 1.821 | 1.098 |
 | `space_parity` | 0.74, 0.44 | 0.184 | 10.87 |
 
-One learning rate must be stable for `space`, so below 0.0001661; at that rate the parity weight moves more than four orders of magnitude slower than it could. After standardisation every diagonal curvature is $\tfrac14$, the largest eigenvalue of $H(0)$ is 1.109, so any rate below $2/1.109 = 1.80$ is safe, and a learning rate of 1 works (Exercise 4.13 tries both).
+One learning rate must be stable for `space`, so below 0.0001661; at that rate the parity weight moves more than four orders of magnitude slower than it could. After standardisation every diagonal curvature is $\tfrac14$, the largest eigenvalue of $H(0)$ is 1.109, so any rate below $2/1.109 = 1.80$ is safe, and a learning rate of 1 works (Exercise 4.8 tries both).
 
 **Mapping the weights back.** A model fitted on standardised features computes
 
@@ -538,7 +538,7 @@ The real **test set** was games: the control matches and the final tournament of
 
 *Figure 4.2.* The mean log-loss of each of the linear loop's 25 models on its training rows and on its held-out rows (10% of the games, by seed). The vertical lines mark the loop's changes of setting (iterations 12 and 19). From `learn/runs/linear/log.csv`; made with `python3 docs/book/figures/04-figures.py`.
 
-**What it means.** A held-out loss below the training loss is not a miracle. The held-out games are a different 10%, a little easier or harder to predict; with about 1 400 of them per window, and fewer distinct ones, that variation is larger than the generalisation gap. A rough count shows by how much. For a maximum-likelihood fit of $k$ parameters to $m$ rows, the expected gap in mean log-loss is about $k/m$ (Akaike's argument): $64/500\,000 \approx 0.0001$ here. The held-out mean over about 1 400 games varies from window to window by about $s/\sqrt{1400}$, where $s$ is the spread of one game's mean loss; even $s = 0.1$ gives 0.003, more than twenty times the gap. The difference in iteration 24, 0.0065, is of that second size. Exercise 4.13 shows the other side on the committed bot-game rows: split by game, the held-out loss is above the training loss in every split and varies between splits; split by row, the two are nearly equal. The row split looks more precise and is less honest.
+**What it means.** A held-out loss below the training loss is not a miracle. The held-out games are a different 10%, a little easier or harder to predict; with about 1 400 of them per window, and fewer distinct ones, that variation is larger than the generalisation gap. A rough count shows by how much. For a maximum-likelihood fit of $k$ parameters to $m$ rows, the expected gap in mean log-loss is about $k/m$ (Akaike's argument): $64/500\,000 \approx 0.0001$ here. The held-out mean over about 1 400 games varies from window to window by about $s/\sqrt{1400}$, where $s$ is the spread of one game's mean loss; even $s = 0.1$ gives 0.003, more than twenty times the gap. The difference in iteration 24, 0.0065, is of that second size. Exercise 4.8 shows the other side on the committed bot-game rows: split by game, the held-out loss is above the training loss in every split and varies between splits; split by row, the two are nearly equal. The row split looks more precise and is less honest.
 
 > [!WARNING]
 > **Pitfall: comparing losses across different data.** The held-out log-loss of iteration 24 (0.62337) is lower than that of iteration 0 (0.65219). That does not show that the later model is better: each was measured on held-out games of its *own* window, played by a different champion, with different openings. A loss can only be compared between models evaluated on the *same* rows. In the record's words, it "depends on the games of the window, so it says nothing about strength".
@@ -671,7 +671,7 @@ So $\mathrm{AUC} = 3/4$: four positions, AUC = 0.75 (`worked.py` example 4.12). 
 **The method.** Two checks.
 
 1. **On its own held-out games.** The project's sanity check (`learn/signs.py`) asked whether the model had learned that a sealed own goal is good and a sealed attacked goal bad, comparing its mean prediction with the actual share of wins on the held-out positions of each state.
-2. **On other bots' games.** The book's own check: the model's log-loss, AUC and reliability table on the 43 816 committed positions of 940 games among five hand-written bots, computed with `worked.py` example 4.13 (and Exercise 4.12).
+2. **On other bots' games.** The book's own check: the model's log-loss, AUC and reliability table on the 43 816 committed positions of 940 games among five hand-written bots, computed with `worked.py` example 4.13 (and Exercise 4.7).
 
 **The result.** On its own held-out games, the model is well calibrated in both sealed states:
 
@@ -792,15 +792,7 @@ Strength is in **Elo** ([chapter 3](03-measuring-strength.md#32-elo-and-the-expe
 
 ### Check yourself
 
-**Exercise 4.1.** Why is the log-loss of a model on its own training rows an optimistic estimate of its log-loss on new games?
-
-<details><summary>Answer</summary>
-
-Because the parameters were chosen to make exactly those rows' loss small, noise included. A fixed model's average loss on random examples is unbiased; the fitted model is not fixed with respect to its training rows.
-
-</details>
-
-**Exercise 4.2.** A model predicts 0.503 for every position of the bot-game file of section 4.7.3. What are its calibration (on average) and its AUC?
+**Exercise 4.1.** A model predicts 0.503 for every position of the bot-game file of section 4.7.3. What are its calibration (on average) and its AUC?
 
 <details><summary>Answer</summary>
 
@@ -808,57 +800,31 @@ On average it is perfectly calibrated: the side to move won a share of 0.5030 of
 
 </details>
 
-**Exercise 4.3.** Why did the project hold out whole games rather than a random 10% of the positions?
-
-<details><summary>Answer</summary>
-
-The rows of a game share its result and many feature values. Held-out positions with siblings in the training set would be predicted partly from that game's own rows (leakage), so the held-out loss would be optimistic and would look more precise than it is.
-
-</details>
-
-**Exercise 4.4.** Why does every linear model of the project give `mobility` the weight 0?
-
-<details><summary>Answer</summary>
-
-The rows are taken at the start of a move, where `mobility` is 7 (only the empty board, which is not a row, has 8; [exercise 5.8](05-neural-networks.md#pen-and-paper) proves it). A constant feature has standard deviation 0; the trainer drops it before the fit (its effect, a constant shift of the logit, belongs to the bias) and writes 0.
-
-</details>
-
-**Exercise 4.5.** The held-out log-loss of the linear loop fell from 0.65219 at iteration 0 to 0.62337 at iteration 24. Does that show the bot got stronger?
-
-<details><summary>Answer</summary>
-
-No. Each loss was measured on held-out games of its own window, played by a different champion with different openings; losses on different rows cannot be compared. Strength was measured by play, and the control matches showed a flat curve after iteration 5.
-
-</details>
-
 ### Pen and paper
 
-**Exercise 4.6.** (a) Show that $\sigma'(z) = \sigma(z)(1 - \sigma(z))$ and that $\partial \ell / \partial z = p - y$ for the log-loss $\ell = -[y \ln p + (1 - y)\ln(1 - p)]$, by the chain rule through $p$ (not through the form $\ln(1 + e^{z}) - yz$). (b) Show that the Hessian of the mean log-loss is positive semi-definite. (c) Show that for $p = \sigma(z)$ the squared error $(y - p)^2$ is not convex in $z$.
+**Exercise 4.2.** (a) For $p = \sigma(z)$, show that the second derivative of the log-loss with respect to $z$ is $p(1-p)$ for either label, so that the log-loss is convex in $z$. (b) For the squared error with label 1, $g(z) = (1 - \sigma(z))^2$, compute $g''(z)$ and find where it is negative. (c) Using (b) and the comparison of the two gradients in section 4.2.2, explain what goes wrong when [chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent minimises the squared error from weights that make some positions confidently wrong.
 
-**Exercise 4.7.** The position after the bot's move `N SW` has seal state "own" for the owner, and features $(0, -3, 7, 10, 31, 0, 0, 15, 7, 0, 3, 0, 6, 154, 0)$ in the order of section 4.1.3. The weight set `own` of the first linear learned evaluation (`learn/runs/g3-sanity/models/it02.json`, rounded to four places) is
+**Exercise 4.3.** The trainer penalises the bias with $10^{-6}$ (section 4.3.3). Take a seal state in which all $m$ rows have $y = 1$. (a) Show that without any penalty the summed log-loss has no minimum. (b) With the trainer's penalties ($\lambda = 10$ on the standardised weights, $10^{-6}$ on the bias), show that the standardised weights stay at 0 and that the bias $b$ satisfies $m\,(1 - \sigma(b)) = 10^{-6}\, b$. (Hint: a standardised feature has mean 0 over the state's rows, and the penalised loss is convex.) (c) For $m = 1778$, solve the equation approximately, using $1 - \sigma(b) \approx e^{-b}$ for large $b$: guess $b$, compute $\ln\bigl(m/(10^{-6} b)\bigr)$ as the next guess, and repeat. What probability does the model give every position of this state, what is its leaf score $\mathrm{round}(1000\,b)$, and does it stay below the cap of 100 000?
 
-```text
-bias 4.9422; weights -0.1543 -0.1107 0 -0.1963 0.0341 0.5994 0.5071 -0.0076 0.0518 0 0.3457 0 -0.4005 -0.0005 -0.3389
-```
+**Exercise 4.4.** Continue the worked example of section 4.3.2. (a) Take the second step with $\eta = 0.1$ from $b = 0$, $w = 0.125$ and compute the new loss. (b) Start again from zero with $\eta = 1$ and take two steps. What happens to the loss? (c) Show that the loss on these two positions has no minimum: find parameters with a loss below any $\varepsilon > 0$. What would L2 regularisation change? Relate this to [chapter 2](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s four-game fit.
 
-Compute the logit term by term, the owner's win probability and the log-loss of this position (the owner won).
-
-**Exercise 4.8.** (a) Show that at the minimum of the unpenalised log-loss of a logistic regression with a bias, the mean prediction equals the mean label. (b) The trainer penalises the bias with $10^{-6}$. Why at all? Consider a seal state whose rows all have $y = 1$.
-
-**Exercise 4.9.** Continue the worked example of section 4.3.2. (a) Take the second step with $\eta = 0.1$ from $b = 0$, $w = 0.125$ and compute the new loss. (b) Start again from zero with $\eta = 1$ and take two steps. What happens to the loss? (c) Show that the loss on these two positions has no minimum: find parameters with a loss below any $\varepsilon > 0$. What would L2 regularisation change? Relate this to [chapter 2](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s four-game fit.
-
-**Exercise 4.10.** The first six move starts of the running example's game have logits under the first linear learned evaluation $0.0792, -0.0458, 0.1454, -0.1546, 0.2647, -0.1792$; the bot was to move at the first, third and fifth, and the owner won the game. Compute the six probabilities, the AUC and the mean log-loss. What does the result say about the model in the opening?
+**Exercise 4.5.** Section 4.7.3 found the first linear learned evaluation overconfident at both ends on the bot games. Consider recalibrating it with one number $a > 0$, so that the new logit is $a z$. (a) Show that the AUC does not depend on $a$. (b) Show that the derivative of the mean log-loss with respect to $a$ is $\frac1m\sum_i (p_i - y_i)\, z_i$, where $p_i = \sigma(a z_i)$. (c) At $a = 1$, use the reliability table of section 4.7.3 to argue for the sign of this derivative, and so whether the best $a$ is above or below 1. Would recalibration change the moves of a search that uses the model?
 
 ### With the code
 
-**Exercise 4.11.** After the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) (`cabal build lib:paper-soccer exe:bot-tune`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)), run the GHCi session of section 4.2.3. Then compute the features and the first linear learned evaluation's logit of the position after the safe move `SE S S E NE E NW` (`B.replay Size10x8 (map dir (take 148 toks) ++ [SE,S,S,E,NE,E,NW])`) and check `worked.py` example 4.3. Which features differ from the position after `N SW`, and how much of the difference in the logit does each explain?
+**Exercise 4.6.** After the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) (`cabal build lib:paper-soccer exe:bot-tune`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)), run the GHCi session of section 4.2.3. Then compute the features and the first linear learned evaluation's logit of the position after the safe move `SE S S E NE E NW` (`B.replay Size10x8 (map dir (take 148 toks) ++ [SE,S,S,E,NE,E,NW])`) and check `worked.py` example 4.3. Which features differ from the position after `N SW`, and how much of the difference in the logit does each explain?
 
-**Exercise 4.12.** Write a NumPy script that reads `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz` (gzip CSV with a header; the columns `seal`, 0 to 3 for neither, own, attacked, both; the 15 features from `progress` on; and the label `result`, last) and a linear model file (JSON: `sets.<state>.bias` and `sets.<state>.weights`), and prints its log-loss, its AUC (ties counted half) and its reliability table with ten bins. Run it on the three models of section 4.7.3 (`learn/runs/g3-sanity/models/it02.json`, `learn/runs/linear/models/it24.json`, `learn/runs/linear/models/it00.json`) and check the numbers of the chapter. Which bins of the loop's first model are furthest from the diagonal?
+**Exercise 4.7.** Write a NumPy script that reads `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz` (gzip CSV with a header; the columns `seal`, 0 to 3 for neither, own, attacked, both; the 15 features from `progress` on; and the label `result`, last) and a linear model file (JSON: `sets.<state>.bias` and `sets.<state>.weights`), and prints its log-loss, its AUC (ties counted half) and its reliability table with ten bins. Counting all pairs of a win and a loss is too slow here (about $5 \times 10^8$ pairs). Instead, sort the predictions and give each its rank $r$, from 1 for the smallest (tied predictions share their average rank). A positive of rank $r$ lies above $r - 1$ predictions, so the $n_1$ positives lie above $R_1 - n_1$ predictions in all, where $R_1$ is the sum of their ranks. Of these, $n_1(n_1 - 1)/2$ are pairs of two positives; the rest are the win–loss pairs, so
 
-**Exercise 4.13.** On the same file, fit the piecewise model of section 4.8 (64 parameters) by gradient descent on the *mean* log-loss: 64 columns (a 0/1 bias column and 15 feature columns per seal state), each non-bias column standardised on the training rows (constant ones left as they are), $\eta = 1$, 300 steps, from zero. A game is identified by the first three columns (`a`, `b`, `seed`). Hold out 20% (a) of the games and (b) of the rows, each for five random splits, and print the training and held-out log-losses. Then fit once more on raw features with $\eta = 10^{-4}$ and $10^{-5}$. Explain the results with sections 4.4 and 4.5. (Under a minute.)
+$$
+\mathrm{AUC} = \frac{R_1 - n_1(n_1+1)/2}{n_1 n_0}.
+$$
 
-**Exercise 4.14.** Run the trainer's tests, `python3 learn/test_loop.py Train` (NumPy only, a few seconds). Read `test_the_fit_is_the_minimum` in `learn/test_loop.py` and explain, with section 4.3.3, why the expression it checks must be zero at the minimum, and why it multiplies the raw weights by the standard deviations.
+Run the script on the three models of section 4.7.3 (`learn/runs/g3-sanity/models/it02.json`, `learn/runs/linear/models/it24.json`, `learn/runs/linear/models/it00.json`) and check the numbers of the chapter. Which bins of the loop's first model are furthest from the diagonal?
+
+**Exercise 4.8.** On the same file, fit the piecewise model of section 4.8 (64 parameters) by gradient descent on the *mean* log-loss: 64 columns (a 0/1 bias column and 15 feature columns per seal state), each non-bias column standardised on the training rows (constant ones left as they are), $\eta = 1$, 300 steps, from zero. A game is identified by the first three columns (`a`, `b`, `seed`). Hold out 20% (a) of the games and (b) of the rows, each for five random splits, and print the training and held-out log-losses. Then fit once more on raw features with $\eta = 10^{-4}$ and $10^{-5}$. Explain the results with sections 4.4 and 4.5. (Under a minute.)
+
+**Exercise 4.9.** Run the trainer's tests, `python3 learn/test_loop.py Train` (NumPy only, a few seconds). Read `test_the_fit_is_the_minimum` in `learn/test_loop.py` and explain, with section 4.3.3, why the expression it checks must be zero at the minimum, and why it multiplies the raw weights by the standard deviations.
 
 ## Sources
 
