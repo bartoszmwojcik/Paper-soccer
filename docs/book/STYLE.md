@@ -140,6 +140,7 @@ centre s = (sizeWidth s `div` 2, sizeLength s `div` 2)
 - A `$` in running text (a price) must be written `\$`, or it may open maths.
 - Do not put maths inside a table cell when it has a `|`; write `\vert`.
 - Put a blank line before and after `$$…$$` blocks.
+- GitHub refuses some macros and prints "The following macros are not allowed" in the page instead of the formula. Write named functions as `\mathrm{Var}`, `\mathrm{median}`, never `\operatorname{…}`; do not define macros (`\newcommand`, `\def`). The checker flags these.
 
 ## 6. Project names and the descriptive names the text uses
 

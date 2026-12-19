@@ -438,7 +438,7 @@ def _():
     need = (33 / Z95) ** 2
     rstar = (s1 ** 2 + s2 ** 2 - round(need, 2)) / (2 * s1 * s2)
     out.append(("SE needed", f"$\\mathrm{{SE}} < 33/1.96 = {33 / Z95:.2f}$"))
-    out.append(("variance needed", f"$\\operatorname{{Var}}(X - Y) < {need:.2f}$"))
+    out.append(("variance needed", f"$\\mathrm{{Var}}(X - Y) < {need:.2f}$"))
     out.append(("threshold", f"= {rstar:.2f}."))
     return out
 

@@ -392,10 +392,10 @@ Chess programs often use a *tapered* evaluation: one set of weights for the open
 Let $\lvert\mathcal{E}\rvert$ be the number of drawn segments ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defines $\mathcal{E}$), $T$ a threshold, and $\text{prog}$ the progress, $\pm(\mathrm{length} - 2y_b)$ (two units per row) as before. The phase-aware ball term is
 
 $$
-\text{ball}(s) = \frac{100 \cdot \text{prog} \cdot \operatorname{clamp}(\lvert\mathcal{E}\rvert - T, -T, T)}{T},
+\text{ball}(s) = \frac{100 \cdot \text{prog} \cdot \mathrm{clamp}(\lvert\mathcal{E}\rvert - T, -T, T)}{T},
 $$
 
-where $\operatorname{clamp}(v, a, b) = \max(a, \min(b, v))$ keeps $v$ inside $[a, b]$. Three points fix its shape:
+where $\mathrm{clamp}(v, a, b) = \max(a, \min(b, v))$ keeps $v$ inside $[a, b]$. Three points fix its shape:
 
 - on the empty board, $\lvert\mathcal{E}\rvert = 0$: the clamp gives $-T$, and the term is $-100 \cdot \text{prog}$, pure retreat;
 - at $\lvert\mathcal{E}\rvert = T$: the clamp gives 0, and the ball's position does not matter;
@@ -403,7 +403,7 @@ where $\operatorname{clamp}(v, a, b) = \max(a, \min(b, v))$ keeps $v$ inside $[a
 
 In between, the weight per unit of progress, $100 (\lvert\mathcal{E}\rvert - T)/T$, is linear in the number of segments. The project chose $T = 120$, which its specification estimates at about move 35. The bot adds two *escape terms* for the side to move, features 6 and 7 of section 2.2: $-100$ per missing reachable end point under three, and $-300$ when all of them lie in its own half.
 
-**Rounding must go towards zero.** Scores are integers, so the division by $T$ rounds. Rounding *down* breaks the zero-sum property, because $\lfloor -v \rfloor \ne -\lfloor v \rfloor$ when $v$ is not an integer; rounding *towards zero* (dropping the fraction, $\operatorname{trunc}$) satisfies $\operatorname{trunc}(-v) = -\operatorname{trunc}(v)$, and $\text{prog}$ flips sign between the players.
+**Rounding must go towards zero.** Scores are integers, so the division by $T$ rounds. Rounding *down* breaks the zero-sum property, because $\lfloor -v \rfloor \ne -\lfloor v \rfloor$ when $v$ is not an integer; rounding *towards zero* (dropping the fraction, $\mathrm{trunc}$) satisfies $\mathrm{trunc}(-v) = -\mathrm{trunc}(v)$, and $\text{prog}$ flips sign between the players.
 
 After the safe move `SE S S E NE E NW` there are 155 drawn segments and the ball is at $(5, 6)$, so for the bot $\text{prog} = 10 - 2 \cdot 6 = -2$, one row past the middle (`worked.py` example 2.3):
 

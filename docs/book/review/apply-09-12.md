@@ -155,7 +155,7 @@ Contribution to the book total: 3 pen-and-paper (was 5), 3 code (was 4).
 **Appendix C** (`appendix-c-notation.md:9`, local symbols): add "the times $T_1, \dots, T_4$ after each speed-up step in exercise 10.2, and the correlation $r$ of exercise 10.3". The chapter-10 symbols already listed ($\omega$, $\mu$, $X$, $Y$) stay.
 
 **Appendix A**
-- No new Φ values or formulas. 10.3 uses $\operatorname{Var}(X + Y)$ with covariance and the correlation from A.8, and the solution derives $\operatorname{Var}(X - Y)$ from them in one line.
+- No new Φ values or formulas. 10.3 uses $\mathrm{Var}(X + Y)$ with covariance and the correlation from A.8, and the solution derives $\mathrm{Var}(X - Y)$ from them in one line.
 - No citation of old chapter-10 exercise numbers in Appendix A (grep). Optional: add "the difference of two ratings against one anchor, exercise 10.3" to A.8's "Used in".
 
 **Expected check-book errors:** none. `node .github/scripts/check-book.mjs` reports OK, and the appendices cite chapter-10 exercises only in prose (E.9, F.2).

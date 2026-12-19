@@ -119,7 +119,7 @@ To know whether a runner got faster, a coach times the same distance on the same
 **Two ways to summarise a rate.** The benchmark reports two numbers:
 
 $$
-\nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i \mathcal{T}_i}, \qquad \nu_{\text{median}} = \operatorname{median}_i \frac{u_i}{\mathcal{T}_i}.
+\nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i \mathcal{T}_i}, \qquad \nu_{\text{median}} = \mathrm{median}_i \frac{u_i}{\mathcal{T}_i}.
 $$
 
 The first is the rate of the whole workload: total work over total time. The second is the rate of a typical position. They differ when the positions differ. Write $\nu_i = u_i / \mathcal{T}_i$, so $\mathcal{T}_i = u_i / \nu_i$; then
@@ -143,10 +143,10 @@ So the times have a long right tail. Since nearly every search spends the same b
 **A speed-up and its uncertainty.** Run the benchmark $r$ times for each build, interleaved. Let $\nu^{\text{old}}_1, \dots, \nu^{\text{old}}_r$ and $\nu^{\text{new}}_1, \dots, \nu^{\text{new}}_r$ be the total rates. The project defines the speed-up as the **ratio of the medians**,
 
 $$
-q = \frac{\operatorname{median}_j \nu^{\text{new}}_j}{\operatorname{median}_j \nu^{\text{old}}_j},
+q = \frac{\mathrm{median}_j \nu^{\text{new}}_j}{\mathrm{median}_j \nu^{\text{old}}_j},
 $$
 
-and describes the noise by the **spread** of each build, $(\max_j \nu_j - \min_j \nu_j)/\operatorname{median}_j \nu_j$, and by the **range of the ratio**: the worst pairing, $\min_j \nu^{\text{new}}_j / \max_j \nu^{\text{old}}_j$, and the best, $\max_j \nu^{\text{new}}_j / \min_j \nu^{\text{old}}_j$. With $r = 3$ a median ignores one unlucky run. Three runs support no confidence interval in the sense of [chapter 3](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap); the spread is simply compared with the effect: 10% against a spread of 0.5% is not in doubt, 1% would be.
+and describes the noise by the **spread** of each build, $(\max_j \nu_j - \min_j \nu_j)/\mathrm{median}_j \nu_j$, and by the **range of the ratio**: the worst pairing, $\min_j \nu^{\text{new}}_j / \max_j \nu^{\text{old}}_j$, and the best, $\max_j \nu^{\text{new}}_j / \min_j \nu^{\text{old}}_j$. With $r = 3$ a median ignores one unlucky run. Three runs support no confidence interval in the sense of [chapter 3](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap); the spread is simply compared with the effect: 10% against a spread of 0.5% is not in doubt, 1% would be.
 
 **Worked example: the release benchmark (`worked.py` example 10.3).** The final benchmark of the speed programme (section 10.6) measured the old build at 252 010, 253 097 and 253 114 nodes per second and the new build at 518 479, 519 085 and 519 544, in the server's runtime setting.
 
@@ -589,7 +589,7 @@ The rule of thumb predicted $119 \log_2 2.051 \approx +123$ Elo for the faster l
 Each number is an estimate with its own uncertainty. Let $X$ be the estimate of the doubling measurement and $Y$ that of the release match, from different games, so independent. The variance of a difference of independent random variables is the *sum* of their variances:
 
 $$
-\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y), \qquad \mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}.
+\mathrm{Var}(X - Y) = \mathrm{Var}(X) + \mathrm{Var}(Y), \qquad \mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}.
 $$
 
 (Subtracting does not cancel the noise of independent measurements; it adds it. Only measurements that share their noise, such as two bots on the same resampled openings, partly cancel, as [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) showed.) If an estimate is roughly normal, its 95% interval is about $\pm 1.96\,\mathrm{SE}$, so a standard error can be recovered from an interval as half its width divided by 1.96. The difference is then compared with its standard error, $\zeta = (X - Y)/\mathrm{SE}(X - Y)$ (a *z-score*; we write $\zeta$ because $z$ is the logit of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)); under "no real difference", $|\zeta| > 1.96$ happens about 5% of the time.

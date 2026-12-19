@@ -181,6 +181,9 @@ function checkCommon(file) {
 
   lines.forEach((line, i) => {
     if (inFence[i]) return;
+    // GitHub's math renderer refuses these and prints its error in the page instead.
+    const bad = line.replace(/`[^`]*`/g, "").match(/\\(operatorname|newcommand|renewcommand|def|DeclareMathOperator)\b/);
+    if (bad) say(file, i + 1, `math macro \\${bad[1]} is not allowed on GitHub (use \\mathrm{...})`);
     for (const m of line.replace(/`[^`]*`/g, "").matchAll(linkRe)) {
       const target = m[1];
       if (/^(https?:|mailto:|data:)/i.test(target)) continue;

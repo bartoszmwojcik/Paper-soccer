@@ -32,23 +32,23 @@ almost double the profile's 19.3%. The same bookkeeping leaves the features at a
 
 ## Exercise 10.3
 
-**(a)** The formula $\sqrt{\mathrm{SE}_1^2 + \mathrm{SE}_2^2}$ is the standard error of a difference of *independent* estimates. These two are not independent. Both are ratings against the *same* anchor bot (250 000 nodes, deterministic at its budget), on the *same* seeds (188 counted in each pair), so on the same openings, and the bootstrap resamples the same seeds for both. An opening in which extra search happens to help a lot (or little) helps both larger budgets alike against the same anchor. So the two estimates' errors move together: their covariance is positive. Writing $X - Y = X + (-Y)$ in the rule of [Appendix A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance), with $\operatorname{Var}(-Y) = \operatorname{Var}(Y)$ and $\operatorname{Cov}(X, -Y) = -\operatorname{Cov}(X, Y)$,
+**(a)** The formula $\sqrt{\mathrm{SE}_1^2 + \mathrm{SE}_2^2}$ is the standard error of a difference of *independent* estimates. These two are not independent. Both are ratings against the *same* anchor bot (250 000 nodes, deterministic at its budget), on the *same* seeds (188 counted in each pair), so on the same openings, and the bootstrap resamples the same seeds for both. An opening in which extra search happens to help a lot (or little) helps both larger budgets alike against the same anchor. So the two estimates' errors move together: their covariance is positive. Writing $X - Y = X + (-Y)$ in the rule of [Appendix A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance), with $\mathrm{Var}(-Y) = \mathrm{Var}(Y)$ and $\mathrm{Cov}(X, -Y) = -\mathrm{Cov}(X, Y)$,
 
 $$
-\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y),
+\mathrm{Var}(X - Y) = \mathrm{Var}(X) + \mathrm{Var}(Y) - 2\mathrm{Cov}(X, Y),
 $$
 
 which is *smaller* than the independent formula when the covariance is positive. The difference is known more precisely than the two ratings are.
 
-**(b)** By section 10.6.2, $\mathrm{SE} \approx$ half the interval's width over 1.96: for +119 (+83 … +162), $(162 - 83)/2/1.96 = 79/3.92 = $ **20.2**; for +121 (+81 … +162), $81/3.92 = $ **20.7**. With correlation $r$ the covariance is $r \cdot 20.2 \cdot 20.7 = 418.14\,r$, and $\operatorname{Var}(X - Y) = 20.2^2 + 20.7^2 - 2 \cdot 418.14\,r = 836.53 - 836.28\,r$:
+**(b)** By section 10.6.2, $\mathrm{SE} \approx$ half the interval's width over 1.96: for +119 (+83 … +162), $(162 - 83)/2/1.96 = 79/3.92 = $ **20.2**; for +121 (+81 … +162), $81/3.92 = $ **20.7**. With correlation $r$ the covariance is $r \cdot 20.2 \cdot 20.7 = 418.14\,r$, and $\mathrm{Var}(X - Y) = 20.2^2 + 20.7^2 - 2 \cdot 418.14\,r = 836.53 - 836.28\,r$:
 
-| correlation $r$ | $\operatorname{Var}(X - Y)$ | SE | 95% half-width | interval for +2 |
+| correlation $r$ | $\mathrm{Var}(X - Y)$ | SE | 95% half-width | interval for +2 |
 |---|---|---|---|---|
 | 0 | 836.53 | 28.9 | ±56.7 | −54.7 … +58.7 |
 | 0.5 | 418.39 | 20.5 | ±40.1 | −38.1 … +42.1 |
 | 0.8 | 167.51 | 12.9 | ±25.4 | −23.4 … +27.4 |
 
-**(c)** To rule out +35 the upper end must lie below it: $2 + 1.96\,\mathrm{SE} < 35$, so $\mathrm{SE} < 33/1.96 = 16.84$ and $\operatorname{Var}(X - Y) < 283.48$. That needs $836.53 - 836.28\,r < 283.48$, that is
+**(c)** To rule out +35 the upper end must lie below it: $2 + 1.96\,\mathrm{SE} < 35$, so $\mathrm{SE} < 33/1.96 = 16.84$ and $\mathrm{Var}(X - Y) < 283.48$. That needs $836.53 - 836.28\,r < 283.48$, that is
 
 $$
 r > \frac{836.53 - 283.48}{836.28} = 0.66.

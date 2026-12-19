@@ -254,7 +254,7 @@ On the server there is natural variation: on a one-second clock the nodes level 
 **The jittered budget.** Let $\mathcal{B}$ be a level's nominal node budget and $J \in [0, 1)$ the **jitter**. For each move, draw $u$ uniformly in $[-J, J)$ and give the move the budget
 
 $$
-\mathcal{B}' = \max\bigl(1, \operatorname{round}(\mathcal{B}(1 + u))\bigr).
+\mathcal{B}' = \max\bigl(1, \mathrm{round}(\mathcal{B}(1 + u))\bigr).
 $$
 
 With $J = 0.15$ the budget is within ±15% of the nominal. The random number comes from a generator seeded by four numbers: the game's seed, the *replay point* $k$ (the number of complete moves after which the replays start), the replay's index $i$ and the move's number $n$ (counted from 0 at the first bot move after the opening), so the same four numbers always give the same budget: a rerun reproduces every game.
