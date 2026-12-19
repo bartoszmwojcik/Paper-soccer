@@ -145,7 +145,7 @@ cabal repl lib:paper-soccer -v0 --repl-options=-fobject-code --repl-options=-O1 
 
 `-fobject-code` makes GHCi compile the modules to machine code, and `-O1` optimises them; the first run compiles the library (about 30 s here), later runs reuse it and take a few seconds. Feeding a file with `<` runs its lines as if typed, then quits.
 
-**The test suite.** Exercise 5.13 runs some of the project's tests:
+**The test suite.** The optional part of exercise 5.7 runs some of the project's tests:
 
 ```bash
 cabal test --test-options='-p "/forward pass/"'
@@ -159,39 +159,37 @@ Every "Run it yourself" box and "With the code" exercise of chapters 0–12, and
 
 | Chapter | Box or exercise | Needs | Time |
 |---|---|---|---|
-| 0 | box in [0.5.4](00-preface-and-the-game.md#054-was-it-avoidable) (draw the position); exercise 0.9 | Python (`board.py`) | under a second |
-| 0 | exercise 0.10 (count moves and bounces) | Python | under a second |
-| 1 | boxes in 1.3.3 and 1.8.3; exercises 1.11, 1.12 (`tactics`) | bot-tune | seconds |
-| 1 | exercise 1.13 (the script of the solutions) | GHCi with `-fobject-code` | under a minute |
-| 2 | box in 2.2.2; exercise 2.12 | GHCi | seconds |
-| 2 | box in 2.6.3; exercise 2.13 (`fit --seeds 4/20/40`) | bot-tune | 5 s to 50 s |
-| 2 | exercise 2.11 (`tactics`) | bot-tune | seconds |
-| 3 | box in 3.5.3; exercises 3.12, 3.13 (`elo`) | bot-tune | seconds |
+| 0 | box in [0.5.4](00-preface-and-the-game.md#054-was-it-avoidable) (draw the position) | Python (`board.py`) | under a second |
+| 1 | boxes in 1.3.3 and 1.8.3; exercise 1.7 (`tactics`) | bot-tune | seconds |
+| 1 | box in 1.1.3 (the script of the solutions) | GHCi with `-fobject-code` | under a minute |
+| 2 | box in 2.2.2; exercise 2.6 | GHCi | seconds |
+| 2 | box in 2.6.3 (`fit --seeds 4/20/40`) | bot-tune | 5 s to 50 s |
+| 2 | exercise 2.5 (`tactics`) | bot-tune | seconds |
+| 3 | box in 3.5.3; exercise 3.7 (`elo`, with `--boot 200` and `5000`) | bot-tune | seconds |
 | 3 | `worked.py 3.10` (the same interval without Haskell) | Python | under a second |
-| 3 | exercise 3.14 (a bootstrap script) | Python | seconds |
-| 3 | exercise 3.15 (`diff.py`) | Python | about 7 s |
-| 4 | box in 4.2.3; exercise 4.11 | GHCi | seconds |
+| 3 | exercise 3.8 (a bootstrap script) | Python | seconds |
+| 3 | exercise 3.9 (`diff.py`) | Python | about 7 s |
+| 4 | box in 4.2.3; exercise 4.6 | GHCi | seconds |
 | 4 | box in 4.7.3 (`worked.py 4.13`) | Python | about a second |
-| 4 | exercises 4.12, 4.13 (log-loss, AUC, a fit) | NumPy | under a minute |
-| 4 | exercise 4.14 (`learn/test_loop.py Train`) | NumPy | about 7 s |
-| 5 | box in 5.3.3 (the features) | GHCi | seconds |
-| 5 | box in 5.3.3 (`mlp.py logit`); exercises 5.11, 5.12 | NumPy | under a second |
-| 5 | exercise 5.13 (`cabal test`, then GHCi) | the test suite, GHCi | 82 s the first time, then 8 s |
+| 4 | exercises 4.7, 4.8 (log-loss, AUC, a fit) | NumPy | under a minute |
+| 4 | exercise 4.9 (`learn/test_loop.py Train`) | NumPy | about 7 s |
+| 5 | box in 5.3.3 (the features); exercise 5.7 (`netOutput` against the reference) | GHCi | seconds |
+| 5 | box in 5.3.3 (`mlp.py logit`); exercises 5.5, 5.6 | NumPy | under a second |
+| 5 | exercise 5.7, optional part (`cabal test`, the forward pass) | the test suite | 82 s the first time, then 8 s |
 | 6 | box in 6.6.3 (the promoted candidates) | Python | under a second |
-| 6 | exercise 6.11 (`unittest test_loop -k …`) | NumPy | about 18 s (15 tests) |
-| 6 | exercises 6.12, 6.13 (gates and the ledger of hours) | Python | seconds |
-| 7 | exercise 7.12 (the node matrix, move distances) | GHCi | seconds |
-| 7 | exercise 7.13 (`gen.py`, `count.py`); exercise 7.14 (`report.json`) | Python | seconds |
-| 8 | box in 8.2.3; exercise 8.12 (ranking the running example's moves) | GHCi | under a minute |
-| 8 | box in 8.4.3; exercises 8.10, 8.11 (step 0, the move-ranking statistics) | NumPy | 2 s to 6 s a run |
-| 9 | box in 9.4.3; exercise 9.12 (`tournament`, `from-positions`) | bot-tune | about 15 s for the match, then the replays |
-| 9 | exercise 9.11 (`analyse.py`); exercise 9.13 (the retreat-bot probe) | Python | under a second |
-| 10 | box in 10.2.3; exercises 10.11, 10.13 (`bench`) | bot-tune (as `$B`) | about 10 s a run |
-| 10 | exercises 10.12, 10.14 (checksums, the profile) | Python | seconds |
-| 11 | box in 11.2.3 (`classes.py`); exercise 11.14 | Python | under a second |
-| 11 | box in 11.3.3; exercises 11.12, 11.13 (`elo --clusters`, `starts`) | bot-tune | seconds |
-| 12 | box in [12.5.3](12-research-method.md#1253-case-study-the-record-of-one-run); exercises 12.11, 12.13 (`starts`, `elo`, a rule script) | bot-tune, Python | under a second each |
-| 12 | exercise 12.12 (audit of a pre-registration) | git, with the study's branch fetched | seconds |
+| 6 | exercise 6.5 (the replay's gates) | Python | under a second |
+| 7 | exercise 7.6 (the node matrix, move distances) | GHCi | seconds |
+| 8 | box in 8.2.3; exercise 8.7 (ranking the running example's moves) | GHCi | under a minute |
+| 8 | box in 8.4.3; exercise 8.6 (step 0; Pearson and Kendall's tau-b) | NumPy | 2 s to 6 s a run |
+| 9 | box in 9.4.3; exercise 9.8 (`tournament`, `from-positions`, then a short Python bootstrap) | bot-tune, Python | about 15 s for the match, 40 s for the replays |
+| 9 | exercise 9.7 (a copy of `analyse.py` that simulates other clocks) | Python | about a second |
+| 10 | box in 10.2.3; exercises 10.5, 10.6 (`bench`, three runtime settings in 10.6) | bot-tune (as `$B`) | about 10 s a run |
+| 10 | exercise 10.7 (the profile) | Python | under a second |
+| 11 | box in 11.2.3 (`classes.py`); exercise 11.7 (a cluster-robust standard error) | Python | under a second |
+| 11 | box in 11.3.3 (`elo --clusters`, `starts`); exercise 11.6 (`starts`, then a few lines of Python) | bot-tune | seconds |
+| 12 | box in [12.5.3](12-research-method.md#1253-case-study-the-record-of-one-run) (`starts`, `elo`) | bot-tune | under a second each |
+| 12 | exercise 12.5 (audit of a pre-registration) | git, with the branch `feat/issue-274-opening-confirmation` fetched | seconds |
+| 12 | exercise 12.6 (`elo --clusters` on the confirmation run, a rule script) | bot-tune, Python | under a second each |
 
 ## E.10 Troubleshooting
 

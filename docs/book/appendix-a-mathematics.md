@@ -177,11 +177,11 @@ $$
 \Phi(z) = P(Z \le z),
 $$
 
-and by symmetry $\Phi(-z) = 1 - \Phi(z)$, so $P(Z > z) = 1 - \Phi(z)$ and $P(\lvert Z \rvert \le z) = 2\Phi(z) - 1$. There is no closed formula for $\Phi$; use the table below or Python's `statistics.NormalDist().cdf(z)`.
+and by symmetry $\Phi(-z) = 1 - \Phi(z)$, so $P(Z > z) = 1 - \Phi(z)$ and $P(\lvert Z \rvert \le z) = 2\Phi(z) - 1$. There is no closed formula for $\Phi$; use the table below or Python's `statistics.NormalDist().cdf(z)`. Between two rows of the table, interpolate linearly: $\Phi(2.37) \approx 0.9893 + 0.7\,(0.9918 - 0.9893) = 0.9911$, against the exact 0.99111. Near $z = 0$, where the curve is almost straight, this is good to about three decimals; in the tails, to about four.
 
 **Continuity correction.** A count $k$ is whole, so when a normal curve approximates $P(k \ge 55)$, treat "at least 55" as "more than 54.5".
 
-**Example.** The gate of [A.9](#a9-the-bernoulli-and-binomial-distributions): $k$ has mean 50 and standard deviation 5, so $P(k \ge 55) \approx P(Z > (54.5 - 50)/5) = P(Z > 0.9) = 1 - \Phi(0.9) = 1 - 0.8159 = 0.1841$, the exact binomial value to four decimals (exercise 6.7). For 400 games at 54%, mean 200 and standard deviation 10: $P(Z > 1.55) = 1 - 0.9394 = 0.0606$, against the exact 0.0605.
+**Example.** The gate of [A.9](#a9-the-bernoulli-and-binomial-distributions): $k$ has mean 50 and standard deviation 5, so $P(k \ge 55) \approx P(Z > (54.5 - 50)/5) = P(Z > 0.9) = 1 - \Phi(0.9) = 1 - 0.8159 = 0.1841$, the exact binomial value to four decimals. For 400 games at 54%, mean 200 and standard deviation 10: $P(Z > 1.55) = 1 - 0.9394 = 0.0606$, against the exact 0.0605.
 
 **Table of $\Phi(z)$** for $z \ge 0$ (for $z < 0$ use $\Phi(-z) = 1 - \Phi(z)$):
 
@@ -203,19 +203,18 @@ The values the chapters' exercises and power calculations use, and three standar
 
 | $z$ | $\Phi(z)$ | Where it is used |
 |---|---|---|
-| 0.482 | 0.6851 | exercise 11.9's power for +30 |
-| 0.576 | 0.7177 | exercise 11.9's power for +17 ($\Phi(-0.576) = 0.2823$) |
+| 0.39 | 0.6517 | the power ceiling of a run with two random moves (exercise 11.3) |
 | 0.809 | 0.7907 | the power for +20 in [11.4.2](11-openings-and-limits.md#1142-the-mathematics-power-detectable-effects-and-sample-size) ($\Phi(-0.809) = 0.2093$) |
 | 0.8416 | 0.8000 | 80% power |
-| 0.9 | 0.8159 | exercise 6.7 (a) |
-| 1.2816 | 0.9000 | 90% power (exercise 11.9) |
-| 1.55 | 0.9394 | exercise 6.7 (b) |
+| 0.9 | 0.8159 | the gate's false promotions (the example above) |
+| 1.2816 | 0.9000 | 90% power; an equivalence shown with probability 0.80 (exercise 11.3) |
+| 1.55 | 0.9394 | 400 games at 54% (the example above) |
 | 1.645 | 0.9500 | a one-sided 5% test |
 | 1.96 | 0.9750 | a two-sided 95% interval: $P(\lvert Z \rvert \le 1.96) = 0.95$ |
 | 2.326 | 0.9900 | a one-sided 1% test |
 | 2.576 | 0.9950 | a two-sided 99% interval |
 
-**Used in:** the 95% interval $\hat p \pm 1.96\,\mathrm{SE}$, [3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), [3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise); standardised residuals and the χ² check, [3.8.2](03-measuring-strength.md#382-the-mathematics-residuals-and-the-χ²-statistic); the gate's false promotions (exercise 6.7), [6.4.2](06-self-play.md#642-the-mathematics-the-gate-as-a-statistical-test); comparing two measurements, [10.6.2](10-speed-is-strength.md#1062-the-mathematics-comparing-two-measurements); power, [11.4.2](11-openings-and-limits.md#1142-the-mathematics-power-detectable-effects-and-sample-size).
+**Used in:** the 95% interval $\hat p \pm 1.96\,\mathrm{SE}$, [3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), [3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise); standardised residuals and the χ² check, [3.8.2](03-measuring-strength.md#382-the-mathematics-residuals-and-the-χ²-statistic); the gate's false promotions and its design (exercise 6.2), [6.4.2](06-self-play.md#642-the-mathematics-the-gate-as-a-statistical-test); comparing two measurements, [10.6.2](10-speed-is-strength.md#1062-the-mathematics-comparing-two-measurements); power, [11.4.2](11-openings-and-limits.md#1142-the-mathematics-power-detectable-effects-and-sample-size); the ordering test at 40 games with a continuity correction (exercise 3.4); the normal tails of exercises 9.4, 12.1 and 12.3.
 
 ## A.11 The central limit theorem and the standard error
 
