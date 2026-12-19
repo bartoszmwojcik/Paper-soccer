@@ -29,7 +29,7 @@ New numbers in the rewrites were recomputed by the reviewers; a few still need c
 - **Two proposed new exercises were not adopted.**
   - The chapter-0 "distinct games in a seeded match" question duplicates the rewritten 11.10(b) and 11.12. It would also need probability before chapter 3 teaches it.
   - The chapter-12 "looking twice" question duplicates the new 3.x on peeking and the fork in the rewritten 12.13.
-  
+
   Their texts are kept in the chapter sections below, marked *not adopted*, in case the owner wants them.
 - **No MOVE verdicts.** Two near-duplicates are resolved by cutting one of each pair:
   - 9.5 and 10.8 make the same point about the shared anchor. 9.5 is cut and 10.8 is rewritten to carry it quantitatively.

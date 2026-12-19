@@ -169,4 +169,3 @@ Choices the rule's wording left to the script:
 - **"Clusters among the counted seeds".** The script counts the clusters of the whole start file; strictly it should count only seeds that survive the degenerate-seed filter. Here nothing was dropped ("dropped degenerate seeds: none"), so the two agree, but the script would be wrong on a run that dropped seeds. The `elo` header "29 clusters" counts after the filter and would be the safer source.
 - **The order of rules 2 and 4.** Rule 4 says rule 2 applies if $U < 0$; since $E \le U$, $U < 0$ implies $E < 35$, so the order does not matter here, but the script had to decide it.
 - **The validity check (b)'s source.** The script trusts the committed `classes.out` rather than recounting the classes from `oc.csv`.
-
