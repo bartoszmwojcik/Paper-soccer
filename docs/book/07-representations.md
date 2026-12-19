@@ -1,7 +1,7 @@
 # Chapter 7. Representations and features
 
 **Prerequisites:** chapters [0](00-preface-and-the-game.md) (the board and the running example), [2](02-evaluation-by-hand.md) (features, goal access, the reachable end points), [3](03-measuring-strength.md) (intervals, the bootstrap over clusters, decision rules fixed in advance), [4](04-supervised-learning.md) (log-loss, train/validation/test sets, overfitting, the seal state) and [5](05-neural-networks.md) (the multilayer perceptron and the cost of its forward pass); and from your courses: conditional probability, graphs and breadth-first search.
-**Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus about 45 minutes for the exercises.
 
 ## Learning objectives
 
@@ -202,7 +202,7 @@ where $\mathcal{E}(s)$ is the set of drawn segments ([section 0.3.2](00-preface-
 
 ![The node matrix of the running example](figures/07-node-matrix.svg)
 
-*Figure 7.1.* The node matrix of the running example (after 148 passes; the bot to move, the ball at $(2, 5)$, thick ring). Each circle is a field point with its value $v_s(u)$; an orange ring marks a value under 8, where the ball bounces; the faint lines are the drawn segments. Made with `python3 docs/book/figures/07-figures.py`, which computes the matrix from the committed game; the engine's `Bitboard.nodeMatrix` gives the same 99 numbers (Exercise 7.12).
+*Figure 7.1.* The node matrix of the running example (after 148 passes; the bot to move, the ball at $(2, 5)$, thick ring). Each circle is a field point with its value $v_s(u)$; an orange ring marks a value under 8, where the ball bounces; the faint lines are the drawn segments. Made with `python3 docs/book/figures/07-figures.py`, which computes the matrix from the committed game; the engine's `Bitboard.nodeMatrix` gives the same 99 numbers (Exercise 7.6).
 
 In Figure 7.1 the top half is a field of 0s, 1s and 2s; the bottom half has many 8s and a band of 2s to 6s in the lower middle through which the owner's winning chain ran ([section 0.5.3](00-preface-and-the-game.md#053-what-happened)). 85 of 99 points bounce; the ball's point has 7.
 
@@ -404,7 +404,7 @@ After the owner's node matrix failed, the owner proposed exactly that: count the
 - $q$ = m / n = 4/65 = 0.0615;
 - seven segments enter each goal (two from each post, three from the middle), so at most seven edge-disjoint paths exist; on the empty board a maximum flow ([section 2.5.2](02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow)) finds seven: $\kappa$ = 7, capped at 5: 5.
 
-**The running example: a feature that sees the trap.** Chapter 1 sorted the bot's 185 moves in the running example: 51 lose at once, 119 let the owner score with a reply, 15 are safe ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)). For each of the 134 moves that do not end the game, compute the owner's $\mu$ to the goal it attacks (the bot's own goal), after the move. The result (`worked.py` example 7.6; the computation is Exercise 7.12):
+**The running example: a feature that sees the trap.** Chapter 1 sorted the bot's 185 moves in the running example: 51 lose at once, 119 let the owner score with a reply, 15 are safe ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)). For each of the 134 moves that do not end the game, compute the owner's $\mu$ to the goal it attacks (the bot's own goal), after the move. The result (`worked.py` example 7.6; the computation is Exercise 7.6):
 
 - m = 1 after all 15 safe moves;
 - m = 0 after all 119 unsafe moves.
@@ -545,7 +545,7 @@ which grows as the game goes on. With the fitted weight of `q_own` (both goals o
 
 The fitted model also has a term in $\mu_{\text{own}}$ itself, weight -0.1231, so the total effect is -0.0549 at the start, 0.0132 at 30 and 0.1689 at 14: it even changes sign as the game goes on.
 
-So $q$ lets the model say "distance from my goal matters more late in the game", an *interaction* between distance and time. A linear model on $\mu$ and the move number $t$ cannot: in $z = a\mu + b\,t + c$ the effect of $\mu$ is $a$ at every $t$ (Exercise 7.10). A network can approximate products of its inputs. A prediction (ours, after the fact; the note only warned that a gain "may come from the clock"): if $q$ helps mainly as a hidden clock, it should help the linear model more than the network.
+So $q$ lets the model say "distance from my goal matters more late in the game", an *interaction* between distance and time. A linear model on $\mu$ and the move number $t$ cannot: in $z = a\mu + b\,t + c$ the effect of $\mu$ is $a$ at every $t$ (Exercise 7.4). A network can approximate products of its inputs. A prediction (ours, after the fact; the note only warned that a gain "may come from the clock"): if $q$ helps mainly as a hidden clock, it should help the linear model more than the network.
 
 ### 7.6.3 Case study: the owner's correction, tested (2026-12-13)
 
@@ -710,80 +710,33 @@ So a new representation climbs a ladder of evidence, each rung dearer: offline l
 
 ### Check yourself
 
-**Exercise 7.1.** Why can no model learn a weight for `mobility` from the project's training rows, and why does removing it not raise the best achievable log-loss?
+**Exercise 7.1.** A 16th input is added to the 15 features: a fixed pseudo-random hash of the whole position (the same position always gets the same number, and different positions almost always different numbers), which has nothing to do with who wins. What happens to the floor $L^\ast$ of section 7.1.2? What would you expect of a network's held-out log-loss on the 16 inputs, fitted on the project's 11 000 games?
 
 <details><summary>Answer</summary>
 
-Every row is taken at the start of a complete move, when the ball has just arrived at a free point along one segment, so `mobility` is always 7: a constant carries no information. A constant can be computed from any representation, so dropping it leaves an equally fine representation and the same floor $L^\ast$ (section 7.1.2).
+The representation becomes finer, and in fact injective, so the floor falls as far as it can go: a model could in principle look up the true value of every single position. But held-out positions are almost never training positions, so on them the hash is a number never seen before and says nothing. A network can only use it to memorise training rows, so its held-out log-loss stays the same or gets worse. The floor is a property of the representation, not of what a fit on finite data reaches ("But the floor is not what we get", section 7.1.2).
 
 </details>
 
-**Exercise 7.2.** Name two things the node matrix of a position tells you, and two it does not.
+**Exercise 7.2.** Under rule 3 of section 7.3.3, a model X holds when the upper end of the interval of $D_X$ is at most $\Delta = 0.00283$. Suppose a much smaller test had given B a difference of +0.00100 with interval −0.01000 to +0.01200. Does B hold? Would it under the rule "B holds unless its whole interval lies above 0"? Which of the two rules rewards a noisy experiment?
 
 <details><summary>Answer</summary>
 
-It tells where the ball bounces (value under 8), whether it is stuck (0 at the ball) and, by parity, where the ball is (unless it is on the kick-off point). It does not tell which segments are drawn or whose turn it is, so not the legal passes.
-
-</details>
-
-**Exercise 7.3.** Why did the comparison of 2026-12-11 first compare the linear model with the 15-feature network, two models it already knew?
-
-<details><summary>Answer</summary>
-
-To check that held-out log-loss on 1 400 test games could see a difference known to be real (about 110 Elo). Otherwise a tie with the matrix model would mean nothing. The gap also set the margin, a third of it: 0.00283.
-
-</details>
-
-**Exercise 7.4.** In the comparisons, why are the intervals computed by resampling games rather than rows?
-
-<details><summary>Answer</summary>
-
-The rows of a game share its result and most of their lines, so they are not independent; resampling rows would give intervals that are too narrow. The game is the cluster ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)).
-
-</details>
-
-**Exercise 7.5.** After a move, the opponent's distance in moves to the goal it attacks is $\mu = 1$. What can you conclude? What if it is $\mu = 0$?
-
-<details><summary>Answer</summary>
-
-$\mu$ is a lower bound on the moves the opponent needs, since it ignores that a chain uses up its own segments and can get stuck. So $\mu = 1$ proves the opponent cannot score in its next move. $\mu = 0$ only says a bounce route exists in the relaxed graph; a real chain may or may not be able to follow it. (In the running example it always could.)
-
-</details>
-
-**Exercise 7.6.** The linear model on the six move features was within 0.0008 of the linear model on the 15 (refitted on the same games) in test log-loss, yet the bot using it was about 95 Elo below the first linear learned evaluation. Give two reasons the note offers.
-
-<details><summary>Answer</summary>
-
-First, the two fits used games of different bots (the first linear learned evaluation was fitted on the hand-written evaluation's games, the six on the network's), and a single fit on another bot's games is off-policy either way. Second, log-loss averages over all positions, while a search relies on the order of close alternatives; a feature set can predict results nearly as well and still order moves worse.
+Under rule 3, no: the upper end, 0.01200, is above 0.00283. Under the other rule, yes: the interval contains 0. That rule rewards noise, since the fewer the test games, the wider the interval and the easier the pass. Rule 3 puts the burden on the new input, so a noisy result fails; and that is why it needs a margin, which the calibration on two known models supplied first.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 7.7.** From the empty 10 × 8 board, three passes are played (by whoever is to move): $(4, 5)$ to $(5, 4)$, $(5, 4)$ to $(4, 4)$, $(4, 4)$ back to $(4, 5)$. (a) Which of these passes bounce, and who passes each? (b) Give the node-matrix values of the three touched points and check the handshake count. (c) Where does the parity rule of section 7.3.2 place the ball, and why does it fail here? (d) Is there another set of drawn segments with the same node matrix? Argue from the values of the other points.
+**Exercise 7.3.** From the empty 10 × 8 board, the ball goes from the kick-off point $(4, 5)$ to $(5, 4)$, then to $(4, 4)$, then back to $(4, 5)$, drawing three segments. (a) Give the node-matrix values of the three touched points and check the handshake count. (b) Where does the parity rule of section 7.3.2 place the ball, and why does it fail here? (c) Is there another set of drawn segments with the same node matrix? Argue from the values of the other points.
 
-**Exercise 7.8.** (a) Count the parameters of the node-matrix networks B64 and C128 (C has 305 network inputs and a linear part on four counts per seal state), with the formula of section 7.2.2. (b) Express each per training game (10 964 games). (c) Why is the number of games, not the 442 150 rows, the better measure of the data here?
+**Exercise 7.4.** (a) Show that no function $z = a\mu + bN + c$ equals $\mu/N$ for all $\mu \in \{0, 1\}$ and $N \in \{1, 2\}$. (b) The fitted linear model with $q$ has weight $w_q = 4.0881$ on `q_own` and $-0.1231$ on `m_own` (section 7.6.2). Find the total effect $\partial z/\partial \mu_{\text{own}}$ as a function of $N_{\text{free}}$, the value of $N_{\text{free}}$ at which it is zero, and, with $N_{\text{free}} + \text{ply} \approx 60$ in this data, roughly at which move that happens. What does the sign before and after that move mean for the side to move? (c) Why does this explain that $q$ helped the linear model but not the network?
 
-**Exercise 7.9.** (a) Show that $\mu \le \delta - 1$ for a goal that is not sealed, so $0 \le r < 1$. (b) On the empty board, why is $\mu$ to the top goal 4 and not 5? What would it be if the posts were free points? (c) Compute $r$ and $q$ for the empty board and for the running example's bot (its own goal: $\mu = 0$, $\delta = 6$; $N_{\text{free}} = 14$).
-
-**Exercise 7.10.** (a) Show that no function of the form $z = a\mu + bN + c$ equals $\mu/N$ for all $\mu \in \{0, 1\}$ and $N \in \{1, 2\}$. (b) With the fitted weight $w_q = 4.0881$ of `q_own`, how much does one more move of $\mu_{\text{own}}$ change the logit at $N_{\text{free}} = 40$, and at $N_{\text{free}} = 20$? (c) Why does this explain that $q$ helped the linear model but not the network?
-
-**Exercise 7.11.** Apply the decision rule of section 7.6.3 to the reported results, step by step: for rules 1 to 4, write the quantity compared, the threshold, and the verdict. Then convert $\mathrm{LL}(AQ128) - \mathrm{LL}(A128) = -0.00422$ into a share of the linear-to-network gap and a rough Elo figure, and give two reasons why that Elo figure is not a measurement.
+**Exercise 7.5.** A linear model on the node matrix alone has logit $z(s) = \sum_i w_i\, v_s(i) + b$ over the 99 points. (a) Show that averaging the logits of a row and of its mirror image (section 7.4.2) gives again a linear model, with weights $\bar w_i = \tfrac12 (w_i + w_{\mathrm{mir}(i)})$. (b) Deduce that the averaged model depends on the matrix only through mirror-invariant inputs: the sum of each mirror pair, and the value of each point on the middle column. How many such inputs are there on the 10 × 8 board? (c) What does this say about the two kinds of remedy of section 7.4.2, averaging and invariant features, for a linear model? Does the same hold for a network with a hidden layer?
 
 ### With the code
 
-**Exercise 7.12.** In GHCi over the library at the book pin (it needs the library built once, `cabal build lib:paper-soccer`, as described in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); a session starts in a few seconds), compute for the running example: the node matrix (`B.nodeMatrix`) and the handshake check against the empty board; the values of `MoveFeatures.moveRow` ($\kappa$ capped at 5, $\mu$ and $\delta$ for both goals, the reachable and the whole-field free points), for the empty board and the running example; and, for each of the 134 bot moves that do not end the game, the owner's $\mu$ to the goal it attacks, tallied for the 15 safe moves and the 119 others. Start from the session of [section 4.2.3](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) (it loads the position and the list of safe moves).
-
-**Exercise 7.13.** The node-matrix note's scripts are standalone Python 3 with no dependencies. Copy them to a temporary directory (they write files next to themselves) and run `gen.py` and `count.py`:
-
-```bash
-mkdir -p /tmp/ndm && cp .ai/specs/research/2026-12-11-node-degree-matrix/*.py /tmp/ndm/
-cd /tmp/ndm && python3 gen.py && python3 count.py
-```
-
-Check the handshake count for each of the three positions, find the two points with odd counts in each, and confirm the numbers of drawings in section 7.3.2. Which of the three positions has a ball on a point with value 0, and what does that mean?
-
-**Exercise 7.14.** Write a short Python script (standard library only) that reads the committed results `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/report.json` and prints, for each model, its test log-loss; then recomputes the margin $\Delta$ from the calibration and applies rules 1–3 of section 7.5.3 to the entries `N128-A128`, `linear-N-linear-A` and `AN128-A128` of its `primary` section. (The later note reused the earlier one's games, calibration and predictions, so its file carries the move-feature results. Its keys: `models` maps each model to its `validation` and `test` log-loss; `calibration` and each entry of `primary` hold `diff`, `low`, `high`.) Do your verdicts match the note's?
+**Exercise 7.6.** (a) Before running anything, use the lower bound of section 7.5.2 to prove that after each of the 119 unsafe moves of the running example (moves that let the owner score with its next move) the owner's $\mu$ to the goal it attacks must be 0. Which half of the "perfect separation" of section 7.5.2 is then a theorem, and which half is an empirical finding? What result would have broken the finding? (b) In GHCi over the library at the book pin (it needs the library built once, `cabal build lib:paper-soccer`, as described in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); a session starts in a few seconds), start from the session of [section 4.2.3](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) (it loads the position and the list of safe moves). Compute the node matrix of the running example (`B.nodeMatrix`) with the handshake check against the empty board, then the owner's $\mu$ after each of the 134 bot moves that do not end the game (`MoveFeatures.moveRow`, element 3), tallied separately for the 15 safe moves and the 119 others. Does the empirical half hold?
 
 ## Sources
 
@@ -811,12 +764,12 @@ Check the handshake count for each of the three positions, find the two points w
 | `freeFieldPoints` (65 on the empty board, one fewer per move) | `src/PaperSoccer/Bitboard.hs:847-865` |
 | The six and the eight features in code | `src/PaperSoccer/MoveFeatures.hs:1-136` |
 | The relative distance $\mu/N_{\text{free}}$: design, rule, results | `.ai/specs/research/2026-12-13-relative-distance-m-over-n/README.md:1-229`, `.ai/specs/research/2026-12-13-relative-distance-m-over-n/differences.txt` |
-| Its fitted weights (example 7.8) and results (Exercise 7.14) | `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/linear-NQ.txt`, `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/report.json` |
+| Its fitted weights (example 7.8) and results | `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/linear-NQ.txt`, `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/report.json` |
 | Ordering by the trap-aware score was four times slower per node | `docs/engine.md:109` |
 | +60 Elo (+28 to +98) for 2.05 times the speed | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:90`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:119-120` |
 | The project next turned to search-score labels | `.ai/specs/research/2026-12-13-search-score-step0/README.md:1-11` |
 | The research-only modules; no public level reads them | `docs/engine.md:18-20` |
 | The running example: 148 passes, 52 moves, 185 moves, 51/119/15 | `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, `test/fixtures/owner-trap-1.txt`, `test/fixtures/tactics.txt` |
-| The running example's node matrix, move-feature row `[5,0,0,0,6,0,14,14]`, empty board `[5,5,4,4,6,6,65,65]`, the owner's $\mu$ and $\delta$ after each of the 134 moves | derived: the `cabal repl` session of Exercise 7.12 (`docs/book/solutions/07-representations.md`) |
+| The running example's node matrix, move-feature row `[5,0,0,0,6,0,14,14]`, empty board `[5,5,4,4,6,6,65,65]`, the owner's $\mu$ and $\delta$ after each of the 134 moves | derived: the `cabal repl` session of Exercise 7.6 (`docs/book/solutions/07-representations.md`) |
 | Figures 7.1–7.4 | derived: `python3 docs/book/figures/07-figures.py` |
 | Every worked example's result | derived: `worked.py` examples 7.1–7.11 (`docs/book/tools/examples/ch07.py`) |

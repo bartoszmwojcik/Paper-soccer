@@ -1,7 +1,7 @@
 # Chapter 8. Diagnosing a learned model
 
 **Prerequisites:** chapters [3](03-measuring-strength.md) (win rates, the bootstrap, decision rules), [4](04-supervised-learning.md) (log-loss, held-out sets, AUC), [5](05-neural-networks.md) (the released network) and [6](06-self-play.md) (Monte Carlo value targets, self-play); [chapter 7](07-representations.md) (features) is helpful, not required. From your courses: variance and expectation, conditional expectation, the chain rule.
-**Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus about 50 minutes for the exercises.
 
 ## Learning objectives
 
@@ -49,7 +49,7 @@ A model near the floor can be improved only by better labels; a model far above 
 
 **The true value and the label.** Fix the policy that plays (both sides, as in self-play). For a position $s$ let $v(s)$ be the probability that the side to move wins: the value function $v_\pi(s)$ of [section 6.1.2](06-self-play.md#612-the-mathematics-agent-environment-reward-return-and-value), with the subscript dropped (not chapter 1's minimax value). A label $y$ from one game through $s$ is a Bernoulli variable with mean $v(s)$: $y = 1$ with probability $v(s)$, else 0. Its conditional variance is $v(s)(1 - v(s))$.
 
-**Splitting the variance of the labels.** Over a set of positions, $y$ varies for two reasons: positions differ in $v$, and each label is a coin flip around its $v$. The law of total variance (from your probability course: $\mathrm{Var}(y) = \mathrm{Var}(E[y \mid s]) + E[\mathrm{Var}(y \mid s)]$) gives
+**Splitting the variance of the labels.** Over a set of positions, $y$ varies for two reasons: positions differ in $v$, and each label is a coin flip around its $v$. The law of total variance ([Appendix A.8](appendix-a-mathematics.md#a8-random-variables-expectation-and-variance): $\mathrm{Var}(y) = \mathrm{Var}(E[y \mid s]) + E[\mathrm{Var}(y \mid s)]$) gives
 
 $$
 \mathrm{Var}(y) = \underbrace{\mathrm{Var}\bigl(v(s)\bigr)}_{\text{signal}} + \underbrace{E\bigl[v(s)(1 - v(s))\bigr]}_{\text{noise}} .
@@ -702,59 +702,27 @@ At $\omega = 0.1$ the head halves the uncertainty about one's own goal access tw
 
 ### Check yourself
 
-**Exercise 8.1.** A perfect model, which knows every position's true win probability, is evaluated on early positions whose true values are all exactly 0.5. What is its log-loss, and why is it not 0?
+**Exercise 8.1.** The move-ranking study split the 48 playouts of each child into two halves and found a ceiling of 0.238. Had it used 192 playouts per child (two halves of 96), would the ceiling rise or fall? Would the ratio $\tau/\bar\tau^\ast$ of a scorer that knew the true order rise or fall? What does that tell you about comparing ratios to the ceiling between studies?
 
 <details><summary>Answer</summary>
 
-$\ln 2 = 0.6931$, the binary entropy $H(0.5)$. The model predicts 0.5, which is right, but each label is still a coin flip, and the log-loss charges $-\ln 0.5$ on every row whichever way the game went. That is the noise floor of section 8.1.2: no model can go below it on these labels.
-
-</details>
-
-**Exercise 8.2.** A model's scores are replaced by their sigmoids, $\sigma(z/1000)$. Which of these change: its Kendall tau against a set of win rates, its Pearson correlation with them, its AUC for safe moves?
-
-<details><summary>Answer</summary>
-
-Only the Pearson correlation can change. The sigmoid is strictly increasing, so it keeps the order of the scores; Kendall's tau and the AUC depend only on that order. Pearson's $r$ measures how well a straight line fits, and a sigmoid bends the scale.
-
-</details>
-
-**Exercise 8.3.** In the move-ranking study, why is a scorer compared with **one half** of each child's playouts rather than with all 48?
-
-<details><summary>Answer</summary>
-
-Because the ceiling is measured half against half: two sets of 24 playouts. Comparing a scorer with one half of 24 playouts puts the same amount of noise on the truth's side as in the ceiling, so the ratio of the two compares like with like. Against all 48 the truth is less noisy, and the scorer's tau would rise for that reason alone.
-
-</details>
-
-**Exercise 8.4.** Step 0's rule passed. Why did the project nevertheless conclude that search-score labels were unlikely to fix the early predictions?
-
-<details><summary>Answer</summary>
-
-Because the pass came from 7 forced wins among the 100 early positions, which the search proves and the playouts confirm. On the 93 open positions the teacher's correlation was 0.084 and its mean distance from 50% 0.012, against the student-like model's 0.026 and 0.014: both about a coin. Early, the teacher is sharper only where it can prove a result, not where the weakness lies.
-
-</details>
-
-**Exercise 8.5.** With extra targets, the heads learned to predict future goal access well (the uncertainty two moves on halved), yet the value output got worse. How can both be true?
-
-<details><summary>Answer</summary>
-
-The heads and the value share one hidden layer of 64 units. If what the extra targets teach it does not help predict the result (future access is largely predictable from the current features), the value loses capacity, or the extra gradient pulls the shared weights away from what it needs ($\mathbf{g}_v^\top \mathbf{g}_x < 0$ in section 8.6.2). A good auxiliary head is necessary for a gain, not sufficient.
+Each half would be less noisy, so each pair's chance $p$ of being ordered the true way by a half rises. The ceiling, an average of $(2p-1)^2$ terms (section 8.4.2), rises. A perfect scorer's tau, an average of $(2p-1)$ terms, rises too, but more slowly, so its ratio to the ceiling, pair by pair $1/(2p-1)$, falls towards 1. A ratio to the ceiling depends on the number of playouts, so ratios from studies with different playout counts cannot be compared directly.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 8.6.** (a) A position has true value $v$ and is played out $n$ times; $\bar y$ is the win rate. Show that $E[\bar y(1 - \bar y)] = v(1 - v)(n - 1)/n$. (b) The 50 late positions of section 8.1 have a sample variance of win rates of 0.1322 and an average $\bar y(1-\bar y)/(n-1)$ of 0.0050 with $n = 24$. Estimate their spread. (c) How many playouts per position would make the binomial part of a 50/50 position's variance a tenth of the early group's signal variance, 0.0250?
+**Exercise 8.2.** Section 8.1.2 estimates the spread by $\hat\sigma_v^2 = \widehat{\mathrm{Var}}(\bar y) - \overline{\bar y(1-\bar y)}/(n-1)$, using $E[\bar y(1 - \bar y)] = v(1-v)(n-1)/n$. (a) Suppose every one of $m$ positions is worth exactly $v = 0.5$, and use the fact that the sample variance with divisor $m - 1$ has expectation $\mathrm{Var}(\bar y)$. Show that the estimate, before it is set to 0 when negative, then has expectation 0. (b) The code sets a negative estimate to 0 before taking the square root. Explain why, when the true spread is 0, the reported $\hat\sigma_v$ is nevertheless above 0 on average. Why does the rule "balanced if the upper bound of the spread is at most 0.10" of section 8.1.3 need its bar well above that level? (c) How many playouts per position would make the binomial part of a 50/50 position's variance a tenth of the early signal variance, 0.0250?
 
-**Exercise 8.7.** Four moves have scores $x = (3, 1, 2, 2)$ and win rates $y = (0.6, 0.4, 0.5, 0.7)$. (a) List the six pairs and classify each as concordant, discordant or tied. (b) Compute $\tau_a$ and $\tau_b$. (c) Which single change of one score would make $\tau_b$ as large as possible, and what is $\tau_b$ then?
+**Exercise 8.3.** Four moves have scores $x = (3, 1, 2, 2)$ and win rates $y = (0.6, 0.4, 0.5, 0.7)$. (a) List the six pairs and classify each as concordant, discordant or tied. (b) Compute $\tau_a$ and $\tau_b$. (c) Which single change of one score would make $\tau_b$ as large as possible, and what is $\tau_b$ then?
 
-**Exercise 8.8.** Half of a set of positions are worth $v = 0.2$ and half $v = 0.8$. (a) What is the noise floor of the log-loss on them? (b) What does a model that always predicts 0.5 score, and how much of its loss could a perfect model remove? (c) What share of the variance of the labels is signal? Compare with the project's early positions.
+**Exercise 8.4.** (a) For a position worth $v = 0.5 + h$, use a second-order Taylor expansion ([A.4](appendix-a-mathematics.md#a4-taylors-approximation)) of the binary entropy $H$ about 0.5 to show that $\ln 2 - H(0.5 + h) \approx 2 h^2$. (b) Deduce that for positions whose true values average 0.5 with spread $\sigma_v$, the most a perfect model can gain over a coin, $E[\ln 2 - H(v)]$, is about $2\sigma_v^2$, half the share of signal of section 8.1.2. (c) Check this against the early positions of example 8.3 ($\sigma_v = 0.158$; exact gain 0.0508) and against a set half at 0.2 and half at 0.8 (exact gain 0.1927). Where is the approximation worse, and why?
 
-**Exercise 8.9.** A shared weight vector $\theta$ has value gradient $\mathbf{g}_v = (2, 1)$ and extra-target gradient $\mathbf{g}_x = (-2, 1)$. (a) For a step $-\eta(\mathbf{g}_v + \omega \mathbf{g}_x)$ with $\eta = 0.01$, compute the first-order change of the value loss for $\omega = 0.1$, $1$ and $3$. (b) For which $\omega$ does the first-order change of $L_v$ become positive? (c) Relate the result to the table of section 8.6.3.
+**Exercise 8.5.** A shared weight vector $\theta$ has value gradient $\mathbf{g}_v = (2, 1)$ and extra-target gradient $\mathbf{g}_x = (-2, 1)$. (a) Before computing, guess: the two gradients pull partly against each other, so does even a small weight $\omega$ on the extra target make the value loss rise? Then, for a step $-\eta(\mathbf{g}_v + \omega \mathbf{g}_x)$ with $\eta = 0.01$, compute the first-order change of the value loss for $\omega = 0.1$, $1$ and $3$. (b) For which $\omega$ does the first-order change of $L_v$ become positive? (c) Relate the result to the table of section 8.6.3.
 
 ### With the code
 
-**Exercise 8.10.** Reproduce step 0's verdict from its committed files (numpy only, about 2 seconds):
+**Exercise 8.6.** (a) Before running anything: step 0's Pearson correlation on the 100 early positions was carried by 7 forced wins (section 8.3.3). Would Kendall's tau-b of the same scores against the same win rates be carried by them as much? Argue from how each measure weighs one extreme point (sections 8.2.2 and 8.3.2), and bound how many of the $100 \times 99/2 = 4\,950$ pairs involve a forced position. (b) Run the step-0 command (numpy only, about 2 seconds):
 
 ```bash
 E=.ai/specs/research/2026-12-11-node-matrix-offline-comparison/early
@@ -763,11 +731,9 @@ python3 learn/early_positions.py teacher $E/playouts.csv $E/report.json \
     200000=$S/score-200k.csv 1000000=$S/score-1m.csv --sample $S/a128-sample.npz
 ```
 
-Find in the output the early correlation and mean distance at each depth, the number of forced positions, the measures without them, and the verdict. Then, in a few lines of Python, recompute the early correlation without the forced positions by reading `score-200k.csv` and the BotFirst rows of `playouts.csv` yourself.
+and note the early correlation with and without the forced positions at 200 000 nodes. (c) In a few lines of Python, read `score-200k.csv` and the BotFirst rows of `playouts.csv` and compute Pearson's $r$ and tau-b (you may import `kendall_tau_b` from `learn/early_positions.py`) on all 100 early positions and on the 93 open ones. Which measure fell more, and does that match your prediction?
 
-**Exercise 8.11.** Run the section 8.4 command (Run it yourself box) and check its numbers against the chapter. Then add the static scores of the more-data fits as extra scorers, for example `base64=.ai/specs/research/2026-12-13-a-more/s01/score-base-64.csv more=.ai/specs/research/2026-12-13-a-more/s01/score-more3-22-64.csv`, and say whether more data closed the ranking gap.
-
-**Exercise 8.12.** (Needs the build of section 2.2.2, which [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes; under a minute.) In the GHCi session of section 8.2.3, replace the released network by the linear loop's last champion (chapter 6), `learn/runs/linear/models/it24.json`. Report the ranks of the safe moves, the rank of `N SW` and the AUC. Where does the champion stand between the first linear learned evaluation and the network, and what does that suggest about what the network gained?
+**Exercise 8.7.** (Needs the build of section 2.2.2, which [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) describes; under a minute.) In the GHCi session of section 8.2.3, replace the released network by the linear loop's last champion (chapter 6), `learn/runs/linear/models/it24.json`. Before you run, predict where its AUC will fall: near the first linear learned evaluation (0.2560), near the network (0.9070), or between them. Then report the ranks of the safe moves, the rank of `N SW` and the AUC. Where does the champion stand between the first linear learned evaluation and the network, and what does that suggest about what the network gained?
 
 ## Sources
 

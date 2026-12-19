@@ -6,7 +6,7 @@ of the node matrix (.ai/specs/research/2026-12-11-node-degree-matrix/,
 (2026-12-12-move-distance-features/) and the relative distance m / n
 (2026-12-13-relative-distance-m-over-n/), and the running example's game.
 Values the engine computed on the running example (GHCi at the pin, the
-session of Exercise 7.12) are typed in with that source named.
+session of Exercise 7.6) are typed in with that source named.
 """
 
 import json
@@ -133,7 +133,7 @@ def _():
 
 @example("7.6", CH, "The owner's move distance after each of the bot's moves")
 def _():
-    # GHCi at the pin (Exercise 7.12): over the 134 moves that do not end the
+    # GHCi at the pin (Exercise 7.6): over the 134 moves that do not end the
     # game, the owner's m_attacked and pass distance after the move.
     safe_m = {1: 15}
     unsafe_m = {0: 119}
@@ -230,4 +230,36 @@ def _():
         ("network part", f"{today:.2f} - {fv:.2f} = {today - fv:.2f} us for the network"),
         ("rest of featureVector", f"{fv:.2f} - {floods:.2f} - {access:.2f} = {fv - floods - access:.2f} us"),
         ("inputs alone", f"{inputs:.2f} us against {today:.2f}"),
+    ]
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/07-representations.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/07-representations.md"
+
+
+@example("7.4-sol", SOL, "Where the total effect of the distance to the own goal changes sign")
+def _():
+    w_q, w_m = 4.0881, -0.1231  # section 7.6.2, linear-NQ
+    zero = w_q / -w_m
+
+    def effect(n):
+        return w_q / n + w_m
+
+    return [
+        ("zero at", f"$N_{{\\text{{free}}}} = 4.0881 / 0.1231 = {zero:.1f}$"),
+        ("ply", f"about ply $60 - {round(zero)} = {60 - round(zero)}$"),
+        ("at 60", f"$-{abs(effect(60)):.4f}$"),
+        ("at 20", f"${effect(20):+.4f}$ at 20"),
+        ("at 14", f"${effect(14):+.4f}$ at 14"),
+    ]
+
+
+@example("7.5-sol", SOL, "Mirror-invariant inputs of the node matrix")
+def _():
+    rows, cols = 11, 9
+    pairs, middle = (cols - 1) // 2, 1
+    return [
+        ("inputs", f"$11 \\times (4 + 1) = {rows * (pairs + middle)}$ invariant inputs instead of {rows * cols}"),
+        ("parameters", f"{rows * (pairs + middle) + 1} parameters instead of {rows * cols + 1}"),
     ]

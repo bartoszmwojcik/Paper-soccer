@@ -303,3 +303,61 @@ if __name__ == "__main__" and sys.argv[1:] == ["figures"]:
     out = os.path.join(ROOT, "docs/book/figures")
     figure_control(os.path.join(out, "06-control-elo.svg"))
     figure_gate(os.path.join(out, "06-gate-power.svg"))
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/06-self-play.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/06-self-play.md"
+
+
+@example("6.2-sol", SOL, "Designing a gate for 5% false promotions and 80% power")
+def _():
+    n, p = 400, 0.55
+    mean, sd = n * p, math.sqrt(n * p * (1 - p))
+    z = (215.5 - mean) / sd
+    phi_045 = 0.6554 + (0.6915 - 0.6554) / 2  # halfway between Phi(0.4) and Phi(0.5), Appendix A.10
+    a, b = 1.645 * 0.5, 0.8416 * math.sqrt(p * (1 - p))
+    root = (a + b) / 0.05
+    n_min = math.ceil(root ** 2)
+    c = 0.5 + a / math.sqrt(n_min)
+    k = math.ceil(c * n_min)
+    # the smallest gate that meets both conditions under the exact binomial
+    exact = next((m, j) for m in range(400, 700) for j in (next(j for j in range(m // 2, m)
+                 if binom_tail(m, j, 0.5) <= 0.05),) if binom_tail(m, j, 0.55) >= 0.8)
+    return [
+        ("mean and sd", f"{mean:.0f}$ and standard deviation $\\sqrt{{400 \\times 0.55 \\times 0.45}} = \\sqrt{{99}} = {sd:.2f}"),
+        ("z", f"P(Z > {z:.2f})"),
+        ("interpolated Phi(0.45)", f"$\\Phi(0.45) \\approx {phi_045:.3f}$"),
+        ("exact power", f"{binom_tail(400, 216, p):.4f}"),
+        ("sqrt n", f"\\frac{{{a:.4f} + {b:.4f}}}{{0.05}} = {root:.2f}"),
+        ("n", f"$n \\ge {root ** 2:.1f}$"),
+        ("smallest n", f"**$n = {n_min}$ games**"),
+        ("bar", f"$c = 0.5 + {a:.4f}/\\sqrt{{{n_min}}} = {c:.4f}$, which is ${c:.4f} \\times {n_min} = {c * n_min:.1f}$ points, so **{k} points**"),
+        ("exact rates", f"{binom_tail(n_min, k, 0.5):.3f} and {binom_tail(n_min, k, 0.55):.3f}"),
+        ("exact smallest gate", f"{exact[0]} games with a bar of {exact[1]} points ({binom_tail(*exact, 0.5):.3f} and {binom_tail(*exact, 0.55):.3f})"),
+        ("extra games", f"the extra {n_min - 400} games"),
+    ]
+
+
+@example("6.4-sol", SOL, "The non-transitive triple with the noise of all three results")
+def _():
+    d1, d2, d3 = elo_from_score(0.59), elo_from_score(0.58), elo_from_score(0.45)
+
+    def se(p, n=100):
+        return 400 / (math.log(10) * p * (1 - p)) * binomial_se(p, n)
+
+    s = [se(0.59), se(0.58), se(0.45)]
+    gap = d1 + d2 - d3
+    total = math.sqrt(sum(x * x for x in s))
+    pred = score_from_elo(d1 + d2)
+    return [
+        ("predicted", f"$R_{{21}} - R_{{12}} = {d1 + d2:+.1f}$"),
+        ("observed", f"= -{abs(d3):.1f}$"),
+        ("SEs", f"SE $= {s[1]:.1f}$ Elo"),
+        ("SE 0.45", f"SE $= {s[2]:.1f}$ Elo"),
+        ("gap", f"{d1 + d2:.1f} - (-{abs(d3):.1f}) = {gap:.1f}"),
+        ("SE of the gap", f"\\sqrt{{{s[0]:.1f}^2 + {s[1]:.1f}^2 + {s[2]:.1f}^2}} = {total:.1f}"),
+        ("standard errors", f"{gap:.1f}/{total:.1f} = {gap / total:.1f}"),
+        ("only the 45", f"{gap:.1f}/{s[2]:.1f} = {gap / s[2]:.1f}"),
+        ("score scale", f"{pred:.3f} - 0.45 = {pred - 0.45:.3f}"),
+    ]

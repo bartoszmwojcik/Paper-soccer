@@ -332,3 +332,70 @@ if __name__ == "__main__" and sys.argv[1:] == ["figures"]:
     figure_spread()
     figure_ranking()
     print("wrote figures/08-playout-spread.svg and figures/08-running-example-ranking.svg")
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/08-diagnosing-a-model.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/08-diagnosing-a-model.md"
+
+
+@example("8.2-sol", SOL, "The binomial part of a 50/50 position's variance")
+def _():
+    signal = 0.0250
+    n = round(0.25 / (signal / 10))
+    return [
+        ("playouts", f"$n = {n}$ playouts per position"),
+        ("with 24", f"$0.25/24 = {0.25 / 24:.4f}$, about {100 * 0.25 / 24 / signal:.0f}% of the signal variance"),
+    ]
+
+
+@example("8.4-sol", SOL, "The gain of a perfect model over a coin, by Taylor and exactly")
+def _():
+    def gain(s):
+        return math.log(2) - entropy(0.5 + s)
+
+    sv, s2 = 0.158, 0.3
+    return [
+        ("early, Taylor", f"$2 \\times 0.158^2 = {2 * sv ** 2:.4f}$"),
+        ("early, exact", f"against the exact {gain(sv):.4f}"),
+        ("0.2/0.8, Taylor", f"$2 \\times 0.09 = {2 * s2 ** 2:.2f}$"),
+        ("0.2/0.8, exact", f"against the exact {gain(s2):.4f}"),
+        ("fourth-order term", f"adds {4 / 3 * s2 ** 4:.4f} at $h = 0.3$ ({2 * s2 ** 2 + 4 / 3 * s2 ** 4:.4f})"),
+    ]
+
+
+@example("8.6-sol", SOL, "Pearson and tau-b on step 0's early positions, with and without the forced ones")
+def _():
+    wr = early_win_rates()
+    rows = [r for r in read(os.path.join(STEP0, "score-200k.csv")) if r["group"] == "early"]
+    p = [float(r["p"]) for r in rows]
+    w = [wr[(r["seed"], r["k"])][1] for r in rows]
+    forced = [r["forced"] == "1" for r in rows]
+    po = [x for x, f in zip(p, forced) if not f]
+    wo = [x for x, f in zip(w, forced) if not f]
+    nf, no = sum(forced), len(po)
+    pairs = len(rows) * (len(rows) - 1) // 2
+    touched = nf * no + nf * (nf - 1) // 2
+    r_all, r_open = pearson(p, w), pearson(po, wo)
+    t_all, t_open = kendall(p, w)[4], kendall(po, wo)[4]
+    c = d = t = 0
+    for i in range(len(rows)):
+        for j in range(i + 1, len(rows)):
+            if forced[i] or forced[j]:
+                s = sign(p[i] - p[j]) * sign(w[i] - w[j])
+                c, d, t = c + (s > 0), d + (s < 0), t + (s == 0)
+
+    def m(x):
+        return f"{x:.3f}".replace("-", "−")
+
+    return [
+        ("pairs", f"$7 \\times 93 = {nf * no}$ pairs"),
+        ("touched", f"{touched} of the {pairs // 1000} {pairs % 1000} pairs, {100 * touched / pairs:.0f}%"),
+        ("bound", f"$1\\,344/4\\,950 = {2 * touched / pairs:.2f}$"),
+        ("output all", f"all {len(rows)} {r_all:.3f} {t_all:.3f}"),
+        ("output open", f"open {no} {r_open:.3f} {t_open:.3f}"),
+        ("Pearson fell", f"Pearson fell by {r_all - r_open:.3f}, from {r_all:.3f} to {r_open:.3f}"),
+        ("tau fell", f"tau-b by {t_all - t_open:.3f}, from {t_all:.3f} to {m(t_open)}"),
+        ("forced pairs", f"{c} are concordant, none discordant and {t} tied"),
+        ("distinct win rates", f"only {len(set(w))} distinct values"),
+    ]
