@@ -1,7 +1,7 @@
 # Chapter 6. Self-play and reinforcement learning
 
 **Prerequisites:** chapters [1](01-games-as-search.md) (search; Monte Carlo tree search in [section 1.9](01-games-as-search.md#19-monte-carlo-tree-search)), [2](02-evaluation-by-hand.md) (evaluation functions), [3](03-measuring-strength.md) (win rates, Elo, intervals), [4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) (a model fitted by log-loss) and [5](05-neural-networks.md#52-the-multilayer-perceptron) (the small neural network), and from your courses: expectation, the binomial distribution, conditional probability.
-**Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus about 45 minutes for the exercises.
 
 ## Learning objectives
 
@@ -682,77 +682,25 @@ The first term is a **Monte Carlo value target**, the project's kind; the second
 
 ### Check yourself
 
-**Exercise 6.1.** Why is each row labelled with the result *for the side to move*, not for the first player?
+**Exercise 6.1.** The stop rule of section 6.4.2 calls a control match a gain only if its Elo lies above the upper end of the 95% interval of the last champion that gained, and stops the loop after three control matches in a row without a gain. A control match is played after every second new champion, and its interval reaches about 70 Elo above its estimate. Ignore the noise in the estimates. If every new champion is truly 15 Elo stronger than the one before, does the loop ever stop? And if every new champion is 10 Elo stronger?
 
 <details><summary>Answer</summary>
 
-Because the model scores a position from the side to move's view, as every evaluation in a negamax search does ([chapter 1](01-games-as-search.md#12-minimax-and-negamax)). With that label one model serves both colours, and the labels of one game alternate 1, 0, 1, 0, … (example 6.1).
-
-</details>
-
-**Exercise 6.2.** A candidate passes the 100-game gate at 55%. What does that show, and what not?
-
-<details><summary>Answer</summary>
-
-That it scored at least 55 of 100 in one match. Not that it is stronger: an equal candidate passes 18% of the time (example 6.3), and one truly +35 Elo better only about half the time. Nor anything about older champions or other bots (section 6.5).
-
-</details>
-
-**Exercise 6.3.** The fit inside the loop is supervised learning. In what sense is the whole loop reinforcement learning?
-
-<details><summary>Answer</summary>
-
-The labels are consequences (game results) of the learner's own play, not a teacher's answers, and each new champion changes which positions are played and labelled next. A value function and a policy (the search using it) improve each other through the learner's own experience; the fit is a supervised sub-step.
-
-</details>
-
-**Exercise 6.4.** Why do the random opening moves not spoil the labels?
-
-<details><summary>Answer</summary>
-
-No row is recorded during them (lines 23–27 of the excerpt in section 6.2.3). From the first labelled position on, both sides play the champion's policy, so every label is that policy's result. The random moves only choose where games start.
-
-</details>
-
-**Exercise 6.5.** Why were control matches needed, if every champion had already won a gate?
-
-<details><summary>Answer</summary>
-
-A gate compares a candidate with one opponent in a short, noisy match. With 18% false promotions and non-transitive strength, a run can drift backwards while every gate is "won". Control matches against a fixed panel, on seeds never used for training or gates, put every champion on one scale, and showed it16 (+298) below it08 (+412).
-
-</details>
-
-**Exercise 6.6.** Under TD(0), what is the target of the last position of a game that the side to move wins with its move?
-
-<details><summary>Answer</summary>
-
-The final reward, 1: the next state is terminal, with value 0, so the target is $1 + 0$. At the last step TD(0) and Monte Carlo agree.
+With +15 per champion, each control match is 30 Elo above the one before. Counted from the last gain, the next control matches are at +30 and +60, which do not clear the +70 bar, and the third at +90, which does: at most two misses in a row, so the loop never stops. With +10 per champion they are at +20, +40 and +60: three misses, and the loop stops while it is still improving. Comparing with the last gain lets slow progress add up, but only progress of more than about a third of the interval's upper reach ($70/3 \approx 23$ Elo) per control match.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 6.7.** (a) Approximate the false-promotion rate of the 100-game gate at 55% with the normal distribution and a continuity correction (treat "at least 55" as "more than 54.5"). (b) Do the same for 400 games at 54%. (c) How many games would put a 54% bar 2 standard errors above 0.5 under $H_0$? Compare (a) and (b) with examples 6.3 and 6.4.
+**Exercise 6.2.** Design a gate with the normal approximation of [Appendix A.10](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz). (a) Check one entry of the table of example 6.4: approximate $P(k \ge 216)$ for 400 games at $p = 0.55$, with $k$ of mean $np$ and standard deviation $\sqrt{np(1-p)}$ and the continuity correction. (b) You want a gate that promotes an equal candidate at most 5% of the time and a candidate with $p = 0.55$ at least 80% of the time. Write the bar as a score $c$ (a fraction of the $n$ games). Show that the first condition gives $c = 0.5 + 1.645 \times 0.5/\sqrt n$ and the second $c \le 0.55 - 0.8416 \sqrt{0.55 \times 0.45 / n}$, and find the smallest $n$ and the bar in points. (c) Compare your gate with the project's stricter gate (400 games at 54%: 6% false promotions, 67% power at $p = 0.55$). What do the extra games buy, and what do they not buy?
 
-**Exercise 6.8.** Continue the toy chain of example 6.10 for game 4 under TD(0), and give the Monte Carlo values after two games. After how many games does $\hat v(A)$ first change under TD(0), and why?
+**Exercise 6.3.** A one-player toy game always goes $A \to B \to$ end. After $B$ it is won or lost with probability $\tfrac12$ each, independently of everything before (reward 1 or 0 at the end, 0 before; $\gamma = 1$). (a) What are $v(A)$ and $v(B)$? (b) Give the Monte Carlo target and the TD(0) target for $A$, and the variance of each over games, taking $\hat v(B) = v(B)$. (c) Now suppose $\hat v(B)$ is stuck at 0.6. To what value does repeated TD(0) updating drive $\hat v(A)$, and to what value does Monte Carlo updating drive it? Name the bias and the variance of section 6.8.2 in this example. (d) In example 6.10, in which game does $\hat v(A)$ first change under TD(0), and why?
 
-**Exercise 6.9.** In the linear loop, it20 scored 59 of 100 against it12 in gate 20; in gate 21, it21 scored 58 of 100 against it20 and 45 of 100 against it12. (a) Predict it21's expected score against it12 from the first two results with the Elo model. (b) How many standard errors is 0.45 below the prediction? (c) Give two reasons why this is weaker evidence of non-transitivity than the number suggests.
-
-**Exercise 6.10.** Block A2 (13 iterations, 10–22) took 2.149 hours at \$0.48 an hour. (a) What did it cost, and how many minutes did an iteration take? (b) With 6.444 hours left in the ledger and 15 minutes of grace per block, how many iterations at A2's pace fit in one block of 2.5 hours (grace included)? (c) Why, by this chapter's record, would they probably not have produced a stronger champion?
+**Exercise 6.4.** In the linear loop, it20 scored 59 of 100 against it12 in gate 20; in gate 21, it21 scored 58 of 100 against it20 and 45 of 100 against it12. (a) With the Elo model, predict $R_{21} - R_{12}$ from the first two results, and convert the observed 45 of 100 into an Elo difference. (b) By the delta method of [section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise), give the standard error in Elo of each of the three measured differences (100 games each). Treat the three matches as independent and find the standard error of "predicted minus observed". How many standard errors apart are the prediction and the observation? Compare with the reading of example 6.5, in which only the observed score is noisy. (c) Give one reason, other than noise, why even your answer to (b) overstates the evidence of non-transitivity.
 
 ### With the code
 
-**Exercise 6.11.** Run the tests of the loop's decision rules (Python 3 and numpy; no Haskell build needed):
-
-```bash
-cd learn && python3 -m unittest test_loop -k gate -k stop -k cycle
-```
-
-(`-k` selects the tests whose names contain the word.) How many tests run, and how long do they take? Then read `test_the_gate_passes_at_55_and_not_at_54` in `learn/test_loop.py` and explain its four assertions with the rule of `promoted` (section 6.4.2). Why is `loop.promoted(11, 20, 55)` true?
-
-**Exercise 6.12.** The replay of section 6.4.3 (stage 1) is `learn/runs/mlp-a-strict/`; its `gates.csv` has one row per gate, with columns `iteration`, `candidate`, `champion`, `points` (against the champion, of `games`), `older`, `older_points` and `promoted`. List the points each candidate from it05 to it22 scored against the replay's champion it04, and find the best. Under the binomial model, what is the probability that the best of 18 equal candidates scores at least that much? (Compute $P(k \ge k^\ast)$ for one candidate at $p = 0.5$, then $1 - (1 - P)^{18}$, assuming independence.)
-
-**Exercise 6.13.** Recompute example 6.9 from `learn/runpod-hours.csv` (columns `block`, `start`, `end`, `pod_type`, `usd_per_h`, `hours`; blocks such as `R0-switch-1` belong to R0) with a short Python script: total hours, total cost, hours per block group, rows with 0 hours. Then compute the cost of block FT and its share of the total.
+**Exercise 6.5.** The replay of section 6.4.3 (stage 1) is `learn/runs/mlp-a-strict/`; its `gates.csv` has one row per gate, with columns `iteration`, `candidate`, `champion`, `points` (against the champion, of `games`), `older`, `older_points` and `promoted`. List the points each candidate from it05 to it22 scored against the replay's champion it04, and find the best. Under the binomial model, what is the probability that the best of 18 equal candidates scores at least that much? (Compute $P(k \ge k^\ast)$ for one candidate at $p = 0.5$, then $1 - (1 - P)^{18}$, assuming independence.)
 
 ## Sources
 
