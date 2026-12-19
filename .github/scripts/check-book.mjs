@@ -179,11 +179,22 @@ function checkCommon(file) {
   if (unclosed) say(file, unclosed.start + 1, "code block is never closed");
   if (/<svg[\s>]/i.test(text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, ""))) say(file, 0, "inline <svg> (GitHub strips it; use a file in figures/)");
 
+  // GitHub runs Markdown before MathJax: inside plain $…$ and $$…$$ it eats backslash
+  // escapes (\, \{ \}, and \\ unless it ends the line) and reads <x as HTML. $`…`$ and ```math blocks are safe.
+  const mangled = (tex) => tex.match(/\\[,;:!{}|]|\\\\(?!\s*$)|<(?=[A-Za-z\/!])/);
+  let inDisplay = false;
   lines.forEach((line, i) => {
     if (inFence[i]) return;
     // GitHub's math renderer refuses these and prints its error in the page instead.
     const bad = line.replace(/`[^`]*`/g, "").match(/\\(operatorname|newcommand|renewcommand|def|DeclareMathOperator)\b/);
     if (bad) say(file, i + 1, `math macro \\${bad[1]} is not allowed on GitHub (use \\mathrm{...})`);
+    const plain = line.replace(/\$`[^`]*`\$/g, "").replace(/`[^`]*`/g, "");
+    if (plain.trim() === "$$") { inDisplay = !inDisplay; return; }
+    const spans = inDisplay ? [plain] : [...plain.matchAll(/\$\$(.+?)\$\$|(?<![\\$])\$(?![\s$])((?:\\.|[^$\\])+?)\$/g)].map((m) => m[1] ?? m[2]);
+    for (const tex of spans) {
+      const m = mangled(tex);
+      if (m) { say(file, i + 1, `"${m[0]}" inside $…$ is mangled by GitHub's Markdown; write $\`…\`$ or a \`\`\`math block`); break; }
+    }
     for (const m of line.replace(/`[^`]*`/g, "").matchAll(linkRe)) {
       const target = m[1];
       if (/^(https?:|mailto:|data:)/i.test(target)) continue;

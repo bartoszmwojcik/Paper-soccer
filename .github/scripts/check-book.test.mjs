@@ -157,6 +157,7 @@ const cases = [
   ["a figure without a caption", ch((t) => t.replace("*Figure 1.1.* A board.", "A board.")), /figure without a caption/],
   ["a figure never mentioned", ch((t) => t.replace("Figure 1.1 shows nothing much; Figure 1.2 shows two nodes.", "Nothing much.")), /Figure 1.1 is never mentioned/],
   ["a math macro GitHub refuses", ch((t) => t.replace("nothing much", "$\\operatorname{median}_i x_i$")), /\\operatorname is not allowed/],
+  ["an escape GitHub's Markdown eats inside maths", ch((t) => t.replace("nothing much", "$a\\,b$")), /mangled by GitHub/],
   ["inline svg", ch((t) => t.replace("nothing much", "<svg></svg>")), /inline <svg>/],
   ["no sources table", ch((t) => t.replace(/\| Claim[\s\S]*$/, "None.\n")), /Sources has no table/],
   ["a source missing at the pin", ch((t) => t.replace("`src/PaperSoccer/Board.hs:91-93`", "`src/PaperSoccer/Nope.hs`")), /does not exist at the book pin/],

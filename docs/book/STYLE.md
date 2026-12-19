@@ -140,6 +140,7 @@ centre s = (sizeWidth s `div` 2, sizeLength s `div` 2)
 - A `$` in running text (a price) must be written `\$`, or it may open maths.
 - Do not put maths inside a table cell when it has a `|`; write `\vert`.
 - Put a blank line before and after `$$…$$` blocks.
+- GitHub runs Markdown over maths before MathJax sees it. Inside plain `$…$` and `$$…$$` it eats backslash escapes (`\,` becomes a visible comma, `\{0, 1\}` loses its braces, a mid-line `\\` becomes `\`), reads `_…_` and `*…*` as emphasis, reads `<j` as an HTML tag, and pairs a `$` with the wrong partner when one span ends in a space (`$x = $ 0.5`) or touches a `-`, `(` or `*`. When a formula has any of these, write it as ``$`…`$`` inline or as a ` ```math ` block; both reach MathJax verbatim. `check-book.mjs` flags the escapes and `<`; for the rest, check the page on GitHub (or through `gh api markdown`).
 - GitHub refuses some macros and prints "The following macros are not allowed" in the page instead of the formula. Write named functions as `\mathrm{Var}`, `\mathrm{median}`, never `\operatorname{…}`; do not define macros (`\newcommand`, `\def`). The checker flags these.
 
 ## 6. Project names and the descriptive names the text uses

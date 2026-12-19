@@ -269,10 +269,10 @@ $$
 Apply this to each $-\ln(\pi_i + \pi_j)$ with $y = \pi_i^{t} + \pi_j^{t}$, the current values. This gives a function $\mathcal{M}(\pi \mid \pi^t)$ that is everywhere **below** $\ln \mathcal{L}$ (it *minorizes* $\ln \mathcal{L}$) and equal to it at $\pi = \pi^t$:
 
 $$
-\mathcal{M}(\pi \mid \pi^t) = \sum_{i<j}\left[w_{ij}\ln\pi_i + w_{ji}\ln\pi_j - n_{ij}\frac{\pi_i + \pi_j}{\pi_i^t + \pi_j^t}\right] + \text{const},
+\mathcal{M}(\pi \mid \pi^t) = \sum_{i < j}\left[w_{ij}\ln\pi_i + w_{ji}\ln\pi_j - n_{ij}\frac{\pi_i + \pi_j}{\pi_i^t + \pi_j^t}\right] + \text{const},
 $$
 
-where the constant, $`\sum_{i<j} n_{ij}\left(1 - \ln(\pi_i^t + \pi_j^t)\right)`$, does not depend on $\pi$. $\mathcal{M}$ separates into one function per player. Regroup the sum by player: the pair $`\{i, j\}`$ gives $w_{ij}\ln\pi_i$ to $i$ and $w_{ji}\ln\pi_j$ to $j$, and its last term splits into a part in $\pi_i$ and a part in $\pi_j$. So $\mathcal{M} = \sum_i f_i(\pi_i) + \text{const}$ with $f_i(x) = W_i \ln x - c_i x$, where $c_i = \sum_{j \ne i} n_{ij}/(\pi^t_i + \pi^t_j)$ is fixed by the current strengths. Each $f_i$ is maximised on its own, all at once. Since $`f_i''(x) = -W_i/x^2 < 0`$, $f_i$ is concave, and its only stationary point, where $f_i'(x) = W_i/x - c_i = 0$, is its maximum: $x = W_i/c_i$, exactly the update above. Then $\ln \mathcal{L}(\pi^{t+1}) \ge \mathcal{M}(\pi^{t+1} \mid \pi^t) \ge \mathcal{M}(\pi^t \mid \pi^t) = \ln \mathcal{L}(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a general recipe for maximising a function through a sequence of simpler ones. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
+where the constant, $`\sum_{i < j} n_{ij}\left(1 - \ln(\pi_i^t + \pi_j^t)\right)`$, does not depend on $\pi$. $\mathcal{M}$ separates into one function per player. Regroup the sum by player: the pair $`\{i, j\}`$ gives $w_{ij}\ln\pi_i$ to $i$ and $w_{ji}\ln\pi_j$ to $j$, and its last term splits into a part in $\pi_i$ and a part in $\pi_j$. So $\mathcal{M} = \sum_i f_i(\pi_i) + \text{const}$ with $f_i(x) = W_i \ln x - c_i x$, where $c_i = \sum_{j \ne i} n_{ij}/(\pi^t_i + \pi^t_j)$ is fixed by the current strengths. Each $f_i$ is maximised on its own, all at once. Since $`f_i''(x) = -W_i/x^2 < 0`$, $f_i$ is concave, and its only stationary point, where $f_i'(x) = W_i/x - c_i = 0$, is its maximum: $x = W_i/c_i$, exactly the update above. Then $\ln \mathcal{L}(\pi^{t+1}) \ge \mathcal{M}(\pi^{t+1} \mid \pi^t) \ge \mathcal{M}(\pi^t \mid \pi^t) = \ln \mathcal{L}(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a general recipe for maximising a function through a sequence of simpler ones. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
 
 **Worked example: Bradley–Terry by hand (`worked.py` example 3.6).** The project's tests contain a hand-made file with three players whose strengths should come out exactly as $4 : 2 : 1$. It has eight games: A beat B once and one A–B game was cut off; B beat C once and one B–C game was cut off; A beat C three times and one A–C game was cut off. A game cut off counts half to each side, so the raw counts are A–B 1.5 : 0.5, B–C 1.5 : 0.5, A–C 3.5 : 0.5. After half a win is added each way, the win counts are:
 
@@ -662,7 +662,7 @@ z_{ij} = \frac{w_{ij} - n_{ij} e_{ij}}{\sqrt{n_{ij}\, e_{ij}(1 - e_{ij})}}.
 If the model is right and $n_{ij}$ is large, each $z_{ij}$ is roughly a standard normal variable. The sum of their squares,
 
 $$
-\chi^2 = \sum_{i<j} z_{ij}^2,
+\chi^2 = \sum_{i < j} z_{ij}^2,
 $$
 
 then follows roughly a **χ² distribution**. A sum of $k$ independent squared standard normals has a χ² distribution with $k$ degrees of freedom, mean $k$ and variance $2k$. Our residuals are not quite independent: the ratings were fitted to the same data, and each of the $m - 1$ free ratings (one is the anchor) uses up one degree of freedom. So the statistic is compared with a χ² distribution on
