@@ -25,7 +25,7 @@ A model never sees a position, only the numbers we compute from it: its *represe
 
 A doctor who sees a patient in person can notice anything: the colour of the skin, the way they walk, a cough. A doctor who receives only a form with five numbers (age, weight, blood pressure, pulse, temperature) can use only those. If two patients have the same five numbers, the second doctor must give them the same advice, however different they are. The form is the doctor's *representation* of the patient.
 
-A learned evaluation is the second doctor. The project's model never looks at the board. It receives 15 integers and the seal state ([section 4.1.3](04-supervised-learning.md#413-case-study-the-rows-of-the-learned-evaluation)) and must predict from them who will win. Everything it can ever learn is a pattern in those numbers. If two positions differ in a way the numbers do not show, the model cannot tell them apart, however much data and however large a network we give it.
+A learned evaluation is the second doctor. The project's model never looks at the board. It receives 15 integers and the seal state ([section 4.1.3](04-supervised-learning.md#413-case-study-the-rows-of-the-learned-evaluation)) and must predict from them who will win. If two positions differ in a way the numbers do not show, the model cannot tell them apart, however much data and however large a network we give it.
 
 There are two ways to fill the form. We can **design features**: ask an expert what matters (how far is the ball from the goal, how many ways lead into it) and compute those. Or we can give **raw input**: describe the board as directly as possible and let the model find what matters. Designed features carry the expert's knowledge and blind spots; raw input makes the model do the expert's work, which needs more parameters and more data.
 
@@ -41,13 +41,13 @@ $$
 \ell(q) = -\omega \ln q - (1 - \omega) \ln (1 - q),
 $$
 
-writing $\omega$ for $\omega(\phi)$. To find the best $q$, differentiate:
+writing $\omega$ for $\omega(\phi)$. (The loss of one position, $-Y \ln q - (1 - Y) \ln (1 - q)$, is linear in $Y$, so averaging it over the positions with value $\phi$ replaces $Y$ by its conditional mean $\omega$.) To find the best $q$, differentiate:
 
 $$
 \ell'(q) = -\frac{\omega}{q} + \frac{1 - \omega}{1 - q} = \frac{-\omega (1 - q) + (1 - \omega) q}{q (1 - q)} = \frac{q - \omega}{q (1 - q)}.
 $$
 
-The denominator is positive for $0 < q < 1$, so $\ell'(q) < 0$ for $q < \omega$ and $\ell'(q) > 0$ for $q > \omega$: the loss falls until $q = \omega$ and rises after. **The best prediction is the true share, $q = \omega(\phi)$.** The best model on $\Phi$ is therefore $g^\ast(\phi) = \omega(\phi)$, and no model on $\Phi$ has a lower expected log-loss than
+The denominator is positive for $0 < q < 1$, so $\ell'(q) < 0$ for $q < \omega$ and $\ell'(q) > 0$ for $q > \omega$: the loss falls until $q = \omega$ and rises after. **The best prediction is the true share, $q = \omega(\phi)$.** A model $g$ on $\Phi$ chooses one prediction $g(\phi)$ for each value $\phi$, independently. By the law of total expectation its expected loss is the average, over the values $\phi$ weighted by how often they occur, of the per-value losses $\ell(g(\phi))$ just studied. Each term is smallest at $g(\phi) = \omega(\phi)$, so the best model on $\Phi$ is $g^\ast(\phi) = \omega(\phi)$, and no model on $\Phi$ has a lower expected log-loss than
 
 $$
 L^\ast(\Phi) = \mathbb{E}\big[ -\omega(\Phi(S)) \ln \omega(\Phi(S)) - (1 - \omega(\Phi(S))) \ln (1 - \omega(\Phi(S))) \big].
@@ -73,13 +73,13 @@ Adding a feature makes a finer representation (drop the new coordinate to get th
 - the network with 128 hidden units on the same 15 (we call it the 15-feature network; the project's `A128`): 0.63209, a gain of 0.06106 nats, which is 16.6% more than the linear model's;
 - a network of the same kind on the node matrix of section 7.3 (`B128`): a gain of 0.05242 nats.
 
-The network's gain is 0.0881 bits per position. These gains look tiny because a position in the middle of a game says little about who will win in the end ([section 4.1.3](04-supervised-learning.md#413-case-study-the-rows-of-the-learned-evaluation) calls the label very noisy). Small as they are, they can be measured with intervals, as the case studies show.
+The network's gain is 0.0881 bits per position. These gains look tiny because a position in the middle of a game says little about who will win in the end ([section 4.1.3](04-supervised-learning.md#413-case-study-the-rows-of-the-learned-evaluation) calls the label very noisy). Small as they are, they can be measured with intervals (the case studies).
 
 ### 7.1.3 Case study: the 15 features as a representation
 
 **The question.** What does the representation of the released network keep of a position, and what does it throw away?
 
-**The method.** Read the list in the code, and ask of each feature what distinguishes positions with the same value. The list is fixed: a model file must name exactly these features, in this order, or the engine refuses it.
+**The method.** Read the list in the code, and ask of each feature what distinguishes positions with the same value.
 
 Excerpt: `src/PaperSoccer/Features.hs@84a9a61:69-91`
 
@@ -109,7 +109,7 @@ featureCount :: Int
 featureCount = length featureNames
 ```
 
-1. Lines 1–2 are a comment ([Appendix B.1](appendix-b-reading-haskell.md#b1-files-modules-and-comments)); "M3" is the rule of the project's specification that a model's feature list must match.
+1. Lines 1–2 are a comment ([Appendix B.1](appendix-b-reading-haskell.md#b1-files-modules-and-comments)); "M3" is the project's rule that a model file must list exactly these features, in this order, or the engine refuses it.
 2. `featureNames` is a list of 15 strings ([Appendix B.7](appendix-b-reading-haskell.md#b7-lists-comprehensions-and-the-standard-functions)), the names in the order in which `featureVector` ([section 4.1.3](04-supervised-learning.md#413-case-study-the-rows-of-the-learned-evaluation)) computes the values.
 3. `featureCount` is its length, 15. The network's input size, 19, is this plus the four seal states ([section 5.2.3](05-neural-networks.md#523-case-study-the-shape-of-the-projects-network)).
 
@@ -126,7 +126,7 @@ featureCount = length featureNames
 
 Three facts recur in this chapter. It is **very coarse**: hundreds of drawn segments become 15 small integers. It is **oriented to the side to move**: every feature is computed from the view of the player about to move, so one model serves both colours. And it is **symmetric under the left–right mirror**: `centre` is $-\lvert x_b - 4\rvert$ and no feature tells left from right (section 7.4).
 
-**What it means.** The released network gained about 110 Elo over the linear model on the same 15 numbers ([section 5.10.3](05-neural-networks.md#5103-case-study-the-final-tournament-of-the-networks)), so the linear form was the first limit. Had the 15 numbers become the next? The owner thought all but the four goal-access features were mostly noise and proposed a raw description of the board instead. Sections 7.3 to 7.6 test that idea and its successors.
+**What it means.** The released network gained about 110 Elo over the linear model on the same 15 numbers ([section 5.10.3](05-neural-networks.md#5103-case-study-the-final-tournament-of-the-networks)), so the linear form was the first limit. Had the 15 numbers become the next? The owner thought all but the four goal-access features mostly noise and proposed the raw board instead; sections 7.3 to 7.6 test that idea and its successors.
 
 > [!WARNING]
 > **Pitfall: documentation that drifts from the code.** The project's cheat sheet of the features (`docs/learned-features.md`) gives the pitch as "L is the pitch length (8 on 10×8), W its width (10)". The board is 10 long and 8 wide ([chapter 0](00-preface-and-the-game.md#022-the-rules-precisely)), and the code computes `centre` from the width 8: $-\lvert x_b - 8/2 \rvert$. A reader who trusted the sheet would think `centre` runs from $-5$ to $0$; it runs from $-4$ to $0$. When a description of a representation and the code that computes it disagree, the code is what the model saw.
@@ -137,7 +137,7 @@ Three facts recur in this chapter. It is **very coarse**: hundreds of drawn segm
 
 Give a cook a prepared sauce and they can only season it; give them raw ingredients and they can make any sauce, if they know how and have time to experiment. Designed features are the prepared sauce: they put the expert's knowledge into the input, so the model has less to learn. Raw input is the ingredients: nothing is decided in advance, so in principle the model could find features nobody thought of. In practice it must find *every* feature itself, including the ones the expert would have given it, from the examples it has.
 
-Machine learning moved from the first to the second as data grew: image and speech systems, and chess programs with AlphaZero ([chapter 6](06-self-play.md#69-alphazero-style-search-with-policy-and-value-networks-theory-not-used-in-this-project)), now learn from raw input with millions of examples. A project with about 14 000 games per data set sits at the other end of that scale, and asked whether raw input helps there.
+Machine learning moved from the first to the second as data grew: image and speech systems, and chess programs with AlphaZero ([chapter 6](06-self-play.md#69-alphazero-style-search-with-policy-and-value-networks-theory-not-used-in-this-project)), now learn from raw input with millions of examples. A project with about 14 000 games per data set sits at the other end of that scale.
 
 ### 7.2.2 The mathematics: inputs, parameters and data
 
@@ -172,7 +172,7 @@ The project's models also have a linear part, one bias and one weight per linear
 
 It also recorded a warning, not adopted by the owner: the matrix "cannot recover" `few_replies` and the other reply features, "because they depend on which segments are drawn."
 
-**What it means.** The design separates *is the instrument sensitive enough?* (the calibration) from *does the new input pass?* (the rule). The same frame served the two later experiments.
+**What it means.** The design separates *is the instrument sensitive enough?* (the calibration) from *does the new input pass?* (the rule).
 
 ## 7.3 The node matrix
 
@@ -275,7 +275,7 @@ B is 1.02 linear-to-network gaps worse than A, and C 0.84 gaps (`worked.py` exam
 
 ![Validation log-loss by epoch for the three inputs](figures/07-validation-curves.svg)
 
-*Figure 7.3.* Validation log-loss of the three 128-unit networks after each epoch of the comparison of 2026-12-11. The 15-feature network (A) improves to the end; the two networks on the node matrix (B, C) are best after the first epoch and then get steadily worse. Data: `validation-curves.csv` of the research note; made with `python3 docs/book/figures/07-figures.py`.
+*Figure 7.3.* Validation log-loss of the three 128-unit networks after each epoch of the comparison of 2026-12-11. Data: `validation-curves.csv` of the research note; made with `python3 docs/book/figures/07-figures.py`.
 
 After one epoch B and C were slightly *ahead* of A (validation 0.63178 and 0.63105 against 0.63249); then their validation loss rose, to about 0.683 by epoch 30, while A kept improving. This is overfitting ([section 4.6](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)). The note's reading, marked as an inference: with about 300 inputs and 11 000 games, "the network learns the games themselves, not the positions". Even at their best epoch the matrix models trail A on validation by about 0.005, more than the margin.
 
@@ -284,7 +284,7 @@ After one epoch B and C were slightly *ahead* of A (validation 0.63178 and 0.631
 **What it means, and what it does not.** For this game, this data size and these settings, a raw description of the board was worse than designed features by about the whole gain of the network. It does not mean the matrix is useless with ten times the games, or more regularisation (which "would need its own decision rule"), nor with a design that shares weights between points (a convolutional network, not covered here). The test is **off-policy** (every game was chosen by a bot on the 15 features): it can reject an input but not prove one stronger in play. The likely reason, again an inference, is the reply features, which depend on which segments are drawn (section 7.3.2).
 
 > [!WARNING]
-> **Pitfall: a ruler you have not checked.** Had held-out log-loss been too noisy to see the 110-Elo gap between two known models, a tie between A and B would have meant nothing. Calibrating the measure on a known difference first, and fixing the margin from it, is what made "B is worse" a finding rather than a guess.
+> **Pitfall: a ruler you have not checked.** Had held-out log-loss been unable to see the 110-Elo gap between two known models, a tie between A and B would have meant nothing. Calibrating on a known difference first made "B is worse" a finding rather than a guess.
 
 **The code.** The engine computes the matrix in one list comprehension:
 
@@ -385,16 +385,16 @@ After the owner's node matrix failed, the owner proposed exactly that: count the
 
 **The distance in moves.** $\mu_g(s)$ is the smallest total cost of a path from the ball into goal $g$: the fewest free points to stop on before entering the goal. The code calls it `m` (and the worked examples write m, d, n for $\mu$, $\delta$, $N_{\text{free}}$). $\mu_g = 0$ means a path into the goal with only bounces exists: "the goal may be reachable in the move being played now." A sealed goal has no path; the code then writes 0, as for $\delta$, and the seal state carries the information.
 
-**Computing it.** With step costs 0 and 1, breadth-first search ([section 2.5.2](02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow)) works in *layers* by cost: layer 0 is the ball and every point reachable from it by bounces alone; the free points one step from layer 0 start layer 1, which is again closed under bounces; and so on. A point's layer is its least cost, since a cheaper path would have put it in an earlier layer. This is the *0-1 breadth-first search*.
+**Computing it.** With step costs 0 and 1, breadth-first search ([section 2.5.2](02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow)) works in *layers* by cost: layer 0 is the ball and every point reachable from it by bounces alone; the free points one step from layer 0 start layer 1, which is again closed under bounces; and so on. A point's layer is its least cost ([proof](solutions/07-representations.md#proof-the-0-1-search-and-the-lower-bound-section-752)). This is the *0-1 breadth-first search*.
 
-**A lower bound.** Like $\delta$, $\mu$ ignores that a chain uses up its own segments and can get stuck, so a real route needs at least $\mu_g(s)$ stops before the goal (a real chain may revisit points, but a simple path through its points stops no more often). Hence:
+**A lower bound.** Like $\delta$, $\mu$ ignores that a chain uses up its own segments and can get stuck, so a real route needs at least $\mu_g(s)$ stops before the goal (proof at the same place). Hence:
 
 - if $\mu_g(s) \ge 1$, the side to move **cannot** score into $g$ in the move now being played: a proof;
 - if $\mu_g(s) = 0$, it **may** be able to, or may not.
 
 **Relative distances.** The project tested two ratios.
 
-1. $r_g = \mu_g / \delta_g$. A path of $\delta$ passes has $\delta - 1$ points between the ball and the goal, and each stop is one of them, so $\mu \le \delta - 1$ and $0 \le r < 1$. Near 1 there is room; near 0 the path is mostly bounces, and a long distance in passes may be crossed in one move.
+1. $r_g = \mu_g / \delta_g$. A path of $\delta$ passes has $\delta - 1$ points between the ball and the goal, and each stop is one of them, so $\mu \le \delta - 1$ and $0 \le r < 1$. Near 1 there is room; near 0 the path is mostly bounces, and a long distance in passes may be crossed in one move. The ratio uses the uncapped $\mu$ and $\delta$; for a sealed goal it would be $0/0$, and the code writes $r = 0$, leaving the seal state to say that the goal is sealed.
 2. $q_g = \mu_g / N_{\text{free}}$, where $N_{\text{free}}(s)$ is the number of **free field points**: points no drawn segment touches and not on a side, reachable or not. These are exactly the points a move can end on. Section 7.6 studies $q$.
 
 **The empty board.** From the centre $(4, 5)$ to the top goal the ball must climb 5 rows and pass once more into the goal, so $\delta = 6$. A path up the middle stops on free points in rows 4, 3, 2 and 1, then steps onto a post, a side point, bounces, and enters the goal: 4 stops. The engine's search confirms that no path does better, so $\mu = 4$. Then (`worked.py` example 7.5):
@@ -402,7 +402,7 @@ After the owner's node matrix failed, the owner proposed exactly that: count the
 - $r$ = m / d = 4/6 = 0.6667;
 - $N_{\text{free}}$ = 7 x 9 + 2 = 65 (the inner points and the two middles of the goal lines);
 - $q$ = m / n = 4/65 = 0.0615;
-- seven passes lead into each goal, so $\kappa$ = 7, capped at 5: 5.
+- seven segments enter each goal (two from each post, three from the middle), so at most seven edge-disjoint paths exist; on the empty board a maximum flow ([section 2.5.2](02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow)) finds seven: $\kappa$ = 7, capped at 5: 5.
 
 **The running example: a feature that sees the trap.** Chapter 1 sorted the bot's 185 moves in the running example: 51 lose at once, 119 let the owner score with a reply, 15 are safe ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)). For each of the 134 moves that do not end the game, compute the owner's $\mu$ to the goal it attacks (the bot's own goal), after the move. The result (`worked.py` example 7.6; the computation is Exercise 7.12):
 
@@ -594,10 +594,10 @@ The results fit the prediction of section 7.6.2. In the linear model, $\mu/N_{\t
 
 **The verdict.** "Which reading of the relative distance is better. Neither, where it matters." The idea is "sound but not new information". Of the two 8-feature candidates the note calls the one with $\mu/\delta$ "the safer of the two", since $q$ "leans on `n` being a clock."
 
-**What it means.** A count meant to measure *room* very likely measured *time*, because in this game the two are almost the same number (an inference, not tested further). The note flagged the risk by looking at the data before the fits, and included a comparison that separates the two readings.
+**What it means.** A count meant to measure *room* very likely measured *time*, because in this game the two are almost the same number (an inference, not tested further).
 
 > [!WARNING]
-> **Pitfall: a proxy that is really something else.** A feature that "works" may work for a reason you did not intend. Here $N_{\text{free}}$ was the move number in disguise. A model trained on games from other openings, where the two differ, could lose the gain. Name the possible proxies before the fit, and design a comparison that separates them.
+> **Pitfall: a proxy that is really something else.** A feature that "works" may work for a reason you did not intend: $N_{\text{free}}$ very likely worked as the move number, and on games where the two differ the gain could vanish. Name the possible proxies before the fit, and design a comparison that separates them.
 
 ## 7.7 The cost of a feature against the speed of the search
 
@@ -699,7 +699,7 @@ So a new representation climbs a ladder of evidence, each rung dearer: offline l
 - A model is a function of its representation: positions with the same representation get the same prediction, and no model beats the best function of the representation.
 - Adding features never raises that floor, but on finite data a richer input needs more parameters and data, and can predict worse.
 - Designed features hand the model the result of a computation (a flood fill, a maximum flow, a 0-1 shortest path); raw input asks it to learn that computation.
-- The node matrix keeps bounces, stuck points and (by parity) the ball, but not which segments are drawn. On about 11 000 games it overfitted after one epoch, lost the network's whole gain, and cost 3.4 to 5.8 times as much per leaf.
+- The node matrix does not say which segments are drawn. On about 11 000 games it overfitted after one epoch, lost the network's whole gain, and cost 3.4 to 5.8 times as much per leaf.
 - Symmetry is a property of features; augmentation and averaged predictions make a non-invariant model symmetric. Invariance also merges mirror-image games in a duplicate check.
 - The distance in moves counts stops, with bounces free; as a lower bound, $\mu \ge 1$ proves no goal this move. Added to the 15 it gained about half the linear-to-network gap offline.
 - $\mu/N_{\text{free}}$ very likely carried a hidden clock: it helped the linear model, not the network.

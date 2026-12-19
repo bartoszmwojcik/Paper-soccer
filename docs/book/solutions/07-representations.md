@@ -27,7 +27,7 @@ The pen-and-paper and code exercises of [chapter 7](../07-representations.md). T
 
 (a) Let the goal be open and take a shortest path in passes, of $\delta$ passes. It visits $\delta - 1$ field points between the ball and the goal (the ball's own point is not a stop, and the last pass enters the goal, which costs nothing). Its cost in moves is the number of those points that are free, at most $\delta - 1$. $\mu$ is the least cost over all paths, so $\mu \le \delta - 1$. Since $\delta \ge 1$, $r = \mu / \delta \le (\delta - 1)/\delta < 1$, and $r \ge 0$ because $\mu \ge 0$.
 
-(b) The path up the middle reaches row 0 on a post, $(3, 0)$ or $(5, 0)$. A post is a side point, occupied from the start, so the ball bounces there and passes into the goal at no cost; only the free points of rows 4, 3, 2 and 1 are stops: $\mu = 4$. If the posts were free points, the last field point before the goal (a post or the middle of the goal line, the only points from which a pass enters the goal) would be free on every path, a fifth stop: $\mu = 5$.
+(b) The path up the middle reaches row 0 on a post, $(3, 0)$ or $(5, 0)$. A post is a side point, occupied from the start, so the ball bounces there and passes into the goal at no cost; only the free points of rows 4, 3, 2 and 1 are stops: $\mu = 4$. If the posts were free points, the last field point before the goal (a post or the middle of the goal line, the only points from which a pass enters the goal) would be free on every path, a fifth stop: $\mu = 5$. That needs one more check, that no path saves a stop before that last point. A path must land at least once in each of rows 4, 3, 2 and 1 (a pass changes $y$ by at most 1), and there only the side points $x = 0$ and $x = 8$ bounce. A path that never lands on one of them pays a stop in each of the four rows. One that does must first land on the free columns between the centre and that side (three stops going out to $x = 0$ or $x = 8$) and, since no pass runs along the goal line outside the goal, land on a free point again on the way back to a post or the middle. Either way at least four stops come before the last field point. The 0-1 search of section 7.5.2, run on the empty board with the posts counted as free, confirms $\mu = 5$, which the path up the middle attains.
 
 (c) Empty board: $r = 4/6 = 0.6667$, $q = 4/65 = 0.0615$ (`worked.py` example 7.5). Running example, the bot's own goal: $\mu = 0$, so $r = 0/6 = 0$ and $q = 0/14 = 0$: a bounce route to the bot's own goal exists in the relaxed graph, which is exactly the danger of the position.
 
@@ -138,3 +138,21 @@ AN128-A128         -0.00419 (-0.00538 to -0.00304) add: yes
 ```
 
 The verdicts match the note's verdicts 1–3 of [section 7.5.3](../07-representations.md#753-case-study-six-features-in-place-of-fifteen-2026-12-12): the six do not hold (narrowly, network and linear), and added to the 15 they help. (The file of the later note carries the earlier note's predictions unchanged, since both use the same cache and calibration; its `primary` entries are those of the move-feature experiment.)
+
+## Proof: the 0-1 search and the lower bound (section 7.5.2)
+
+**A point's layer is its least cost.** Write $\text{cost}(u)$ for the least cost of a path from the ball to $u$ in the graph of section 7.5.2.
+
+- *Every point placed in layer $c$ has a path of cost $c$.* By construction: a point of layer 0 is reached from the ball by bounces, which cost 0; a point that enters layer $c$ is either a free point one step from a point of layer $c - 1$ (one more stop) or a point reached from such a free point by bounces (no more stops). So $\text{cost}(u) \le$ the layer of $u$.
+- *A point of least cost $c$ is in a layer $\le c$.* By induction on $c$. For $c = 0$ a cheapest path uses bounces only, so it never leaves layer 0. For $c \ge 1$ take a cheapest path to $u$ and let $w$ be the last free point on it, its $c$-th stop. The part of the path before $w$ costs $c - 1$, so its last point $v$ has $\text{cost}(v) \le c - 1$ and, by induction, lies in a layer $\le c - 1$. Then $w$, a free neighbour of $v$, is in a layer $\le c$; and from $w$ to $u$ the path only bounces, so closing $w$'s layer under bounces reaches $u$.
+
+Together the layer of $u$ is at least and at most $\text{cost}(u)$.
+
+**Why $\mu$ is a lower bound.** Take any sequence of passes that brings the ball from its point into goal $g$, as real play would.
+
+1. Every pass uses a segment that is undrawn when it is played, hence undrawn in $s$, and allowed by the geometry: the route is a walk in the graph of section 7.5.2, which ends at its first step into the goal.
+2. Only the ball draws segments, so a point that is free in $s$ is still free when the ball first lands on it, and the move ends there: the route's real stops are at least the number of distinct points free in $s$ that it visits after leaving its start. (Later visits bounce, because the first one touched the point; that is the self-blocking $\mu$ ignores.)
+3. Cut the loops out of the walk: whenever it returns to a point, drop the part between the two visits. What remains is a path from the ball into $g$ that visits only points the walk visits, so its cost, the number of its points free in $s$, is at most the number in step 2.
+4. $\mu_g(s)$ is the least cost of any such path, so $\mu_g(s) \le$ the route's real stops before the goal.
+
+In particular a route that scores within the current move has no stop before the goal, so it can exist only if $\mu_g(s) = 0$.

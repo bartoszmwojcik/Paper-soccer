@@ -18,7 +18,7 @@ After this chapter you can:
 
 ## Summary
 
-A learned model that is not good enough can fail for several reasons: its labels are too noisy, its inputs miss what matters, it has too little data, or it learns the wrong thing. Diagnosis asks which, with measurements cheaper than the cure. This chapter teaches six such measurements on the project's released network. *Label noise* sets a floor under any model's loss, a *noise ceiling* on what it can achieve; the project measured it by playing positions out many times, and found that early positions do have values (they are not coin flips) which the network barely sees. *Rank correlation*, Kendall's tau, measures what a search needs from an evaluation: the right order of moves, not the right values. *Playouts* give a ground truth for both, and a deeper search can act as a *teacher* for a *student* network, if it is sharper; a cheap test showed that on early positions it was sharper only where it could prove a win. A *move-ranking* study then found that neither the network nor its deep search orders early moves the way the playouts do. *More data* helped a little, almost all of it late in the game; *extra training targets* made the model slightly worse. On the running example the network puts all 15 safe moves among its top 35 of 134; the first linear learned evaluation scored them worse than chance. Most verdicts are negative, and each is taught as a result.
+A learned model can fall short because its labels are too noisy, its inputs miss what matters, its data are too few, or it learns the wrong thing. Diagnosis asks which, with measurements cheaper than the cure. This chapter teaches six such measurements on the project's released network. *Label noise* sets a floor under any model's loss, a *noise ceiling*; playing positions out many times showed that early positions do have values, which the network barely sees. *Rank correlation*, Kendall's tau, measures what a search needs from an evaluation: the right order of moves, not the right values. *Playouts* give a ground truth for both, and a deeper search can *teach* a *student* network if it is sharper; early, it was sharper only where it could prove a win. A *move-ranking* study then found that neither the network nor its deep search orders early moves the way the playouts do. *More data* helped a little, almost all of it late in the game; *extra training targets* made the model slightly worse. On the running example the network puts all 15 safe moves among its top 35 of 134; the first linear learned evaluation scored them worse than chance. Most verdicts are negative, and each is taught as a result.
 
 ## 8.1 Label noise and the noise ceiling
 
@@ -43,7 +43,7 @@ Imagine judging a weather forecaster by one day only. On a day when the true cha
 
 A game result is such a label. From an early position, thirty or forty more complete moves follow, each of which can go either way. The result tells us who won *this time*, not how good the position was. A model fitted to results learns, at best, the probability of winning, and even a model that knew that probability exactly would still be "wrong" on every single game by the amount the game was uncertain. The best achievable loss is not zero; it is a **floor** set by the noise in the labels, and we call how far a model can go the **noise ceiling** (a floor for a loss, a ceiling for a score: the same limit seen from two sides).
 
-Why does this matter? A model near the floor can be improved only by better labels; a model far above it, by a better model. If every model scores about the same, either all are near the floor or all miss the same thing; to tell which, we need the floor.
+A model near the floor can be improved only by better labels; a model far above it, by a better model. If every model scores about the same, either all are near the floor or all miss the same thing; to tell which, we need the floor.
 
 ### 8.1.2 The mathematics: true values, label variance and the floor
 
@@ -83,7 +83,7 @@ $$
 
 A model's held-out log-loss estimates the left side. Only the second term can be reduced by a better model on the same labels.
 
-**Worked example (`worked.py` example 8.3).** A coin, $v = 0.5$, has $H = \ln 2 = $ 0.6931: the log-loss of any prediction on a truly balanced position is at least that. A position worth $v = 0.7$ has $H(0.7) = -0.7 \ln 0.7 - 0.3 \ln 0.3 = $ 0.6109. Suppose half the early positions were worth 0.342 and half 0.658 (the mean 0.5 plus or minus a spread of 0.158; we will meet this number in section 8.1.3). A perfect model scores $H(0.342) = H(0.658) = $ 0.6424 on them; a model that always says 0.5 scores $\ln 2 = 0.6931$. The difference, 0.0508, is all that a perfect evaluation could gain there, and it is the size of the second term above for the coin-like model.
+**Worked example (`worked.py` example 8.3).** A coin, $v = 0.5$, has $H = \ln 2 = $ 0.6931: the log-loss of any prediction on a truly balanced position is at least that. A position worth $v = 0.7$ has $H(0.7) = -0.7 \ln 0.7 - 0.3 \ln 0.3 = $ 0.6109. Suppose half the early positions were worth 0.342 and half 0.658 (the mean 0.5 plus or minus a spread of 0.158; we will meet this number in section 8.1.3). A perfect model scores $H(0.342) = H(0.658) = $ 0.6424 on them; a model that always says 0.5 scores $\ln 2 = 0.6931$. The difference, 0.0508, is all that a perfect evaluation could gain there, and it is the second term above for the coin-like model: that model pays $\ell(0.5; v) = -v \ln 0.5 - (1-v) \ln 0.5 = \ln 2$ whatever $v$ is, so by the decomposition its KL term is $\ln 2 - H(v)$, here $0.6931 - 0.6424 = $ 0.0508, which is also $0.342 \ln\frac{0.342}{0.5} + 0.658 \ln\frac{0.658}{0.5}$.
 
 **Measuring the spread with playouts.** We cannot see $v(s)$, but we can estimate it: play the position out $n$ times with the same policy and count the wins, $\bar y = (\text{wins})/n$. Then $E[\bar y \mid s] = v$ and $\mathrm{Var}(\bar y \mid s) = v(1-v)/n$ (the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error)). Over many positions the observed $\bar y$ vary for both reasons again:
 
@@ -110,7 +110,7 @@ the sample variance of the observed win rates minus their average $\bar y(1-\bar
 
 ### 8.1.3 Case study: are early positions decided?
 
-**The question.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11) tells how the project compared its 15 designed features with a richer description of the board (the "node matrix") and found the richer input worse. Along the way it measured held-out log-loss by the move's place in the game, on 1 400 self-play games of the window that trained the released network: the tenth of the games the training loop itself had held out. The models: a linear model of the 15 features refitted on the same games (*the linear model*); a network of the released shape refitted on them (*the refitted network*, 64 hidden units; the note's *model A*); its twin with 128 units (*the wider refitted network*); and a richer-input network. With $k$ the number of a *searched move* in its game, that is a complete move chosen by the search, counting both sides' moves, from 0 after the four random opening moves (a coin scores 0.6931):
+**The question.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11) compared the 15 designed features with a richer description of the board (the "node matrix"). Along the way it measured held-out log-loss by the move's place in the game, on 1 400 self-play games of the window that trained the released network: the tenth of the games the training loop itself had held out. The models: a linear model of the 15 features refitted on the same games (*the linear model*); a network of the released shape refitted on them (*the refitted network*, 64 hidden units; the note's *model A*); its twin with 128 units (*the wider refitted network*); and a richer-input network. With $k$ the number of a *searched move* in its game, that is a complete move chosen by the search, counting both sides' moves, from 0 after the four random opening moves (a coin scores 0.6931):
 
 | searched move $k$ | rows | linear | wider refitted network | richer input |
 |---|---|---|---|---|
@@ -129,7 +129,7 @@ For the first 20 searched moves, about half a game, **no model is more than 0.00
 **The method.** Measure the spread $\sigma_v$ directly, without any model: play positions out.
 
 - **Positions.** 100 *early* positions ($k$ 0–19) and 50 *late* ones ($k$ 30–44), one per test game, drawn with a fixed seed. The late group is a **control**: the models do predict there, so the method must show a spread there, or it cannot be trusted early.
-- **Playouts.** The champion that had played these games (the positions come from iterations 7 and 8 of the run, both played by the network of iteration 6, *it06*: the *playing champion*) against itself at 10 000 nodes per move, 24 playouts per position. The search is deterministic, so each complete move is, with probability 0.1, replaced by a random move that does not lose at once; this noise makes playouts differ and is part of the definition: "worth" means "worth under this slightly noisy self-play".
+- **Playouts.** The champion that had played these games (the network of iteration 6, *it06*: the *playing champion*) against itself at 10 000 nodes per move, 24 playouts per position. Since the search is deterministic, each complete move is, with probability 0.1, replaced by a random move that does not lose at once; "worth" means "worth under this slightly noisy self-play".
 - **Two arms.** In the first (*BotFirst*), the first move is the bot's own; in the second (*RandomFirst*), it is one random move that does not lose at once, the same for every playout of the position. The difference measures what the bot's first move is worth.
 
 **The rule, committed before the playouts.**
@@ -152,10 +152,9 @@ def tau(w: np.ndarray, n: int) -> float:
     return float(np.sqrt(max(t2, 0.0)))
 ```
 
-1. **Line 1.** The function takes the observed win rates `w` of all positions of a group (a numpy array) and the number of playouts `n` per position.
-2. **Lines 2–3.** The docstring states the formula of section 8.1.2.
-3. **Line 4.** `np.var(w, ddof=1)` is the sample variance with the divisor $m - 1$ for $m$ positions (the unbiased one); from it the code subtracts the mean of $\bar y(1-\bar y)$ over $n - 1$, our estimate of the binomial part.
-4. **Line 5.** A negative difference (possible when the true spread is near 0) is set to 0 before the square root.
+1. **Lines 1–3.** The inputs: the observed win rates `w` of a group's positions (a numpy array) and the playouts `n` per position; the docstring states the formula of section 8.1.2.
+2. **Line 4.** `np.var(w, ddof=1)` is the sample variance with the divisor $m - 1$ for $m$ positions (the unbiased one); from it the code subtracts the mean of $\bar y(1-\bar y)$ over $n - 1$, our estimate of the binomial part.
+3. **Line 5.** A negative difference (possible when the true spread is near 0) is set to 0 before the square root.
 
 **The result.** On 2026-12-12, 150 positions × 2 arms × 24 playouts, 7 200 games, about 70 minutes on 3 cores of the development machine:
 
@@ -181,19 +180,19 @@ The early spread by hand (`worked.py` example 8.1): the sample variance of the 1
 **What it means.**
 
 - **Early positions are not alike.** A typical one is worth 50% ± 16 points under this policy, and about a quarter are at 30/70 or beyond. Cause 2 holds: the coin-like log-loss early is a limit of the models, not of the game.
-- **The labels are very noisy early.** By `worked.py` example 8.2, the signal variance is $0.158^2 = $ 0.0250, and the label variance at the mean win rate is $0.541 \times 0.459 = $ 0.2483; the share of signal is 0.101. With the note's round label variance of 0.25 it is 0.100: **each early label carries about a tenth of a clean label**. Roughly, ten early rows carry as much information about $v$ as one row labelled with its true value would.
+- **The labels are very noisy early.** By `worked.py` example 8.2, the signal variance is $0.158^2 = $ 0.0250, and the label variance at the mean win rate is $0.541 \times 0.459 = $ 0.2483; the share of signal is 0.101. With the note's round label variance of 0.25 it is 0.100: **each early label carries about a tenth of a clean label**: by variance, one part signal to nine parts noise. Averaging $k$ labels of the same position divides the noise by $k$, so the share of signal in the average is $\sigma_v^2/(\sigma_v^2 + E[v(1-v)]/k)$: 0.10 for one label, about 0.5 for nine and about 0.9 for eighty. Only a label carrying the true value has share 1.
 - **The models are far too timid.** The wider refitted network points the right way (correlation 0.46) but moves only 0.020 from 50% on average, where the true spread is 0.158. The note estimated, by shrinking the observed win rates towards their mean until their spread was $\sigma_v$ and averaging their binary entropy, that an evaluation knowing each early position's worth would score about 0.635 on these playouts, against about 0.692 for the models: the floor is well below them.
 
 > [!WARNING]
-> **Pitfall: a measurement with no control.** "Balanced" is easy to get by accident: too few playouts, or a policy so noisy that every position drifts to 50%. The late group, where the answer was known to be "spread", guards against that. Give every measurement a case whose answer you know.
+> **Pitfall: a measurement with no control.** "Balanced" is easy to get by accident: too few playouts, or a policy so noisy that every position drifts to 50%. The late group, known to be "spread", guards against that. Give every measurement a case whose answer you know.
 
 ## 8.2 Rank correlation: Kendall's tau
 
 ### 8.2.1 Intuition: two judges and a row of cakes
 
-Two judges taste six cakes and each lists them from best to worst. How much do they agree? Their scores may be on different scales (one gives marks out of ten, the other out of a hundred, and one is harsher), so comparing the scores directly is unfair. Compare instead **every pair of cakes**: for each pair, do both judges prefer the same one? Count the pairs they agree on and the pairs they disagree on. That count does not change if a judge doubles every mark or adds five to each: only the order matters.
+Two judges taste six cakes and each lists them from best to worst. How much do they agree? Their marks may be on different scales, so comparing them directly is unfair. Compare instead **every pair of cakes**: for each pair, do both judges prefer the same one? Count the pairs they agree on and the pairs they disagree on. That count does not change if a judge doubles every mark or adds five to each: only the order matters.
 
-A search needs exactly this. Alpha-beta search ([chapter 1](01-games-as-search.md#13-alpha-beta-pruning-and-move-ordering)) uses only the *order* of its leaf scores (apart from proved wins and losses); any strictly increasing change of the evaluation leaves its choice unchanged ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores)). An evaluation that says about 51% for every early position, but always gives the better move the slightly higher number, would guide a search perfectly. "Does the model predict the result?" (log-loss) and "does it order the moves?" (rank correlation) are different questions, and the second is closer to strength.
+A search needs exactly this. Alpha-beta ([chapter 1](01-games-as-search.md#13-alpha-beta-pruning-and-move-ordering)) uses only the *order* of its leaf scores (apart from proved wins and losses); any strictly increasing change of the evaluation leaves its choice unchanged ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores)). An evaluation that says about 51% for every early position, but always gives the better move the slightly higher number, would guide a search perfectly. "Does the model predict the result?" (log-loss) and "does it order the moves?" (rank correlation) are different questions, and the second is closer to strength.
 
 ### 8.2.2 The mathematics: concordant pairs, tau-a, tau-b and the AUC
 
@@ -242,12 +241,12 @@ There are $6 \times 5/2 = 15$ pairs. Order the children by win rate: 1, 2, 6, 5,
 
 ### 8.2.3 Case study: the running example's 185 moves under the released network
 
-**The question.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot had 185 distinct complete moves, of which 15 are **safe**, proved by exhaustive enumeration ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)), and the bot chose the losing `N SW`. [Chapter 5](05-neural-networks.md#533-case-study-the-released-networks-verdict-on-the-running-example) computed the released network's verdict on the position itself: about a 7% chance for the bot. But a value does not choose a move; an order does. How does the network *order* the 185 moves, and how does that compare with the first linear learned evaluation, which [chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) ranked the same way? Here the truth is not a noisy playout but a proof: a move is safe or it is not.
+**The question.** In the running example ([section 0.5](00-preface-and-the-game.md#05-the-running-example)) the bot had 185 distinct complete moves, of which 15 are **safe**, proved by exhaustive enumeration ([section 1.8.3](01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)), and the bot chose the losing `N SW`. [Chapter 5](05-neural-networks.md#533-case-study-the-released-networks-verdict-on-the-running-example) gave the released network's verdict on the position: about a 7% chance for the bot. But an order, not a value, chooses a move. How does the network *order* the 185 moves, against the first linear learned evaluation, which [chapter 4](04-supervised-learning.md#423-case-study-the-running-example-under-the-first-linear-learned-evaluation) ranked the same way? Here the truth is not a noisy playout but a proof: a move is safe or it is not.
 
 **The method.** As in chapter 4, score every move as a search of depth one would: the model's leaf score of the position after the move, which is from the owner's view (the owner is to move there), negated to the bot's view. The 51 moves that end the game at once all lose (the bot's attacked goal is sealed, so it cannot score) and are put last. The other 134 are sorted from best to worst; a move's *rank* is its place in that order. The measures: the ranks of the 15 safe moves, and the AUC of the score for "safe" against "unsafe"; for comparison, Kendall's tau-b of the score against the safe-or-not label.
 
 > [!NOTE]
-> **Run it yourself.** In GHCi over the library at the book pin (build it once with `cabal build lib:paper-soccer`, as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); [Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions) describes the set-up; a session starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. Besides some warnings it prints `185`, `134`, the ranks of the safe moves `[3,7,10,11,16,17,18,19,21,22,23,24,29,31,35]`, the three best moves `[(-2447,[SE,S,SW,S]),(-2469,[SE,S,SW,SE,W]),(-2474,[SE,S,SW,SE,S,NW])]`, the rank of `N SW`, `[109]`, and `(1619.0,0.9070028011204482)`: the number of (safe, unsafe) pairs ordered right and the AUC. Replace the model file by `learn/runs/g3-sanity/models/it02.json` (the first linear learned evaluation) for chapter 4's ranking, or by any other model file of `learn/runs/`.
+> **Run it yourself.** In GHCi over the library at the book pin (built as in [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example); set-up in [Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions)), run `cabal repl -v0 lib:paper-soccer` and type the lines below. Besides warnings it prints `185`, `134`, the ranks of the safe moves `[3,7,10,11,16,17,18,19,21,22,23,24,29,31,35]`, the three best moves `[(-2447,[SE,S,SW,S]),(-2469,[SE,S,SW,SE,W]),(-2474,[SE,S,SW,SE,S,NW])]`, the rank of `N SW`, `[109]`, and `(1619.0,0.9070028011204482)`: the number of (safe, unsafe) pairs ordered right and the AUC. Replace the model file by `learn/runs/g3-sanity/models/it02.json` for chapter 4's ranking, or by any model file of `learn/runs/`.
 
 ```text
 import PaperSoccer.Board
@@ -273,7 +272,7 @@ let good = sum [if a > b then 1 else if a == b then 0.5 else 0 | (a, True) <- sc
 (good, good / fromIntegral (15 * 119))
 ```
 
-The lines replay the first 148 passes, list every distinct complete move with `exhaustiveMoves` (the enumeration chapter 1 used), and sort the moves that do not end the game by the network's score for the bot. The list `safe` is copied from the third line of `test/fixtures/tactics.txt`. The last three lines count, over every pair of a safe move `a` and an unsafe move `b`, 1 if `a` scores higher and one half if they tie: the numerator of the AUC.
+The lines replay the first 148 passes, list every distinct complete move with chapter 1's `exhaustiveMoves`, and sort the moves that do not end the game by the network's score for the bot; `safe` is the third line of `test/fixtures/tactics.txt`. The last three lines count, over every (safe, unsafe) pair, 1 if the safe move scores higher and one half for a tie: the numerator of the AUC.
 
 **The result** (`worked.py` example 8.5). Of the 134 moves that do not end the game, the network ranks the 15 safe ones **3, 7, 10, 11, 16, 17, 18, 19, 21, 22, 23, 24, 29, 31, 35**: all of them in its top 35. The losing `N SW` is 109th (three moves tie on its score, −3092, with 108 above them). The two moves the network likes best, `SE S SW S` and `SE S SW SE W`, are unsafe; its third, `SE S SW SE S NW`, is safe. Over the $15 \times 119 = 1\,785$ (safe, unsafe) pairs:
 
@@ -294,8 +293,8 @@ Why is tau-b only 0.368 when the AUC is 0.9070? Its numerator is $1619 - 166 = $
 
 - **The network ranks this late position well.** A static score, with no look-ahead, puts every safe move in the top 35 of 134, roughly the top quarter. The first linear learned evaluation ranked its single favourite correctly (rank 1) and the other 14 safe moves between 49th and 133rd: worse than a random order, since an AUC of 0.2560 is below one half. The network's gain over the linear model is visible here as a gain in *ordering*.
 - **A value can be right and an order wrong, or the reverse.** The linear model also gave the bot a small chance in this position (chapter 4); it was not miscalibrated so much as unable to tell the safe moves from the unsafe ones.
-- **It is not enough to play from.** The two best-scored moves are unsafe; a bot relies on its search, which examines the owner's replies, to reject them.
-- **One position, late in a game.** The running example comes after 148 passes, with one goal sealed; the playouts of section 8.1 show that late positions are where the models know something. Section 8.4 asks the same question about early positions, with playouts as the truth.
+- **It is not enough to play from.** The two best-scored moves are unsafe; the search, which examines the owner's replies, must reject them.
+- **One position, late in a game,** where section 8.1 found the models know something. Section 8.4 asks the same of early positions.
 
 ## 8.3 Playouts as ground truth; teacher and student
 
@@ -303,7 +302,7 @@ Why is tau-b only 0.368 when the AUC is 0.9070? Its numerator is $1619 - 166 = $
 
 How good is a chess position? Hand it to two strong players and let them play it out fifty times; count the wins. That is a **playout** estimate: expensive, but it needs no model and no theory. It answers "how good is this position *for players like these*", which is the question a bot cares about.
 
-Playouts are too slow to label millions of training positions. A cheaper judge may do: a **deep search** of the position, whose score the network is trained to predict instead of the noisy game result. The deep search is the **teacher**, the network the **student**, and the method is **distillation**: the knowledge of an expensive model distilled into a cheap one. A student cannot know more than its teacher, but learns faster from careful judgements than from raw outcomes. Before hiring a teacher, check that it knows more than the student: the check is cheap, the training is not.
+Playouts are too slow to label millions of positions. A cheaper judge may do: a **deep search**, whose score the network learns to predict instead of the noisy result. The deep search is the **teacher**, the network the **student**, and the method is **distillation**: the knowledge of an expensive model distilled into a cheap one. A student cannot know more than its teacher, but learns faster from careful judgements than from raw outcomes. Before hiring a teacher, check that it knows more than the student: the check is cheap, the training is not.
 
 ### 8.3.2 The mathematics: what a playout estimates, and soft targets
 
@@ -323,11 +322,11 @@ By the derivation of [section 6.2.2](06-self-play.md#622-the-mathematics-the-tar
 
 **Testing a teacher.** Before labelling, compare the teacher with the playouts on positions whose truth was measured. Two numbers per group of positions: the **Pearson correlation** of $p_T$ with the win rate $\bar y$ (does the teacher point the right way?), and the **mean distance from 50%**, $\frac1m \sum_i \lvert p_T(s_i) - 0.5 \rvert$ (does it dare to say anything?). The second matters because section 8.1 found the student's fault to be timidity.
 
-**A trap in the correlation.** A Pearson correlation is dominated by extreme points. If a few positions have $\bar y \approx 1$ and the teacher says $p_T = 1$ for them, while on the rest both are near 0.5 and unrelated, the correlation over all can be high. Always check the measure without the extreme cases.
+**A trap in the correlation.** A Pearson correlation is dominated by extreme points. If a few positions have $\bar y \approx 1$ and $p_T = 1$, while on the rest both are near 0.5 and unrelated, the correlation over all can be high. Check the measure without the extreme cases.
 
 ### 8.3.3 Case study: step 0, is the teacher sharper early?
 
-**The question.** The project's brief of 2026-12-13 proposed to replace game-result labels by **search-score labels**: the released network searching each training position deeply (200 000 or 1 000 000 nodes) as the teacher, distilled into a student of the same shape. Labelling 100 000–150 000 positions would cost up to about three days of CPU. A cheap first step, *step 0*, asked: on the 150 positions of section 8.1, is the teacher sharper than the student-like models already are?
+**The question.** The project's brief of 2026-12-13 proposed **search-score labels**: the released network searching each training position deeply (200 000 or 1 000 000 nodes) as the teacher of a student of the same shape, at up to about three days of CPU for 100 000–150 000 positions. A cheap *step 0* asked: on the 150 positions of section 8.1, is the teacher sharper than the student-like models already are?
 
 **The rule, committed before the runs.** A search depth **passes** if, on the **early** group, both its correlation with the playout win rate is above the wider refitted network's (0.4622) and its mean distance from 50% is above that network's (0.0200), by point estimates. Positions the search proves won or lost (*forced*) count as scored (1 or 0). If a depth passes, bulk labelling uses the cheapest passing depth; if neither passes, the labelling stops there.
 
@@ -357,15 +356,15 @@ playoutFrom lvl eps me first seed = go (mkSMGen (fromIntegral seed)) first 1
                     Just m -> go g2 (apply p m) (n + 1)
 ```
 
-1. **Line 1.** The inputs: the bot that plays both sides, the noise $\varepsilon$ (`eps`), the player `me`, the position `first` after `me`'s first complete move, and a seed; the output: `me`'s result (1, 0 or 0.5) and the moves played ([B.2](appendix-b-reading-haskell.md#b2-types-and-type-signatures)).
+1. **Line 1.** The inputs: the bot playing both sides, the noise $\varepsilon$ (`eps`), the player `me`, the position `first` after `me`'s first move, and a seed; the output: `me`'s result (1, 0 or 0.5) and the moves played ([B.2](appendix-b-reading-haskell.md#b2-types-and-type-signatures)).
 2. **Lines 2–4.** Start the local loop `go` (defined after `where`, [B.6](appendix-b-reading-haskell.md#b6-let-where-and-local-definitions)) with a generator made from the seed, with 1 move played; `apply p m` plays the passes of move `m` from `p`.
 3. **Lines 5–7.** `go` looks at the position: if the game has ended (`Just e`), return 1 if `me` won and 0 otherwise ([B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)). The `!` makes the counter strict ([B.8](appendix-b-reading-haskell.md#b8-laziness-strictness-and-the-bang)).
 4. **Lines 8–9.** Otherwise, a game that reached the cap of 300 complete moves (`moveCap`) counts one half.
-5. **Lines 10–12.** Draw a number `u` uniform in [0, 1) and an integer `i` from the generator, keeping the new generator `g2`.
-6. **Lines 13–16, the noise.** With probability `eps` play a uniformly random complete move among `safeMoves p`, the moves that do not lose at once (all moves, if every one loses): the one at index `i mod` their number.
-7. **Lines 17–19, the policy.** Otherwise play the bot's own choice (`chooseMove`); `Nothing` (no move) counts one half. Either way `go` continues from the new position with one more move counted.
+5. **Lines 10–12.** Draw `u` uniform in [0, 1) and an integer `i`, keeping the new generator `g2`.
+6. **Lines 13–16, the noise.** With probability `eps` play the move at index `i mod` the number of `safeMoves p`, the moves that do not lose at once (all moves, if every one loses).
+7. **Lines 17–19, the policy.** Otherwise play the bot's own choice (`chooseMove`); `Nothing` counts one half. Either way `go` continues with one more move counted.
 
-The randomness comes only from the seed, so every playout can be repeated exactly ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)).
+Every playout can be repeated exactly from its seed ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)).
 
 **The result.** Run on 2026-12-13 on a home machine through the project's job runner, 3 cores, 12 minutes in all (61 s of scoring at 200 000 nodes, 231 s at 1 000 000):
 
@@ -391,18 +390,18 @@ The randomness comes only from the seed, so every playout can be repeated exactl
 
 - **The rule passed, and the pass was hollow.** Both early correlations (0.46 and 0.65) came almost entirely from seven forced wins: the trap of section 8.3.2. On the 93 open early positions both are about a coin.
 - **The teacher's edge is tactical**: forced wins, and open late positions (0.665 against 0.535), not open early ones (mean distance 0.012 against 0.014).
-- **So search-score labels were unlikely to fix the early predictions.** The bulk labelling the rule allowed was not run at the book pin. The note proposed four cheap next steps instead; sections 8.4–8.6 are three of them (the fourth, training on the search's chosen moves, was to start only if the move-ranking study of section 8.4 found that the search ranks moves well).
+- **So search-score labels were unlikely to fix the early predictions.** The bulk labelling was not run at the book pin. The note proposed four cheap next steps instead; sections 8.4–8.6 are three of them (the fourth, training on the search's chosen moves, waited on section 8.4).
 
 > [!WARNING]
-> **Pitfall: a rule that measures the wrong thing passes for the wrong reason.** Step 0's measure, a Pearson correlation over all early positions, was carried by seven forced wins, which were not the problem. The project caught it only because it also reported the measures without them. When you write a rule, ask which cases could carry the measure.
+> **Pitfall: a rule that measures the wrong thing passes for the wrong reason.** Step 0's correlation over all early positions was carried by seven forced wins, which were not the problem; only the measures reported without them showed it. When you write a rule, ask which cases could carry the measure.
 
 ## 8.4 Move ranking as a diagnostic
 
 ### 8.4.1 Intuition: a compass, not a map
 
-A hiker does not need a map with every altitude to the metre; a compass that points the right way at each fork is enough. A search is such a hiker. Section 8.3 measured whether the network knows the *value* of early positions (it does not). But section 8.2 argued that a search needs only the *order*: at each position, which move leads somewhere better. An evaluation that is coin-like in value could still be a good compass.
+A hiker needs no map with every altitude; a compass that points the right way at each fork is enough. A search is such a hiker. Section 8.3 measured whether the network knows the *value* of early positions (it does not). But section 8.2 argued that a search needs only the *order*: at each position, which move leads somewhere better. An evaluation that is coin-like in value could still be a good compass.
 
-So the next question is a thermometer, not a medicine: from one early position, does the network order its children (the positions after each move) the way the playouts do? And how well *could* any scorer do, given noisy playouts? Without that second number a low score cannot be read.
+So: from an early position, does the network order its children (the positions after each move) the way the playouts do? And how well *could* any scorer do, given noisy playouts? Without that second number a low score cannot be read.
 
 ### 8.4.2 The mathematics: a split-half noise ceiling
 
@@ -413,18 +412,20 @@ So the next question is a thermometer, not a medicine: from one early position, 
 - If $\bar\tau^\ast$ is near 0, the children are about equal, or the playouts too few to tell them apart: no scorer can be judged. That is the "inconclusive" case.
 - If $\bar\tau^\ast$ is clearly above 0, the children differ, and a scorer's $\tau$ can be compared with it.
 
-**Like with like.** The ceiling compares two noisy halves of $n/2$ playouts each. A scorer has no playout noise, so the fair comparison is the scorer against **one half** (averaged over both halves of the same splits), not against all $n$ playouts: then the noise on the truth side is the same as in the ceiling. A scorer that knew the true order would then score *above* $\bar\tau^\ast$, since only one side carries noise; a ratio $\tau/\bar\tau^\ast$ near or above 1 means "as good as the playouts can tell".
+**Like with like.** The ceiling compares two noisy halves of $n/2$ playouts each. A scorer has no playout noise, so the fair comparison is the scorer against **one half** (averaged over both halves of the same splits), not against all $n$ playouts: then the noise on the truth side is the same as in the ceiling.
+
+**A perfect scorer is above the ceiling.** Ignore ties, and take a pair of children; let $p \ge \tfrac12$ be the chance that one half of the playouts orders it the true way. A scorer that knew the true order agrees with a half with probability $p$, so the pair adds $p - (1-p) = 2p - 1$ to its expected tau. Two *independent* halves agree when both are right or both wrong, with probability $p^2 + (1-p)^2$, so the pair adds $p^2 + (1-p)^2 - 2p(1-p) = (2p-1)^2$ to the ceiling. Since $0 \le 2p - 1 \le 1$, $(2p-1)^2 \le 2p - 1$. And by the Cauchy–Schwarz inequality the mean of $2p - 1$ over pairs is at most the square root of the mean of $(2p-1)^2$. So a perfect scorer lies between $\bar\tau^\ast$ and about $\sqrt{\bar\tau^\ast}$. A ratio $\tau/\bar\tau^\ast$ of 1 therefore means "as good as an independent half of the playouts", not "as good as possible".
 
 **Worked example: the share of pairs.** With 6 children there are 15 pairs per position, and $(1 + \tau)/2$ of them are ordered right (up to ties, section 8.2.2). A ceiling of 0.238 means two independent halves of the playouts order 62% of the pairs the same way (`worked.py` example 8.7); a coin would order 50%.
 
 ### 8.4.3 Case study: the move-ranking study
 
-**The question.** From an open early position, does the released network order the children the way their playouts do, and how close is that to the ceiling? And does its search at level 5's budget order them better? If the search orders them well and the static evaluation does not, the search's chosen move would be a good training target for the network (the fourth step of section 8.3.3); if neither does, it would not.
+**The question.** From an open early position, does the released network order the children the way their playouts do, how close is that to the ceiling, and does its search at level 5's budget do better? If only the search orders them well, its chosen move would be a good training target (the fourth step of section 8.3.3).
 
 **The method.**
 
 - **Positions.** The first 50 early positions of section 8.1's sample that the 200 000-node search did *not* prove forced ($k$ 0 to 19).
-- **Children.** Six per position: after the bot's own move, and after five random moves that do not lose at once, each drawn from its own fixed seed among the moves whose position is not already a child.
+- **Children.** Six per position: after the bot's own move, and after five distinct random moves that do not lose at once, each from a fixed seed.
 - **Truth.** 48 playouts per child, with the policy of section 8.1 (the playing champion at 10 000 nodes against itself, $\varepsilon = 0.1$): $50 \times 6 \times 48 = 14\,400$ games.
 - **Scorers.** The released network's static evaluation of each child (no search), its search at 10 000 nodes, and its search at 200 000 nodes, the budget of level 5 in the project's tests (in play, level 5 has one second, about 75 000 nodes). A child that ends the game is forced: plus or minus the win score.
 - **Measure.** Per position, $\tau_b$ of each scorer against one half of the playouts, averaged over 200 random splits, then over positions; the ceiling $\bar\tau^\ast$ from the same 200 splits; 95% intervals by a bootstrap over positions, reported only.
@@ -463,7 +464,7 @@ def kendall_tau_b(x, y) -> float:
 5. **Lines 11–12.** A constant sequence has no order: return 0.
 6. **Line 13.** `dx * dy` is +1 for a concordant pair, −1 for a discordant one and 0 for a tie, so its sum is $n_{\mathrm{c}} - n_{\mathrm{d}}$; divided by the geometric mean of the untied counts, it is $\tau_b$.
 
-The ceiling is computed a few lines further on (lines 337–345 of the same file): for each of 200 splits, each child's playouts are put in a random order, the first and second halves give two win rates per child, and the split's half-against-half tau-b is one sample of the ceiling; each scorer's tau-b against each half, averaged, is its like-with-like measure.
+The ceiling (lines 337–345 of the same file): for each of 200 splits, each child's playouts are shuffled, the two halves give two win rates per child, and their tau-b is one sample of the ceiling; each scorer's tau-b against each half, averaged, is its like-with-like measure.
 
 **The result.** Run on 2026-12-13 on a home machine, 3 cores: about 2 hours 3 minutes for the 14 400 playouts and a few minutes for the scores. All 50 positions counted.
 
@@ -481,11 +482,12 @@ For every scorer, the interval of its tau minus the ceiling lies wholly below 0.
 **Reported only.**
 
 - **In shares of pairs** (`worked.py` example 8.7): half against half orders 62% of the pairs alike, the static evaluation 52%, the 10 000-node search 51%, the 200 000-node search 55%, against 50% for a coin.
+- **What a perfect scorer would reach.** By section 8.4.2, between 0.238 and $\sqrt{0.238} = $ 0.49 against one half; the study's normal-approximation estimate is 0.41, a ratio of about 1.7. So rule 2's bar, $0.75\,\bar\tau^\ast$, asks for about 43% of what perfect knowledge would score, and the static evaluation reaches about a tenth of it.
 - **The bot's own move is no better than a random safe move early.** The mean win rate after the bot's move was 0.509, after the random ones 0.511. By the playouts the bot's move was the best of six (ties counted as best) in 11 of 50 positions, about the one in six chance would give.
 - **How much a better choice is worth.** Pick, in each position, the child with the best win rate in one half of its playouts and measure it on the other half (so the picking and the measuring never use the same games), against the bot's child on the same half. The mean gain is **+0.081 (0.039 to 0.130)**: a scorer that could see the playouts' order would win about 8 points more often than the bot's own early move. The ceiling says the children differ; this says by how much.
 - **Some of the deep search's gain is proofs**: it proved 16 children lost for the mover, and in four of them the playouts, at 10 000 nodes, missed the opponent's forced win: there the playouts are the weaker judge.
 
-**What it means.** On open early positions the children really differ (the ceiling is clearly above 0, and choosing well is worth about 8 points), but the released network hardly sees the differences, statically or after level 5's 200 000 nodes of search. The diagnosis of section 8.1, "coin-like in value", now extends to "coin-like in order". And since the deep search ranks the children not much better, its chosen move is not a better training target for them. Contrast this with the running example of section 8.2.3: late, with a goal sealed, the same network ranked the safe moves with an AUC of 0.9070. The model's knowledge is in the second half of the game.
+**What it means.** On open early positions the children really differ (choosing well is worth about 8 points), but the released network hardly sees it, statically or after 200 000 nodes. "Coin-like in value" (section 8.1) extends to "coin-like in order", and the deep search's chosen move is not a better training target. Contrast this with the running example of section 8.2.3: late, with a goal sealed, the same network ranked the safe moves with an AUC of 0.9070. The model's knowledge is in the second half of the game.
 
 > [!NOTE]
 > **Run it yourself.** The study's statistics from its committed files, with numpy, in about 6 seconds:
@@ -508,7 +510,7 @@ The project's network was trained on one window of about 14 000 self-play games,
 
 ### 8.5.2 The mathematics: noise that averages away, and a paired comparison
 
-**Estimation noise falls with the data.** A model fitted to $m$ labelled rows errs for two reasons: its form cannot represent the truth (bias, [section 4.6](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)), and its parameters are estimated from noisy labels (variance). For a mean of $m$ independent labels the standard error falls as $1/\sqrt m$; the same holds for the fitted parameters of a model with a fixed number of parameters, by the standard theory of maximum likelihood (stated here, not derived). So multiplying the data by $c$ divides the parameters' standard errors by $\sqrt c$: 7.9 times the rows give $\sqrt{7.9} = $ 2.81. (The extra held-out loss due to estimation, a squared error, then falls about $c$-fold.) With rows of a game sharing one result, the independent unit is the game, not the row; the games grew in about the same ratio as the rows.
+**Estimation noise falls with the data.** A model fitted to $m$ labelled rows errs for two reasons: its form cannot represent the truth (bias, [section 4.6](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)), and its parameters are estimated from noisy labels (variance). For a mean of $m$ independent labels the standard error falls as $1/\sqrt m$; the same holds for the fitted parameters of a model with a fixed number of parameters, by the standard theory of maximum likelihood (stated here, not derived). So multiplying the data by $c$ divides the parameters' standard errors by $\sqrt c$: 7.9 times the rows give $\sqrt{7.9} = $ 2.81. The extra held-out loss due to estimation then falls about $c$-fold. Why: let $\theta^\ast$ minimise the expected held-out loss $L$. Then $\nabla L(\theta^\ast) = 0$, and a second-order Taylor expansion gives $L(\hat\theta) - L(\theta^\ast) \approx \tfrac12 (\hat\theta - \theta^\ast)^\top H (\hat\theta - \theta^\ast)$, with $H$ the Hessian (the matrix of second derivatives) of $L$: a squared error. The variances of the errors $\hat\theta - \theta^\ast$ shrink like $1/m$, so the expected excess does too. This assumes a large $m$ and a fit that really minimises the training loss; early stopping makes it a guide, not a law. With rows of a game sharing one result, the independent unit is the game, not the row; the games grew in about the same ratio as the rows.
 
 **What more data cannot do.** It cannot lower the noise floor $E[H(v)]$ of section 8.1.2, and it cannot remove bias. A learning curve that flattens above the floor says the model's form or its inputs are the limit.
 
@@ -520,7 +522,7 @@ $$
 
 which cancels the noise that both share (a hard row is hard for both). Its interval comes from a bootstrap that resamples **whole test games** with all their rows ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)), since rows of one game are not independent. The project's function for it is `paired` in `learn/matrix_compare.py` (2 000 resamples).
 
-**A margin worth acting on.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11)'s comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear learned evaluation and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $\Delta = 0.00849 / 3 = $ 0.00283, very roughly 35 Elo.
+**A margin worth acting on.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11)'s comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear learned evaluation and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $\Delta = 0.00849 / 3 = $ 0.00283, very roughly 35 Elo. The rate assumes that Elo is *proportional* to the log-loss gained: a line through zero, the same for every pair of models, which one pair cannot test. A gain in one phase of the game, or in values but not in the order of moves (section 8.2), could be worth more or less.
 
 ### 8.5.3 Case study: more of the same games, and other bots' positions
 
@@ -530,7 +532,7 @@ which cancels the noise that both share (a hard row is hard for both). Its inter
 
 - **Train sets.** *base*: the train rows of iterations 6–8 (442 150 rows), exactly the comparison's model A. *more6-22*: those plus every kept game of iterations 9–22 (2 948 274 rows, 6.7 times the base). *more3-22*: as more6-22 plus iterations 3–5 (3 493 400 rows, 7.9 times; `worked.py` example 8.8). The first three iterations, played by the start model and the weakest early champions, were left out. Games identical to an earlier one (8 165 of them, about 9% of each iteration) were dropped, so no test game re-enters training under another seed.
 - **Fixed test.** The same validation (1 367 games) and test (1 400 games, 56 611 rows) as section 8.1, for every fit.
-- **Fit.** Model A with 64 hidden units, every setting as before (Adam, 30 epochs, the epoch with the lowest validation loss kept, chapter 5). A check: the base fit must reproduce the earlier test log-loss (0.63230) to within 0.0001; it did, to five decimals.
+- **Fit.** Model A with 64 hidden units, every setting as before (Adam, 30 epochs, the epoch with the lowest validation loss kept, chapter 5). The base fit reproduced the earlier test log-loss (0.63230) to five decimals.
 
 **The rule, committed before the fits.** The A-more fit is whichever of more3-22 and more6-22 has the lower **validation** loss (the test set never chooses). With $D_{\text{more}}$ its paired test difference against base and its 95% interval:
 
@@ -556,11 +558,11 @@ A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 
 
 **The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $0.00101 / 0.00849 \times 110 = $ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
 
-**Reported only: where the gain is.** By searched move $k$, almost all the gain is after move 20 (at $k$ 20–29, 0.6735 for base against 0.6729; at 30–44, 0.5808 against 0.5785; at 0–4, 0.6915 against 0.6926). On the playout positions of section 8.1, the early correlation with the win rate *fell*, from 0.51 for base to 0.12 for more3-22, while the late one stayed at 0.58; on the move-ranking children of section 8.4, no fit ordered early children better than chance (more3-22: tau −0.022, −0.098 to 0.056). The note's reading, not tested: the extra games were played by other champions, whose early positions are worth other amounts under their play, so they dilute the early signal of the window that the playouts measure.
+**Reported only: where the gain is.** By searched move $k$, almost all the gain is after move 20 (at $k$ 20–29, 0.6735 for base against 0.6729; at 30–44, 0.5808 against 0.5785; at 0–4, 0.6915 against 0.6926). On the playout positions of section 8.1, the early correlation with the win rate *fell*, from 0.51 for base to 0.12 for more3-22, while the late one stayed at 0.58; on the move-ranking children of section 8.4, no fit ordered early children better than chance (more3-22: tau −0.022, −0.098 to 0.056). The note's untested reading: the extra games were played by other champions, under whose play early positions are worth other amounts, diluting the early signal.
 
-**The method and result, part 2: other bots' positions.** Round 1 of the tournament of 2026-11-30 (chapter 3), 1 000 games among five hand-written bots (from the guard-only bot at 0 to the phase-aware bot at +181 on that tournament's scale), was replayed from its seeds (all 1 000 replayed exactly as stored), giving 43 816 positions that self-play never reaches. Their labels could not be the game results: those bots differ by up to 181 Elo, so a result says more about who played than about the position. Each position was instead labelled by a teacher, the released network searching 10 000 nodes, as in section 8.3. Their 39 152 training positions (the rest were held out) added to A-more's train set (1.1% more rows), they changed the test log-loss by **+0.00004 (−0.00036 to +0.00045)**: **no effect** by the same kind of rule. The fit did learn those positions (its loss on held-out bot positions fell by 0.00158, −0.00220 to −0.00100), but the learning did not transfer to the self-play test.
+**The method and result, part 2: other bots' positions.** Round 1 of the tournament of 2026-11-30 (chapter 3), 1 000 games among five hand-written bots up to 181 Elo apart, was replayed exactly from its seeds, giving 43 816 positions that self-play never reaches. Their results say more about who played than about the position, so each was labelled by a teacher, the released network searching 10 000 nodes, as in section 8.3. Their 39 152 training positions (the rest held out), added to A-more's train set (1.1% more rows), changed the test log-loss by **+0.00004 (−0.00036 to +0.00045)**: **no effect** by the same kind of rule. The fit did learn them (its loss on held-out bot positions fell by 0.00158, −0.00220 to −0.00100), but that did not transfer to the self-play test.
 
-**What it means.** More of the same self-play is a real but small lever, about a third of the bar, all of it after the opening. It does not help where the weakness is. In the terms of section 8.5.2: in the late game the curve was still rising; in the early game it is flat at a coin, and the limit there is not the number of 0-or-1 labels. "Results of 0/1 self-play games carry too little early signal, however many games there are."
+**What it means.** More of the same self-play is a real but small lever, about a third of the bar, all of it after the opening, not where the weakness is. In the terms of section 8.5.2: late, the curve was still rising; early, it is flat at a coin, and the limit there is not the number of 0-or-1 labels.
 
 > [!WARNING]
 > **Pitfall: duplicates across the split.** Deterministic bots repeat games ([section 6.6](06-self-play.md#66-exploration-through-random-openings)). A test game that reappears in training under another seed makes the test measure memory, not prediction. The project dropped repeated games *before* splitting, and found that "identical" needs care: a check on the saved columns alone would have dropped 723 games, though only 85 were true repeats; the rest agreed in every saved column but differed in their moves.
@@ -569,9 +571,9 @@ A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 
 
 ### 8.6.1 Intuition: learning to drive by predicting the traffic
 
-A learner driver told only "did you arrive safely?" gets one bit per trip. A better instructor also asks at every corner "where will that cyclist be in three seconds?": an answer that comes soon, is not noisy, and makes the learner notice what matters. That is the hope behind **auxiliary targets** (**multi-task learning**): train one network on several related questions, so its shared part learns a richer description of the input, and use only the main answer. The hope can fail: an extra question easy to answer from what the learner already sees teaches nothing, and a small learner attending to two things may do each a little worse.
+A learner driver told only "did you arrive safely?" gets one bit per trip. A better instructor also asks at every corner "where will that cyclist be in three seconds?": a quick, clean answer that makes the learner notice what matters. That is the hope behind **auxiliary targets** (**multi-task learning**): train one network on several related questions, so its shared part learns a richer description of the input, and use only the main answer. The hope can fail: an extra question easy to answer from what the learner already sees teaches nothing, and a small learner attending to two things may do each a little worse.
 
-The owner's rule of thumb for the game was "minimise access to my own goal, keep access to the opponent's". The features already describe the access *now* (the number of edge-disjoint paths into each goal, chapter 2). Its *future* value, a few moves later, is something the network must learn to foresee.
+The owner's rule of thumb was "minimise access to my own goal, keep access to the opponent's". The features describe the access *now* (edge-disjoint paths into each goal, chapter 2); its value a few moves later the network must learn to foresee.
 
 ### 8.6.2 The mathematics: shared layers, several heads, one weighted loss
 
@@ -589,7 +591,7 @@ $$
 \hat q_c = \frac{e^{o_c}}{\sum_{c'=1}^{n_{\text{class}}} e^{o_{c'}}}, \qquad c = 1, \dots, n_{\text{class}},
 $$
 
-which are positive and sum to 1; with $n_{\text{class}} = 2$ it reduces to the sigmoid of $o_2 - o_1$. The loss for a true class $c^\ast$ is the cross-entropy $-\ln \hat q_{c^\ast}$, chapter 4's log-loss for more than two outcomes. A target with a number as its answer (the moves left in the game) uses the squared error instead.
+which are positive and sum to 1; with $n_{\text{class}} = 2$ it reduces to the sigmoid: dividing the numerator and denominator by $e^{o_2}$, $\hat q_2 = e^{o_2}/(e^{o_1} + e^{o_2}) = 1/(1 + e^{-(o_2 - o_1)}) = \sigma(o_2 - o_1)$, and $\hat q_1 = 1 - \hat q_2$. Adding the same constant to every $o_c$ changes nothing, so only differences matter, which is why two classes need one logit (chapter 4). The loss for a true class $c^\ast$ is the cross-entropy $-\ln \hat q_{c^\ast}$, chapter 4's log-loss for more than two outcomes. A target with a number as its answer (the moves left in the game) uses the squared error instead.
 
 **The combined loss.** With the value loss $L_v$ (log-loss against the game result), $J$ extra losses $L_1, \dots, L_J$ (indexed by $r$) and a weight $\omega \ge 0$ (the project's notes call it λ; in this book $\lambda$ is the strength of L2 regularisation),
 
@@ -641,7 +643,7 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
     return torch.stack(losses)
 ```
 
-1. **Line 1.** The inputs, for one mini-batch (`torch.Tensor` is the training library's array type): the head's outputs `out`, the class targets `cls` (one column per target, −1 where missing) and the standardised moves left `left`.
+1. **Line 1.** The inputs for one mini-batch (`torch.Tensor` is the library's array type): the head's outputs `out`, the class targets `cls` (−1 where missing) and the standardised moves left `left`.
 2. **Lines 5–9.** For each of the six class targets, the softmax cross-entropy of section 8.6.2 on the head's four outputs for it (`CLASSES` is 4), summed over the rows that have the target (`ignore_index=-1` is the masking) and divided by their number.
 3. **Line 10.** The seventh loss: the mean squared error of the last output against the moves left.
 4. **Line 11.** The seven losses as one tensor. In the training loop the loss of a batch is the value's log-loss plus `lam` times the mean of these seven plus the L2 term: the formula of section 8.6.2 with $J = 7$.
@@ -675,22 +677,22 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 | paths into own goal, 6 moves on | 0.513 | 0.358 | 0.345 |
 | moves left (squared error, standard units) | 1.005 | 0.364 | 0.355 |
 
-At $\omega = 0.1$ the head halves the uncertainty about one's own goal access two moves on ($0.217/0.434 = $ 0.50; six moves on, 0.70; the moves left, 0.36; `worked.py` example 8.9). Most of the increase in the value's loss was late in the game (on the rows of each game's last move, 0.134 for A against 0.136 to 0.179 with extra targets); early, every model stayed within 0.002 of a coin, and the move-ranking taus of section 8.4 did not move.
+At $\omega = 0.1$ the head halves the uncertainty about one's own goal access two moves on ($0.217/0.434 = $ 0.50; six moves on, 0.70; the moves left, 0.36; `worked.py` example 8.9). Most of the increase in the value's loss was late (on each game's last move, 0.134 for A against 0.136 to 0.179); early, every model stayed within 0.002 of a coin, and the move-ranking taus of section 8.4 did not move.
 
 **What it means.**
 
-- **A head that learns is not a head that helps.** The shared layer learned to foresee goal access, yet that knowledge did not improve the prediction of the result, and the capacity it took cost a little, most of it in the endgame, where the value had used it.
-- **A likely reading** (the note's inference, not tested): future access is largely predictable from today's features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, the book's illustration, not a measurement: the extra gradient would pull the shared weights away from the value's on average.)
+- **A head that learns is not a head that helps.** The shared layer learned to foresee goal access, yet that did not improve the prediction of the result, and the capacity it took cost a little, mostly in the endgame.
+- **A likely reading** (the note's inference, not tested): future access is largely predictable from today's features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, untested: $\mathbf{g}_v^\top \mathbf{g}_x < 0$ on average.)
 - **What it does not test.** The targets shaped a representation; they did not change what the search optimises. A bot that used future access *in its search* would be a different experiment.
 
 > [!NOTE]
-> **How this was produced.** Every run of this chapter used the project's own machines (the 4-core development machine and a home computer), from 11 minutes to about 2 hours each, with no rented machine. **Not** in the repository: the self-play rows the fits read (about 106 000 games, 65 MB) and the fitted models of section 8.6. Committed: the notes, the reports, the models of section 8.5 (`.ai/specs/research/2026-12-13-a-more/s01/`), the playout and score files of sections 8.1, 8.3 and 8.4, and the scripts. The exercises recompute statistics; they never replay the games.
+> **How this was produced.** Every run used the project's own machines, from 11 minutes to about 2 hours each. **Not** in the repository: the self-play rows the fits read (about 106 000 games, 65 MB) and the fitted models of section 8.6. Committed: the notes, reports, scripts, the models of section 8.5 (`.ai/specs/research/2026-12-13-a-more/s01/`) and the playout and score files of sections 8.1, 8.3 and 8.4. The exercises recompute statistics; they never replay games.
 
 ## Key takeaways
 
 - A game result is a noisy label. The best achievable log-loss is the average binary entropy of the true values, a **noise floor**; only the distance above it can be removed by a better model.
 - **Playouts** measure the spread of true values once the binomial noise $E[v(1-v)]/n$ is subtracted. Early positions were decided (spread 0.158), yet each early label carried about a tenth of a clean label, and every model sat at a coin.
-- **Kendall's tau** counts pairs ordered alike, $(1 + \tau)/2$ of them right, and ignores increasing transformations: the measure of what a search needs. With a two-valued truth, use the AUC.
+- **Kendall's tau** counts pairs ordered alike, $(1 + \tau)/2$ of them right, and ignores increasing transformations: what a search needs. With a two-valued truth, use the AUC.
 - A **teacher** is worth distilling only where it is sharper than the student. The deep search passed its test only through seven forced wins. Check a measure without the cases that could carry it.
 - Against a **split-half noise ceiling**, the released network ordered open early moves at 0.18 of the ceiling, its 200 000-node search at 0.40: a ranking gap in both.
 - On the running example, a late position, the network put all 15 safe moves in its top 35 of 134 (AUC 0.9070); the first linear learned evaluation scored them worse than chance (0.2560).
@@ -728,7 +730,7 @@ Because the ceiling is measured half against half: two sets of 24 playouts. Comp
 
 <details><summary>Answer</summary>
 
-Because the pass came from 7 forced wins among the 100 early positions, mostly handed over by the random opening moves. The deep search proves those wins and the playouts agree, which lifts the correlation over all 100. On the 93 open positions the teacher's correlation was 0.084 and its mean distance from 50% 0.012, against the student-like model's 0.026 and 0.014: both about a coin. Early, the teacher is sharper only where it can prove a result, which is not where the early weakness lies.
+Because the pass came from 7 forced wins among the 100 early positions, which the search proves and the playouts confirm. On the 93 open positions the teacher's correlation was 0.084 and its mean distance from 50% 0.012, against the student-like model's 0.026 and 0.014: both about a coin. Early, the teacher is sharper only where it can prove a result, not where the weakness lies.
 
 </details>
 
@@ -736,7 +738,7 @@ Because the pass came from 7 forced wins among the 100 early positions, mostly h
 
 <details><summary>Answer</summary>
 
-The heads and the value share one hidden layer of 64 units. Learning the extra targets uses part of that layer; if what it learns does not help predict the result (future access is largely predictable from the current features), the value loses capacity, or the extra gradient pulls the shared weights away from what the value needs ($\mathbf{g}_v^\top \mathbf{g}_x < 0$ in section 8.6.2). A good auxiliary head is necessary for a gain, not sufficient.
+The heads and the value share one hidden layer of 64 units. If what the extra targets teach it does not help predict the result (future access is largely predictable from the current features), the value loses capacity, or the extra gradient pulls the shared weights away from what it needs ($\mathbf{g}_v^\top \mathbf{g}_x < 0$ in section 8.6.2). A good auxiliary head is necessary for a gain, not sufficient.
 
 </details>
 
@@ -779,6 +781,7 @@ Find in the output the early correlation and mean distance at each depth, the nu
 | The spread estimator | `learn/early_positions.py:121-125` |
 | Early spread 0.0344 − 0.0093, late 0.1322 − 0.0050; 27% and 82%; ±0.102 | derived: `worked.py` example 8.1 from `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/early/playouts.csv` |
 | About a tenth of a clean label (the share is recomputed in example 8.2 of worked.py) | `.ai/specs/research/2026-12-13-search-score-step0/README.md:131` |
+| Share of signal in the mean of $k$ early labels: 0.10, 0.5, 0.9 at $k$ = 1, 9, 80 | derived: $\sigma_v^2 = 0.0251$, $E[v(1-v)] = 0.2235$ from the playouts, as in `worked.py` example 8.1 |
 | Binary entropies 0.6931, 0.6109, 0.6424; excess 0.0508 | derived: `worked.py` example 8.3 |
 | Kendall's tau-b of one position (seed 1072329, $k$ 8): win rates, static scores, 11 and 4 pairs | derived: `worked.py` example 8.4 from `.ai/specs/research/2026-12-13-move-ranking/playouts.csv` and `score-static.csv` |
 | The running example: 185 moves, 15 safe; the safe list | `test/fixtures/tactics.txt:3`, `test/fixtures/owner-trap-1.txt` |
@@ -799,6 +802,7 @@ Find in the output the early correlation and mean distance at each depth, the nu
 | Its results, verdict and reported-only numbers (pairs, bot's move, +0.081, proofs) | `.ai/specs/research/2026-12-13-move-ranking/README.md:48-90`, `.ai/specs/research/2026-12-13-move-ranking/report.json` |
 | Kendall's tau-b and the split-half loop | `learn/early_positions.py:269-281`, `learn/early_positions.py:337-345` |
 | Ratios 0.18 and 0.40, gain 0.22; 62%, 52%, 51%, 55% | derived: `worked.py` example 8.7 |
+| A perfect scorer between 0.238 and 0.49; estimate 0.41, ratio 1.7; the bar 43% of it; static a tenth | `.ai/specs/research/2026-12-13-move-ranking/report.json` (`ceiling_vs_half_estimate` 0.4133), `learn/early_positions.py:378-383`; derived: section 8.4.2, $0.4133/0.2382$, $0.75 \cdot 0.238/0.4133$, $0.043/0.4133$ |
 | The paired bootstrap over games, 2 000 resamples | `learn/matrix_compare.py:233-244`, `.ai/specs/research/2026-12-13-a-more/README.md:36` |
 | The linear-to-network gap 0.00849 (0.00582 to 0.01112), about 110 Elo; the margin 0.00283, about 35 Elo | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:110-118`, `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:184-200` |
 | More data: question, data, fits, rule | `.ai/specs/research/2026-12-13-a-more/README.md:5-54` |

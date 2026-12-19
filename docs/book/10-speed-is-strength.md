@@ -122,15 +122,15 @@ $$
 \nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i \mathcal{T}_i}, \qquad \nu_{\text{median}} = \operatorname{median}_i \frac{u_i}{\mathcal{T}_i}.
 $$
 
-The first is the rate of the whole workload: total work over total time. The second is the rate of a typical position. They differ when the positions differ. Write $\nu_i = b_i / \mathcal{T}_i$, so $\mathcal{T}_i = u_i / \nu_i$; then
+The first is the rate of the whole workload: total work over total time. The second is the rate of a typical position. They differ when the positions differ. Write $\nu_i = u_i / \mathcal{T}_i$, so $\mathcal{T}_i = u_i / \nu_i$; then
 
 $$
 \nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i u_i / \nu_i},
 $$
 
-a **weighted harmonic mean** of the per-position rates, weighted by the work $u_i$. When almost every $u_i$ is the budget, as here, the weights are nearly equal and $\nu_{\text{total}}$ is close to the plain harmonic mean of the $\nu_i$. A harmonic mean is pulled towards the *small* values: a position with a tenth of the typical rate takes ten times as long and counts ten times in the denominator. It is never above the arithmetic mean; whether it is below the *median* depends on the data, and on this corpus, with its long tail of slow positions, it is well below.
+a **weighted harmonic mean** of the per-position rates, weighted by the work $u_i$. When almost every $u_i$ is the budget, as here, the weights are nearly equal and $\nu_{\text{total}}$ is close to the plain harmonic mean of the $\nu_i$. A harmonic mean is pulled towards the *small* values: a position with a tenth of the typical rate takes ten times as long and counts ten times in the denominator. It is never above the arithmetic mean *with the same weights*, $\sum_i u_i \nu_i / \sum_i u_i$ (the harmonic–arithmetic mean inequality), though with unequal weights it can exceed the plain mean. Here the weights are nearly equal, so it is close to the plain harmonic mean, never above the plain arithmetic mean. Whether it is below the *median* depends on the data, and on this corpus, with its long tail of slow positions, it is well below.
 
-Which to use? The total rate answers "how long does this workload take?", the median "how fast is a typical position?". Neither is wrong; what matters is to choose one *before* measuring. (On a clock, where every move gets the same time, the nodes per move follow the *arithmetic* mean of the rates, which neither summary is.) The project's rule fixed the total rate, the bench's "headline figure", and reported the median beside it. The two can disagree: for the release they gave 2.051 by total and 1.81 by median.
+Which to use? The total rate answers "how long does this workload take?", the median "how fast is a typical position?". Neither is wrong; choose one *before* measuring. (On a clock, where every move gets the same time, the nodes per move follow the *arithmetic* mean of the rates, which neither summary is.) The project's rule fixed the total rate, the bench's "headline figure", and reported the median beside it. The two can disagree: for the release they gave 2.051 by total and 1.81 by median.
 
 **Worked example: total rate and the slow tail (`worked.py` example 10.2).** In the baseline run of section 10.2.3 (one core, run 1), the 300 positions spent 74 995 134 nodes in 306.5 s.
 
@@ -213,7 +213,7 @@ spentNodes l p it = case levelAlgorithm l of
 - **Only ratios carry.** An earlier probe measured 258 000 nodes per second in real clock games, one game per core; the note says plainly that this measures something else and is not comparable. Only ratios between builds on this benchmark are; your laptop's rates will differ, its ratios should not, much.
 
 > [!NOTE]
-> **Run it yourself.** Build `bot-tune` (the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, with GHC 9.10, the Haskell compiler, and `cabal` installed, `cabal build exe:bot-tune` in the repository root). Then time the first 20 positions of the corpus (the file has 7 comment lines and a header before them) and compare the results with the committed reference, about ten seconds:
+> **Run it yourself.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine): `cabal build exe:bot-tune` in the repository root). Then time the first 20 positions of the corpus (the file has 7 comment lines and a header before them) and compare the results with the committed reference, about ten seconds:
 >
 > ```bash
 > head -n 28 bench/corpus.csv > /tmp/corpus20.csv
@@ -496,7 +496,7 @@ A quick check on 60 positions gave +36.6%, "far above the profile's 7.5% share":
 | 4 generator | 13% | **1.156** | 1.15 |
 | 5 table | 7.5% | **1.282** | 1.081 |
 
-The bounds in the last column are $1/(1 - \omega)$ for the profile's shares: 1.16 for 14%, 1.25 for 20%, 1.15 for 13%, and the two of example 10.4. The generator's step, 1.156, already exceeds its bound of 1.15. That is less strange than it looks: the shares were measured *before* any step, and each step shrinks the total, so the parts it leaves alone become larger shares. If the first three steps left the generator's own work untouched, that work was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 =$ **0.180** of the time before step 4, with a bound of **1.22**. The same correction for the table gives a share of **0.120** before step 5 and a bound of **1.137**, still far below the 1.282 measured.
+The bounds in the last column are $1/(1 - \omega)$ for the profile's shares: 1.16 for 14%, 1.25 for 20%, 1.15 for 13%, and the two of example 10.4. The generator's step, 1.156, already exceeds its bound of 1.15. That is less strange than it looks: the shares were measured *before* any step, and each step shrinks the total, so the parts it leaves alone become larger shares. If the first three steps left the generator's own work untouched, that work still took $0.13\,\mathcal{T}$ of the original time $\mathcal{T}$ while the total fell to $\mathcal{T}/(1.158 \cdot 1.020 \cdot 1.175)$, so its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 =$ **0.180**, with a bound of **1.22**. The same correction for the table gives a share of **0.120** before step 5 and a bound of **1.137**, still far below the 1.282 measured.
 
 Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.056** (from the unrounded ratios; the rounded factors give 2.057), within a quarter of a percent of the 2.051 that the release benchmark measured for all five together in one session. That the product of the steps is the whole is arithmetic, not a discovery; the check is that five measurements made in different sessions, each against its own "before", add up to the one made in a single session. In logarithms the five steps add up to **1.040** doublings, and the table alone contributes $\log_2 1.282 / 1.040 =$ **0.34** of them, a third of the whole programme from one of the profile's smallest items.
 

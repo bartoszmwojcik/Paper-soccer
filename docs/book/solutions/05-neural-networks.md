@@ -78,13 +78,21 @@ If $\sigma_k = 0$ the formula divides by zero. The feature is then constant, $x_
 
 ## Exercise 5.10
 
-**First step.** With $m_0 = v_0 = 0$: $m_1 = (1 - \beta_1) g_1$ and $o_1 = (1 - \beta_2) g_1^2$. The bias corrections give $\hat m_1 = m_1 / (1 - \beta_1) = g_1$ and $\hat o_1 = o_1 / (1 - \beta_2) = g_1^2$, so $\sqrt{\hat o_1} = \lvert g_1 \rvert$ and
+**First step.** With $m_0 = v_0 = 0$: $m_1 = (1 - \beta_1) g_1$ and $v_1 = (1 - \beta_2) g_1^2$. The bias corrections give $\hat m_1 = m_1 / (1 - \beta_1) = g_1$ and $\hat v_1 = v_1 / (1 - \beta_2) = g_1^2$, so $\sqrt{\hat v_1} = \lvert g_1 \rvert$ and
 
 $$
 \lvert \theta_1 - \theta_0 \rvert = \eta \frac{\lvert g_1 \rvert}{\lvert g_1 \rvert + \epsilon}.
 $$
 
 For $\lvert g_1 \rvert \gg \epsilon = 10^{-8}$ the fraction is almost exactly 1, so the step is $\eta$.
+
+**The bias correction at every step.** Unrolling $m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t$ from $m_0 = 0$ gives
+
+$$
+m_t = (1 - \beta_1) \sum_{i=1}^{t} \beta_1^{t-i} g_i ,
+$$
+
+a weighted sum of the gradients so far, whose weights add up to $(1 - \beta_1)(1 + \beta_1 + \dots + \beta_1^{t-1}) = 1 - \beta_1^t$ (a geometric series). Dividing by $1 - \beta_1^t$ makes the weights add up to 1, so $\hat m_t$ is a true weighted average of the gradients. The same argument with $\beta_2$ and $g_i^2$ gives $\hat v_t$. As $t$ grows, $\beta^t \to 0$ and the corrections fade: for $\beta_1 = 0.9$ within a few dozen steps ($0.9^{30} = 0.04$), for $\beta_2 = 0.999$ only after a few thousand ($0.999^{3000} = 0.05$).
 
 **Constant gradient.** If $g_t = g$ for every $t$, then by induction $m_t = (1 - \beta_1^t)\, g$: true for $t = 1$, and $m_{t+1} = \beta_1 (1 - \beta_1^t) g + (1 - \beta_1) g = (1 - \beta_1^{t+1}) g$. In the same way $v_t = (1 - \beta_2^t)\, g^2$. So $\hat m_t = g$ and $\hat v_t = g^2$ at every step, and every step has the size of the first, $\eta \lvert g \rvert / (\lvert g \rvert + \epsilon)$.
 
@@ -227,3 +235,7 @@ prints, after a warning that the pattern `Just net` does not cover `Nothing` (ha
 ```
 
 The two forward passes agree exactly, as the property tests of `test/NetOutputSpec.hs` require for random networks and for the shipped ones. The value is the network's output of section 5.3.3, −1.8666; added to the linear part, −0.6937, it gives the logit −2.5604.
+
+## Proof: a threshold on one weighted sum (section 5.1.2)
+
+Section 5.1.2 proves that no perceptron computes XOR. Take any model that answers 1 when $f(z) > c$, where $z = w_1 x_1 + w_2 x_2 + w_0$ and $f$ is non-decreasing. Because $f$ never decreases, the set $\{z : f(z) > c\}$ is an interval that runs to $+\infty$: either $(t, \infty)$ or $[t, \infty)$ for some threshold $t$ (or empty, or everything, and then the model answers the same on all four points and is wrong on two). So the model answers 1 exactly when $z > t$ (or $z \ge t$), that is when $w_1 x_1 + w_2 x_2 + (w_0 - t) > 0$ (or $\ge 0$). In the first case it is a perceptron with bias $w_0 - t$, which section 5.1.2 ruled out. In the second the same argument works with $\ge$ and $<$ in place of $>$ and $\le$: from $(0, 0)$, $w_0' < 0$; adding the conditions of $(1, 0)$ and $(0, 1)$ gives $w_1 + w_2 + w_0' \ge -w_0' > 0$; but $(1, 1)$ needs $w_1 + w_2 + w_0' < 0$. Logistic regression with the rule $p > 1/2$ is the case $f = \sigma$, $c = 1/2$, $t = 0$.

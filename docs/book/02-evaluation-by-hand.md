@@ -126,7 +126,7 @@ The project's second evaluation, written for its main search (*the trap-aware se
 | 9 | their-goal density | the same around the goal line attacked |
 | 10 | tempo | always 1 |
 
-**The reachable end points.** Features 4 to 7 need the set $\mathcal{R}$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $\mathcal{R}$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. So every real end point is in $\mathcal{R}$, but $\mathcal{R}$ may hold a few that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
+**The reachable end points.** Features 4 to 7 need the set $\mathcal{R}$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $\mathcal{R}$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. Still, every real end point is in $\mathcal{R}$. Take a real move from the ball $p_0$ through $p_1, \dots, p_k$. A chain touches a point only by landing on it, and landing on a free point ends the move; so every $p_i$ with $i < k$ was occupied before the move, $p_k$ was free, and every segment $p_i p_{i+1}$ was undrawn. By induction the fill reaches every $p_i$: it starts at $p_0$, and from an occupied $p_i$ it follows every undrawn segment, $p_i p_{i+1}$ among them. So it reaches the free point $p_k$ and puts it in $\mathcal{R}$. But $\mathcal{R}$ may hold a few points that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
 
 **The running example, by hand.** Below, the bot's reachable end points are marked `E`; `B` is the ball, `o` a touched point, `#` an untouched side point, `.` a free point, `G` a goal point.
 
@@ -580,7 +580,7 @@ Figure 2.3 reads as a plan: a sealed goal nearly decides the game, so it scores 
 **On the running example** it gives the bot $-S = -20\,000$. Of its 185 moves, 51 lose at once (49 getting stuck, 2 own goals) and score $-1\,000\,000$; the other 134, the 15 safe ones and `N SW` among them, all score exactly $-20\,000$. The evaluation sees the trouble but cannot rank the moves; that is left to the search and the trap filter.
 
 > [!NOTE]
-> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point, so with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.9). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
+> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point: its passes land on occupied points until the last, which lands on a free point, and a segment touches only its two ends, so the only point that changes from untouched to touched is the move's end point, which was fresh. (A move can also cut fresh points off from the region without touching them; hence "if play uses them all".) So with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.9). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
 
 ### 2.5.3 Case study: candidate C and the goal-access search
 
@@ -648,10 +648,10 @@ $$
 p(f) = \frac{1}{1 + 10^{-f/K}}.
 $$
 
-It is increasing in $f$, from 0 at $-\infty$ to 1 at $+\infty$; a score of 0 means a coin flip, $p(0) = 1/2$; and it agrees with zero-sum scores, since dividing top and bottom by $10^{-f/K}$ gives
+It is increasing in $f$, from 0 at $-\infty$ to 1 at $+\infty$; a score of 0 means a coin flip, $p(0) = 1/2$; and it agrees with zero-sum scores. Writing $1 - p(f)$ over the common denominator, then dividing top and bottom by $10^{-f/K}$ (using $1/10^{-f/K} = 10^{f/K}$), gives
 
 $$
-1 - p(f) = \frac{10^{-f/K}}{1 + 10^{-f/K}} = \frac{1}{10^{f/K} + 1} = p(-f),
+1 - p(f) = \frac{(1 + 10^{-f/K}) - 1}{1 + 10^{-f/K}} = \frac{10^{-f/K}}{1 + 10^{-f/K}} = \frac{1}{10^{f/K} + 1} = p(-f),
 $$
 
 so the two players' predicted chances add up to 1.

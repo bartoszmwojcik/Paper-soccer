@@ -42,7 +42,7 @@ Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the s
 
 **2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = Z_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
 
-**3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ ([section 1.6.2](../01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores)). Treating it as the exact probability $q$ of a collision per table, the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
+**3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ ([section 1.6.2](../01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores)). Treating it as the exact probability $q$ of a collision per table, and the tables as independent trials (a second model: all tables share the same fixed keys), the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
 
 ## Exercise 1.9
 
@@ -160,6 +160,25 @@ first safe move at rank 16
 ```
 
 Searching a safe move is not choosing it: the bot would still need its search, with a score that dislikes stepping back, to prefer that move.
+
+## Proof: what alpha-beta returns (section 1.3.2)
+
+The claim, from [section 1.3.2](../01-games-as-search.md#132-the-mathematics-the-window-the-cut-off-and-the-best-case): let $x$ be the depth-limited negamax value of a node and $u$ what the sketch `alphabeta` returns with window $(\alpha, \beta)$. If $x \le \alpha$, then $x \le u \le \alpha$; if $x \ge \beta$, then $\beta \le u \le x$; if $\alpha < x < \beta$, then $u = x$.
+
+*Proof*, by induction on depth. At a leaf $u = x$. At an inner node, number the children $1, 2, \dots$ in search order. Let $y_i$ be child $i$'s value, so $x = \max_i(-y_i)$; let $\alpha_i$ be the alpha when child $i$ is searched ($\alpha_1 = \alpha$, and alpha only rises); and let $u_i$ be what the child returns with window $(-\beta, -\alpha_i)$. The claim holds for the child by induction. Negating it gives three facts about our candidate $-u_i$:
+
+- (A) if $-y_i \le \alpha_i$, then $-y_i \le -u_i \le \alpha_i$;
+- (B) if $\alpha_i < -y_i < \beta$, then $-u_i = -y_i$;
+- (C) if $-y_i \ge \beta$, then $\beta \le -u_i \le -y_i$.
+
+As long as there has been no cut-off, $\alpha_i < \beta$. So a candidate reaches $\beta$ only in case (C), and the loop cuts off exactly at the first child in case (C).
+
+*If $x \ge \beta$:* some child has $-y_i = x \ge \beta$, which is case (C). So the loop cuts off at the first child $j$ in case (C), and $u \ge -u_j \ge \beta$. Every candidate is at most $x$: in (C) and (B) it is at most $-y_i \le x$, and in (A) it is at most $\alpha_i$, which is either $\alpha < \beta \le x$ or an earlier candidate, already at most $x$. So $\beta \le u \le x$.
+
+*If $x < \beta$:* no child is in case (C), so all children are searched and $u = \max_i(-u_i)$. Every child is in case (A) or (B), where $-u_i \ge -y_i$, so $u \ge \max_i(-y_i) = x$.
+
+- If moreover $x \le \alpha$: case (B) would need $-y_i > \alpha_i \ge \alpha \ge x$, which is impossible since $-y_i \le x$. So every child is in case (A), alpha never rises, every candidate is at most $\alpha$, and $x \le u \le \alpha$.
+- If $\alpha < x < \beta$: every candidate is at most $\max(\alpha, x) = x$, by the same reasoning as in the case $x \ge \beta$, so $u \le x$. Together with $u \ge x$, this gives $u = x$. $\square$
 
 ## How the running example's numbers were produced
 

@@ -167,3 +167,35 @@ search-access:200000 - ab-phase:4: +62 (95% +18 to +106), above in 99.4% of the 
 - Goal-access search against the phase-aware alpha-beta: the individual intervals **overlap** (from +197 to +226), yet the difference's interval, +18 to +106, lies wholly above 0, and the goal-access search is ahead in 99.4% of the resamples. The difference is clear.
 
 Why the intervals mislead ([section 3.5.3](../03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5), the pitfall on overlapping intervals): each individual interval contains noise that both bots share, because both are measured against the same anchor on the same resampled openings, so from resample to resample they move up and down together. The difference cancels that shared noise. Comparing intervals by overlap throws this away, so it is too cautious; compute the difference.
+
+## Derivations referred to from the chapter
+
+### Why the Bradley–Terry condition gives the maximum
+
+[Section 3.3.2](../03-measuring-strength.md#332-the-mathematics-the-likelihood-and-its-maximum) shows that at an interior maximum every player's actual wins equal its expected wins. Here is the converse: any strengths that satisfy that condition are a maximum-likelihood fit.
+
+Write the log-likelihood in the log-strengths $\beta_i = \ln \pi_i$. Since $\pi_i = e^{\beta_i}$, the pair $\{i, j\}$ contributes
+
+$$
+w_{ij}\beta_i + w_{ji}\beta_j - n_{ij}\ln\left(e^{\beta_i} + e^{\beta_j}\right).
+$$
+
+The first two terms are linear in β. The function $h(a, b) = \ln(e^a + e^b)$ is convex. Write $q = e^a/(e^a + e^b)$. Then $\partial h/\partial a = q$ and $\partial h/\partial b = 1 - q$, and since $dq/da = q(1-q)$ and $dq/db = -q(1-q)$, its matrix of second derivatives is
+
+$$
+q(1-q)\begin{pmatrix} 1 & -1 \\ -1 & 1 \end{pmatrix}, \qquad
+\mathbf{v}^\top q(1-q)\begin{pmatrix} 1 & -1 \\ -1 & 1 \end{pmatrix}\mathbf{v} = q(1-q)(v_1 - v_2)^2 \ge 0
+$$
+
+for every vector $\mathbf{v}$: positive semi-definite. So each pair's term, a linear function minus $n_{ij}$ times a convex one, is concave in β, and so is their sum, $\ln \mathcal{L}$. A differentiable concave function lies below each of its tangent planes, so at a point where its gradient is zero it reaches its global maximum.
+
+By the chain rule, $\partial \ln\mathcal{L}/\partial\beta_i = \frac{\partial \ln\mathcal{L}}{\partial \pi_i}\cdot\frac{d\pi_i}{d\beta_i} = \pi_i\,\partial \ln\mathcal{L}/\partial \pi_i$, and $\pi_i > 0$, so the gradient in β is zero exactly when the condition of section 3.3.2 holds. Any strengths that satisfy it are therefore a maximum-likelihood fit. If every two players are linked by a chain of pairs that played, the fit is also unique up to the common factor: the quadratic form above vanishes only for directions with $v_i = v_j$ for every pair that played, that is, only along "add the same number to every $\beta_i$", which multiplies every $\pi_i$ by the same factor. The same concavity is why MM, which never decreases $\ln\mathcal{L}$, cannot stop at a wrong stationary point.
+
+### Why a 1–1 result in every pair keeps the order of a round robin
+
+In a round robin where every pair played the same number $n$ of games, the condition of section 3.3.2 reads $W_i = n\sum_{j \ne i} \pi_i/(\pi_i + \pi_j)$. Suppose $\pi_i < \pi_k$. Compare $W_i$ and $W_k$ term by term:
+
+- for each third player $j$, $\frac{\pi_i}{\pi_i + \pi_j} < \frac{\pi_k}{\pi_k + \pi_j}$, because $x/(x + \pi_j)$ increases with $x$;
+- the remaining terms are $i$'s against $k$ and $k$'s against $i$: $\frac{\pi_i}{\pi_i + \pi_k} < \frac12 < \frac{\pi_k}{\pi_k + \pi_i}$.
+
+So $W_i < W_k$: the fitted strengths are in the same order as the total wins. A 1–1 result added to every pair adds the same number, $m - 1$ for $m$ players, to every $W_i$, and keeps every pair's number of games equal, so the order of the totals, and with it the order of the ratings, does not change. With an uneven schedule this argument fails, and so can the order.

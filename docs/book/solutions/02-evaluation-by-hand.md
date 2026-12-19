@@ -40,7 +40,7 @@ $$
 \sigma'(z) = \frac{e^{-z}}{(1 + e^{-z})^2} = \frac{1}{1 + e^{-z}} \cdot \frac{e^{-z}}{1 + e^{-z}} = \sigma(z)\,\bigl(1 - \sigma(z)\bigr).
 $$
 
-By the chain rule, $dp/df = a\,p(1 - p)$. The product $p(1 - p)$ of two numbers that sum to 1 is largest when they are equal, $p = 1/2$, which happens at $f = 0$; there $dp/df = a/4 = \ln 10 / (4K)$, about $9.6 \times 10^{-5}$ per point at $K = 6000$. Far from $f = 0$ the curve is flat.
+By the chain rule, $dp/df = a\,p(1 - p)$. Since $p(1 - p) = \tfrac14 - (p - \tfrac12)^2$, the product is largest, $\tfrac14$, exactly at $p = \tfrac12$; and because $p(f)$ is strictly increasing with $p(0) = \tfrac12$, that happens only at $f = 0$; there $dp/df = a/4 = \ln 10 / (4K)$, about $9.6 \times 10^{-5}$ per point at $K = 6000$. Far from $f = 0$ the curve is flat.
 
 What it means for the fit: by the chain rule, $\partial Q/\partial w_j = -\tfrac{2}{m}\sum_i (r_i - p_i)\, p'(f_i)\, x_{ij}$, so each position pulls on weight $j$ in proportion to its error $r_i - p_i$, its feature $x_{ij}$ and the slope $p'(f_i)$. For a given error, positions whose score is near 0 (predicted near 50%) have the largest slope, and so they pull the weights most. Positions with very large scores barely change their prediction whatever the weights do, so they hardly influence the fit, even when the prediction is confidently wrong. [Chapter 4](../04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) shows that the log-loss fixes this last weakness of the squared error.
 
@@ -58,7 +58,7 @@ Both goals are sealed, so no pass can enter a goal (there is no open edge into o
 
 **(a) $\phi = 0$.** Every pass of the side to move lands on an occupied point, so it bounces and must pass again. Each pass draws one segment, and there are finitely many open segments, so the chain cannot go on for ever; it can never end the move, because there is no free point to land on. Sooner or later the ball stands on a point with no open edge: the side to move is stuck and loses.
 
-**(b) $\phi = 1$.** The side to move plays a chain that ends on the one fresh point (we assume, as the question allows, that it can reach it). The move ends there, and the point is now touched. Points only ever become touched, never untouched, so no new fresh point can appear: the opponent faces $\phi = 0$ and, by (a), loses. The side to move wins.
+**(b) $\phi = 1$.** The side to move can always reach the fresh point. By the definition of the region (below) there is a path along open segments from the ball to it; take a shortest one, which repeats no point and so no segment. Every other point of the region is occupied, since $\phi = 1$, and no goal point is reachable, since both goals are sealed. So every pass of the path except the last lands on an occupied point and bounces, and the last lands on the fresh point and ends the move: the path is a legal move, and the question's assumption always holds. The move ends there, and the point is now touched. Points only ever become touched, never untouched, so no new fresh point can appear: the opponent faces $\phi = 0$ and, by (a), loses. The side to move wins.
 
 **The region** is the set of field points the ball can still reach along open segments ([section 2.5.2](../02-evaluation-by-hand.md#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow), the note on parity).
 
