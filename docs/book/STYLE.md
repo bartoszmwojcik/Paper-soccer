@@ -332,12 +332,20 @@ Every concept has exactly **one home chapter**, which teaches it in full. Other 
 
 ## 8. Exercises
 
-Under `## Exercises`, three H3 subsections, exactly `### Check yourself`, `### Pen and paper`, `### With the code`, with at least 4, 3 and 2 exercises. Each exercise starts a paragraph with `**Exercise N.k.**`, numbered from 1 through all three subsections.
+Under `## Exercises`, up to three H3 subsections, from `### Check yourself`, `### Pen and paper`, `### With the code`, in that order. A chapter has at least one exercise; a level with no exercise is left out rather than kept empty. Each exercise starts a paragraph with `**Exercise N.k.**`, numbered from 1 through all the subsections.
 
-- **Check yourself:** a short question about the text. The answer follows at once, folded:
+**Every exercise must teach.** An exercise exists because it gives the student a skill or an insight that re-reading the chapter does not. A chapter with fewer, better exercises is the goal; there is no quota to fill. In particular:
+
+- a question answered by quoting a sentence of the chapter is not an exercise;
+- an exercise may not repeat a worked example with other numbers; turn it into a design, planning or critique task the chapter enables but does not perform;
+- a code exercise asks for a prediction before the run, or an interpretation its output alone does not give, and its answer is not already printed in the text;
+- the rules of the game are taught once, in chapter 0; exercises on the rules alone (tracing a bounce, counting points or passes) are not set, apart from the one in chapter 0;
+- the maths an exercise needs is taught before it, in its chapter, an earlier one or Appendix A.
+
+- **Check yourself:** a short question whose answer needs one inference the chapter does not state (an unseen case, a consequence the text does not draw, a contradiction to resolve). The answer follows at once, folded:
 
   ```markdown
-  **Exercise 3.1.** Why does a 400-game match not resolve a 20 Elo difference?
+  **Exercise 3.2.** A team checks its running match after every 50 games and stops as soon as the 95% interval excludes zero. …
 
   <details><summary>Answer</summary>
 

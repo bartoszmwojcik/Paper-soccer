@@ -16,9 +16,10 @@
 //   - chapters 1–11 have at least one heading containing "Case study";
 //   - 8 000–14 000 words outside code blocks and link targets (chapters 0 and 12:
 //     from 4 000);
-//   - Exercises has the H3s Check yourself, Pen and paper, With the code, in
-//     order, with at least 4 / 3 / 2 exercises (`**Exercise N.k.**`, k from 1
-//     without gaps); each check-yourself exercise is followed by a <details>
+//   - Exercises has at least one exercise (`**Exercise N.k.**`, k from 1
+//     without gaps), under H3s taken from Check yourself, Pen and paper, With
+//     the code, in that order (a level with no exercise is left out, an H3 that
+//     is present is not empty); each check-yourself exercise is followed by a <details>
 //     answer; each other exercise has `## Exercise N.k` in solutions/NN-<slug>.md;
 //   - every figure (an image line, or a ```mermaid block) is followed by a
 //     caption `*Figure N.k.* …`, numbered without gaps, and the text mentions
@@ -52,7 +53,7 @@ const root = resolve(opt("--root", join(repo, "docs/book")));
 const [MIN_WORDS, MAX_WORDS, SHORT_MIN] = opt("--words", "8000:14000:4000").split(":").map(Number);
 const SHORT_CHAPTERS = new Set([0, 12]);
 const MAX_EXCERPT = 40;
-const MIN_EXERCISES = { "Check yourself": 4, "Pen and paper": 3, "With the code": 2 };
+const LEVELS = ["Check yourself", "Pen and paper", "With the code"];
 
 const problems = [];
 const say = (file, line, msg) =>
@@ -276,9 +277,9 @@ function checkChapter(file, scanned) {
   const [ex0, ex1] = sec("Exercises");
   const h3 = [];
   for (let i = ex0 + 1; i < ex1; i++) if (!inFence[i]) { const m = lines[i].match(/^### (.*?)\s*$/); if (m) h3.push({ text: m[1], line: i }); }
-  const wantH3 = Object.keys(MIN_EXERCISES);
-  if (h3.map((h) => h.text).join("|") !== wantH3.join("|"))
-    say(file, ex0 + 1, `Exercises must have exactly the subsections ${wantH3.map((t) => `"### ${t}"`).join(", ")} in order`);
+  const order = h3.map((h) => LEVELS.indexOf(h.text));
+  if (!h3.length || order.some((o, i) => o < 0 || (i > 0 && o <= order[i - 1])))
+    say(file, ex0 + 1, `Exercises must have one or more of the subsections ${LEVELS.map((t) => `"### ${t}"`).join(", ")}, in that order`);
   const solName = join(root, "solutions", name);
   const solAnchors = existsSync(solName) ? anchorsOf(solName) : null;
   let next = 1;
@@ -290,8 +291,7 @@ function checkChapter(file, scanned) {
       const m = lines[i].match(/^(?:[-*] |\d+\. )?\*\*Exercise (\d+)\.(\d+)\.\*\*/);
       if (m) items.push({ ch: Number(m[1]), k: Number(m[2]), line: i });
     }
-    const minCount = MIN_EXERCISES[h.text];
-    if (minCount !== undefined && items.length < minCount) say(file, h.line + 1, `"${h.text}" has ${items.length} exercises (at least ${minCount})`);
+    if (!items.length) say(file, h.line + 1, `"${h.text}" has no exercises (leave the subsection out instead)`);
     items.forEach((it, ii) => {
       if (it.ch !== num || it.k !== next) say(file, it.line + 1, `exercise numbered ${it.ch}.${it.k}, expected ${num}.${next}`);
       next = it.k + 1;

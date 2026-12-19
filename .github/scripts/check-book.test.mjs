@@ -152,7 +152,8 @@ const cases = [
   ["a broken anchor", ch((t) => t.replace("#12-case-study-the-board", "#nowhere")), /missing anchor/],
   ["an exercise without a solution", (f) => ({ ...f, "solutions/01-test.md": f["solutions/01-test.md"].replace("## Exercise 1.7\n", "") }), /exercise 1.7 has no/],
   ["a check-yourself without an answer", ch((t) => t.replace("**Exercise 1.2.** Two?\n\n<details><summary>Answer</summary>Yes.</details>", "**Exercise 1.2.** Two?")), /1.2 has no <details>/],
-  ["too few exercises", ch((t) => t.replace("**Exercise 1.9.** Nine.", "")), /"With the code" has 1 exercises/],
+  ["an empty exercise level", ch((t) => t.replace("**Exercise 1.8.** Eight.", "").replace("**Exercise 1.9.** Nine.", "")), /"With the code" has no exercises/],
+  ["exercise levels out of order", ch((t) => t.replace("### Pen and paper", "### With the code").replace(/### With the code\n\n\*\*Exercise 1\.8/, "### Pen and paper\n\n**Exercise 1.8")), /in that order/],
   ["a figure without a caption", ch((t) => t.replace("*Figure 1.1.* A board.", "A board.")), /figure without a caption/],
   ["a figure never mentioned", ch((t) => t.replace("Figure 1.1 shows nothing much; Figure 1.2 shows two nodes.", "Nothing much.")), /Figure 1.1 is never mentioned/],
   ["inline svg", ch((t) => t.replace("nothing much", "<svg></svg>")), /inline <svg>/],
@@ -168,6 +169,9 @@ let failed = 0;
 const ok = run(book());
 if (ok.code !== 0) { failed++; console.error(`FAIL the valid book does not pass:\n${ok.out}`); }
 else console.log("ok   the valid book passes");
+const short = run(book(ch((t) => t.replace(/### With the code\n\n\*\*Exercise 1\.8\.\*\* Eight\.\n\n\*\*Exercise 1\.9\.\*\* Nine\.\n\n/, ""))));
+if (short.code !== 0) { failed++; console.error(`FAIL a book with a level left out does not pass:\n${short.out}`); }
+else console.log("ok   a level left out passes");
 
 for (const [name, edit, want, extra] of cases) {
   const dir = book(edit);
@@ -182,4 +186,4 @@ for (const [name, edit, want, extra] of cases) {
 }
 
 if (failed) { console.error(`\ncheck-book tests: ${failed} failed`); process.exit(1); }
-console.log(`\ncheck-book tests: all ${cases.length + 1} passed`);
+console.log(`\ncheck-book tests: all ${cases.length + 2} passed`);

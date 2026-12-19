@@ -82,11 +82,11 @@ You do not have to read the book in order. Three paths through it:
 - **Games and search:** 0 → 1 → 2 → 3 → 10. How a game engine thinks, how to tell whether it got stronger, and why speed is strength.
 - **Research method:** 0 → 3 → 9 → 11 → 12. How the project asked questions, fixed its decision rules before it saw the data, and accepted the answer "not proven".
 
-Every chapter starts with its prerequisites, learning objectives and a one-paragraph summary, and ends with key takeaways, exercises at three levels and a table of the sources of every number it states.
+Every chapter starts with its prerequisites, learning objectives and a one-paragraph summary, and ends with key takeaways, exercises at up to three levels and a table of the sources of every number it states.
 
 ## How to use the book
 
-- **Exercises** come at three levels: *check yourself* (the answer is right under the question, folded), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/), indexed in [Appendix F](appendix-f-solutions.md). A code exercise needs only this repository at the book pin, a laptop CPU and at most ten minutes.
+- **Exercises** come at up to three levels, and are few: each one is there because it teaches something the text does not do for you: *check yourself* (the answer is right under the question, folded), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/), indexed in [Appendix F](appendix-f-solutions.md). A code exercise needs only this repository at the book pin, a laptop CPU and at most ten minutes.
 - **Boxes.** A *pitfall* box warns of a mistake the project made or nearly made. A *run it yourself* box gives a command you can run on a laptop in at most ten minutes. A *how this was produced* box says how a result was made (the command, the machine, the hours) and what of it is not in the repository: most self-play training data is not, and some runs used a rented cloud machine. No box asks you to rent one.
 - **Numbers** in the text come from committed files in this repository. Each chapter ends with a sources table that names the file and line of every number. Every hand computation in the text is also computed by [`tools/worked.py`](tools/worked.py), so you can check the arithmetic.
 - **Code excerpts** are at most 40 lines, quoted exactly from the file at the book pin, and followed by a line-by-line reading.

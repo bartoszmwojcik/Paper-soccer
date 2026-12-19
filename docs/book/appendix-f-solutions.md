@@ -1,6 +1,6 @@
 # Appendix F. Solutions
 
-Every chapter ends with exercises at three levels ([STYLE section 8](STYLE.md#8-exercises) has the rules). The answers to the *check yourself* questions are folded under each question, in the chapter itself. The solutions to the *pen and paper* and *with the code* exercises are in [`solutions/`](solutions/), one file per chapter, under a heading `Exercise N.k` for each exercise. This appendix is the index of those files.
+Every chapter ends with exercises at up to three levels ([STYLE section 8](STYLE.md#8-exercises) has the rules). The answers to the *check yourself* questions are folded under each question, in the chapter itself. The solutions to the *pen and paper* and *with the code* exercises are in [`solutions/`](solutions/), one file per chapter, under a heading `Exercise N.k` for each exercise. This appendix is the index of those files.
 
 ## F.1 How to use the solutions
 

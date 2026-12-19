@@ -46,7 +46,7 @@ Each topic is taught three times, from the general to the specific:
 2. **Mathematics.** Definitions, formulas and derivations. Every formula is applied once by hand to the project's own numbers, a *worked example*. The book's tool [`tools/worked.py`](tools/worked.py) computes every worked example too, so you can check the arithmetic.
 3. **Case study.** One piece of the project's work: the question it asked and why, the method, the result with its real numbers, and what it means. Then the code that did it, quoted exactly and read line by line.
 
-Every chapter begins with its prerequisites, its learning objectives and a summary, and ends with key takeaways, exercises and a sources table. The exercises come at three levels: *check yourself* (the answer is folded right under the question), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/). A code exercise needs only this repository, a laptop and at most ten minutes.
+Every chapter begins with its prerequisites, its learning objectives and a summary, and ends with key takeaways, exercises and a sources table. The exercises come at up to three levels, and each is there because it teaches something the text does not: *check yourself* (the answer is folded right under the question), *pen and paper*, and *with the code*. Solutions to the last two are in [`solutions/`](solutions/). A code exercise needs only this repository, a laptop and at most ten minutes.
 
 Three kinds of box interrupt the text:
 
