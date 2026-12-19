@@ -360,7 +360,7 @@ def _():
         ("early, exact", f"against the exact {gain(sv):.4f}"),
         ("0.2/0.8, Taylor", f"$2 \\times 0.09 = {2 * s2 ** 2:.2f}$"),
         ("0.2/0.8, exact", f"against the exact {gain(s2):.4f}"),
-        ("fourth-order term", f"adds {4 / 3 * s2 ** 4:.4f} at $s = 0.3$ ({2 * s2 ** 2 + 4 / 3 * s2 ** 4:.4f})"),
+        ("fourth-order term", f"adds {4 / 3 * s2 ** 4:.4f} at $h = 0.3$ ({2 * s2 ** 2 + 4 / 3 * s2 ** 4:.4f})"),
     ]
 
 

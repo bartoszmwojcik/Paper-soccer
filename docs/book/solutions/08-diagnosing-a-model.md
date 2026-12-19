@@ -47,20 +47,20 @@ $$
 At $v = 0.5$: $H(0.5) = \ln 2$, $H'(0.5) = \ln 1 = 0$ and $H''(0.5) = -1/0.25 = -4$. The second-order Taylor approximation ([A.4](../appendix-a-mathematics.md#a4-taylors-approximation)) is
 
 $$
-H(0.5 + s) \approx \ln 2 + 0 \cdot s + \tfrac12(-4)\,s^2 = \ln 2 - 2s^2,
+H(0.5 + h) \approx \ln 2 + 0 \cdot h + \tfrac12(-4)\,h^2 = \ln 2 - 2h^2,
 $$
 
-so $\ln 2 - H(0.5 + s) \approx 2s^2$.
+so $\ln 2 - H(0.5 + h) \approx 2h^2$.
 
-**(b)** Write each true value as $v = 0.5 + s$. If the values average 0.5, then $E[s] = 0$ and $E[s^2] = \mathrm{Var}(v) = \sigma_v^2$. Averaging (a) over positions,
+**(b)** Write each true value as $v = 0.5 + h$. If the values average 0.5, then $E[h] = 0$ and $E[h^2] = \mathrm{Var}(v) = \sigma_v^2$. Averaging (a) over positions,
 
 $$
-E[\ln 2 - H(v)] \approx 2\,E[s^2] = 2\sigma_v^2 .
+E[\ln 2 - H(v)] \approx 2\,E[h^2] = 2\sigma_v^2 .
 $$
 
 The share of signal of section 8.1.2 is $\mathrm{Var}(v)/(\bar v(1-\bar v)) = \sigma_v^2/0.25 = 4\sigma_v^2$, so the most a perfect model can gain over a coin is about half the share of signal, in nats. The two halves of section 8.1.2, the split of the label variance and the floor of the log-loss, are two views of one quantity.
 
-**(c)** Early positions: $2 \times 0.158^2 = 0.0499$, against the exact 0.0508. Half at 0.2 and half at 0.8: $s = \pm 0.3$, so $2 \times 0.09 = 0.18$, against the exact 0.1927. The approximation is good for small $s$ and worse for large $s$, where the terms beyond the second order are no longer small. It always falls short: the next term of the expansion is $\tfrac43 s^4$, which adds 0.0108 at $s = 0.3$ (0.1908), and the later terms are positive too. A practical reading: a share of signal of 0.10, as early in this project's games, caps what any evaluation could gain over a coin at about 0.05 nats per position.
+**(c)** Early positions: $2 \times 0.158^2 = 0.0499$, against the exact 0.0508. Half at 0.2 and half at 0.8: $h = \pm 0.3$, so $2 \times 0.09 = 0.18$, against the exact 0.1927. The approximation is good for small $h$ and worse for large $h$, where the terms beyond the second order are no longer small. It always falls short: the next term of the expansion is $\tfrac43 h^4$, which adds 0.0108 at $h = 0.3$ (0.1908), and the later terms are positive too. A practical reading: a share of signal of 0.10, as early in this project's games, caps what any evaluation could gain over a coin at about 0.05 nats per position.
 
 ## Exercise 8.5
 
