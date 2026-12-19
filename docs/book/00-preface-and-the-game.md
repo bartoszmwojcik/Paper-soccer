@@ -1,7 +1,7 @@
 # Chapter 0. Preface and the game
 
 **Prerequisites:** none. You need only curiosity and a pencil.
-**Reading time:** about 45 minutes, plus 30 minutes for the exercises.
+**Reading time:** about 45 minutes, plus about 15 minutes for the exercise.
 
 ## Learning objectives
 
@@ -86,7 +86,7 @@ A program cannot play "roughly" by the rules, so the project wrote them down exa
 
 **The board** (rule R05). The project allows two sizes, 10 × 8 and 8 × 8 squares; the first number is the *length*, from goal to goal, the second the *width*. This book always uses 10 × 8 unless it says otherwise. A grid point is a pair $(x, y)$ of integers. $x$ runs across the board from 0 to the width (8); $y$ runs along it, from goal to goal, from 0 to the length (10). The line $y = 0$ is the top goal line and $y = 10$ the bottom one, so $y$ grows *downwards*, as on a computer screen. The centre is $(4, 5)$.
 
-Each goal is two squares wide, centred on its goal line: its *posts* are the points $(3, 0)$ and $(5, 0)$ at the top, $(3, 10)$ and $(5, 10)$ at the bottom, and the middle of the goal line is $(4, 0)$ or $(4, 10)$. The goal itself is the three points just outside the field: $(3, -1)$, $(4, -1)$, $(5, -1)$ at the top and $(3, 11)$, $(4, 11)$, $(5, 11)$ at the bottom. Counting them is a first small exercise in describing the board as data. The field has $9 \times 11$ points, since $x$ takes 9 values and $y$ takes 11, and the goals add $2 \times 3$; on the 10 × 8 board that is **99 field points and 6 goal points** (on 8 × 8, 81 field points and 6 goal points; `worked.py` example 0.1).
+Each goal is two squares wide, centred on its goal line: its *posts* are the points $(3, 0)$ and $(5, 0)$ at the top, $(3, 10)$ and $(5, 10)$ at the bottom, and the middle of the goal line is $(4, 0)$ or $(4, 10)$. The goal itself is the three points just outside the field: $(3, -1)$, $(4, -1)$, $(5, -1)$ at the top and $(3, 11)$, $(4, 11)$, $(5, 11)$ at the bottom. Counting points like this is the first step in describing the board as data. The field has $9 \times 11$ points, since $x$ takes 9 values and $y$ takes 11, and the goals add $2 \times 3$; on the 10 × 8 board that is **99 field points and 6 goal points** (on 8 × 8, 81 field points and 6 goal points; `worked.py` example 0.1).
 
 **A pass** (rule R02) moves the ball from its point to one of its eight neighbours, along the segment between them, provided that:
 
@@ -138,7 +138,7 @@ We write $A(s)$ for the set of **distinct legal complete moves** in $s$, two mov
 
 **How big is $A(s)$?** On the empty board it is small: the ball is on the centre, all eight neighbours are free, so every pass ends the move and $\lvert A(s_0) \rvert = 8$. Later it can be enormous. Suppose a move reaches a run of bounce points where, at each, the ball has a few free continuations, and the chain can be many passes long. The number of pass sequences then grows exponentially with the length of the chain: with 3 continuations at each bounce and a chain of 10 passes that is $3^{10} = 59\,049$ sequences. Many of them reach the same position, which is why merging matters, but the number of distinct complete moves can still be large. The project measured a dense random position with about 16 000 distinct complete moves, and in the densest random positions hundreds of thousands, that is more than 100 000. In such a position even the search's first, shallowest pass over the moves took about 18 seconds. [Chapter 1](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap) shows how the search copes.
 
-This is the first way paper soccer differs from chess. In chess, by the usual textbook estimate, a position has about 35 legal moves on average, and a few hundred at the very most. In paper soccer the number of moves varies from a handful (7 after the very first pass, exercise 0.6) to more than 100 000, by four orders of magnitude, from position to position. A program cannot afford to treat every position alike.
+This is the first way paper soccer differs from chess. In chess, by the usual textbook estimate, a position has about 35 legal moves on average, and a few hundred at the very most. In paper soccer the number of moves varies from a handful (7 after the very first pass, exercise 0.1) to more than 100 000, by four orders of magnitude, from position to position. A program cannot afford to treat every position alike.
 
 ### 0.3.3 Game records
 
@@ -283,65 +283,11 @@ Three habits of the project recur throughout, and are worth naming now:
 
 ## Exercises
 
-### Check yourself
-
-**Exercise 0.1.** The ball is on a point that no segment touches and that is not on a side. You pass it to a neighbouring point that one segment already touches. What happens next?
-
-<details><summary>Answer</summary>
-
-The ball bounces: the target point was occupied before the pass, so the move does not end and you must pass again from there (rule R03). Your move ends only when a pass lands on a point that was not occupied before it.
-
-</details>
-
-**Exercise 0.2.** What is the difference between a pass and a complete move, and why does a program that plays the game care?
-
-<details><summary>Answer</summary>
-
-A pass is one step of the ball; a complete move is all the passes of one turn, bounces included. The program chooses complete moves, because the opponent replies only when the move is complete; and many different pass orders can give the same complete move, so treating each pass sequence separately would repeat work, sometimes thousands of times.
-
-</details>
-
-**Exercise 0.3.** A bot is run twice on the same position, once with a budget of 200 000 nodes and once with a limit of one second. Which run gives the same move on a different computer, and why?
-
-<details><summary>Answer</summary>
-
-The node-budget run. A node budget fixes the amount of work in positions examined, which does not depend on the machine. A time limit fixes the wall-clock time; a faster computer examines more positions in that time and can reach a different conclusion.
-
-</details>
-
-**Exercise 0.4.** In the running example, which goal does the bot attack, and which player scored at the end?
-
-<details><summary>Answer</summary>
-
-The bot moved first, so it attacks the top goal ($y = -1$). The owner, the second player, attacks the bottom goal and scored there, at $(4, 11)$, with an eight-pass chain.
-
-</details>
-
-**Exercise 0.5.** Why does the project keep a slow, readable engine when the bots only use the fast one?
-
-<details><summary>Answer</summary>
-
-As a reference. The readable engine follows the rules one function at a time and can be checked by eye; a test suite checks that the fast engine agrees with it after every pass of many random games. A bug in the fast engine then shows up as a disagreement instead of as a silently wrong game.
-
-</details>
-
 ### Pen and paper
 
-**Exercise 0.6.** On the empty 10 × 8 board, list the legal passes from the centre and say which of them end the move. Then do the same from the point $(4, 4)$ after the single pass `N` has been played by the first player (so it is now the second player's turn, with the ball on $(4, 4)$).
+**Exercise 0.1.** (a) On the empty 10 × 8 board, list the legal passes from the centre and say which of them end the move. Then do the same from the point $(4, 4)$ after the single pass `N` has been played by the first player (so it is now the second player's turn, with the ball on $(4, 4)$).
 
-**Exercise 0.7.** Count the field points, the goal points and the side points (the points that lie on a side of the board and are occupied from the start) of the 10 × 8 and the 8 × 8 boards. Use the rules of [section 0.2.2](#022-the-rules-precisely) and the definition the code uses (`Board.onSide`): a side point is a field point with $x = 0$, $x = 8$, $y = 0$ or $y = $ the length, *except* the middle of each goal line, which is not a side point (rule R12); the posts are side points.
-
-**Exercise 0.8.** A move reaches a point from which a chain of bounces can continue. Suppose that at each bounce point there are exactly 3 free continuations, and that every chain ends after exactly 6 passes.
-
-1. How many pass sequences are there?
-2. If these sequences reach only 40 distinct positions, how many times, on average, is each position reached?
-3. The running example's position has 185 distinct complete moves, 15 of them safe. A bot picks one complete move uniformly at random. What is the probability that it picks a safe move? And if the same bot faced two such positions, independently, what is the probability that it plays safely in both?
-
-### With the code
-
-**Exercise 0.9.** Use `docs/book/tools/board.py` to draw the position after 145 passes of the running example's game, the moment before the owner's move that led to the running example. Then draw the whole game (`--passes 158`). Describe in two sentences what the owner's move after pass 145 did.
-
-**Exercise 0.10.** Write a short Python script (standard library only) that reads `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` and prints, for each player, the number of moves, the number of passes and the number of passes that bounced. Each pass has the fields shown in section 0.3.3; the field `by` is `"bot"` or `"human"` (the owner). Check your totals against section 0.5.1.
+(b) What is the earliest pass of a game that can bounce? Show that no earlier pass can bounce, and give a sequence of passes in which that pass does.
 
 ## Sources
 
@@ -382,6 +328,6 @@ As a reference. The readable engine follows the rules one function at a time and
 | How the suite's cases were made and proved | `docs/engine.md:136-138` |
 | 15/185 = 8.1% safe; 170 unsafe, 91.9% | derived: `worked.py` example 0.3 |
 | A random move: 51/185 (about one in four) loses at once, 119/185 (about two in three) allows a scoring reply | derived: 51 and 119 from chapter 1, section 1.8.3, over the 185 moves of `worked.py` example 0.3 |
-| A free end point leaves 7 legal passes; 7 complete moves after the first pass `N` | derived: the pass rules above (R02, R12); exercise 0.6 and its solution |
+| A free end point leaves 7 legal passes; 7 complete moves after the first pass `N` | derived: the pass rules above (R02, R12); exercise 0.1 and its solution |
 | The release match: 376 of 400 games counted, 220 won, 58.5% | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:86-95`; derived: $220/376 = 0.585$ (chapter 3, example 3.5) |
 | What later chapters find about the running example: 51 lose at once and 119 allow a scoring reply; the fitted hand weights rank 14 of the 15 safe moves first; about 4% (0.0445) and about 7% (0.0717) for the bot; the linear model judged the game lost long before; the network ranks all 15 safe moves in its top 35 of 134, AUC 0.9070, the linear model worse than at random | derived: chapter 1, section 1.8.3; chapter 2, section 2.2.2; chapter 4, section 4.2.3 (`worked.py` example 4.2); chapter 5, section 5.3.3; chapter 8, section 8.2.3 (`worked.py` example 8.5) |

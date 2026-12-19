@@ -1,7 +1,7 @@
 # Chapter 2. Evaluation functions by hand
 
 **Prerequisites:** [chapter 0](00-preface-and-the-game.md) and [chapter 1](01-games-as-search.md) (search: game trees, alpha-beta, node budgets, the threat check and the trap filter); from your courses, linear algebra (vectors and the dot product), the definition of a graph and of breadth-first search, and basic probability.
-**Reading time:** about 1 h 30 min, plus about 1 h for the exercises.
+**Reading time:** about 1 h 30 min, plus about 1 h 15 min for the exercises.
 
 ## Learning objectives
 
@@ -580,7 +580,7 @@ Figure 2.3 reads as a plan: a sealed goal nearly decides the game, so it scores 
 **On the running example** it gives the bot $-S = -20\,000$. Of its 185 moves, 51 lose at once (49 getting stuck, 2 own goals) and score $-1\,000\,000$; the other 134, the 15 safe ones and `N SW` among them, all score exactly $-20\,000$. The evaluation sees the trouble but cannot rank the moves; that is left to the search and the trap filter.
 
 > [!NOTE]
-> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point: its passes land on occupied points until the last, which lands on a free point, and a segment touches only its two ends, so the only point that changes from untouched to touched is the move's end point, which was fresh. (A move can also cut fresh points off from the region without touching them; hence "if play uses them all".) So with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.9). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
+> **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point: its passes land on occupied points until the last, which lands on a free point, and a segment touches only its two ends, so the only point that changes from untouched to touched is the move's end point, which was fresh. (A move can also cut fresh points off from the region without touching them; hence "if play uses them all".) So with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.4). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
 
 ### 2.5.3 Case study: candidate C and the goal-access search
 
@@ -796,71 +796,45 @@ The project later learned a linear model of 15 features, with one weight set for
 
 ### Check yourself
 
-**Exercise 2.1.** An evaluation gives $+300$ to the side to move and $+300$ to the other player in the same position. Is it zero-sum? What could go wrong in a negamax search that uses it?
+**Exercise 2.1.** Suppose the progress evaluation `evaluate` of [section 2.1.3](#213-case-study-the-first-evaluation-progress), which is not zero-sum, scored the leaves of the negamax search of chapter 1, each leaf for its own side to move. From the view of the player one ply above a leaf, what does the centre term $-8\lvert x - 4 \rvert$ reward? What does this mean for a search whose leaves have the opponent to move?
 
 <details><summary>Answer</summary>
 
-No: zero-sum requires $f_{\bar P}(s) = -f_P(s)$, here $-300$. Negamax backs a child's score up by negating it, assuming the child's score for its side to move is minus the parent's view. With this evaluation the negated value is $-300$ while the parent's own view is $+300$, so the search compares numbers that answer different questions, and can choose moves by a quantity that is not anyone's real view.
-
-</details>
-
-**Exercise 2.2.** The retreat bot searches 4 complete moves deep. Who is to move at its leaves, and what does the retreat score at a leaf therefore reward?
-
-<details><summary>Answer</summary>
-
-The leaves are at ply 4, an even ply, so the root player (the retreat bot) is to move at every leaf. The retreat score rewards the ball being near the bot's own goal when the bot is about to move again: starting its next move near home, not handing the ball to the opponent there.
-
-</details>
-
-**Exercise 2.3.** In the sensitivity test of candidate C, every choice of $S$ and $G$ played exactly the same games. Why?
-
-<details><summary>Answer</summary>
-
-The search only compares scores, so any change that keeps the order of all leaf scores keeps every choice. Within each tier of the goal-access evaluation all positions score the same (except the opening tier, which does not depend on $S$ or $G$), so the order is decided by the chain $S > S/2 > G > 0 \ge \text{opening} > -G > -S/2 > -S$. Every $S$ and $G$ tried kept it in these games (the smallest $S/2$, 5 000, is above the largest $G$, 4 000, and the opening term stayed above $-G$).
-
-</details>
-
-**Exercise 2.4.** The fitted weights lowered the squared error from 0.2456 to 0.2415. What error does a predictor get that always says 0.5, and what does that tell you about the fit?
-
-<details><summary>Answer</summary>
-
-Exactly 0.25, whatever the results, since $(1 - 0.5)^2 = (0 - 0.5)^2 = 0.25$. The fitted evaluation is only 0.0085 below the coin, so a static score predicts a self-play game's result only a little better than chance. A small error improvement is not, by itself, evidence of a stronger bot; the project judged the weights by play.
-
-</details>
-
-**Exercise 2.5.** Candidate B beat the retreat bot 54 of 100 times. Why was it rejected, when it won more than half its games?
-
-<details><summary>Answer</summary>
-
-The acceptance rule, written before the games, required more than 55 of 100. 54 is not more than 55, so B failed the rule. Fixing the bar in advance is what lets a result be trusted: moving it after a near miss would let the experimenter's hopes decide ([chapter 3](03-measuring-strength.md#37-decision-rules-committed-before-the-results)).
+At a leaf, the side to move $Q$ scores $100\,\text{progress}_Q - 8\lvert x - 4 \rvert$. Negamax hands the player $P$ one ply above the negation, $-100\,\text{progress}_Q + 8\lvert x - 4 \rvert = 100\,\text{progress}_P + 8\lvert x - 4 \rvert$, since $\text{progress}_P = -\text{progress}_Q$. The progress term comes through correctly, but the centre term has flipped: from $P$'s view, a ball far from the middle column is *rewarded*. So wherever the leaves have the opponent to move (at odd depth, seen from the root), the search prefers to leave the ball near a side, the opposite of what the term was written for. This is why section 2.1.2 asks a negamax evaluation to be zero-sum, and why levels 1 and 2, which score every node from the root player's view, do not need the property.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 2.6.** On the empty 10 × 8 board the ball is at the centre $(4, 5)$ and the first player is to move. (a) Compute the ten features of section 2.2.2 by hand: list the reachable end points (all eight neighbours of the centre are free), their $\rho$, and the densities. (b) Compute the score with the hand-picked and with the fitted weights. (c) What probability of winning does the fitted score predict for the first player at $K = 6000$?
+**Exercise 2.2.** The fit of [section 2.6.2](#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) lowers $Q(\mathbf{w}) = \frac1m \sum_i (r_i - p_i)^2$, with $p_i = p(f_i)$, $f_i = \mathbf{w}^\top \mathbf{x}_i$ and $p(f) = 1/(1 + 10^{-f/K})$.
 
-**Exercise 2.7.** (a) Show that the logistic $p(f) = 1/(1 + 10^{-f/K})$ satisfies $p(f) = \sigma(f \ln 10 / K)$, where $\sigma(z) = 1/(1 + e^{-z})$. (b) Show that predictions are unchanged when every weight and $K$ are multiplied by the same $c > 0$. (c) Compute the derivative $dp/df$ and show that it is largest at $f = 0$. What does this say about which positions influence a fit most?
+1. Write $p(f) = \sigma(a f)$ with $\sigma(z) = 1/(1 + e^{-z})$, and find $a$. Using the derivative of the sigmoid ([Appendix A.2](appendix-a-mathematics.md#a2-derivatives-and-the-chain-rule)), show that $dp/df = a\,p(1 - p)$, and that it is largest at $f = 0$.
+2. Show that $\partial Q / \partial w_j = -\frac{2a}{m} \sum_i (r_i - p_i)\, p_i (1 - p_i)\, x_{ij}$.
+3. At $K = 6000$, compute the factor $(r_i - p_i)\,p_i(1 - p_i)$ for three positions: the two of the worked example of section 2.6.2 (the running example, $f = -475$, lost; after `N SW`, $f = 2003$, won), and an imagined third, scored $f = -6000$, whose side to move nevertheless won. Relative to how wrong its prediction is, which position pulls hardest on the weights, and which least? What weakness of the squared error does this show?
 
-**Exercise 2.8.** In the graph of Figure 2.2, add an edge $c$-$t$. (a) Find the maximum number of edge-disjoint paths from $s$ to $t$ and a cut of the same size. (b) Now remove the edge $s$-$c$ from the original graph instead. What are $\kappa$ and a minimum cut? (c) Explain, using passability, why a point with exactly one open edge can never lie inside any path from the ball to a goal.
+**Exercise 2.3.** Add to the graph of Figure 2.2 a new point $e$ with two edges, $s$-$e$ and $e$-$d$. The ball's point $s$ now has three open edges.
 
-**Exercise 2.9.** Both goals are sealed, so the game can only end by a player being stuck. Let $\phi$ be the number of fresh points in the ball's region (section 2.5.2, the note on parity). (a) Show that with $\phi = 0$ the side to move loses. (b) Show that with $\phi = 1$ the side to move wins, assuming it can reach the fresh point. (c) Explain in words how, with $\phi = 2$, a move can change who makes the last move, so that "odd $\phi$ wins" is only a heuristic.
+1. Find $\kappa$, the largest number of edge-disjoint paths from $s$ to $t$, by augmenting paths with breadth-first search as in [section 2.5.2](#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow), starting with $s$-$a$-$b$-$t$. At each round, give the path found.
+2. When no augmenting path is left, list the points the last search reaches and the edges that leave them. Check that these edges form a cut of size $\kappa$.
+3. Where is the bottleneck: at the ball or at the goal? Would more open edges at $s$ raise $\kappa$? What would sealing this goal take? (Keep in mind the caveat of section 2.5.2 about how segments get drawn.)
 
-**Exercise 2.10.** For the phase term with $T = 120$ and a ball with $\text{prog} = 4$ (two rows past the middle) for the first player, compute the ball term for 0, 60, 120, 180, 240 and 300 drawn segments, and the second player's term at 60 segments. Then show that at 101 segments, rounding down would break the zero-sum property but rounding towards zero would not.
+**Exercise 2.4.** Both goals are sealed, so the game can only end by a player being stuck. Let $\phi$ be the number of fresh points in the ball's region (section 2.5.2, the note on parity). (a) Show that with $\phi = 0$ the side to move loses. (b) Show that with $\phi = 1$ the side to move wins, assuming it can reach the fresh point. (c) Explain in words how, with $\phi = 2$, a move can change who makes the last move, so that "odd $\phi$ wins" is only a heuristic.
 
 ### With the code
 
-**Exercise 2.11.** The tactical suite asks whether a bot plays a proved-safe move in each of 44 positions. `ab:2` is the algorithm of level 1 (`ab2`) played by its counts. Run (after the build described in the box of section 2.2.2; it takes a few seconds)
+**Exercise 2.5.** The tactical suite asks whether a bot plays a proved-safe move in each of 44 positions. `ab:2` is the algorithm of level 1 (`ab2`) played by its counts. Run (after the build described in the box of section 2.2.2; it takes a few seconds)
 
 ```bash
 cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt ab:2 ab-retreat:2 ab-guard:2
 ```
 
-`ab:2` is the progress evaluation at depth 2 without the guard (level 1), `ab-retreat:2` the retreat evaluation with the guard, `ab-guard:2` the guard with no evaluation at all. What does the output say about which ingredient of the retreat bot solves the tactical cases? Compare with the ablation of section 2.3.3.
+`ab:2` is the progress evaluation at depth 2 without the guard (level 1), `ab-retreat:2` the retreat evaluation with the guard, `ab-guard:2` the guard with no evaluation at all. *Before you run it*, predict from the ablation of [section 2.3.3](#233-case-study-the-retreat-experiment-of-2026-11-28) roughly how many of the 44 cases each bot solves. Then run it: what does the output say about which ingredient of the retreat bot solves the tactical cases?
 
-**Exercise 2.12.** Using the GHCi session of section 2.2.2, compute the features, the hand-picked and the fitted scores, and the goal access of the position after **145** passes of the running example's game (`let p = at 145`), the moment before the owner's move that led to the running example. Add the commands `(B.ball p, B.toMove p)` (the ball and the side to move) and `[(g, B.goalAccess 3 p g) | g <- [TopGoal, BottomGoal]]` (for each goal, $\kappa$ capped at 3 and the distance, `Nothing` when sealed). Who is to move? Check the fitted score by hand from the feature vector and the weights of section 2.2.2.
+**Exercise 2.6.** Using the GHCi session of [section 2.2.2](#222-the-mathematics-ten-features-of-the-running-example), take the position after **145** passes of the running example's game (`let p = at 145`): three passes before the running example, with the owner to move. Print `E.features p`, `(E.score E.handWeights p, E.score E.fittedWeights p)` and `[(g, B.goalAccess 3 p g) | g <- [TopGoal, BottomGoal]]` (for each goal, $\kappa$ capped at 3 and the distance; `Nothing` when the goal is sealed). *Before you run it*, predict from section 2.5.2 what goal access will say about the owner's own goal, the top one, given what you know about the running example. Then:
 
-**Exercise 2.13.** Run `cabal run -v0 bot-tune -- fit --seeds 20` and check that you get the output in the box of section 2.6.3. Then, using the printed weights, compute by hand the fitted-at-20-games score of the running example (feature vector x = (0, -2, 7, 5, 9, 0, 0, 7, 15, 1)) and its predicted probability at the printed scale $K = 3000$. Compare with the 240-game weights.
+1. convert the fitted score into the owner's predicted chance of winning at $K = 6000$;
+2. say what the goal-access evaluation of Figure 2.3 scores for the owner;
+3. explain which of the two evaluations shows that the bot's game was already very difficult before its mistake, and why no weighting of the ten features can express it.
 
 ## Sources
 

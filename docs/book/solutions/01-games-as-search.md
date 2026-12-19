@@ -2,7 +2,7 @@
 
 Solutions to the pen-and-paper and code exercises of [chapter 1](../01-games-as-search.md), and the script behind the chapter's numbers about the running example. The check-yourself answers are in the chapter, under each question.
 
-## Exercise 1.6
+## Exercise 1.3
 
 **1. Minimax.** The opponent picks the smallest value under each of our moves: under $m_1$, $\min(2, 5, 3) = 2$; under $m_2$, $\min(1, 8, 6) = 1$; under $m_3$, $\min(4, 0, 7) = 0$. We pick the largest: $\max(2, 1, 0) = 2$. **The value is 2 and the best move is $m_1$.**
 
@@ -14,39 +14,70 @@ Solutions to the pen-and-paper and code exercises of [chapter 1](../01-games-as-
 
 **The leaves never evaluated are 8 and 6 under $m_2$, and 7 under $m_3$**: 6 of the 9 leaves are evaluated.
 
-**3. Best order.** The best move $m_1$ is already first, and under it every reply must be evaluated whatever the order (to prove that $a$ is worth *at least* 2, all of the opponent's replies must be seen). Under $m_2$ the refutation 1 is already first. Under $m_3$, put the refutation 0 first: then $m_3$ is cut after one leaf. Alpha-beta evaluates $3 + 1 + 1 = 5$ leaves, exactly $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1 = 3^1 + 3^1 - 1 = 5$ for $b = 3$, $d = 2$: the minimal tree.
+**3. Best order.** The best move $m_1$ is already first, and under it every reply must be evaluated whatever the order (to prove that $m_1$ is worth *at least* 2, all of the opponent's replies must be seen). Under $m_2$ the refutation 1 is already first. Under $m_3$, put the refutation 0 first: then $m_3$ is cut after one leaf. Alpha-beta evaluates $3 + 1 + 1 = 5$ leaves, exactly $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1 = 3^1 + 3^1 - 1 = 5$ for $b = 3$, $d = 2$: the minimal tree.
 
-## Exercise 1.7
+## Exercise 1.4
 
-**1.** For $d = 3$, $\lceil 3/2 \rceil = 2$ and $\lfloor 3/2 \rfloor = 1$, so the best case is $12^2 + 12^1 - 1 = 144 + 12 - 1 = 155$ leaves, against minimax's $12^3 = 1728$: about 9.0% of the tree ($155 / 1728 = 0.0897$).
+**1. The leaves as a function of $r^\ast$.** Count the leaves alpha-beta evaluates under each kind of root move, with the best move $m^\ast$ first.
 
-**2.** The iterations to depths $1, \dots, d$ cost $\sum_{k=1}^d b^k$ leaves. Factor out $b$ and sum the geometric series:
+- **The 51 moves that end the game at once.** Each is a terminal position at depth 1, so it is a leaf and is scored as it stands (a loss for the bot). That is 51 leaves, whatever the order.
+- **The best move $m^\ast$.** It is searched first, with the infinite window, so no reply under it can be cut off: by proof 1 of section 1.3.2 ("all replies at the opponent's nodes"), every reply must be seen to show that $m^\ast$ is worth at least its value $v$. That is $r^\ast$ leaves.
+- **The other 133 open moves.** After $m^\ast$, $\alpha = v$. Take another open move $m$; its value is $\min$ over its replies, and $m$ is not better than $m^\ast$, so that minimum is at most $v$. Hence some reply $r$ of $m$ has a value (from the bot's view) of at most $v = \alpha$: a refutation always exists. Searched first, it makes the opponent's node reach its own $\beta = -\alpha$ in negamax terms, and the node is cut off after that one leaf. That is 1 leaf for each of the 133 moves.
 
-$$
-\sum_{k=1}^d b^k = b \sum_{k=0}^{d-1} b^k = b \cdot \frac{b^d - 1}{b - 1} < b \cdot \frac{b^d}{b - 1} = b^d \cdot \frac{b}{b - 1}.
-$$
-
-The last iteration alone costs $b^d$, so the total is less than $b/(b-1)$ times it. For $b = 185$: $185 / 184 = 1.005$, an overhead of about half a per cent.
-
-**3.** Minimax with $L$ leaves reaches depth $d$ with $b^d = L$. Perfectly ordered alpha-beta reaches depth $d'$ with $b^{d'/2} = L = b^d$, so $d' = 2d$: **about twice as deep**.
-
-## Exercise 1.8
-
-**1.** The pass moves the ball from $i$ to $j$ and draws $e$; it bounces, so the side to move does not change. Hence
+The total is
 
 $$
-h' = h \oplus Z_{\text{ball}}(i) \oplus Z_{\text{ball}}(j) \oplus Z_{\text{seg}}(e).
+L(r^\ast) = 51 + r^\ast + 133 = 184 + r^\ast.
 $$
 
-Undoing it removes $e$ and moves the ball from $j$ back to $i$, which XORs the same three keys in again: $h' \oplus Z_{\text{ball}}(j) \oplus Z_{\text{ball}}(i) \oplus Z_{\text{seg}}(e) = h$, because XOR is commutative and associative and $x \oplus x = 0$ for each of the three keys.
+(The principal variation, $m^\ast$ followed by its best reply, is one of the $r^\ast$ leaves, counted once, as in the minimal-tree formula's $-1$.)
 
-**2.** If two positions differ only in whether segment $e$ is drawn, every other key appears in both hashes and cancels, so $h(s_1) \oplus h(s_2) = Z_{\text{seg}}(e)$. The hashes are equal exactly when that key is 0. The key is a 64-bit pseudo-random number, 0 with probability $2^{-64}$; and since the project's 641 keys are fixed, one could simply check that no segment key is 0. So in practice such positions always have different hashes.
+**2. The range.** The best move is one of the 134 open moves (none of the 185 wins at once, and a move that loses at once cannot be best while safe moves exist), so $r^\ast$ lies between the smallest and the largest reply count of section 1.1.3, 12 and 9 708:
 
-**3.** The bound for one full table is $\frac{n(n-1)}{2} \cdot 2^{-64}$ with $n = 2^{20}$, that is about $2.98 \times 10^{-8}$ ([section 1.6.2](../01-games-as-search.md#162-the-mathematics-zobrist-hashing-and-what-the-table-stores)). Treating it as the exact probability $q$ of a collision per table, and the tables as independent trials (a second model: all tables share the same fixed keys), the number of tables until the first collision is geometric with mean $1/q = 2^{65} / (2^{20}(2^{20} - 1)) \approx 2^{25}$, **about 33.6 million full tables**.
+$$
+184 + 12 = 196 \;\le\; L \;\le\; 184 + 9\,708 = 9\,892.
+$$
 
-## Exercise 1.9
+The full depth-2 tree has $51 + 135\,225 = 135\,276$ leaves, so alpha-beta at its best evaluates between $196 / 135\,276 = 0.14\%$ and $9\,892 / 135\,276 = 7.3\%$ of them. The uniform formula with $b = 185$, $d = 2$ gives $185^1 + 185^1 - 1 = 369$, close to $\sqrt{135\,276} = 367.8$: that is what the "square root" rule predicts. The real best case is anywhere from about half of 369 to about 27 times it, a range of a factor of $9\,892 / 196 = 50$.
 
-With $N = 100$, $\ln 100 = 4.605$. The scores $W/n + 0.7\sqrt{\ln N / n}$:
+**3. What it says.** On a uniform tree the minimal tree has the same size whichever move is best. On a real tree it does not: proof 1 needs *all* the replies to the best move, so the cost of the best case is dominated by $r^\ast$, the reply count of the one move the search cannot choose to make cheap. If the best move is a quiet one with 12 replies, alpha-beta's best case is tiny; if it is a move that opens a crowded area with 9 708 replies, the best case is already 7% of the tree, and every worse ordering costs more. "About the square root" is a statement about uniform trees; in paper soccer, where reply counts range over three orders of magnitude, the best case is "about $r^\ast$ plus one leaf per other move".
+
+## Exercise 1.5
+
+**1. One segment of difference.** Let $s_1$ have the segments $\mathcal{E}$ and $s_2$ the segments $\mathcal{E} \cup \{e\}$, with the same ball point and the same side to move. Every key other than $Z_{\text{seg}}(e)$ appears in both hashes, so
+
+$$
+h(s_1) \oplus h(s_2) = \bigl(X \bigr) \oplus \bigl(X \oplus Z_{\text{seg}}(e)\bigr) = Z_{\text{seg}}(e),
+$$
+
+where $X$ is the XOR of the shared keys, using $X \oplus X = 0$ and $0 \oplus y = y$. The hashes are equal exactly when $h(s_1) \oplus h(s_2) = 0$, that is when $Z_{\text{seg}}(e) = 0$. A uniform 64-bit key is 0 with probability $2^{-64}$; and since the project's keys are fixed, one could check once that no segment key is 0. So two such positions never collide in practice.
+
+**2. The fourth component.** Let $p$ be the ball's point, and suppose the last pass arrived at $p$. By rule R03 the mover must pass again exactly when $p$ was *occupied before that pass*: a side point, or touched by a drawn segment. The pass itself drew a segment ending at $p$. So:
+
+- if $p$ was touched before the pass, at least one older segment touches it, and now the new one does too: **at least two** drawn segments touch $p$;
+- if $p$ was free before the pass (not a side point, touched by no segment), now **exactly one** drawn segment touches it, the new one.
+
+So the rule, computed from the drawn segments and the ball's point alone: **the mover must pass again if and only if $p$ is a side point or at least two drawn segments touch $p$.** (The goal-line middles are not side points, R12, so they follow the count like any field point.)
+
+On the empty board the ball is on the centre, which is not a side point and is touched by no segment, so the rule says that the mover need not pass again: correct, the first player simply starts a move. Since the flag is a function of the drawn segments and the ball's point, two positions that agree on those (and on the side to move) agree on the flag too, and the hash needs no key for it.
+
+**3. Tables until a collision.** With $n = 2^{20}$, the bound of section 1.6.2 is
+
+$$
+q = \frac{n(n-1)}{2} \cdot 2^{-64} = 2.98 \times 10^{-8}.
+$$
+
+Let $I_k$ be 1 if table $k$ contains a collision, 0 otherwise; $\mathbb{E}[I_k] = q$. After $k$ tables the number of tables with a collision is $I_1 + \dots + I_k$, and by linearity of expectation ([Appendix A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)) its expectation is $kq$. It reaches 1 at
+
+$$
+k = \frac{1}{q} = \frac{2^{65}}{2^{20}(2^{20} - 1)} \approx 2^{25} \approx 3.36 \times 10^{7},
+$$
+
+about **34 million full tables**. (The tables are not really independent, since they all use the same fixed keys; this is a model, as section 1.6.2 says of the bound itself.) Each table is filled by one search, so a collision in a table is a rare event on any time scale the project runs.
+
+## Exercise 1.6
+
+**1. The next child.** With $N = 100$, $\ln 100 = 4.605$. The scores $W/n + 0.7\sqrt{\ln N / n}$:
 
 | Child | Mean $W/n$ | Bonus $0.7\sqrt{4.605/n}$ | Score |
 |---|---|---|---|
@@ -54,40 +85,29 @@ With $N = 100$, $\ln 100 = 4.605$. The scores $W/n + 0.7\sqrt{\ln N / n}$:
 | $B$ (30 of 50) | 0.60 | 0.2124 | 0.8124 |
 | $C$ (4 of 10) | 0.40 | 0.4750 | 0.8750 |
 
-With $c = 0.7$, **UCT selects $C$**: its mean is the worst, but it has been tried least, so its bonus is largest. With $c = 0$ only the mean counts and it selects **$B$**, the best so far. With $c = 0$ the search would never revisit $C$ unless $B$'s mean fell, which is the trap of pure exploitation.
+With $c = 0.7$, **UCT selects $C$**: its mean is the worst, but it has been tried least, so its bonus is largest. With $c = 0$ only the mean counts, and it selects **$B$**, the best so far.
 
-## Exercise 1.10
+**2. How long $C$ keeps the turn.** Each visit to $C$ is a loss, so after it $C$ has 4 wins and one more visit, and $N$ grows by one. Recompute the three scores before each selection:
 
-**1.** A win at ply $t$ scores $\mathrm{winScore} - t$, so $t = 1\,000\,000 - 999\,995 = 5$. The side to move plays at plies 1, 3 and 5, so the winner needs $\lfloor (5 + 1)/2 \rfloor = 3$ of its own complete moves (the solver's formula $(\mathrm{winScore} - v + 1)$ `div` 2 $= 6$ `div` $2 = 3$).
+| $N$ | $\ln N$ | $A$ | $B$ | $C$ | Selected |
+|---|---|---|---|---|---|
+| 100 | 4.605 | 0.7875 | 0.8124 | $4/10 + 0.4750 = 0.8750$ | $C$ |
+| 101 | 4.615 | 0.7878 | 0.8127 | $4/11 + 0.7\sqrt{4.615/11} = 0.3636 + 0.4534 = 0.8170$ | $C$ |
+| 102 | 4.625 | 0.7880 | 0.8129 | $4/12 + 0.7\sqrt{4.625/12} = 0.3333 + 0.4346 = 0.7679$ | $B$ |
 
-**2.** The table stores a win relative to the node: $999\,995 + 2 = 999\,997$, which says "a win 3 plies below this node". Read at a node at ply 4: $999\,997 - 4 = 999\,993$, a win at ply $4 + 3 = 7$ from the root. The distance below the position (3 plies) is kept; only its depth from the root changes.
+So $C$ gets **two visits in a row**, then $B$ takes over. Two losses are enough because they hit $C$ twice: its mean falls (0.40, 0.36, 0.33) and its bonus shrinks with its own $n$, while the bonuses of $A$ and $B$ hardly move (their $n$ is large, and $\ln N$ grows slowly). Exploration spends a visit or two to check a doubtful arm, then gives up on it, until $\ln N$ has grown enough for it to be checked again.
 
-## Exercise 1.11
+**3. The cost of exploration in the Monte Carlo bot.** With $c = 0.7$, $\Delta = 0.2$ and $N = 3000$ ($\ln 3000 = 8.006$):
 
-The command (a few seconds once built) prints:
+$$
+n_i \le \frac{c^2 \ln N}{\Delta^2} = \frac{0.49 \cdot 8.006}{0.04} = \frac{3.923}{0.04} \approx 98.
+$$
 
-```text
-ab2          0 /   1 safe (0%)
-  missed: owner-trap-1-148
-ab:3         0 /   1 safe (0%)
-  missed: owner-trap-1-148
-ab4          0 /   1 safe (0%)
-  missed: owner-trap-1-148
-ab:6         0 /   1 safe (0%)
-  missed: owner-trap-1-148
-mcts         0 /   1 safe (0%)
-  missed: owner-trap-1-148
-search-old:1   1 /   1 safe (100%)
-search:2000   1 /   1 safe (100%)
-strong       1 /   1 safe (100%)
-```
+A root child 0.2 below the best would get about 98 visits, about a third of the 300 of an even share among the 10 root children. Exploration at $c = 0.7$ is cheap but not free: such a child still takes about 3% of the 3000 iterations.
 
-- **The alpha-beta levels at any depth** search only the 12 moves the simple static score likes best at each node ([section 1.3.3](../01-games-as-search.md#133-case-study-levels-1-and-2-and-the-15-moves-the-simple-score-liked)). In the running example the 15 best moves by that score, all tied at -24, are all unsafe, so the 12 moves at the root are unsafe whatever the depth. More depth searches those 12 more carefully; it cannot bring in a move that was cut.
-- **The Monte Carlo bot** keeps the 10 best moves by the same score at each node ([section 1.9.3](../01-games-as-search.md#193-case-study-the-monte-carlo-bot-and-the-running-example)), all unsafe for the same reason.
-- **`search-old:1`** is the engine's search with the simple score at its leaves and a budget of one node. Its root trap filter gets a quarter of the budget, which is 0 nodes, so it gives up after its first check; its first iteration (depth 1) always completes. At depth 1, the 51 moves that lose at once are terminal leaves, and the threat check at each of the other 134 leaves sees whether the owner can score; the 119 moves after which the owner can are scored as losses. Only the 15 safe moves are left with ordinary scores, so the search plays one of them.
-- **`search:2000`** and **`strong`** (the trap-aware search at 2000 and 200 000 nodes) do the same and more: they also have the trap filter and, for `strong`, a second iteration.
+It was not the reason the bot lost. Section 1.9.3 shows that the bot cut every node to the 10 moves the simple static score liked best, and in the running example those 10 are all unsafe. Exploration decides how the 3000 iterations are shared *among* the 10 children; no sharing among 10 losing moves can find a safe one.
 
-## Exercise 1.12
+## Exercise 1.7
 
 The command (about 10 seconds) prints:
 
@@ -131,35 +151,6 @@ depth 1 after 125324: N SW N SE S NW E SW NW a reply traps
 ```
 
 The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes only depth 1, after 125 324 nodes, and plays a move after which the opponent has a reply that leaves us only losing moves. Its root trap filter, whose cap is a quarter of the budget (50 000 nodes), did not remove that move: most likely it gave up, as the project's notes record ("the filter gives up on the largest case at that budget"), although a reply whose generation hit the safety cap would also count as no trap. And depth 1 cannot see a stuck trap. The search with the endgame solver, at 1 000 000 nodes, passes all 44 cases ([section 1.8.3](../01-games-as-search.md#183-case-study-the-running-example-and-the-tactical-suite)).
-
-## Exercise 1.13
-
-The part of the script's output that counts the moves at each static score (last section of this file) shows 15 moves at -24, none safe, then 37 moves at -208, of which 4 are safe. The beam takes the 15 moves at -24 first, then the moves at -208 in the generator's order.
-
-- **Smallest $k$ that could include a safe move: 16**, if a safe move is the first of the 37 tied at -208.
-- **Smallest $k$ sure to include one: 49**, if the 33 unsafe moves at -208 all come before the 4 safe ones: $15 + 33 + 1 = 49$.
-
-In the engine's actual order the first safe move is at rank 16. To see it, add these lines to the end of the script (it already imports `sortOn` and `Down`; `orderedMoves` of `Bot.hs` sorts the moves of `completeMoves` the same way):
-
-```text
-let ranked = sortOn (Down . Bot.evaluate me . snd) (Bot.completeMoves p)
-mapM_ (\k -> putStrLn ("best " ++ show k ++ ": " ++ show (length (filter (L.isSafeChoice c . fst) (take k ranked))) ++ " safe")) [10, 12, 15, 16, 20, 40]
-putStrLn ("first safe move at rank " ++ show (1 + length (takeWhile (not . L.isSafeChoice c . fst) ranked)))
-```
-
-They print:
-
-```text
-best 10: 0 safe
-best 12: 0 safe
-best 15: 0 safe
-best 16: 1 safe
-best 20: 4 safe
-best 40: 4 safe
-first safe move at rank 16
-```
-
-Searching a safe move is not choosing it: the bot would still need its search, with a score that dislikes stepping back, to prefer that move.
 
 ## Proof: what alpha-beta returns (section 1.3.2)
 

@@ -1,7 +1,7 @@
 # Chapter 1. Games as search
 
 **Prerequisites:** [chapter 0](00-preface-and-the-game.md) (the rules, positions, complete moves, the running example); from your courses, recursion, trees, logarithms, geometric series and a little probability.
-**Reading time:** about 1 h 30 min, plus about 1 h for the exercises.
+**Reading time:** about 1 h 30 min, plus about 1 h 15 min for the exercises.
 
 ## Learning objectives
 
@@ -976,93 +976,57 @@ The search with the solver (`master`, briefly the app's top level) tries the sol
 
 ### Check yourself
 
-**Exercise 1.1.** What is the difference between a leaf and a terminal position?
+**Exercise 1.1.** The table of [section 1.3.3](#133-case-study-levels-1-and-2-and-the-15-moves-the-simple-score-liked) groups the running example's 185 moves by the static score that levels 1 and 2 sort by. The old bots keep the first $k$ moves in that order, with ties broken by the generator's order, which the table does not show. What is the smallest beam width $k$ that *could* include a safe move, and the smallest that is *sure* to? What does the second number say about fixing the old bots by widening their beam?
 
 <details><summary>Answer</summary>
 
-A leaf is any node where the search stops; a terminal position is one where the game is over. Every terminal position in the tree is a leaf, but most leaves of a depth-limited search are not terminal: the search stops there at its horizon and scores them with the static evaluation (or, with the threat check, an exact value one move later).
+The 15 moves at the best score, −24, are all unsafe; next come 37 moves at −208, of which 4 are safe. A beam of $k = 16$ includes a safe move if one of the 4 comes first among the 37 ties. Only $k = 15 + 33 + 1 = 49$ is sure to, if the 33 unsafe ties all come first. To be sure of *containing* a safe move, the beam would need about a quarter of all the moves ($49/185 = 26\%$), and even then the safe move would only be searched, not chosen: the same score still prefers moves that step forward. A filter that proves which moves are unsafe (section 1.8) is the better fix.
 
 </details>
 
-**Exercise 1.2.** Alpha-beta and a beam of 12 moves both skip parts of the tree. Which can change the move chosen, and why?
+**Exercise 1.2.** After a search of a position to depth 3, the transposition table holds a *lower bound* of 50 for it. The search reaches the same position again. Does the entry settle the node (a) at depth 2 with the window $(20, 40)$; (b) at depth 2 with the window $(60, 100)$; (c) at depth 4 with the window $(20, 40)$?
 
 <details><summary>Answer</summary>
 
-Only the beam. Alpha-beta skips a subtree only after proving that it cannot change the root's value (section 1.3.2). A beam skips moves because a static score ranks them low, which is a guess; when the guess is wrong the best move is never searched, as in the running example, where all 12 moves of the beam were unsafe.
-
-</details>
-
-**Exercise 1.3.** Why does the project charge a move generation $1 + x$ nodes, $x$ being the intermediate positions it expanded, rather than one node?
-
-<details><summary>Answer</summary>
-
-Listing the complete moves is itself a search over passes, and in crowded positions it is a large part of the work (up to hundreds of thousands of moves, [chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)). Charging one node per generation would let a 200 000-node search do wildly different amounts of work in different positions, and the budget would no longer track the time.
-
-</details>
-
-**Exercise 1.4.** Two pass orders through a chain of bounces end with the same ball point and the same segments drawn. Why do they get the same Zobrist hash?
-
-<details><summary>Answer</summary>
-
-The hash is the XOR of the keys of the final facts: the ball's point, each drawn segment and the side to move. XOR is commutative and associative, so the order of the segments does not matter, and the keys of intermediate ball points cancel in pairs ($x \oplus x = 0$).
-
-</details>
-
-**Exercise 1.5.** In the running example, the search with the progress evaluation and a budget of one node (`search-old:1`) plays a safe move. Which part of the search does the work, and why is the budget irrelevant?
-
-<details><summary>Answer</summary>
-
-The threat check at the leaves of the first iteration, which always completes whatever the budget (section 1.7). At depth 1 every leaf is a position after one of our moves, with the owner to move: a move that loses at once is a terminal leaf, and the check sees whether the owner can score. The 170 unsafe moves are all of these two kinds, so depth 1 with the check rejects them all.
+(a) Yes. The value is at least $50 \ge \beta = 40$, so the node fails high whatever its exact value: the search returns 50 at once, just as a cut-off would. (b) No. "At least 50" does not say whether the value exceeds $\alpha = 60$, so the node is searched, with the entry's best child tried first. (c) No. An entry from a shallower search than the one needed never settles a node, whatever its bound; it only orders the moves. (Sections 1.3.2 and 1.6.2: what alpha-beta returns is a bound, and when an entry settles a node.)
 
 </details>
 
 ### Pen and paper
 
-**Exercise 1.6.** A root (our move) has moves $m_1$, $m_2$, $m_3$; after each, the opponent has three replies, with leaf values from *our* view: under $m_1$: $2, 5, 3$; under $m_2$: $1, 8, 6$; under $m_3$: $4, 0, 7$.
+**Exercise 1.3.** A root (our move) has moves $m_1$, $m_2$, $m_3$; after each, the opponent has three replies, with leaf values from *our* view: under $m_1$: $2, 5, 3$; under $m_2$: $1, 8, 6$; under $m_3$: $4, 0, 7$.
 
 1. Compute the minimax value and the best move.
 2. Run alpha-beta with the infinite window, moves and replies left to right, and list the leaves it never evaluates.
 3. Reorder the replies under $m_2$ and $m_3$ so that alpha-beta evaluates as few leaves as possible. How many does it evaluate, and how does that compare with $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ for $b = 3$, $d = 2$?
 
-**Exercise 1.7.** On a uniform tree with branching factor $b$ and depth $d$:
+**Exercise 1.4.** The minimal tree of [section 1.3.2](#132-the-mathematics-the-window-the-cut-off-and-the-best-case) assumes that every node has $b$ children. The running example's real tree is not like that ([section 1.1.3](#113-case-study-the-running-examples-tree)): of the root's 185 moves, 51 end the game at once, and the other 134 have 135 225 replies in all, from 12 to 9 708 each.
 
-1. Give alpha-beta's best-case number of leaves for $b = 12$, $d = 3$, and compare it with minimax.
-2. Show that iterative deepening to depth $d$ costs less than $b/(b-1)$ times its last iteration, and evaluate the bound for $b = 185$, the running example's number of root moves.
-3. If alpha-beta with perfect ordering needs about $b^{d/2}$ leaves, how much deeper can it search than minimax with the same number of leaves?
+1. Search this tree to depth 2 with a plain static evaluation at the leaves (no threat check). Suppose alpha-beta, with the infinite window at the root, tries the best move first and, under every other open root move, a refuting reply first. How many leaves does it evaluate, as a function of the number $r^\ast$ of replies to the best move?
+2. Give the range over the possible $r^\ast$. Compare it with the full depth-2 tree and with the uniform formula $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ for $b = 185$, $d = 2$.
+3. What does this say about the rule "alpha-beta at best searches about the square root of the tree"?
 
-**Exercise 1.8.** Zobrist hashing.
+**Exercise 1.5.** Zobrist hashing ([section 1.6.2](#162-the-mathematics-zobrist-hashing-and-what-the-table-stores)).
 
-1. A pass from point $i$ to point $j$ draws segment $e$ and bounces. Write the new hash in terms of the old one, and show that undoing the pass restores the old hash.
-2. Two positions differ only in whether one segment is drawn. Show that their hashes differ unless that segment's key is 0, and say how likely that is.
-3. A table holds $n = 2^{20}$ positions. Treating the bound of section 1.6.2 as exact, about how many full tables would you expect to fill before one contains a collision?
+1. Two positions differ only in whether one segment $e$ is drawn. Show that their hashes differ by exactly $Z_{\text{seg}}(e)$, so that they collide only if that key is 0.
+2. [Section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defines a position by four things, the fourth being whether the side to move must pass again. The hash $h(s)$ has no key for it. Show that it needs none: decide, from the drawn segments and the ball's point alone, whether the mover must pass again. (Hint: count the drawn segments that touch the ball's point.) Check your rule on the empty board.
+3. Treat the bound of section 1.6.2 as the exact probability $q$ that one full table of $2^{20}$ positions contains a collision, and the tables as independent. How many full tables must be filled before you *expect* one table with a collision?
 
-**Exercise 1.9.** A parent visited $N = 100$ times has three children: $A$ with 40 visits and 22 wins for the parent's mover, $B$ with 50 visits and 30 wins, $C$ with 10 visits and 4 wins. With $c = 0.7$, which child does UCT select next? Which with $c = 0$?
+**Exercise 1.6.** A parent visited $N = 100$ times has three children: $A$ with 40 visits and 22 wins for the parent's mover, $B$ with 50 visits and 30 wins, $C$ with 10 visits and 4 wins. Take $c = 0.7$, the project's constant.
 
-**Exercise 1.10.** The solver's root search returns the value $v = 999\,995$ at the root, for the side to move.
-
-1. At which ply does the forced win end, and how many of its own complete moves does the winner need?
-2. The position at ply 2 on that winning line was stored in the transposition table. What number is stored, and what is read back at a node at ply 4 that reaches the same position?
+1. Which child does UCT select next? Which with $c = 0$?
+2. Suppose every visit to $C$ from now on is a loss, while the counts of $A$ and $B$ do not change (only $N$ grows, by one per visit). How many visits in a row does $C$ get before UCT turns to another child?
+3. [Section 1.9.2](#192-the-mathematics-bandits-ucb1-and-uct) says that an arm whose mean is $\Delta$ below the best is still chosen while $n_i \le c^2 \ln N / \Delta^2$. Use it to estimate how many of the Monte Carlo bot's 3000 iterations a root child 0.2 below the best would receive with $c = 0.7$, and compare with the 300 of an even share ([section 1.9.3](#193-case-study-the-monte-carlo-bot-and-the-running-example)). Was exploration the reason the bot lost the running example?
 
 ### With the code
 
-**Exercise 1.11.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); a few seconds.) Put the running example's case in a file of its own and run:
-
-```bash
-grep '^owner-trap-1-148' test/fixtures/tactics.txt > /tmp/one.txt
-cabal run -v0 bot-tune -- tactics /tmp/one.txt ab2 ab:3 ab4 ab:6 mcts search-old:1 search:2000 strong
-```
-
-Which levels play a safe move? Explain each result with sections 1.3, 1.8 and 1.9: why does more depth not help the alpha-beta levels, and why does one node suffice for `search-old:1`?
-
-**Exercise 1.12.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); about 10 seconds.) Run the whole tactical suite for the Monte Carlo bot and three budgets of the trap-aware search:
+**Exercise 1.7.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); about 10 seconds.) Run the whole tactical suite for the Monte Carlo bot and three budgets of the trap-aware search:
 
 ```bash
 cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt mcts search:2000 search:20000 strong
 ```
 
 Compare with the table of section 1.8.3. Which case does every budget of the search miss? Read its line in `test/fixtures/tactics.txt` (fields separated by `|`: the name, the board size, the passes before the position, the safe moves separated by `;`, and the number of moves) and, using section 1.8.2, suggest what kind of trap it is and why the search might miss it.
-
-**Exercise 1.13.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); under a minute.) Run the script of the [solutions file](solutions/01-games-as-search.md#how-the-running-examples-numbers-were-produced) that classifies the running example's 185 moves, and read the part of its output that counts the moves and the safe moves at each static score. The old bots sort the moves by this score, best first, and keep the first $k$. Ties are broken by the generator's order, which the output does not show. What is the smallest $k$ that could include a safe move, and the smallest $k$ that is sure to, whatever the order of ties?
 
 ## Sources
 
@@ -1082,7 +1046,7 @@ Compare with the table of section 1.8.3. Which case does every budget of the sea
 | The simple static score `evaluate` | `src/PaperSoccer/Bot.hs:406-421` |
 | -24, -208, -824 | derived: `worked.py` example 1.10 |
 | "The way out of a trap is often a move that steps back …"; greedy playouts a poor stand-in | `.ai/specs/2026-11-28-stronger-bot-level.md:14`, `.ai/specs/2026-11-28-stronger-bot-level.md:16` |
-| Which levels play safe in the running example | derived: `bot-tune tactics` on the case `owner-trap-1-148` (section 1.3.3, exercise 1.11) |
+| Which levels play safe in the running example | derived: `bot-tune tactics` on the case `owner-trap-1-148` (section 1.3.3) |
 | 22 620; 1.091; 2.000 | derived: `worked.py` example 1.5 |
 | The search: negamax PVS, deepening, table, killers, reductions after three moves (not at the root), no beam, ordering by `evaluate` | `docs/engine.md:83-88`, `docs/engine.md:93`, `src/PaperSoccer/Search.hs:458-476`, `src/PaperSoccer/Search.hs:382-456` |
 | Deepening as a lazy list; the first iteration always completes; the filter's cost charged first | `src/PaperSoccer/Search.hs:478-512`, `docs/engine.md:89` |
