@@ -134,8 +134,8 @@ Which to use? The total rate answers "how long does this workload take?", the me
 
 **Worked example: total rate and the slow tail (`worked.py` example 10.2).** In the baseline run of section 10.2.3 (one core, run 1), the 300 positions spent 74 995 134 nodes in 306.5 s.
 
-1. Total rate: $74\,995\,134 / 306.5 =$ **244 682** nodes per second. The note prints 244 671, computed from the unrounded time; the 0.1 s rounding of 306.5 explains the difference.
-2. Nodes per position: $74\,995\,134 / 300 =$ **249 984**, almost exactly the budget: only 21 of the 300 searches stopped early.
+1. Total rate: $`74\,995\,134 / 306.5 =`$ **244 682** nodes per second. The note prints 244 671, computed from the unrounded time; the 0.1 s rounding of 306.5 explains the difference.
+2. Nodes per position: $`74\,995\,134 / 300 =`$ **249 984**, almost exactly the budget: only 21 of the 300 searches stopped early.
 3. Mean time per position: $306.5 / 300 =$ **1.022** s, against a median of 0.76 s; the mean is $1.022 / 0.76 =$ **1.34** times the median. The slowest search took 7.1 s.
 
 So the times have a long right tail. Since nearly every search spends the same budget, a slow position is one with a low rate, so the tail of slow positions drags the total rate down: the note's median rate per position (333 400 over the three runs) is well above the total rate. Why some positions run at a low rate is not measured in the repository.
@@ -150,11 +150,11 @@ and describes the noise by the **spread** of each build, $(\max_j \nu_j - \min_j
 
 **Worked example: the release benchmark (`worked.py` example 10.3).** The final benchmark of the speed programme (section 10.6) measured the old build at 252 010, 253 097 and 253 114 nodes per second and the new build at 518 479, 519 085 and 519 544, in the server's runtime setting.
 
-1. The medians are the middle values, 253 097 and 519 085, so $q = 519\,085 / 253\,097 =$ **2.051**.
-2. The range of the ratio: worst $518\,479 / 253\,114 =$ **2.048**, best $519\,544 / 252\,010 =$ **2.062**.
-3. The spreads: before $(253\,114 - 252\,010)/253\,097 =$ **0.44%**, after $(519\,544 - 518\,479)/519\,085 =$ **0.21%**.
+1. The medians are the middle values, 253 097 and 519 085, so $`q = 519\,085 / 253\,097 =`$ **2.051**.
+2. The range of the ratio: worst $`518\,479 / 253\,114 =`$ **2.048**, best $`519\,544 / 252\,010 =`$ **2.062**.
+3. The spreads: before $`(253\,114 - 252\,010)/253\,097 =`$ **0.44%**, after $`(519\,544 - 518\,479)/519\,085 =`$ **0.21%**.
 
-The whole range of the ratio, 2.048 to 2.062, is less than 0.7% wide, so "the new build is about 2.05 times as fast on this benchmark" is as certain as a measurement gets. In the plain setting of the runtime (section 10.5) the same builds gave $436\,050 / 218\,650 =$ **1.994**: the speed-up depends a little on the runtime setting, which is why the rule fixed the setting in advance.
+The whole range of the ratio, 2.048 to 2.062, is less than 0.7% wide, so "the new build is about 2.05 times as fast on this benchmark" is as certain as a measurement gets. In the plain setting of the runtime (section 10.5) the same builds gave $`436\,050 / 218\,650 =`$ **1.994**: the speed-up depends a little on the runtime setting, which is why the rule fixed the setting in advance.
 
 ### 10.2.3 Case study: the bench corpus and the baseline
 
@@ -272,8 +272,8 @@ To find which *part of the work* is dear, read inherited times near the top of t
 **Worked example: reading the profile (`worked.py` example 10.5).** The profiled run took 464.98 s of samples.
 
 1. The tree line of the forward pass below the leaf evaluation shows 19.0% of the time and 2 203 254 calls (one per evaluated leaf): $0.190 \cdot 464.98 =$ **88.3** s, **40.1** microseconds per call. The forward pass of a 19 → 64 → 1 network is about a thousand multiply-adds, which a modern processor does in well under a microsecond, so most of these 40.1 µs are overhead: building lists, copying arrays, and the profiler itself.
-2. The run searched 148 moves at a budget of 250 000 nodes, so about $148 \cdot 250\,000 =$ **37 000 000** nodes (fewer if some searches ended early, a little more if a first iteration overran), about $37\,000\,000 / 464.98 =$ **79 573** nodes per second.
-3. The unprofiled benchmark on one core ran at 245 400, about $245\,400 / 79\,573 =$ **3.1** times as fast. The workloads differ (games against fixed positions), so this is only a rough factor, but the message is clear: the profiled program is a different, slower program, and its *absolute* times say little about the real one.
+2. The run searched 148 moves at a budget of 250 000 nodes, so about $`148 \cdot 250\,000 =`$ **37 000 000** nodes (fewer if some searches ended early, a little more if a first iteration overran), about $`37\,000\,000 / 464.98 =`$ **79 573** nodes per second.
+3. The unprofiled benchmark on one core ran at 245 400, about $`245\,400 / 79\,573 =`$ **3.1** times as fast. The workloads differ (games against fixed positions), so this is only a rough factor, but the message is clear: the profiled program is a different, slower program, and its *absolute* times say little about the real one.
 
 ### 10.3.3 Case study: the profile of level 5
 
@@ -496,7 +496,7 @@ A quick check on 60 positions gave +36.6%, "far above the profile's 7.5% share":
 | 4 generator | 13% | **1.156** | 1.15 |
 | 5 table | 7.5% | **1.282** | 1.081 |
 
-The bounds in the last column are $1/(1 - \omega)$ for the profile's shares: 1.16 for 14%, 1.25 for 20%, 1.15 for 13%, and the two of example 10.4. The generator's step, 1.156, already exceeds its bound of 1.15. That is less strange than it looks: the shares were measured *before* any step, and each step shrinks the total, so the parts it leaves alone become larger shares. If the first three steps left the generator's own work untouched, that work still took $0.13\,\mathcal{T}$ of the original time $\mathcal{T}$ while the total fell to $\mathcal{T}/(1.158 \cdot 1.020 \cdot 1.175)$, so its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 =$ **0.180**, with a bound of **1.22**. The same correction for the table gives a share of **0.120** before step 5 and a bound of **1.137**, still far below the 1.282 measured.
+The bounds in the last column are $1/(1 - \omega)$ for the profile's shares: 1.16 for 14%, 1.25 for 20%, 1.15 for 13%, and the two of example 10.4. The generator's step, 1.156, already exceeds its bound of 1.15. That is less strange than it looks: the shares were measured *before* any step, and each step shrinks the total, so the parts it leaves alone become larger shares. If the first three steps left the generator's own work untouched, that work still took $`0.13\,\mathcal{T}`$ of the original time $\mathcal{T}$ while the total fell to $\mathcal{T}/(1.158 \cdot 1.020 \cdot 1.175)$, so its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 =$ **0.180**, with a bound of **1.22**. The same correction for the table gives a share of **0.120** before step 5 and a bound of **1.137**, still far below the 1.282 measured.
 
 Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.056** (from the unrounded ratios; the rounded factors give 2.057), within a quarter of a percent of the 2.051 that the release benchmark measured for all five together in one session. That the product of the steps is the whole is arithmetic, not a discovery; the check is that five measurements made in different sessions, each against its own "before", add up to the one made in a single session. In logarithms the five steps add up to **1.040** doublings, and the table alone contributes $\log_2 1.282 / 1.040 =$ **0.34** of them, a third of the whole programme from one of the profile's smallest items.
 
@@ -533,8 +533,8 @@ The share of the time spent collecting, the **GC share**, is a part of the time 
 **Worked example: the collector's share (`worked.py` example 10.9).** In the server's setting the benchmark's collector ran about 112 800 times per pass of the corpus and took 11.1% of the time.
 
 1. If collecting cost nothing, the program would be at most $1/(1 - 0.111) =$ **1.125** times faster, by Amdahl.
-2. With a 64 MiB area, 16 times the default, the collections fell to 1 832, $112\,800 / 1\,832 =$ **61.6** times fewer, more than the 16 the area grew by; the repository does not explain the excess.
-3. The measured gain was $254\,576 / 216\,957 =$ **1.173**, *more* than the bound of 1.125. So the larger area did more than remove collection time: the program's own work ran faster too (its mutator time fell from about 307 s to 293 s), plausibly because fewer collections leave the processor's caches warmer. The note marks that reading as untested.
+2. With a 64 MiB area, 16 times the default, the collections fell to 1 832, $`112\,800 / 1\,832 =`$ **61.6** times fewer, more than the 16 the area grew by; the repository does not explain the excess.
+3. The measured gain was $`254\,576 / 216\,957 =`$ **1.173**, *more* than the bound of 1.125. So the larger area did more than remove collection time: the program's own work ran faster too (its mutator time fell from about 307 s to 293 s), plausibly because fewer collections leave the processor's caches warmer. The note marks that reading as untested.
 
 ### 10.5.3 Case study: the runtime sweep
 
@@ -567,11 +567,11 @@ The share of the time spent collecting, the **GC share**, is a part of the time 
 
 **What it means.**
 
-- **One capability is ruled out**, though 12.7% faster for a lone game: two games share one core, a loss of **38.8%** per game ($1 - 120\,774 / 197\,242$, `worked.py` example 10.9), so level 5 would be weaker whenever two people play. A one-search benchmark could not show this.
+- **One capability is ruled out**, though 12.7% faster for a lone game: two games share one core, a loss of **38.8%** per game ($`1 - 120\,774 / 197\,242`$, `worked.py` example 10.9), so level 5 would be weaker whenever two people play. A one-search benchmark could not show this.
 - **The larger area helps more as games are added** (+17%, +20%, +27% for 1, 2, 4 games): simultaneous searches fill the nursery faster, and every collection stops every game.
 - **Every game still slows as games are added** (254 600, 237 700, 214 200 per game for 1, 2, 4 games with `-A64m`; the first from the sweep's build): the games share the machine's memory bandwidth and caches, which no runtime setting changes.
-- **The proposal: `-N -A64m`.** The cost is more memory, held from the start (the note measured 180–260 MiB more in use across its runs), on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $119 \log_2 (254\,576 / 216\,957) =$ **+27.5** Elo (`worked.py` example 10.9); the note calls this "an extrapolation, not a measurement". Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied it on 2026-12-15.
-- **Code and settings multiply.** The release benchmark of section 10.6 measured both builds in both settings in one session. `-A64m` alone gave **1.158** on the old code and **1.190** on the new, and the new code with `-A64m` against the old code with plain `-N`, the server of the morning of 2026-12-15, is $519\,085 / 218\,650 =$ **2.374**. By the rule of thumb that would be worth **+148.4** Elo. Only the code's part, 2.051, was tested in games: the release match compared the two builds both with `-A64m`.
+- **The proposal: `-N -A64m`.** The cost is more memory, held from the start (the note measured 180–260 MiB more in use across its runs), on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $`119 \log_2 (254\,576 / 216\,957) =`$ **+27.5** Elo (`worked.py` example 10.9); the note calls this "an extrapolation, not a measurement". Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied it on 2026-12-15.
+- **Code and settings multiply.** The release benchmark of section 10.6 measured both builds in both settings in one session. `-A64m` alone gave **1.158** on the old code and **1.190** on the new, and the new code with `-A64m` against the old code with plain `-N`, the server of the morning of 2026-12-15, is $`519\,085 / 218\,650 =`$ **2.374**. By the rule of thumb that would be worth **+148.4** Elo. Only the code's part, 2.051, was tested in games: the release match compared the two builds both with `-A64m`.
 
 > [!WARNING]
 > **Pitfall: a benchmark that does not look like the real load.** The one-search benchmark ranked `-N1` among the best settings; the server, which plays several games in one process, would have been hurt by it. Before acting on a benchmark, ask what the production workload looks like, and measure that case too.
@@ -592,7 +592,7 @@ $$
 \mathrm{Var}(X - Y) = \mathrm{Var}(X) + \mathrm{Var}(Y), \qquad \mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}.
 $$
 
-(Subtracting does not cancel the noise of independent measurements; it adds it. Only measurements that share their noise, such as two bots on the same resampled openings, partly cancel, as [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) showed.) If an estimate is roughly normal, its 95% interval is about $\pm 1.96\,\mathrm{SE}$, so a standard error can be recovered from an interval as half its width divided by 1.96. The difference is then compared with its standard error, $\zeta = (X - Y)/\mathrm{SE}(X - Y)$ (a *z-score*; we write $\zeta$ because $z$ is the logit of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)); under "no real difference", $|\zeta| > 1.96$ happens about 5% of the time.
+(Subtracting does not cancel the noise of independent measurements; it adds it. Only measurements that share their noise, such as two bots on the same resampled openings, partly cancel, as [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) showed.) If an estimate is roughly normal, its 95% interval is about $`\pm 1.96\,\mathrm{SE}`$, so a standard error can be recovered from an interval as half its width divided by 1.96. The difference is then compared with its standard error, $\zeta = (X - Y)/\mathrm{SE}(X - Y)$ (a *z-score*; we write $\zeta$ because $z$ is the logit of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)); under "no real difference", $`|\zeta| > 1.96`$ happens about 5% of the time.
 
 **Worked example: is +60 consistent with +119? (`worked.py` example 10.10).**
 
@@ -609,7 +609,7 @@ So the gap is about two standard errors: suggestive, not decisive. Three caution
 
 **The rule, the method and the verdict** are taught in [section 3.7.3](03-measuring-strength.md#373-case-study-the-release-rule-of-the-faster-level-5); in one paragraph: a **bar** that decides (release only if the benchmark speed-up $q$, a ratio of medians of three interleaved runs per build in the server's setting `-N -A64m`, is at least 1.1 and every run gives the reference checksums), a **guard** that can only stop it (a 400-game match on the one-second clock; stop only if the new build's whole 95% interval lies below 0), and a validity condition, all committed before the first game, with "about 119 per doubling" written beside them as "not a decision criterion". The bar carries the decision because identity plus speed means more nodes per move with the same choices, which section 10.1 showed to be worth Elo; the guard is for what the bench cannot see. The old build was the server's, already running `-N -A64m`, so the comparison is of code only. A small referee program linked both builds into one process, gave each the server's clock and played 4 games at once, one per core.
 
-**The result.** The bar was met: $q = 519\,085 / 253\,097 = 2.051$ (section 10.2.2), all 12 runs with the checksum `b91caeb2cb8e9026`. The guard passed: +60 Elo, 95% interval +28 … +98, the new build winning 220 of the 376 games counted (24 games of degenerate seeds dropped, [section 3.2.3](03-measuring-strength.md#323-case-study-the-faster-level-5s-score)). All 400 games were valid. The faster level 5 went to the server.
+**The result.** The bar was met: $`q = 519\,085 / 253\,097 = 2.051`$ (section 10.2.2), all 12 runs with the checksum `b91caeb2cb8e9026`. The guard passed: +60 Elo, 95% interval +28 … +98, the new build winning 220 of the 376 games counted (24 games of degenerate seeds dropped, [section 3.2.3](03-measuring-strength.md#323-case-study-the-faster-level-5s-score)). All 400 games were valid. The faster level 5 went to the server.
 
 The note also reported, without making them part of the rule, what happened inside the games:
 
@@ -620,7 +620,7 @@ The note also reported, without making them part of the rule, what happened insi
 
 The nodes here are those of the iteration *played*, not the nodes spent ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)).
 
-**Worked example: did the speed reach the board? (`worked.py` example 10.11).** New over old: the median nodes per move $180\,139 / 83\,220 =$ **2.165**, the mean $234\,308 / 114\,615 =$ **2.044**, in line with the benchmark's 2.051. The share of moves searched to depth 6 or more doubled, from **11.4%** to **22.8%**. The old side fell back four times to its emergency path when a first iteration ran out of time (the hard cap of [chapter 1, section 1.7.3](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)); the new side never did. On the board, the speed-up did what it was meant to: more nodes, deeper searches.
+**Worked example: did the speed reach the board? (`worked.py` example 10.11).** New over old: the median nodes per move $`180\,139 / 83\,220 =`$ **2.165**, the mean $`234\,308 / 114\,615 =`$ **2.044**, in line with the benchmark's 2.051. The share of moves searched to depth 6 or more doubled, from **11.4%** to **22.8%**. The old side fell back four times to its emergency path when a first iteration ran out of time (the hard cap of [chapter 1, section 1.7.3](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)); the new side never did. On the board, the speed-up did what it was meant to: more nodes, deeper searches.
 
 **Why +60, not +123?** The repository holds no study of the gap; the release note records it ("+123 lies outside the interval. That expectation was not a criterion.") and moves on. What we can say from the committed numbers:
 
@@ -634,7 +634,7 @@ The nodes here are those of the iteration *played*, not the nodes spent ([chapte
 **What was not done.** The brief planned a later phase of *behaviour-changing* speed-ups (a cheaper table policy, a lower-precision network) and a *parallel* search on several cores, each with its own match and rule. At the book pin it is parked; such changes need an Elo test at a fixed node count, since the identity check no longer applies. And with the gain "spent" around 500 000 nodes, where level 5 now plays, more speed alone may buy little with this evaluation.
 
 > [!NOTE]
-> **How this was produced.** The release benchmark and match ran on the project's 4-core development machine on 2026-12-16 (benchmark 07:17–08:10 UTC, match 08:09:48–09:19:05 UTC, 69 minutes). The committed files, in `.ai/specs/research/2026-12-16-faster-l5-release/`, include the per-run rates (`bench/rates.txt`), the match (`match/match.csv`), one line per move (`match/nodes.csv`) and the referee's source. One pass of the benchmark takes the new build about 144 s on that machine ($74\,995\,134 / 519\,085$ nodes per second, `worked.py` example 10.2); the match cannot be replayed exactly, because it was played on the clock.
+> **How this was produced.** The release benchmark and match ran on the project's 4-core development machine on 2026-12-16 (benchmark 07:17–08:10 UTC, match 08:09:48–09:19:05 UTC, 69 minutes). The committed files, in `.ai/specs/research/2026-12-16-faster-l5-release/`, include the per-run rates (`bench/rates.txt`), the match (`match/match.csv`), one line per move (`match/nodes.csv`) and the referee's source. One pass of the benchmark takes the new build about 144 s on that machine ($`74\,995\,134 / 519\,085`$ nodes per second, `worked.py` example 10.2); the match cannot be replayed exactly, because it was played on the clock.
 
 ## Key takeaways
 

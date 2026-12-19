@@ -264,7 +264,7 @@ def _():
 def _():
     edges = TOY + [("s", "e"), ("e", "d")]
     k, paths = max_flow(edges, "s", "t", ["s", "a", "c", "e", "b", "d", "t"])
-    math_path = lambda p: "-".join(f"${v}$" for v in p.split("-"))
+    math_path = lambda p: "-".join(f"$`{v}`$" for v in p.split("-"))
     return [
         ("first path", f"finds {math_path(paths[0])}"),
         ("second path", f"**Second path: {math_path(paths[1])}.**"),

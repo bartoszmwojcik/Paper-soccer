@@ -43,15 +43,15 @@ $$
 
 For the opening book this is close to a fact. Write $\mathrm{deep}(s)$ for the move the deep search chooses in position $s$, and $\mathrm{plain}(s)$ for the move of the plain search. A book $\mathcal{K}$ is a set of stored positions; the bot with the book plays
 
-$$
+```math
 \mathrm{book}(s) = \begin{cases} \mathrm{deep}(s) & \text{if } s \in \mathcal{K}, \\ \mathrm{plain}(s) & \text{otherwise.} \end{cases}
-$$
+```
 
 The ideal book stores every position the bot can meet in its first moves, so $\mathrm{book}(s) = \mathrm{deep}(s)$ wherever it matters, and by **determinism** ([chapter 0, section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)) the bot with the ideal book plays exactly the same games as the bot that runs the deep search live (in the project's matches the budgets are jittered, but by draws fixed by the seed, so the ideal book is the one computed with those same draws). Their Elo is the same. A real book covers fewer positions and falls back on the plain move elsewhere, which is not *guaranteed* to be worse but has no reason to be better: deeper search is the only thing the book adds.
 
 **What a ceiling experiment decides.** Let $\hat D$ be the measured Elo of the ideal version with a 95% interval $[\theta_-, \theta_+]$ (as in [section 3.5.2](03-measuring-strength.md#352-the-mathematics-the-percentile-bootstrap); in the project, always against the plain bot, so the baseline is 0). The decision rule of a ceiling is one-sided:
 
-- if $\theta_- > 0$, the best case is a real gain: building is worth trying (it is not yet proven that the build will capture it);
+- if $`\theta_- > 0`$, the best case is a real gain: building is worth trying (it is not yet proven that the build will capture it);
 - if $\theta_- \le 0$, the best case is not shown to gain, and the build is not justified *by this evidence*. Whether that means "stop" depends on whether the experiment could have seen a gain of the size that matters, which is the question of power (section 11.4).
 
 **A ceiling from a decomposition.** A second kind of ceiling asks how much of a problem the idea could possibly touch. If a bot's losses build up over a game, a perfect opening can at best remove the part of the deficit that exists by the end of the opening; what goes wrong later remains. If $\mathrm{gap}(k)$ is the gap between the bot's chances in its lost games and its chances in all games, measured after $k$ complete moves, then an opening that is perfect for the first $k_0$ moves can recover at most the fraction
@@ -115,9 +115,9 @@ budgetLevel b j = case (buOpening b, levelAlgorithm l) of
 
 **The rule**, committed to the repository before any game (a review amended rule 2 and the cost while the match ran, before any result was read):
 
-1. **Build the book** if $\theta_- > 0$.
+1. **Build the book** if $`\theta_- > 0`$.
 2. **No book at 4×** if $\theta_- \le 0$: "A search four times deeper in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo)." The 8× point would then be run before the book was dropped.
-3. If $\theta_+ < 0$, the deep opening measurably *loses*, which would point at a bug in the first moves, not at the book.
+3. If $`\theta_+ < 0`$, the deep opening measurably *loses*, which would point at a bug in the first moves, not at the book.
 
 A **diagnostic** was run alongside, reported only: on positions from the plain side's own games, how often does the 1 000 000-node search choose a different move from the 250 000-node one?
 
@@ -128,7 +128,7 @@ A **diagnostic** was run alongside, reported only: on positions from the plain s
 | the deep opening | **+63** | **+37 … +92** | 236/400 (59%) |
 | plain level 5 | 0 | — | 164/400 (41%) |
 
-"Verdict by the committed rule: rule 1, build the book." $\theta_- = +37 > 0$.
+"Verdict by the committed rule: rule 1, build the book." $`\theta_- = +37 > 0`$.
 
 **What it means.** By the rule, the ceiling had passed with room to spare. The project did not build the book, because the same note had a second section: "Read before acting on the verdict: the games are few distinct lines". Section 11.2 explains it.
 
@@ -192,7 +192,7 @@ $$
 \hat p = \frac{1}{n}\sum_{j=1}^{n_{\text{cl}}} m_j X_j,
 $$
 
-where $X_j \in \{0, 1\}$ is the result of group $j$'s game. If the $X_j$ are independent with variance $\sigma^2 = p(1-p)$,
+where $`X_j \in \{0, 1\}`$ is the result of group $j$'s game. If the $X_j$ are independent with variance $\sigma^2 = p(1-p)$,
 
 $$
 \mathrm{Var}(\hat p) = \frac{\sigma^2}{n^2}\sum_j m_j^2 .
@@ -210,7 +210,7 @@ It equals $n$ when every group has one game, and $n_{\text{cl}}$ when all groups
 
 1. The 400 games fall into 38 classes. The largest has 123 games (30.75% of the match): the deep opening moving first and winning in 61 moves.
 2. The sum of the squared class sizes is 20 462.
-3. If each class were one game repeated, the effective number of games would be $400^2 / 20\,462 =$ 7.82.
+3. If each class were one game repeated, the effective number of games would be $`400^2 / 20\,462 =`$ 7.82.
 4. Counting each class once, the deep side won 18 of 38 classes, a share below one half: about -18.3 Elo.
 
 So if the classes were exact copies, the 400 games would be worth about eight independent ones. They are not quite copies, so the truth lies between 8 and 400; but the second number, a *negative* Elo when each class counts once, shows how much of the +63 rested on the largest class.
@@ -238,9 +238,9 @@ The choice is not random at all: it is the seed's remainder modulo the number of
 **Worked example (`worked.py` example 11.3).** From the empty board the ball has 8 legal passes. After a pass, the drawn segment cannot be used again, so the next point has 7; so does the third. The fourth usually has 7 as well; it has 6 only when the third pass went back to the centre, which then has two drawn segments.
 
 1. The first pass is chosen by $\mathit{sd} \bmod 8$.
-2. The second is chosen by $\mathit{sd}' \bmod 7$, with $\mathit{sd}' = 31\,\mathit{sd} + 7$. Since $31 = 4 \cdot 7 + 3$, we have $31 \bmod 7 =$ 3 and $\mathit{sd}' \bmod 7 = 3\,(\mathit{sd} \bmod 7) \bmod 7$: it depends only on $\mathit{sd} \bmod 7$. For seed 9402: $9402 \bmod 7 =$ 1, $\mathit{sd}' =$ 291469, and $291469 \bmod 7 =$ 3, which is $3 \cdot 1 \bmod 7$.
+2. The second is chosen by $\mathit{sd}' \bmod 7$, with $`\mathit{sd}' = 31\,\mathit{sd} + 7`$. Since $31 = 4 \cdot 7 + 3$, we have $31 \bmod 7 =$ 3 and $`\mathit{sd}' \bmod 7 = 3\,(\mathit{sd} \bmod 7) \bmod 7`$: it depends only on $\mathit{sd} \bmod 7$. For seed 9402: $9402 \bmod 7 =$ 1, $\mathit{sd}' =$ 291469, and $291469 \bmod 7 =$ 3, which is $3 \cdot 1 \bmod 7$.
 3. The same argument applies to the third and fourth passes: whenever a pass has 7 choices, it is decided by $\mathit{sd} \bmod 7$ again. So when the moduli are 8, 7, 7, 7, the whole opening is decided by the pair ($\mathit{sd} \bmod 8$, $\mathit{sd} \bmod 7$): at most $8 \cdot 7 =$ 56 openings.
-4. In 2 of the 56 residue classes the fourth pass has only 6 choices (an earlier pass returned to a visited point). There the fourth choice depends on $\mathit{sd}''' \bmod 6$. A number's remainder modulo 6 is fixed by its remainders modulo 2 and modulo 3, and every pair of those occurs: this is the *Chinese remainder theorem*, which holds because 2 and 3 have no common factor. Modulo 2 and modulo 3, $31 \equiv 7 \equiv 1$, so each step $\mathit{sd} \mapsto 31\,\mathit{sd} + 7$ adds 1, and three steps add 3: $\mathit{sd}''' \equiv \mathit{sd} + 1 \pmod 2$, already fixed by $\mathit{sd} \bmod 8$, and $\mathit{sd}''' \equiv \mathit{sd} \pmod 3$. That is new information: by the same theorem, since 3 and 56 have no common factor, the seeds of one residue class modulo 56 take all three remainders modulo 3. It splits each of the 2 classes into 3. Total: $56 - 2 + 2 \cdot 3 =$ 60 openings.
+4. In 2 of the 56 residue classes the fourth pass has only 6 choices (an earlier pass returned to a visited point). There the fourth choice depends on $\mathit{sd}''' \bmod 6$. A number's remainder modulo 6 is fixed by its remainders modulo 2 and modulo 3, and every pair of those occurs: this is the *Chinese remainder theorem*, which holds because 2 and 3 have no common factor. Modulo 2 and modulo 3, $31 \equiv 7 \equiv 1$, so each step $`\mathit{sd} \mapsto 31\,\mathit{sd} + 7`$ adds 1, and three steps add 3: $\mathit{sd}''' \equiv \mathit{sd} + 1 \pmod 2$, already fixed by $\mathit{sd} \bmod 8$, and $\mathit{sd}''' \equiv \mathit{sd} \pmod 3$. That is new information: by the same theorem, since 3 and 56 have no common factor, the seeds of one residue class modulo 56 take all three remainders modulo 3. It splits each of the 2 classes into 3. Total: $56 - 2 + 2 \cdot 3 =$ 60 openings.
 5. The pattern repeats with period $\mathrm{lcm}(8, 7, 6) =$ 168 seeds.
 
 So the four seeded passes have **only 60 values for all seeds**; the book's author confirmed this with the engine over seeds 1–10 000 (box below). The release match's 200 seeds could hit at most 60. A seed is a label, not a fresh random draw, unless the generator behind it is a good one.
@@ -344,7 +344,7 @@ $$
 
 by linearity of expectation (which needs no independence between the $I_k$). For clusters, a self-mirror cluster holds one start (probability $1/N_s$ per seed), a pair cluster two ($2/N_s$).
 
-**Worked example (`worked.py` example 11.4).** With $N_s = $ 56 starts and $n = 200$ seeds:
+**Worked example (`worked.py` example 11.4).** With $`N_s =`$ 56 starts and $n = 200$ seeds:
 
 1. One start is missed by all 200 seeds with probability $(55/56)^{200} =$ 0.0272.
 2. Expected distinct starts: $56 \cdot (1 - 0.0272) =$ 54.48.
@@ -352,11 +352,11 @@ by linearity of expectation (which needs no independence between the $I_k$). For
 
 The confirmation run's 200 seeds reached 54 distinct starts in 29 clusters, as expected. Note what this means: **200 seeds already reach almost every start that two random moves can make.** A thousand seeds would add at most two starts and no cluster.
 
-**The variance of a score over clusters.** Now the central derivation. A match has $n$ games in $n_{\text{cl}}$ clusters; cluster $j$ has $m_j$ games, $\sum_j m_j = n$. Let $X_i \in \{0, 1\}$ be the deep side's result in game $i$, with $\mathbb{E}[X_i] = p$ and $\mathrm{Var}(X_i) = \sigma^2 = p(1-p)$ ($\sigma$ here is a standard deviation, not the sigmoid of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)). The model takes the same $p$ for every game, ignoring for simplicity that the first mover may have an advantage; the colours are swapped within each seed, so that advantage shows up only as a (negative) correlation inside a seed. Model the dependence with one number, the **intra-cluster correlation** $\rho$ (not the row count $\rho(y)$ of [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)):
+**The variance of a score over clusters.** Now the central derivation. A match has $n$ games in $n_{\text{cl}}$ clusters; cluster $j$ has $m_j$ games, $\sum_j m_j = n$. Let $`X_i \in \{0, 1\}`$ be the deep side's result in game $i$, with $\mathbb{E}[X_i] = p$ and $\mathrm{Var}(X_i) = \sigma^2 = p(1-p)$ ($\sigma$ here is a standard deviation, not the sigmoid of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)). The model takes the same $p$ for every game, ignoring for simplicity that the first mover may have an advantage; the colours are swapped within each seed, so that advantage shows up only as a (negative) correlation inside a seed. Model the dependence with one number, the **intra-cluster correlation** $\rho$ (not the row count $\rho(y)$ of [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)):
 
-$$
+```math
 \mathrm{Cov}(X_i, X_{i'}) = \begin{cases} \sigma^2 & i = i', \\ \rho\,\sigma^2 & i \ne i' \text{ in the same cluster,} \\ 0 & \text{different clusters.} \end{cases}
-$$
+```
 
 The score is $\hat p = \frac1n \sum_i X_i$. The variance of a sum is the sum of all the covariances of its terms, $\mathrm{Var}(\sum_i X_i) = \sum_i \sum_{i'} \mathrm{Cov}(X_i, X_{i'})$. Count the terms:
 
@@ -366,18 +366,18 @@ The score is $\hat p = \frac1n \sum_i X_i$. The variance of a sum is the sum of 
 
 So
 
-$$
+```math
 \mathrm{Var}(\hat p) = \frac{1}{n^2}\left[n\sigma^2 + \rho\sigma^2\Big(\sum_j m_j^2 - n\Big)\right] = \frac{\sigma^2}{n}\Big[1 + \rho\,(\tilde m - 1)\Big],
 \qquad \tilde m = \frac{\sum_j m_j^2}{n}.
-$$
+```
 
 The number $\tilde m$ is a size-weighted average cluster size: pick a game at random; $\tilde m$ is the expected size of its cluster. For equal clusters of $m$ games, $\tilde m = m$.
 
 The bracket is the **design effect**,
 
-$$
+```math
 \mathrm{DEFF} = 1 + \rho\,(\tilde m - 1) = \frac{\mathrm{Var}(\hat p)}{\sigma^2 / n},
-$$
+```
 
 the factor by which clustering multiplies the variance of the independent-games formula of [chapter 3](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error). The **effective sample size** is the number of independent games with the same variance:
 
@@ -389,19 +389,19 @@ Check the extremes. With $\rho = 0$, $\mathrm{DEFF} = 1$ and $n_{\text{eff}} = n
 
 **More games per cluster.** Keep the $n_{\text{cl}}$ clusters, give each $m$ games, and let $m$ grow. Then $n = n_{\text{cl}} m$ and
 
-$$
+```math
 \mathrm{Var}(\hat p) = \frac{\sigma^2}{n_{\text{cl}}\, m}\big[1 + \rho(m - 1)\big] = \frac{\sigma^2 (1 - \rho)}{n_{\text{cl}}\, m} + \frac{\rho\,\sigma^2}{n_{\text{cl}}} \;\longrightarrow\; \frac{\rho\,\sigma^2}{n_{\text{cl}}} \quad (m \to \infty).
-$$
+```
 
 The first part shrinks with more games; the second, the variation *between* clusters, does not. With a fixed set of clusters, the precision of a match has a floor, set by the number of clusters. This is fact 2 of the intuition.
 
-**Estimating the design effect from data.** We do not know $\rho$, but we can estimate $\mathrm{Var}(\hat p)$ directly from the cluster totals. Let $Y_j$ be the deep side's wins in cluster $j$. Clusters are independent, so the variance of the total is the sum of the clusters' variances: $\mathrm{Var}(\hat p) = \frac{1}{n^2}\sum_j \mathrm{Var}(Y_j)$. Each $Y_j$ has mean $p\, m_j$, so $(Y_j - p\, m_j)^2$ is an unbiased one-cluster estimate of $\mathrm{Var}(Y_j)$, whatever the dependence inside the cluster: no model of $\rho$ is needed. Putting $\hat p$ in place of $p$ makes the squares slightly too small on average, for the same reason a sample variance divides by $n - 1$; the factor $n_{\text{cl}}/(n_{\text{cl}} - 1)$ corrects it. This is the *cluster-robust* variance:
+**Estimating the design effect from data.** We do not know $\rho$, but we can estimate $\mathrm{Var}(\hat p)$ directly from the cluster totals. Let $Y_j$ be the deep side's wins in cluster $j$. Clusters are independent, so the variance of the total is the sum of the clusters' variances: $\mathrm{Var}(\hat p) = \frac{1}{n^2}\sum_j \mathrm{Var}(Y_j)$. Each $Y_j$ has mean $`p\, m_j`$, so $`(Y_j - p\, m_j)^2`$ is an unbiased one-cluster estimate of $\mathrm{Var}(Y_j)$, whatever the dependence inside the cluster: no model of $\rho$ is needed. Putting $\hat p$ in place of $p$ makes the squares slightly too small on average, for the same reason a sample variance divides by $n - 1$; the factor $n_{\text{cl}}/(n_{\text{cl}} - 1)$ corrects it. This is the *cluster-robust* variance:
 
-$$
+```math
 \widehat{\mathrm{Var}}(\hat p) = \frac{n_{\text{cl}}}{n_{\text{cl}} - 1} \cdot \frac{\sum_j \left(Y_j - \hat p\, m_j\right)^2}{n^2}.
-$$
+```
 
-(With one game per cluster it is $\frac{n}{n-1}\hat p(1 - \hat p)/n$, the binomial formula up to the factor $n/(n-1)$.) Dividing by $\hat p(1-\hat p)/n$ gives an estimated design effect, and $\rho$ follows from $\mathrm{DEFF} = 1 + \rho(\tilde m - 1)$. To turn a standard error of the score into one of the Elo difference, multiply by the slope $dD/dp = 400/(\ln 10 \; p(1-p))$ of [chapter 3, section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) (the delta method).
+(With one game per cluster it is $\frac{n}{n-1}\hat p(1 - \hat p)/n$, the binomial formula up to the factor $n/(n-1)$.) Dividing by $\hat p(1-\hat p)/n$ gives an estimated design effect, and $\rho$ follows from $\mathrm{DEFF} = 1 + \rho(\tilde m - 1)$. To turn a standard error of the score into one of the Elo difference, multiply by the slope $`dD/dp = 400/(\ln 10 \; p(1-p))`$ of [chapter 3, section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) (the delta method).
 
 **Worked example (`worked.py` example 11.5).** The confirmation run (section 11.3.3): the deep side won 225/400 = 0.5625 in 29 clusters.
 
@@ -509,10 +509,10 @@ bootstrapClustered boot anchor clusters an = map sort (transposeN k (go (max 0 b
 
 If either failed, no verdict. With valid games, $\hat D$ the measured Elo and $(\theta_-, \theta_+)$ the clustered interval:
 
-1. **The opening route goes ahead** if $\theta_- > 0$.
-2. **No book and no opening clock** if $\theta_- \le 0$ and $\hat D < +35$.
+1. **The opening route goes ahead** if $`\theta_- > 0`$.
+2. **No book and no opening clock** if $\theta_- \le 0$ and $`\hat D < +35`$.
 3. **Not settled** if $\theta_- \le 0$ and $\hat D \ge +35$: the gain may be real but smaller than the run resolves. Here the rule did something unusual: it named its own follow-up in advance. "More games from the same 2-move starts would not help much: 200 seeds already reach 54 of the 56 starts, and the clustered interval is limited by the 29 clusters, not by games per cluster." The follow-up would be 400 more games with **three** random moves, pooled with these under the same rule.
-4. If $\theta_+ < 0$, rule 2, and the note says so.
+4. If $`\theta_+ < 0`$, rule 2, and the note says so.
 
 Rule 3 is section 11.3.2's floor turned into a plan: since the clusters, not the games, limit the interval, the follow-up must bring new clusters.
 
@@ -560,7 +560,7 @@ With three random moves the clusters are small and the design effect almost vani
 > ```bash
 > R=.ai/specs/research/2026-12-16-opening-confirmation
 > cabal run -v0 bot-tune -- elo --anchor search-learned-mlp:250000 --boot 1000 \
->     --clusters $R/starts.csv $R/oc.csv
+>     --clusters $`R/starts.csv`$R/oc.csv
 > ```
 >
 > In under a second it prints both intervals; among its lines:
@@ -587,27 +587,27 @@ Power is computed **before** the experiment, for gains that would matter: can th
 
 **The setting.** Let $\Delta$ be the true Elo gain and $\hat D$ the measured one. By the central limit theorem and the delta method ([chapter 3, section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), $\hat D$ is approximately normal with mean $\Delta$ and standard deviation $\mathrm{SE}$. Write $\Phi$ for the distribution function of a standard normal variable $Z$, $\Phi(x) = P(Z \le x)$; its values come from a table or from Python's `statistics.NormalDist().cdf(x)`; recall $\Phi(1.96) = 0.975$ and $\Phi(0.8416) = 0.80$, and $\Phi(-x) = 1 - \Phi(x)$ by symmetry.
 
-The rule "the 95% interval's lower end is above 0" means $\hat D - 1.96\,\mathrm{SE} > 0$. Its **power** at a true gain $\Delta$ is
+The rule "the 95% interval's lower end is above 0" means $`\hat D - 1.96\,\mathrm{SE} > 0`$. Its **power** at a true gain $\Delta$ is
 
-$$
+```math
 \mathrm{pow}(\Delta) = P\big(\hat D > 1.96\,\mathrm{SE}\big) = P\Big(Z > 1.96 - \frac{\Delta}{\mathrm{SE}}\Big) = \Phi\Big(\frac{\Delta}{\mathrm{SE}} - 1.96\Big),
-$$
+```
 
-where the middle step standardises: $(\hat D - \Delta)/\mathrm{SE} = Z$, so $\hat D > 1.96\,\mathrm{SE}$ exactly when $Z > 1.96 - \Delta/\mathrm{SE}$. At $\Delta = 0$ the power is $\Phi(-1.96) = 0.025$, the false-positive rate of [chapter 3, section 3.7.2](03-measuring-strength.md#372-the-mathematics-error-rates-and-multiple-comparisons). The power reaches one half when $\Delta = 1.96\,\mathrm{SE}$, the half-width of the interval: a gain as large as the match's resolution is found only half the time.
+where the middle step standardises: $(\hat D - \Delta)/\mathrm{SE} = Z$, so $`\hat D > 1.96\,\mathrm{SE}`$ exactly when $`Z > 1.96 - \Delta/\mathrm{SE}`$. At $\Delta = 0$ the power is $\Phi(-1.96) = 0.025$, the false-positive rate of [chapter 3, section 3.7.2](03-measuring-strength.md#372-the-mathematics-error-rates-and-multiple-comparisons). The power reaches one half when $`\Delta = 1.96\,\mathrm{SE}`$, the half-width of the interval: a gain as large as the match's resolution is found only half the time.
 
-**The standard error of a match.** At an even score the slope of Elo against score is $694.9$ Elo per unit ([chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), and one game's result has standard deviation $0.5$, so one game carries an Elo standard deviation of $\sigma_1 = 694.9 \cdot 0.5 = 347.4$, and $n$ independent games give $\mathrm{SE} = \sigma_1/\sqrt{n}$. With clusters, multiply by $\sqrt{\mathrm{DEFF}}$ (section 11.3.2). (347.4 is the value at an even score. At a true score $p$ one game's Elo standard deviation is $400/(\ln 10\,\sqrt{p(1-p)})$, which grows slowly away from one half: 353 at $p = 0.59$, that is at +63 Elo, where it lowers the power of 400 games from 0.952 to 0.946. The figures below use 347.4; for lopsided matches, use $p$.)
+**The standard error of a match.** At an even score the slope of Elo against score is $694.9$ Elo per unit ([chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), and one game's result has standard deviation $0.5$, so one game carries an Elo standard deviation of $\sigma_1 = 694.9 \cdot 0.5 = 347.4$, and $n$ independent games give $\mathrm{SE} = \sigma_1/\sqrt{n}$. With clusters, multiply by $\sqrt{\mathrm{DEFF}}$ (section 11.3.2). (347.4 is the value at an even score. At a true score $p$ one game's Elo standard deviation is $`400/(\ln 10\,\sqrt{p(1-p)})`$, which grows slowly away from one half: 353 at $p = 0.59$, that is at +63 Elo, where it lowers the power of 400 games from 0.952 to 0.946. The figures below use 347.4; for lopsided matches, use $p$.)
 
 **The minimum detectable effect.** The gain that a match finds with probability 0.80 solves $\Phi(\Delta/\mathrm{SE} - 1.96) = 0.80$, that is $\Delta/\mathrm{SE} - 1.96 = 0.8416$:
 
-$$
+```math
 \Delta_{80} = (1.96 + 0.8416)\,\mathrm{SE}.
-$$
+```
 
-**The games a question needs.** Setting $\mathrm{SE} = \sigma_1 / \sqrt{n}$ and solving $\Delta = (1.96 + 0.8416)\,\sigma_1/\sqrt{n}$ for $n$:
+**The games a question needs.** Setting $\mathrm{SE} = \sigma_1 / \sqrt{n}$ and solving $`\Delta = (1.96 + 0.8416)\,\sigma_1/\sqrt{n}`$ for $n$:
 
-$$
+```math
 n_{80}(\Delta) = \left(\frac{(1.96 + 0.8416)\,\sigma_1}{\Delta}\right)^2 .
-$$
+```
 
 Halving the gain to be found quadruples the games, the $\sqrt n$ law of [chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) once more.
 
@@ -647,7 +647,7 @@ The note also listed what pooling does: it "mixes two populations of openings", 
 | new 400 (3 moves) | −9 | −42 … +28 (127 clusters) | −44 … +23 | 195/400 (49%) |
 | the confirmation run's 400 (2 moves) | +44 | −2 … +86 (29 clusters) | +5 … +79 | 225/400 (56%) |
 
-"Verdict by the committed rule: rule 2, no book and no opening clock." $\theta_- = -10 \le 0$ and $\hat D = +17 < +35$.
+"Verdict by the committed rule: rule 2, no book and no opening clock." $\theta_- = -10 \le 0$ and $`\hat D = +17 < +35`$.
 
 "The two halves disagree in sign": +44 on the 29 clusters of two-move starts, −9 on the 127 clusters of three-move starts. Their intervals overlap. "With 4× as many clusters, the 3-move half is the more reliable of the two, and it shows no gain."
 
@@ -672,18 +672,18 @@ There is a way to show that an effect is *small*, and it is not "the interval in
 
 ### 11.5.2 The mathematics: four outcomes and an equivalence margin
 
-Let $[\theta_-, \theta_+]$ be a 95% interval for a true gain $\Delta$, and let $\delta_{\text{eq}} > 0$ be a margin fixed before the data: gains with $\lvert \Delta \rvert < \delta_{\text{eq}}$ do not matter for the decision. There are four outcomes:
+Let $[\theta_-, \theta_+]$ be a 95% interval for a true gain $\Delta$, and let $`\delta_{\text{eq}} > 0`$ be a margin fixed before the data: gains with $`\lvert \Delta \rvert < \delta_{\text{eq}}`$ do not matter for the decision. There are four outcomes:
 
 | the interval | the verdict |
 |---|---|
-| $\theta_- > 0$ | a gain is shown (of at least about $\theta_-$) |
-| $\theta_+ < 0$ | a loss is shown |
-| $-\delta_{\text{eq}} < \theta_-$ and $\theta_+ < \delta_{\text{eq}}$ | **equivalence**: no gain or loss as large as the margin |
+| $`\theta_- > 0`$ | a gain is shown (of at least about $\theta_-$) |
+| $`\theta_+ < 0`$ | a loss is shown |
+| $`-\delta_{\text{eq}} < \theta_-`$ and $`\theta_+ < \delta_{\text{eq}}`$ | **equivalence**: no gain or loss as large as the margin |
 | otherwise ($\theta_- \le 0 \le \theta_+$, and the interval leaves the margin) | **not proven** |
 
 (The first and third can hold together, for a gain that is real but smaller than the margin.) The formal version of the equivalence row is the *two one-sided tests* procedure, which uses a 90% interval to keep a 5% error rate; for this book the idea is what matters: equivalence must be *shown*, by an interval narrow enough to fit inside the margin.
 
-Equivalence has a price. If the true gain is 0 and the match's half-width is $h$, the interval is roughly $[-h, h]$, and it fits inside the margin only if $h < \delta_{\text{eq}}$. A 400-game match at an even score has $h \approx 34$ Elo ([chapter 3, section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), so it cannot show equivalence within any margin smaller than about ±34 Elo, however the games come out. Chapter 3 met an interval that could: the networks' final tournament, 16 740 games, found two variants of the network level by node count, with a difference of −2 (−21 to +15) ([section 3.6.3](03-measuring-strength.md#363-case-study-what-the-release-match-could-and-could-not-show)). Had a margin of ±25 been fixed before that tournament, its interval would lie inside it and "no difference of 25 Elo or more" would have been shown; the margin must come first, or it can be fitted to any interval.
+Equivalence has a price. If the true gain is 0 and the match's half-width is $h$, the interval is roughly $[-h, h]$, and it fits inside the margin only if $`h < \delta_{\text{eq}}`$. A 400-game match at an even score has $h \approx 34$ Elo ([chapter 3, section 3.6.2](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise)), so it cannot show equivalence within any margin smaller than about ±34 Elo, however the games come out. Chapter 3 met an interval that could: the networks' final tournament, 16 740 games, found two variants of the network level by node count, with a difference of −2 (−21 to +15) ([section 3.6.3](03-measuring-strength.md#363-case-study-what-the-release-match-could-and-could-not-show)). Had a margin of ±25 been fixed before that tournament, its interval would lie inside it and "no difference of 25 Elo or more" would have been shown; the margin must come first, or it can be fitted to any interval.
 
 **Testing again and again.** "Not proven" invites another run, and another. Each run with its own 95% rule has a one-sided false-positive rate of 2.5% at $\Delta = 0$. If the truth is zero and the runs are independent, the chance that at least one of three passes is
 
@@ -710,7 +710,7 @@ So the server's level 5 searches about 500 000 nodes per move, not 250 000; the 
 
 **The method.** The deep opening at 2 000 000 nodes for its first 10 own moves, then 500 000 (`search-learned-mlp:500000+open:10:2000000`), against plain level 5 at 500 000: "The ratio of 4 is exactly the clock ratio the owner asked about, whatever the rate." Three random moves, fresh seeds 10001–10200, both seats: 400 games; known before any game, 154 starts in 131 clusters.
 
-**The rule**, committed before any game, analysed alone (not pooled with runs "which measured another budget"): validity as before; **rule 1**, the release route goes ahead, if $\theta_- > 0$, and even then it "releases nothing by itself: it only starts a timed match with its own committed release rule"; **rule 2**, no opening clock, if $\theta_- \le 0$: "The opening program stops at 'not proven'." The rule also counted its tests: this was the third test of the opening idea in games that differ, each with its own 95% rule.
+**The rule**, committed before any game, analysed alone (not pooled with runs "which measured another budget"): validity as before; **rule 1**, the release route goes ahead, if $`\theta_- > 0`$, and even then it "releases nothing by itself: it only starts a timed match with its own committed release rule"; **rule 2**, no opening clock, if $\theta_- \le 0$: "The opening program stops at 'not proven'." The rule also counted its tests: this was the third test of the opening idea in games that differ, each with its own 95% rule.
 
 **The result.** Valid: 131 clusters; the largest class 14 games (3.5%).
 
@@ -719,7 +719,7 @@ So the server's level 5 searches about 500 000 nodes per move, not 250 000; the 
 | the deep opening, 4 s worth | **+30** | **−5 … +66** | −2 … +65 | 217/400 (54%) |
 | plain level 5 | 0 | — | — | 183/400 (46%) |
 
-"Verdict by the committed rule: rule 2, no opening clock." $\theta_- = -5 \le 0$; and $\theta_+ = +66 > 0$, so the deep opening does not measurably lose either. "The opening program stops at **'not proven'**."
+"Verdict by the committed rule: rule 2, no opening clock." $\theta_- = -5 \le 0$; and $`\theta_+ = +66 > 0`$, so the deep opening does not measurably lose either. "The opening program stops at **'not proven'**."
 
 Figure 11.2 puts the whole programme on one axis.
 
@@ -764,7 +764,7 @@ The recommendation: close the book (no build), the opening clock (no change to t
 
 <details><summary>Answer</summary>
 
-The estimate sums $(Y_j - \hat p\, m_j)^2$ over clusters. If a start and its mirror have residuals $e_a$ and $e_b$, merging them replaces $e_a^2 + e_b^2$ by $(e_a + e_b)^2$, a change of $2e_ae_b$. So splitting a pair *widens* the interval when the residuals have opposite signs: one start went better for the deep side than average, its mirror worse. Here that happened more often than not: 15 of the 25 pairs with both starts played, and the sum of squares falls from 275.0 over 54 starts to 148.4 over 29 clusters (formula half-widths ±57.9 against ±42.9). With 25 pairs that may well be noise. The rule was right because its reason was fixed before the data: mirror games should be alike, which widens the interval *in expectation*. Picking the clustering after seeing both intervals would be a decision made after the data ([section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results)). Merging is cautious on average, not in every sample.
+The estimate sums $`(Y_j - \hat p\, m_j)^2`$ over clusters. If a start and its mirror have residuals $e_a$ and $e_b$, merging them replaces $e_a^2 + e_b^2$ by $(e_a + e_b)^2$, a change of $2e_ae_b$. So splitting a pair *widens* the interval when the residuals have opposite signs: one start went better for the deep side than average, its mirror worse. Here that happened more often than not: 15 of the 25 pairs with both starts played, and the sum of squares falls from 275.0 over 54 starts to 148.4 over 29 clusters (formula half-widths ±57.9 against ±42.9). With 25 pairs that may well be noise. The rule was right because its reason was fixed before the data: mirror games should be alike, which widens the interval *in expectation*. Picking the clustering after seeing both intervals would be a decision made after the data ([section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results)). Merging is cautious on average, not in every sample.
 
 </details>
 
@@ -774,7 +774,7 @@ The estimate sums $(Y_j - \hat p\, m_j)^2$ over clusters. If a start and its mir
 
 **Exercise 11.3.** The owner will add an opening clock only if it gains at least +20 Elo, and asks you to plan a run that settles it. Use $\sigma_1 = 347.4$ Elo per game. (a) With two random moves the clusters are fixed at 29. Using the floor of worked example 11.5 (a standard error of about 0.0181 in score, however many games are played), what is the highest power any two-move design can have for a true +20? (b) With three random moves the design effect is about 1.06 (worked example 11.6). How many games give 80% power for +20, and how long would they take at the last run's 3.5 hours per 400 games? (c) Suppose the true gain is 0 and the owner would rather show "no gain of 20 or more" (equivalence with $\delta_{\text{eq}} = 20$, section 11.5.2). How many three-move games does a 95% interval centred on 0 need to fit inside ±20? Why is that the *least* the run needs? (d) In two sentences, recommend a design, or not running it.
 
-**Exercise 11.4.** The four seeded opening passes of section 11.2.2, with the step $\mathit{sd} \mapsto 31\,\mathit{sd} + 7$, take only 60 values. (a) Suppose the step were $\mathit{sd} \mapsto 28\,\mathit{sd} + 7$. How many openings could the moduli 8, 7, 7, 7 then produce, and why? State the general lesson about a multiplier and a modulus. (b) If a good generator made all four-pass openings (about $8 \cdot 7 \cdot 7 \cdot 7$) equally likely, how many distinct openings would the release match's 200 seeds be expected to reach (section 11.3.2), against the 60 they had? (c) If all seeds of an opening had played identical games, what would Kish's effective number of seeds be? Why is the truth above that?
+**Exercise 11.4.** The four seeded opening passes of section 11.2.2, with the step $`\mathit{sd} \mapsto 31\,\mathit{sd} + 7`$, take only 60 values. (a) Suppose the step were $`\mathit{sd} \mapsto 28\,\mathit{sd} + 7`$. How many openings could the moduli 8, 7, 7, 7 then produce, and why? State the general lesson about a multiplier and a modulus. (b) If a good generator made all four-pass openings (about $8 \cdot 7 \cdot 7 \cdot 7$) equally likely, how many distinct openings would the release match's 200 seeds be expected to reach (section 11.3.2), against the 60 they had? (c) If all seeds of an opening had played identical games, what would Kish's effective number of seeds be? Why is the truth above that?
 
 **Exercise 11.5.** *A ceiling that is not a ceiling.* Worked example 11.1 bounded an opening book with the gap decomposition: the gap was 0.093 after 10 complete moves and 0.301 after 40, against a baseline of 0.335. (a) An *endgame* table would play perfectly from move 40 on. By the same decomposition, read naively, it could recover at most the part of the final gap that builds up after move 40. Compute that share, taking the final gap as 0.335 (a lost game ends at win rate 0). (b) Check this "ceiling" against the three properties of section 11.1.1. The 0.034 after move 40 was measured with level 5 itself playing on. Does the bound only flatter the endgame idea, or could a perfect endgame player beat it? (c) Design a cheap experiment for the endgame's real ceiling. What plays "the deep search played live", and what is held fixed?
 
@@ -827,7 +827,7 @@ cabal run -v0 bot-tune -- starts /tmp/s.csv --random 3 --first 1 --seeds 10000 |
 | The confirmation run's "about 500k" | `.ai/specs/research/2026-12-16-opening-confirmation/README.md:138` |
 | Example values 11.5, 11.6 | derived: `worked.py` examples 11.5 and 11.6 from the match and start files of the three later runs |
 | Example values 11.7 | derived: `worked.py` example 11.7 |
-| One game's Elo SD 353 at +63; power 0.946 | derived: $400/(\ln 10\,\sqrt{p(1-p)})$ at $p = 0.59$; the power formula of section 11.4.2 |
+| One game's Elo SD 353 at +63; power 0.946 | derived: $`400/(\ln 10\,\sqrt{p(1-p)})`$ at $p = 0.59$; the power formula of section 11.4.2 |
 | Bound 0.075 | derived: $3 \cdot 0.025$ |
 | Slope 694.9 at an even score; ±34 at 400 games | derived: `worked.py` example 3.11 |
 | Seeds 9401–9600 taken by the release match | `.ai/specs/research/2026-12-16-opening-confirmation/README.md:110` |

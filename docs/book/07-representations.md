@@ -35,7 +35,7 @@ There are two ways to fill the form. We can **design features**: ask an expert w
 
 **The limit.** If $\Phi(s) = \Phi(s')$, then $g(\Phi(s)) = g(\Phi(s'))$ for every $g$: the two positions get the same prediction, whatever the model. The representation splits $\mathcal{S}$ into classes of positions it cannot separate. A representation is **injective** when no two positions share a value; then nothing is lost, and every class has one position.
 
-**The best model on a representation.** Imagine the positions and labels drawn at random from the games we care about: a position $S$ and a label $Y \in \{0, 1\}$ (1 if the side to move went on to win). Fix one value $\phi$ of the representation and let $\omega(\phi) = P(Y = 1 \mid \Phi(S) = \phi)$ be the true share of wins among the positions with that value. A model predicts some $q$ for all of them. Its expected log-loss ([section 4.2](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)) on them is
+**The best model on a representation.** Imagine the positions and labels drawn at random from the games we care about: a position $S$ and a label $`Y \in \{0, 1\}`$ (1 if the side to move went on to win). Fix one value $\phi$ of the representation and let $\omega(\phi) = P(Y = 1 \mid \Phi(S) = \phi)$ be the true share of wins among the positions with that value. A model predicts some $q$ for all of them. Its expected log-loss ([section 4.2](04-supervised-learning.md#42-logistic-regression-and-the-log-loss)) on them is
 
 $$
 \ell(q) = -\omega \ln q - (1 - \omega) \ln (1 - q),
@@ -47,7 +47,7 @@ $$
 \ell'(q) = -\frac{\omega}{q} + \frac{1 - \omega}{1 - q} = \frac{-\omega (1 - q) + (1 - \omega) q}{q (1 - q)} = \frac{q - \omega}{q (1 - q)}.
 $$
 
-The denominator is positive for $0 < q < 1$, so $\ell'(q) < 0$ for $q < \omega$ and $\ell'(q) > 0$ for $q > \omega$: the loss falls until $q = \omega$ and rises after. **The best prediction is the true share, $q = \omega(\phi)$.** A model $g$ on $\Phi$ chooses one prediction $g(\phi)$ for each value $\phi$, independently. By the law of total expectation its expected loss is the average, over the values $\phi$ weighted by how often they occur, of the per-value losses $\ell(g(\phi))$ just studied. Each term is smallest at $g(\phi) = \omega(\phi)$, so the best model on $\Phi$ is $g^\ast(\phi) = \omega(\phi)$, and no model on $\Phi$ has a lower expected log-loss than
+The denominator is positive for $`0 < q < 1`$, so $`\ell'(q) < 0`$ for $`q < \omega`$ and $`\ell'(q) > 0`$ for $`q > \omega`$: the loss falls until $q = \omega$ and rises after. **The best prediction is the true share, $q = \omega(\phi)$.** A model $g$ on $\Phi$ chooses one prediction $g(\phi)$ for each value $\phi$, independently. By the law of total expectation its expected loss is the average, over the values $\phi$ weighted by how often they occur, of the per-value losses $\ell(g(\phi))$ just studied. Each term is smallest at $g(\phi) = \omega(\phi)$, so the best model on $\Phi$ is $g^\ast(\phi) = \omega(\phi)$, and no model on $\Phi$ has a lower expected log-loss than
 
 $$
 L^\ast(\Phi) = \mathbb{E}\big[ -\omega(\Phi(S)) \ln \omega(\Phi(S)) - (1 - \omega(\Phi(S))) \ln (1 - \omega(\Phi(S))) \big].
@@ -192,9 +192,9 @@ On the empty 10 × 8 board $c_0$ is 8 for each of the $7 \times 9$ inner points,
 
 **The handshake count.** Every drawn segment has two ends, so it adds 1 to $e_s$ at two points. Summing over all points counts every segment twice:
 
-$$
+```math
 \sum_{u} e_s(u) = 2\,\lvert \mathcal{E}(s) \rvert \quad\Longrightarrow\quad \sum_u c_0(u) - \sum_u v_s(u) = 2\,\lvert \mathcal{E}(s) \rvert,
-$$
+```
 
 where $\mathcal{E}(s)$ is the set of drawn segments ([section 0.3.2](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)). This is the *handshake lemma* of graph theory: the degrees of a graph sum to twice its edges. It is a quick check of a computed matrix.
 
@@ -208,9 +208,9 @@ In Figure 7.1 the top half is a field of 0s, 1s and 2s; the bottom half has many
 
 **What the matrix keeps.**
 
-1. *Bounces.* The ball bounces on $u$ exactly when $v_s(u) < 8$: a point is occupied when a drawn segment touches it ($e_s(u) \ge 1$) or it lies on a side ($c_0(u) < 8$). The middle of a goal line starts at 8 and so does not bounce until touched, as the rules say ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)).
+1. *Bounces.* The ball bounces on $u$ exactly when $`v_s(u) < 8`$: a point is occupied when a drawn segment touches it ($e_s(u) \ge 1$) or it lies on a side ($`c_0(u) < 8`$). The middle of a goal line starts at 8 and so does not bounce until touched, as the rules say ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)).
 2. *Stuck.* A ball on a point with $v_s(u) = 0$ has no pass left.
-3. *The ball, by parity.* The drawn segments form one continuous line from the kick-off point to the ball. At every point the line passes through, it arrives and leaves, using an even number of segments; only its two ends use an odd number. So the points with odd $e_s(u)$ are exactly the kick-off point (the centre, $(4, 5)$) and the ball, unless the ball is back on the kick-off point, where every count is even and the matrix cannot place the ball. In the running example the odd counts are at (2, 5), (4, 5) (`worked.py` example 7.3).
+3. *The ball, by parity.* The drawn segments form one continuous line from the kick-off point to the ball. At every point the line passes through, it arrives and leaves, using an even number of segments; only its two ends use an odd number. So the points with odd $e_s(u)$ are exactly the kick-off point (the centre, $`(4, 5)`$) and the ball, unless the ball is back on the kick-off point, where every count is even and the matrix cannot place the ball. In the running example the odd counts are at (2, 5), (4, 5) (`worked.py` example 7.3).
 
 **What the matrix loses: which segments.** The matrix is not injective. The smallest example needs four points at the corners of a unit square. Each of the three drawings in Figure 7.2 uses two segments and touches each corner once, so each corner's value falls by exactly 1. In the middle of the board all three give the same four values, 7, 7, 7, 7: three different drawings, one matrix.
 
@@ -394,7 +394,7 @@ After the owner's node matrix failed, the owner proposed exactly that: count the
 
 **Relative distances.** The project tested two ratios.
 
-1. $r_g = \mu_g / \delta_g$. A path of $\delta$ passes has $\delta - 1$ points between the ball and the goal, and each stop is one of them, so $\mu \le \delta - 1$ and $0 \le r < 1$. Near 1 there is room; near 0 the path is mostly bounces, and a long distance in passes may be crossed in one move. The ratio uses the uncapped $\mu$ and $\delta$; for a sealed goal it would be $0/0$, and the code writes $r = 0$, leaving the seal state to say that the goal is sealed.
+1. $r_g = \mu_g / \delta_g$. A path of $\delta$ passes has $\delta - 1$ points between the ball and the goal, and each stop is one of them, so $\mu \le \delta - 1$ and $`0 \le r < 1`$. Near 1 there is room; near 0 the path is mostly bounces, and a long distance in passes may be crossed in one move. The ratio uses the uncapped $\mu$ and $\delta$; for a sealed goal it would be $0/0$, and the code writes $r = 0$, leaving the seal state to say that the goal is sealed.
 2. $q_g = \mu_g / N_{\text{free}}$, where $N_{\text{free}}(s)$ is the number of **free field points**: points no drawn segment touches and not on a side, reachable or not. These are exactly the points a move can end on. Section 7.6 studies $q$.
 
 **The empty board.** From the centre $(4, 5)$ to the top goal the ball must climb 5 rows and pass once more into the goal, so $\delta = 6$. A path up the middle stops on free points in rows 4, 3, 2 and 1, then steps onto a post, a side point, bounces, and enters the goal: 4 stops. The engine's search confirms that no path does better, so $\mu = 4$. Then (`worked.py` example 7.5):
@@ -501,7 +501,7 @@ goalMoves p g
                         else close vis' bounce free'
 ```
 
-Every value of type `BB` is a set of points stored as a bitboard ([section 1.5](01-games-as-search.md#15-bitboards)); `orBB` is union, `andBB` intersection, `minusBB a b` the points of `a` not in `b`, `nullBB` "is empty", `setBB emptyBB i` the set $\{i\}$.
+Every value of type `BB` is a set of points stored as a bitboard ([section 1.5](01-games-as-search.md#15-bitboards)); `orBB` is union, `andBB` intersection, `minusBB a b` the points of `a` not in `b`, `nullBB` "is empty", `setBB emptyBB i` the set $`\{i\}`$.
 
 | Lines | What they do |
 |---|---|
@@ -531,7 +531,7 @@ In the running example 50 complete moves have been played (52 in the game, less 
 
 In the self-play data four random opening passes come before the counted moves (a pass that bounces occupies no new point), so the constant varies a little: $N_{\text{free}} + \text{ply}$ was 60 in 10 677 games and 61 in 3 054, nothing else (ply is the counted move number). **In this data, $N_{\text{free}}$ is the move number, shifted by at most one.**
 
-**What $q$ gives a linear model.** A linear model on $q = \mu/N_{\text{free}}$ has a term $w_q\, \mu / N_{\text{free}}$. Through that term, the effect of one more move of distance on the logit is
+**What $q$ gives a linear model.** A linear model on $q = \mu/N_{\text{free}}$ has a term $`w_q\, \mu / N_{\text{free}}`$. Through that term, the effect of one more move of distance on the logit is
 
 $$
 \frac{\partial z}{\partial \mu} = \frac{w_q}{N_{\text{free}}},
@@ -545,13 +545,13 @@ which grows as the game goes on. With the fitted weight of `q_own` (both goals o
 
 The fitted model also has a term in $\mu_{\text{own}}$ itself, weight -0.1231, so the total effect is -0.0549 at the start, 0.0132 at 30 and 0.1689 at 14: it even changes sign as the game goes on.
 
-So $q$ lets the model say "distance from my goal matters more late in the game", an *interaction* between distance and time. A linear model on $\mu$ and the move number $t$ cannot: in $z = a\mu + b\,t + c$ the effect of $\mu$ is $a$ at every $t$ (Exercise 7.4). A network can approximate products of its inputs. A prediction (ours, after the fact; the note only warned that a gain "may come from the clock"): if $q$ helps mainly as a hidden clock, it should help the linear model more than the network.
+So $q$ lets the model say "distance from my goal matters more late in the game", an *interaction* between distance and time. A linear model on $\mu$ and the move number $t$ cannot: in $`z = a\mu + b\,t + c`$ the effect of $\mu$ is $a$ at every $t$ (Exercise 7.4). A network can approximate products of its inputs. A prediction (ours, after the fact; the note only warned that a gain "may come from the clock"): if $q$ helps mainly as a hidden clock, it should help the linear model more than the network.
 
 ### 7.6.3 Case study: the owner's correction, tested (2026-12-13)
 
 **The question.** Does the set with $q = \mu/N_{\text{free}}$ instead of $r$, plus the ball's place, predict as well as the 15? Which reading of the relative distance predicts better, $\mu/N_{\text{free}}$ or $\mu/\delta$? (`.ai/specs/research/2026-12-13-relative-distance-m-over-n/README.md`)
 
-**The method.** The set, called NQ in the project and here *the move features with $q$*: `k5_own`, `k5_attacked`, `m_own`, `m_attacked`, `q_own`, `q_attacked`, `progress`, `centre`. The engine computes it as:
+**The method.** The set, called NQ in the project and here the *move features with* $`q`$: `k5_own`, `k5_attacked`, `m_own`, `m_attacked`, `q_own`, `q_attacked`, `progress`, `centre`. The engine computes it as:
 
 Excerpt: `src/PaperSoccer/MoveFeatures.hs@84a9a61:114-122`
 
@@ -637,7 +637,7 @@ Figure 7.4 shows the comparison.
 
 *Figure 7.4.* The cost of one leaf evaluation, in microseconds per call on one core: today's leaf (the 15 features and the released network's shape) against the leaves of the node-matrix models B and C at 64 and 128 hidden units. Data: `matrixcost.txt` of the comparison note; made with `python3 docs/book/figures/07-figures.py`.
 
-**Why the matrix leaf is dear.** A dense first layer costs about $d h$ multiplications: $303 \times 64 = 19\,392$ for B64, against $19 \times 64 = 1\,216$ for the network as measured then. Faster designs exist (most inputs are 0 or 1, and a pass changes only two matrix entries, so the first layer could be updated instead of recomputed); none was built, "because the accuracy test already fails".
+**Why the matrix leaf is dear.** A dense first layer costs about $d h$ multiplications: $`303 \times 64 = 19\,392`$ for B64, against $`19 \times 64 = 1\,216`$ for the network as measured then. Faster designs exist (most inputs are 0 or 1, and a pass changes only two matrix entries, so the first layer could be updated instead of recomputed); none was built, "because the accuracy test already fails".
 
 **What speed is worth.** How many Elo a factor of speed is worth is the subject of [chapter 10](10-speed-is-strength.md#101-what-speed-is-worth); the release match of [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5), where doubling the speed of level 5 (2.05 times the nodes in the same time, the same moves at a given node count) was worth +60 Elo, with interval +28 to +98 (`.ai/specs/research/2026-12-16-faster-l5-release/README.md`). A leaf 3.4 times dearer is a loss of the same kind, in the other direction; the project did not measure its size, and the rate of one release match should not be stretched to other factors.
 
@@ -730,9 +730,9 @@ Under rule 3, no: the upper end, 0.01200, is above 0.00283. Under the other rule
 
 **Exercise 7.3.** From the empty 10 × 8 board, the ball goes from the kick-off point $(4, 5)$ to $(5, 4)$, then to $(4, 4)$, then back to $(4, 5)$, drawing three segments. (a) Give the node-matrix values of the three touched points and check the handshake count. (b) Where does the parity rule of section 7.3.2 place the ball, and why does it fail here? (c) Is there another set of drawn segments with the same node matrix? Argue from the values of the other points.
 
-**Exercise 7.4.** (a) Show that no function $z = a\mu + bN + c$ equals $\mu/N$ for all $\mu \in \{0, 1\}$ and $N \in \{1, 2\}$. (b) The fitted linear model with $q$ has weight $w_q = 4.0881$ on `q_own` and $-0.1231$ on `m_own` (section 7.6.2). Find the total effect $\partial z/\partial \mu_{\text{own}}$ as a function of $N_{\text{free}}$, the value of $N_{\text{free}}$ at which it is zero, and, with $N_{\text{free}} + \text{ply} \approx 60$ in this data, roughly at which move that happens. What does the sign before and after that move mean for the side to move? (c) Why does this explain that $q$ helped the linear model but not the network?
+**Exercise 7.4.** (a) Show that no function $z = a\mu + bN + c$ equals $\mu/N$ for all $`\mu \in \{0, 1\}`$ and $`N \in \{1, 2\}`$. (b) The fitted linear model with $q$ has weight $w_q = 4.0881$ on `q_own` and $-0.1231$ on `m_own` (section 7.6.2). Find the total effect $\partial z/\partial \mu_{\text{own}}$ as a function of $N_{\text{free}}$, the value of $N_{\text{free}}$ at which it is zero, and, with $N_{\text{free}} + \text{ply} \approx 60$ in this data, roughly at which move that happens. What does the sign before and after that move mean for the side to move? (c) Why does this explain that $q$ helped the linear model but not the network?
 
-**Exercise 7.5.** A linear model on the node matrix alone has logit $z(s) = \sum_i w_i\, v_s(i) + b$ over the 99 points. (a) Show that averaging the logits of a row and of its mirror image (section 7.4.2) gives again a linear model, with weights $\bar w_i = \tfrac12 (w_i + w_{\mathrm{mir}(i)})$. (b) Deduce that the averaged model depends on the matrix only through mirror-invariant inputs: the sum of each mirror pair, and the value of each point on the middle column. How many such inputs are there on the 10 × 8 board? (c) What does this say about the two kinds of remedy of section 7.4.2, averaging and invariant features, for a linear model? Does the same hold for a network with a hidden layer?
+**Exercise 7.5.** A linear model on the node matrix alone has logit $`z(s) = \sum_i w_i\, v_s(i) + b`$ over the 99 points. (a) Show that averaging the logits of a row and of its mirror image (section 7.4.2) gives again a linear model, with weights $\bar w_i = \tfrac12 (w_i + w_{\mathrm{mir}(i)})$. (b) Deduce that the averaged model depends on the matrix only through mirror-invariant inputs: the sum of each mirror pair, and the value of each point on the middle column. How many such inputs are there on the 10 × 8 board? (c) What does this say about the two kinds of remedy of section 7.4.2, averaging and invariant features, for a linear model? Does the same hold for a network with a hidden layer?
 
 ### With the code
 

@@ -50,13 +50,13 @@ $$
 1.96 \cdot 347.4 \sqrt{1.06/n} < 20 \iff n > \Big(\frac{1.96 \cdot 347.4}{20}\Big)^2 \cdot 1.06 = 1228.6,
 $$
 
-so at least 1 229 games. That is the *least* the run needs because the estimate does not land on 0. It scatters around 0 with the standard error, and any scatter pushes one end of the interval further out. To show equivalence with probability 0.80 when the truth is 0, the estimate must also stay within $20 - 1.96\,\mathrm{SE}$ of zero, and $P(\lvert Z \rvert < x) = 0.80$ at $x = 1.2816$ (where $\Phi = 0.90$). That needs $(1.96 + 1.2816)\,\mathrm{SE} < 20$, so $n > \big(3.2416 \cdot 347.4 / 20\big)^2 \cdot 1.06 = 3361$ games, about 29 hours. Showing "no important gain" is dearer than finding a gain of the same size, as section 11.5.2 says.
+so at least 1 229 games. That is the *least* the run needs because the estimate does not land on 0. It scatters around 0 with the standard error, and any scatter pushes one end of the interval further out. To show equivalence with probability 0.80 when the truth is 0, the estimate must also stay within $`20 - 1.96\,\mathrm{SE}`$ of zero, and $`P(\lvert Z \rvert < x) = 0.80`$ at $x = 1.2816$ (where $\Phi = 0.90$). That needs $`(1.96 + 1.2816)\,\mathrm{SE} < 20`$, so $`n > \big(3.2416 \cdot 347.4 / 20\big)^2 \cdot 1.06 = 3361`$ games, about 29 hours. Showing "no important gain" is dearer than finding a gain of the same size, as section 11.5.2 says.
 
 **(d)** One defensible answer: do not run it. The best case of a perfect opening is about a third of the gap (worked example 11.1), and settling ±20 Elo would take 2 500 to 3 400 three-move games, a day or more of the laptop, for a gain the server's users could hardly notice. Another defensible answer: if the owner wants the answer anyway, play about 2 500 games with three random moves, as one pre-registered run with its rule, its margin and its power written down first, and never two-move starts, which cannot reach the power at any size.
 
 ## Exercise 11.4
 
-**(a)** Modulo 7, $28 \equiv 0$ and $7 \equiv 0$, so $28\,\mathit{sd} + 7 \equiv 0 \pmod 7$ for every seed, and likewise for the third and fourth seeds. Every pass with 7 choices would take index 0, the first legal pass in the list. Only the first pass, chosen by $\mathit{sd} \bmod 8$, would vary: at most **8** openings for all seeds. The general lesson: a step $\mathit{sd} \mapsto a\,\mathit{sd} + c$ followed by a remainder modulo $q$ forgets everything about $\mathit{sd}$ that the common factor of $a$ and $q$ hides. If $a$ and $q$ share a factor $g$, at most $q/g$ remainders can follow; here $g = q = 7$, and the remainder is a constant.
+**(a)** Modulo 7, $28 \equiv 0$ and $7 \equiv 0$, so $`28\,\mathit{sd} + 7 \equiv 0 \pmod 7`$ for every seed, and likewise for the third and fourth seeds. Every pass with 7 choices would take index 0, the first legal pass in the list. Only the first pass, chosen by $\mathit{sd} \bmod 8$, would vary: at most **8** openings for all seeds. The general lesson: a step $`\mathit{sd} \mapsto a\,\mathit{sd} + c`$ followed by a remainder modulo $q$ forgets everything about $\mathit{sd}$ that the common factor of $a$ and $q$ hides. If $a$ and $q$ share a factor $g$, at most $q/g$ remainders can follow; here $g = q = 7$, and the remainder is a constant.
 
 **(b)** With $N = 8 \cdot 7 \cdot 7 \cdot 7 = 2744$ equally likely openings and $n = 200$ seeds, an opening is missed by all seeds with probability $(2743/2744)^{200} = 0.9297$, so
 
@@ -94,8 +94,8 @@ about a tenth. Read naively, a perfect endgame could recover at most a tenth of 
 
 **Predictions.** From $\mathbb{E}[\text{distinct}] = N_s\big(1 - (1 - 1/N_s)^{200}\big)$:
 
-- one move: $8\,(1 - (7/8)^{200}) = 8.00$;
-- two moves: $56\,(1 - (55/56)^{200}) = 54.48$.
+- one move: $`8\,(1 - (7/8)^{200}) = 8.00`$;
+- two moves: $`56\,(1 - (55/56)^{200}) = 54.48`$.
 
 The six commands print:
 
@@ -112,9 +112,9 @@ The six commands print:
 
 **(b)** Ten thousand seeds reach $N_s = 512$ three-move starts. If they were equally likely, 200 seeds would reach on average
 
-$$
+```math
 512\,(1 - (511/512)^{200}) = 165.7
-$$
+```
 
 starts. The tool prints 175 for seeds 9201–9400, and the last run had 154 on seeds 10001–10200. Unequal probabilities cannot explain the 175: for a fixed $N_s$, equally likely starts give the largest expected count, so with unequal ones the expectation is *below* 165.7, and 175 lies above even that. The 154 could be either. The mean of the two, $(175 + 154)/2 = 164.5$, sits close to the prediction, so the two ranges look like scatter around it: noise, as far as two counts can say.
 
@@ -180,6 +180,6 @@ The bootstrap interval −5 … +66 around +30 has half-width 35.5 (35 below the
 | follow-up, new games (3 moves) | 97 | 16 (4.0%) | 58.27 |
 | last run (3 moves) | 105 | 14 (3.5%) | 62.11 |
 
-(Kish's numbers come from the class sizes: for the ceiling match, $400^2 / 20\,462$; the others the same way, from `collections.Counter` over (first, winner, moves).)
+(Kish's numbers come from the class sizes: for the ceiling match, $`400^2 / 20\,462`$; the others the same way, from `collections.Counter` over (first, winner, moves).)
 
 Kish's number estimates the distinct games only if a class's games are copies of one game. That is nearly true in the ceiling match, where 40 distinct positions in 1 200 show that the games followed a few lines. In the later runs it is false: their starts differ, their opening positions are mostly distinct (811 of 1 199 in the confirmation run), and two games that share (first mover, winner, length) are usually different games that happen to agree on three numbers. There, about 100 classes is simply what 400 games of lengths 18–63 by two winners and two seats produce, and Kish's 58–62 badly understates the evidence. That is the note's own warning: counting classes once "undercounts when games differ".

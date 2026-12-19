@@ -12,29 +12,29 @@ $$
 
 The sigmoid's derivative is $\sigma'(z) = \sigma(z)\bigl(1 - \sigma(z)\bigr)$ ([Appendix A.2](../appendix-a-mathematics.md#a2-derivatives-and-the-chain-rule)). By the chain rule, with the inner function $z = af$ whose derivative is $a$,
 
-$$
+```math
 \frac{dp}{df} = a\,\sigma'(af) = a\,\sigma(af)\bigl(1 - \sigma(af)\bigr) = a\,p(1 - p).
-$$
+```
 
 Completing the square, $p(1 - p) = p - p^2 = \tfrac14 - (p - \tfrac12)^2$, which is largest, $\tfrac14$, exactly when $p = \tfrac12$. Since $p(f)$ is strictly increasing with $p(0) = \tfrac12$, that happens only at $f = 0$, where $dp/df = a/4 = \ln 10 / (4K)$. At $K = 6000$, $a = 2.303 / 6000 = 3.84 \times 10^{-4}$ and the largest slope is $9.6 \times 10^{-5}$ per point of score.
 
-**2. The gradient of $Q$.** $Q$ is a sum of terms $(r_i - p_i)^2$, and only $p_i$ depends on the weights, through $f_i = \mathbf{w}^\top\mathbf{x}_i = \sum_k w_k x_{ik}$, whose partial derivative with respect to $w_j$ is $x_{ij}$ ([Appendix A.3](../appendix-a-mathematics.md#a3-partial-derivatives-and-gradients)). The chain rule, applied twice, gives
+**2. The gradient of $Q$.** $Q$ is a sum of terms $(r_i - p_i)^2$, and only $p_i$ depends on the weights, through $`f_i = \mathbf{w}^\top\mathbf{x}_i = \sum_k w_k x_{ik}`$, whose partial derivative with respect to $w_j$ is $x_{ij}$ ([Appendix A.3](../appendix-a-mathematics.md#a3-partial-derivatives-and-gradients)). The chain rule, applied twice, gives
 
-$$
+```math
 \frac{\partial}{\partial w_j} (r_i - p_i)^2 = 2 (r_i - p_i) \cdot \Bigl(-\frac{\partial p_i}{\partial w_j}\Bigr) = -2 (r_i - p_i) \cdot \frac{dp}{df}(f_i) \cdot x_{ij} = -2a\,(r_i - p_i)\,p_i(1 - p_i)\,x_{ij}.
-$$
+```
 
 Averaging over the $m$ positions,
 
-$$
+```math
 \frac{\partial Q}{\partial w_j} = -\frac{2a}{m} \sum_{i=1}^m (r_i - p_i)\, p_i (1 - p_i)\, x_{ij}.
-$$
+```
 
-So position $i$ pulls on weight $j$ in proportion to its feature $x_{ij}$ and to the factor $(r_i - p_i)\,p_i(1 - p_i)$: its error, damped by the slope of the logistic at its score.
+So position $i$ pulls on weight $j$ in proportion to its feature $x_{ij}$ and to the factor $`(r_i - p_i)\,p_i(1 - p_i)`$: its error, damped by the slope of the logistic at its score.
 
 **3. Three positions at $K = 6000$.**
 
-| Position | $f$ | $r$ | $p = p(f)$ | Error $r - p$ | $p(1 - p)$ | Factor $(r - p)\,p(1 - p)$ |
+| Position | $f$ | $r$ | $p = p(f)$ | Error $r - p$ | $p(1 - p)$ | Factor $`(r - p)\,p(1 - p)`$ |
 |---|---|---|---|---|---|---|
 | the running example | −475 | 0 | 0.4546 | −0.4546 | 0.2479 | −0.1127 |
 | after `N SW` | 2003 | 1 | 0.6832 | +0.3168 | 0.2164 | +0.0686 |
@@ -48,23 +48,23 @@ The first two values of $p$ are those of section 2.6.2. For the third, $p(-6000)
 
 ## Exercise 2.3
 
-The graph now has the edges $s$-$a$, $s$-$c$, $s$-$e$, $a$-$b$, $c$-$b$, $a$-$d$, $e$-$d$, $b$-$t$ and $d$-$t$.
+The graph now has the edges $`s`$-$`a`$, $`s`$-$`c`$, $`s`$-$`e`$, $`a`$-$`b`$, $`c`$-$`b`$, $`a`$-$`d`$, $`e`$-$`d`$, $`b`$-$`t`$ and $`d`$-$`t`$.
 
 **1. Augmenting paths.**
 
-- *Round 1.* As given, the first search finds $s$-$a$-$b$-$t$. Push one unit: flow $s \to a \to b \to t$.
-- *Round 2.* Breadth-first search in the residual graph from $s$. The edge $s$-$a$ carries flow away from $s$, so it cannot be crossed from $s$; the first layer is $\{c, e\}$. From $c$: $b$. From $e$: $d$. That is layer 2, $\{b, d\}$. From $d$, the edge $d$-$t$ carries no flow, so $t$ is reached at layer 3. (From $b$, the edge $b$-$t$ carries flow towards $t$ and is closed; $b$ could reach $a$ by cancelling $a \to b$, but that path to $t$, $s$-$c$-$b$-$a$-$d$-$t$, has 5 edges, and breadth-first search finds the 3-edge one first.) **Second path: $s$-$e$-$d$-$t$.** Push one unit.
-- *Round 3.* The flow is now $s \to a \to b \to t$ and $s \to e \to d \to t$. From $s$, only $s$-$c$ can be crossed ($s$-$a$ and $s$-$e$ carry flow away from $s$). From $c$: $b$. From $b$: $b$-$t$ is used; $a$ by crossing $a$-$b$ backwards, cancelling flow. From $a$: $d$ along the unused $a$-$d$ ($s$ is already reached). From $d$: $d$-$t$ is used; $e$ by crossing $e$-$d$ backwards. From $e$: only $s$, already reached. The search stops without reaching $t$: **no augmenting path is left.**
+- *Round 1.* As given, the first search finds $`s`$-$`a`$-$`b`$-$`t`$. Push one unit: flow $`s \to a \to b \to t`$.
+- *Round 2.* Breadth-first search in the residual graph from $s$. The edge $`s`$-$`a`$ carries flow away from $`s`$, so it cannot be crossed from $`s`$; the first layer is $`\{c, e\}`$. From $c$: $b$. From $e$: $d$. That is layer 2, $`\{b, d\}`$. From $d$, the edge $`d`$-$`t`$ carries no flow, so $`t`$ is reached at layer 3. (From $b$, the edge $`b`$-$`t`$ carries flow towards $t$ and is closed; $b$ could reach $a$ by cancelling $a \to b$, but that path to $t$, $`s`$-$`c`$-$`b`$-$`a`$-$`d`$-$`t`$, has 5 edges, and breadth-first search finds the 3-edge one first.) **Second path: $`s`$-$`e`$-$`d`$-$`t`$.** Push one unit.
+- *Round 3.* The flow is now $s \to a \to b \to t$ and $s \to e \to d \to t$. From $s$, only $`s`$-$`c`$ can be crossed ($`s`$-$`a`$ and $`s`$-$`e`$ carry flow away from $s$). From $c$: $b$. From $b$: $`b`$-$`t`$ is used; $a$ by crossing $`a`$-$`b`$ backwards, cancelling flow. From $a$: $d$ along the unused $`a`$-$`d`$ ($s$ is already reached). From $d$: $`d`$-$`t`$ is used; $e$ by crossing $`e`$-$`d`$ backwards. From $e$: only $s$, already reached. The search stops without reaching $t$: **no augmenting path is left.**
 
-So $\kappa = 2$, with the two edge-disjoint paths $s$-$a$-$b$-$t$ and $s$-$e$-$d$-$t$.
+So $\kappa = 2$, with the two edge-disjoint paths $`s`$-$`a`$-$`b`$-$`t`$ and $`s`$-$`e`$-$`d`$-$`t`$.
 
-**2. The cut from the last search.** The last search reached $\{s, c, b, a, d, e\}$: every point but $t$. The edges of the graph that leave this set are $b$-$t$ and $d$-$t$, two edges. Removing them leaves $t$ with no edge at all, so they form a cut, of size $2 = \kappa$. A cut of size $\kappa$ and $\kappa$ edge-disjoint paths prove each other optimal (Menger's theorem, section 2.5.2): no third path exists, and no cut of one edge does.
+**2. The cut from the last search.** The last search reached $`\{s, c, b, a, d, e\}`$: every point but $t$. The edges of the graph that leave this set are $`b`$-$`t`$ and $`d`$-$`t`$, two edges. Removing them leaves $t$ with no edge at all, so they form a cut, of size $2 = \kappa$. A cut of size $\kappa$ and $\kappa$ edge-disjoint paths prove each other optimal (Menger's theorem, section 2.5.2): no third path exists, and no cut of one edge does.
 
-Compare the worked example of Figure 2.2, where the last search could not leave $s$ and the cut was $\{s\text{-}a, s\text{-}c\}$, at the ball. Here the residual graph lets the search go all the way to the goal's doorstep, and the cut it reads off is there.
+Compare the worked example of Figure 2.2, where the last search could not leave $s$ and the cut was $`\{s\text{-}a, s\text{-}c\}`$, at the ball. Here the residual graph lets the search go all the way to the goal's doorstep, and the cut it reads off is there.
 
-**3. The bottleneck.** The bottleneck is **at the goal**: $t$ has only two edges, $b$-$t$ and $d$-$t$, and every path must end with one of them. More open edges at $s$ cannot raise $\kappa$, since $\kappa$ is the size of the *smallest* cut and the cut $\{b\text{-}t, d\text{-}t\}$ stays whatever happens near the ball; indeed the new edge $s$-$e$ left $\kappa$ at 2, as in Figure 2.2. It only changed *where* the smallest cut is: without $e$, both $\{s\text{-}a, s\text{-}c\}$ and $\{b\text{-}t, d\text{-}t\}$ were cuts of size 2; with it, only the second is.
+**3. The bottleneck.** The bottleneck is **at the goal**: $t$ has only two edges, $`b`$-$`t`$ and $`d`$-$`t`$, and every path must end with one of them. More open edges at $s$ cannot raise $\kappa$, since $\kappa$ is the size of the *smallest* cut and the cut $`\{b\text{-}t, d\text{-}t\}`$ stays whatever happens near the ball; indeed the new edge $`s`$-$`e`$ left $\kappa$ at 2, as in Figure 2.2. It only changed *where* the smallest cut is: without $e$, both $`\{s\text{-}a, s\text{-}c\}`$ and $`\{b\text{-}t, d\text{-}t\}`$ were cuts of size 2; with it, only the second is.
 
-Sealing this goal would take drawing the two segments $b$-$t$ and $d$-$t$. But a segment is drawn only by passing the ball along it, and a pass along $b$-$t$ enters the goal. So $\kappa$ is a measure of how narrow the way to the goal is, not a count of the moves needed to close it, as section 2.5.2 warns.
+Sealing this goal would take drawing the two segments $`b`$-$`t`$ and $`d`$-$`t`$. But a segment is drawn only by passing the ball along it, and a pass along $`b`$-$`t`$ enters the goal. So $\kappa$ is a measure of how narrow the way to the goal is, not a count of the moves needed to close it, as section 2.5.2 warns.
 
 ## Exercise 2.4
 
@@ -119,7 +119,7 @@ $$
 
 The fitted evaluation gives the owner a 56% chance: a slight edge, barely better than a coin.
 
-**2. The goal-access evaluation.** From the owner's view, the own goal (top) is sealed and the attacked goal (bottom) is open, the tier "own sealed, attacked open" of Figure 2.3: $+S = +20\,000$, just below a win.
+**2. The goal-access evaluation.** From the owner's view, the own goal (top) is sealed and the attacked goal (bottom) is open, the tier "own sealed, attacked open" of Figure 2.3: $`+S = +20\,000`$, just below a win.
 
 **3. Which evaluation sees the danger.** Goal access does. With its own goal sealed, the owner can no longer concede a goal; it can lose only by getting stuck. The bot can no longer score, and must avoid both a goal against it and being stuck: it can win only by leaving the owner stuck. The game was already very hard for the bot before its mistake at pass 148, and goal access says so with a score just below a win.
 

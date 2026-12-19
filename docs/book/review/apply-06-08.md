@@ -55,7 +55,7 @@ Checked values:
 6. **7.5(c).** The solution gives a concrete counter-example for the network ($\mathrm{ReLU}(x) + \mathrm{ReLU}(-x) = \lvert x \rvert$ on a mirror pair, invariant but not a function of the pair's sum). The review's gist only said "ReLU does not commute with averaging".
 7. **7.6(b).** The solution keeps the full recorded GHCi session (also the move-feature rows and the pass-distance tallies), because the chapter's sources row for those numbers cites this session.
 8. **8.2(a).** Reworded so that the identity $E[\bar y(1-\bar y)] = v(1-v)(n-1)/n$ is given (8.1.2 derives it) and the student shows the expectation 0 under $v \equiv 0.5$. The review's wording ("Show that … is what makes the estimator unbiased") is the same task, stated less directly.
-9. **8.4.** The deviation from 0.5 is written $h$, not the review's $s$: in chapter 8, $s$ is a position ($v(s)$). $h$ matches A.4's $f(a + h)$.
+9. **8.4.** The deviation from 0.5 is written $h$, not the review's $s$: in chapter 8, $s$ is a position ($`v(s)`$). $h$ matches A.4's $f(a + h)$.
 10. **8.5 (old 8.9) and 8.7 (old 8.12).** Adopted the review's optional suggestions: 8.5(a) asks first for a guess (does even a small weight make the value loss rise?), and 8.7 asks for a prediction of where it24's AUC falls (near 0.2560, near 0.9070, or between). Their solutions gain a "prediction" paragraph.
 11. **Reading times.** The review says "revise" without figures; the times above are my estimate.
 

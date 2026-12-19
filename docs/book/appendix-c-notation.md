@@ -79,7 +79,7 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $m$ | the size of a data set (the positions of a fit) or of a mini-batch | chapters 2, 4 |
 | $z$ | a logit: $z = \mathbf{w}^\top \mathbf{x} + w_0$, a score on the scale $(-\infty, \infty)$ | chapter 4 |
 | $\sigma(z)$ | the logistic (sigmoid) function, $1 / (1 + e^{-z})$ (chapter 3 meets it first, in the Elo curve); always written with its argument | chapter 4 |
-| $y \in \{0, 1\}$ | the label: 1 if the side to move went on to win the game (see the paragraph on the letter $y$ above) | chapter 4 |
+| $`y \in \{0, 1\}`$ | the label: 1 if the side to move went on to win the game (see the paragraph on the letter $y$ above) | chapter 4 |
 | $p = \hat{P}(y = 1 \mid \mathbf{x})$ | the model's predicted probability that the side to move wins ($p_i$ for position $i$) | chapters 2, 4 |
 | $\tilde{\mathbf{x}}$ | the feature vector with a leading 1 for the bias | chapter 4 |
 | $L$ | a loss: the average of a per-example loss $\ell$ over a data set | chapter 4 |
@@ -163,7 +163,7 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $X_i$ | a bot's result (0 or 1) in game $i$ ($X_1$, $X_2$: in the two games of one opening, chapter 3) | chapters 3, 11 |
 | $F$, $\hat{F}$ | the distribution the data came from, and the empirical distribution of the data | chapter 3 |
 | $B$ | the number of bootstrap resamples | chapter 3 |
-| $\hat\theta^*$, $\hat\theta^*_j$ | a statistic computed on a bootstrap resample (the $j$-th) | chapter 3 |
+| $`\hat\theta^*`$, $`\hat\theta^*_j`$ | a statistic computed on a bootstrap resample (the $j$-th) | chapter 3 |
 | $[\theta_-, \theta_+]$ | the ends of a confidence interval | chapter 3 |
 | $\alpha$ (in testing) | the chance that one test passes by luck (its false-positive rate) | chapter 3 |
 | $M$ | the number of tests run | chapter 3 |
@@ -217,7 +217,7 @@ The symbols the book uses, with the chapter that defines each. A symbol in these
 | $n_L$, $G$ (in chapter 9), $\mathcal{G}_L$ | the number of lost games of a profile; the replays per point; the set of lost games | chapter 9 |
 | $D_K$, $\rho$ (in chapter 9) | the Elo gain of a better evaluation at the same node budget; its cost ratio per node | chapter 9 |
 | $t_c$ | a clock, in seconds per move | chapter 9 |
-| $\mathbb{1}\{\mathcal{A}\}$ | the indicator of an event: 1 if it happens, 0 if not | chapter 9 |
+| $`\mathbb{1}\{\mathcal{A}\}`$ | the indicator of an event: 1 if it happens, 0 if not | chapter 9 |
 | $\Delta_2$, $\Delta_4$ | the Elo gain of 2× and 4× the node budget (chapter 10 uses $\Delta_2$ as the Elo per doubling) | chapters 9, 10 |
 
 ## C.7 Research method (chapter 12 only)

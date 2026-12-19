@@ -32,7 +32,7 @@ A game played out is one path down this tree, to a dot where the game has ended.
 
 A **game tree** has a **root**, the position $s$ we must move in. Each **node** is a position; the children of $s$ are the positions $s \cdot a$ for $a \in A(s)$ ([chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics) defined $A(s)$, the distinct legal complete moves, and $s \cdot a$, the position after move $a$). A node with no children is a **leaf**. A leaf is **terminal** if the game is over there; other leaves are leaves only because we stopped drawing.
 
-In this book, as in the project's code, one step down the tree is one **complete move**. Chess programmers call one move of one side a *ply*; here a ply is a complete move, and we count depth in plies. The **depth** of a node is the number of moves from the root to it; a search *to depth $d$* stops at depth $d$. The **branching factor** $b$ of a node is its number of children, $\lvert A(s) \rvert$; "the" branching factor of a game is an average.
+In this book, as in the project's code, one step down the tree is one **complete move**. Chess programmers call one move of one side a *ply*; here a ply is a complete move, and we count depth in plies. The **depth** of a node is the number of moves from the root to it; a search *to depth* $`d`$ stops at depth $d$. The **branching factor** $b$ of a node is its number of children, $\lvert A(s) \rvert$; "the" branching factor of a game is an average.
 
 If every node had $b$ children, the tree to depth $d$ would have
 
@@ -40,7 +40,7 @@ $$
 1 + b + b^2 + \dots + b^d = \frac{b^{d+1} - 1}{b - 1}
 $$
 
-nodes, $b^d$ of them leaves at depth $d$. For $b \ge 2$ the leaves are more than half of all nodes: since $b - 1 \ge 1$, the inner nodes number $(b^d - 1)/(b - 1) \le b^d - 1 < b^d$, fewer than the $b^d$ leaves. This exponential growth is the central fact of game search: every technique in this chapter removes nodes, makes nodes cheaper, or chooses more wisely where to stop.
+nodes, $b^d$ of them leaves at depth $d$. For $b \ge 2$ the leaves are more than half of all nodes: since $b - 1 \ge 1$, the inner nodes number $`(b^d - 1)/(b - 1) \le b^d - 1 < b^d`$, fewer than the $b^d$ leaves. This exponential growth is the central fact of game search: every technique in this chapter removes nodes, makes nodes cheaper, or chooses more wisely where to stop.
 
 Each position has a **true value** $V(s)$ for the side to move: $+1$ if that side can force a win however the opponent plays, $-1$ if the opponent can. Paper soccer has no draws, and every game ends (each pass draws a new segment, and there are finitely many), so every position has a true value of $+1$ or $-1$. Why one of the two must hold: induct on the number of passes the game can still last, which is finite. At a finished position the winner is known. Otherwise each child $s \cdot a$ lasts fewer passes, so by induction it has a value for the opponent, who moves there. If some child is worth $-1$ to the opponent, the side to move plays that move: $V(s) = +1$. If every child is worth $+1$ to the opponent, $V(s) = -1$ whatever the side to move does. (This is Zermelo's theorem for finite games without draws.) Section 1.2 turns this induction into a rule for computing $V$ from the tree. Since the whole tree is unaffordable, a program computes a *search value* from the part it can afford, with a guess, the *static evaluation*, where it stops.
 
@@ -90,7 +90,7 @@ One rule at every node. It agrees with minimax because of the identity $\min_i x
 
 **A worked example.** A root has moves $m_1$ and $m_2$. After $m_1$ the opponent's two replies lead to leaves worth $3$ and $-2$ to us; after $m_2$, $1$ and $4$. Minimax: `min(3, -2) = -2, min(1, 4) = 1, root = 1`, so we play $m_2$. Negamax scores each leaf for the side to move there, which is us again: $3, -2$ and $1, 4$. Each opponent node takes the maximum of their negations, `max(-3, 2) = 2, max(-1, -4) = -1`, and the root `max(-2, -(-1)) = 1`: the same value and move (`worked.py` example 1.2).
 
-**Faster wins.** With only $\pm 1$ a program cannot tell a win in two moves from a win in twenty. The project's search scores a game won at ply $t$ (counted from the root) as $\mathrm{winScore} - t$, with $\mathrm{winScore} = 1\,000\,000$, and a loss at ply $t$ as $t - \mathrm{winScore}$. A win at ply 1 scores `999 999` and at ply 3 `999 997` (`worked.py` example 1.3): quicker wins and slower losses score more. A score above $\mathrm{winScore} - 10\,000$ means "won at a known distance".
+**Faster wins.** With only $\pm 1$ a program cannot tell a win in two moves from a win in twenty. The project's search scores a game won at ply $t$ (counted from the root) as $\mathrm{winScore} - t$, with $`\mathrm{winScore} = 1\,000\,000`$, and a loss at ply $t$ as $t - \mathrm{winScore}$. A win at ply 1 scores `999 999` and at ply 3 `999 997` (`worked.py` example 1.3): quicker wins and slower losses score more. A score above $`\mathrm{winScore} - 10\,000`$ means "won at a known distance".
 
 **The horizon.** Since the search cannot reach the end of the game, it stops at depth $d$ and scores non-terminal leaves with a **static evaluation** $f(s)$: a number computed from the position alone, without looking ahead, larger the better the position is for the side to move. [Chapter 2](02-evaluation-by-hand.md#21-what-an-evaluation-function-does) is about writing good ones; here it is a guess. The **depth-limited negamax value** is
 
@@ -156,11 +156,11 @@ A test checks on positions from real games that the real search, with depth fixe
 
 ### 1.3.1 Intuition: stop when you know enough
 
-Our first move is worth, say, 1. In our second move, the opponent's first reply already brings us to $-2$. Whatever its other replies are, the opponent will hold us to $-2$ or less, so our second move is worth at most $-2 < 1$, and its other replies need not be searched. They are *pruned*, and the answer is still exactly minimax's.
+Our first move is worth, say, 1. In our second move, the opponent's first reply already brings us to $-2$. Whatever its other replies are, the opponent will hold us to $-2$ or less, so our second move is worth at most $`-2 < 1`$, and its other replies need not be searched. They are *pruned*, and the answer is still exactly minimax's.
 
 ### 1.3.2 The mathematics: the window, the cut-off and the best case
 
-**The window.** Alpha-beta searches a node with two bounds $\alpha < \beta$, the **window**, from the side to move's view: $\alpha$ is what this side is already guaranteed elsewhere, and $\beta$ is the value above which the opponent, one level up, will avoid this node. Children are searched in order with the window $(-\beta, -\alpha)$, from the child's side; each result raises $\alpha$; when a value reaches $\beta$, the node stops, a **cut-off**. As a sketch (illustration, not the project's code):
+**The window.** Alpha-beta searches a node with two bounds $`\alpha < \beta`$, the **window**, from the side to move's view: $\alpha$ is what this side is already guaranteed elsewhere, and $\beta$ is the value above which the opponent, one level up, will avoid this node. Children are searched in order with the window $(-\beta, -\alpha)$, from the child's side; each result raises $\alpha$; when a value reaches $\beta$, the node stops, a **cut-off**. As a sketch (illustration, not the project's code):
 
 (illustration)
 ```python
@@ -177,12 +177,12 @@ def alphabeta(s, depth, alpha, beta):
     return best
 ```
 
-**What it returns.** Let $x$ be the depth-limited negamax value of a node and $u$ what alpha-beta returns with window $(\alpha, \beta)$. Then: if $x \le \alpha$, $u$ is an *upper bound* with $x \le u \le \alpha$; if $x \ge \beta$, a *lower bound* with $\beta \le u \le x$; if $\alpha < x < \beta$, exactly $u = x$. The proof is by induction on depth. At a leaf $u = x$. At an inner node, child $i$ (in search order) has value $y_i$, so $x = \max_i(-y_i)$, and is searched with window $(-\beta, -\alpha_i)$, $\alpha_i$ being the alpha at that moment. Negating the claim for the child gives three facts about our candidate $-u_i$: (A) if $-y_i \le \alpha_i$, then $-y_i \le -u_i \le \alpha_i$; (B) if $\alpha_i < -y_i < \beta$, then $-u_i = -y_i$; (C) if $-y_i \ge \beta$, then $\beta \le -u_i \le -y_i$. A candidate reaches $\beta$ only in case (C), so the loop cuts off exactly at the first child in case (C). The rest is bookkeeping over the children, as alpha rises from one to the next; [the solutions file](solutions/01-games-as-search.md#proof-what-alpha-beta-returns-section-132) carries it out case by case. Started with the infinite window, alpha-beta returns the exact minimax value.
+**What it returns.** Let $x$ be the depth-limited negamax value of a node and $u$ what alpha-beta returns with window $(\alpha, \beta)$. Then: if $x \le \alpha$, $u$ is an *upper bound* with $x \le u \le \alpha$; if $x \ge \beta$, a *lower bound* with $\beta \le u \le x$; if $`\alpha < x < \beta`$, exactly $u = x$. The proof is by induction on depth. At a leaf $u = x$. At an inner node, child $i$ (in search order) has value $y_i$, so $x = \max_i(-y_i)$, and is searched with window $(-\beta, -\alpha_i)$, $\alpha_i$ being the alpha at that moment. Negating the claim for the child gives three facts about our candidate $-u_i$: (A) if $-y_i \le \alpha_i$, then $-y_i \le -u_i \le \alpha_i$; (B) if $`\alpha_i < -y_i < \beta`$, then $-u_i = -y_i$; (C) if $-y_i \ge \beta$, then $\beta \le -u_i \le -y_i$. A candidate reaches $\beta$ only in case (C), so the loop cuts off exactly at the first child in case (C). The rest is bookkeeping over the children, as alpha rises from one to the next; [the solutions file](solutions/01-games-as-search.md#proof-what-alpha-beta-returns-section-132) carries it out case by case. Started with the infinite window, alpha-beta returns the exact minimax value.
 
 **The best case.** The saving depends on the order of the children. In the worst order nothing is pruned. In the best order (best move first, everywhere), alpha-beta examines the *minimal tree* that Knuth and Moore described in 1975. To know the root's value is exactly $v$, two facts must be established on a uniform tree of branching $b$ and depth $d$:
 
-1. *The root is worth at least $v$:* one move (our best) at each of our nodes, *all* replies at the opponent's nodes. The opponent moves at $\lfloor d/2 \rfloor$ levels, so this proof has $b^{\lfloor d/2 \rfloor}$ leaves.
-2. *The root is worth at most $v$:* all our moves at our $\lceil d/2 \rceil$ levels, one refutation at the opponent's: $b^{\lceil d/2 \rceil}$ leaves.
+1. *The root is worth at least $`v`$:* one move (our best) at each of our nodes, *all* replies at the opponent's nodes. The opponent moves at $\lfloor d/2 \rfloor$ levels, so this proof has $b^{\lfloor d/2 \rfloor}$ leaves.
+2. *The root is worth at most $`v`$:* all our moves at our $\lceil d/2 \rceil$ levels, one refutation at the opponent's: $b^{\lceil d/2 \rceil}$ leaves.
 
 Why these counts: along any path from the root, our nodes are at levels $0, 2, 4, \dots$ ($\lceil d/2 \rceil$ levels) and the opponent's at levels $1, 3, \dots$ ($\lfloor d/2 \rfloor$ levels). Proof 1 keeps 1 child at each of our levels and $b$ at each of the opponent's, so its leaves number $1^{\lceil d/2 \rceil} \cdot b^{\lfloor d/2 \rfloor}$; proof 2, symmetrically, $b^{\lceil d/2 \rceil}$. A leaf is in proof 1 when every one of *our* moves on its path is our best move, and in proof 2 when every one of the *opponent's* moves on its path is its refutation. It is in both only if every move on its path is best for the side making it: one path, the *principal variation*, the line where both sides play best. So the minimal tree has
 
@@ -236,11 +236,11 @@ searchMovesAt isRoot c pl p =
 
 Two more limits matter. `completeMoves` expands at most **1500** intermediate positions per generation and finishes branches still open greedily, so in crowded positions it may miss moves. And levels 1 and 2 sort by the simplest static score, `evaluate`, which [chapter 2](02-evaluation-by-hand.md#213-case-study-the-first-evaluation-progress) calls the *progress evaluation*: the ball's distance in rows from its own goal minus its distance from the goal it attacks, times 100, minus a small pull to the middle. For the first player (attacking the top goal, row $-1$; its own goal is row 11) on 10 × 8,
 
-$$
+```math
 f(x, y) = 100 \bigl( (11 - y) - (y + 1) \bigr) - 8\,\lvert x - 4 \rvert ,
-$$
+```
 
-and $\pm 1\,000\,000$ for a won or lost game. The bot's actual move `N SW` ends on $(1, 5)$: $f = 100 \cdot 0 - 8 \cdot 3 =$ -24. A move ending one row further back (and nearer the middle), on $(3, 6)$, scores -208, and the move the stronger search will choose (section 1.8) ends on $(1, 9)$ and scores -824 (`worked.py` example 1.10).
+and $`\pm 1\,000\,000`$ for a won or lost game. The bot's actual move `N SW` ends on $(1, 5)$: $f = 100 \cdot 0 - 8 \cdot 3 =$ -24. A move ending one row further back (and nearer the middle), on $(3, 6)$, scores -208, and the move the stronger search will choose (section 1.8) ends on $(1, 9)$ and scores -824 (`worked.py` example 1.10).
 
 Then sort the running example's 185 moves by this score and mark the safe ones (the script in the solutions file):
 
@@ -447,9 +447,9 @@ A segment can be named from either end (east from $p$ is west from $p$'s east ne
 
 For each point a precomputed 8-bit **geometry mask** says which directions the board's shape allows (not off the field, not along a side, into a goal only from the goal line), and a *used mask* which of them are drawn. Then
 
-$$
+```math
 \text{legal} = \text{geometry} \wedge \neg\,\text{used},
-$$
+```
 
 in Python `geom & ~used & 0xFF`: one *and* and one *not*.
 
@@ -513,9 +513,9 @@ Both uses need a fast test of "the same position". Comparing two 64-bit numbers 
 
 **Zobrist hashing.** Give every elementary fact a fixed random 64-bit key: one per possible segment, one per point the ball can be on, one for "the second player is to move". The hash is the exclusive or (XOR, $\oplus$, bit by bit) of the keys of the facts that hold:
 
-$$
+```math
 h(s) = Z_{\text{ball}}(\text{ball}) \;\oplus \bigoplus_{e \in \mathcal{E}} Z_{\text{seg}}(e) \;\oplus\; [\text{second to move}]\, Z_{\text{side}},
-$$
+```
 
 with $\mathcal{E}$ the drawn segments ([chapter 0](00-preface-and-the-game.md#032-positions-and-moves-as-mathematics)) and $[\cdot]$ equal to 1 when the condition holds, 0 otherwise. XOR is commutative and associative, so **pass orders that reach the same position get the same hash**. And $x \oplus x = 0$, $x \oplus 0 = x$, so the hash is **updated incrementally**: a pass from point $i$ to point $j$ drawing segment $e$ does $h \leftarrow h \oplus Z_{\text{ball}}(i) \oplus Z_{\text{ball}}(j) \oplus Z_{\text{seg}}(e)$, plus $\oplus Z_{\text{side}}$ when the move ends and the side to move changes. A few XORs, whatever the size of the position.
 
@@ -583,7 +583,7 @@ A search can be limited by the *work* it may do or by the *time* it may take. Th
 
 **The budget.** A search with a budget deepens until the nodes spent, counted over all iterations, would pass the budget; the iteration in progress is abandoned and the last finished one's move is played. Same position, budget and settings: same work in the same order, same move, on any machine.
 
-**The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time). If position $i$ searches $\mathcal{B}_i$ nodes in time $\mathcal{T}_i$, at $\nu_i = \mathcal{B}_i/\mathcal{T}_i$, the pooled rate is $\sum_i \mathcal{B}_i / \sum_i \mathcal{T}_i = \sum_i \frac{\mathcal{T}_i}{\sum_k \mathcal{T}_k}\,\nu_i$: an average of the rates weighted by time. The slow positions are also slow per node, so they carry the largest weights and pull the pooled rate below the median, which counts every position once. The rate also depends on the machine, its load and the program's version. After the speed work of [chapter 10](10-speed-is-strength.md#1063-case-study-the-release-of-the-faster-level-5), the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
+**The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time). If position $i$ searches $\mathcal{B}_i$ nodes in time $\mathcal{T}_i$, at $\nu_i = \mathcal{B}_i/\mathcal{T}_i$, the pooled rate is $`\sum_i \mathcal{B}_i / \sum_i \mathcal{T}_i = \sum_i \frac{\mathcal{T}_i}{\sum_k \mathcal{T}_k}\,\nu_i`$: an average of the rates weighted by time. The slow positions are also slow per node, so they carry the largest weights and pull the pooled rate below the median, which counts every position once. The rate also depends on the machine, its load and the program's version. After the speed work of [chapter 10](10-speed-is-strength.md#1063-case-study-the-release-of-the-faster-level-5), the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
 
 **Spent and played.** A search on the clock reports the nodes of the iteration it *played*, but it also spent nodes on the next iteration, abandoned when time ran out. On the benchmark (run with budgets of 250 000 nodes), a budget of 250 000 nodes played iterations with a median of 110 229 nodes, `110 229 / 250 000 = 0.44` of the nodes spent (`worked.py` example 1.8). One project note read the clock's "nodes per move" as nodes spent and concluded that level 5 searched about 250 000 nodes per move on the server; a later note compared like with like and corrected this to about 500 000. The book uses the corrected figure.
 
@@ -654,7 +654,7 @@ f(s) & \text{otherwise.}
 \end{cases}
 $$
 
-The first two cases are exact terminal values one ply later, so a depth-$d$ search with the check sees every goal scored at depth $d + 1$. A depth-1 search already sees every reply that scores.
+The first two cases are exact terminal values one ply later, so a depth-$`d`$ search with the check sees every goal scored at depth $d + 1$. A depth-1 search already sees every reply that scores.
 
 **Cheap proofs first.** Generating every leaf's moves would be ruinous (section 1.7.3), so two cheap tests come first, each able to *prove* there is no threat:
 
@@ -896,7 +896,7 @@ Run the same depth-limited negamax, but score every leaf that is neither termina
 
 **Claim.** If the root's value is a positive mate score $v$, the side to move can force a win.
 
-**Why.** The root's value is attained by one move at each of our nodes; at each opponent node every reply has a value, from our view, of at least $v$, or the opponent would choose a lower one. (The argument is about the full depth-$d$ tree, not the nodes the search visited: by section 1.3.2, alpha-beta with the infinite window returns that tree's exact value. A mate score taken from the transposition table may come from a deeper search, but that search made the same argument, so the strategy tree simply continues below that node.) Follow our chosen moves and *every* reply down to the leaves: each leaf reached is worth at least $v > 0$ to us, so none is an unknown leaf (0) or a loss. All leaves of this *strategy tree* are exact wins, so the strategy wins against any defence. A negative mate score proves a loss the same way.
+**Why.** The root's value is attained by one move at each of our nodes; at each opponent node every reply has a value, from our view, of at least $v$, or the opponent would choose a lower one. (The argument is about the full depth-$`d`$ tree, not the nodes the search visited: by section 1.3.2, alpha-beta with the infinite window returns that tree's exact value. A mate score taken from the transposition table may come from a deeper search, but that search made the same argument, so the strategy tree simply continues below that node.) Follow our chosen moves and *every* reply down to the leaves: each leaf reached is worth at least $`v > 0`$ to us, so none is an unknown leaf (0) or a loss. All leaves of this *strategy tree* are exact wins, so the strategy wins against any defence. A negative mate score proves a loss the same way.
 
 The solver deepens one complete move at a time and stops at the first depth with a mate score at the root, or when its node cap runs out ("unknown"). The first win found is therefore the fastest. A win at ply $t$ ($v = \mathrm{winScore} - t$) takes $\lfloor (t + 1)/2 \rfloor$ of our own moves, since we move at plies 1, 3, 5, …: for $t = 3$, `(1 000 000 - 999 997 + 1) div 2 = 2` (`worked.py` example 1.3). For a proven loss the maximum picks the least negative score, the move that holds out longest.
 
@@ -980,7 +980,7 @@ The search with the solver (`master`, briefly the app's top level) tries the sol
 
 <details><summary>Answer</summary>
 
-The 15 moves at the best score, −24, are all unsafe; next come 37 moves at −208, of which 4 are safe. A beam of $k = 16$ includes a safe move if one of the 4 comes first among the 37 ties. Only $k = 15 + 33 + 1 = 49$ is sure to, if the 33 unsafe ties all come first. To be sure of *containing* a safe move, the beam would need about a quarter of all the moves ($49/185 = 26\%$), and even then the safe move would only be searched, not chosen: the same score still prefers moves that step forward. A filter that proves which moves are unsafe (section 1.8) is the better fix.
+The 15 moves at the best score, −24, are all unsafe; next come 37 moves at −208, of which 4 are safe. A beam of $k = 16$ includes a safe move if one of the 4 comes first among the 37 ties. Only $k = 15 + 33 + 1 = 49$ is sure to, if the 33 unsafe ties all come first. To be sure of *containing* a safe move, the beam would need about a quarter of all the moves ($`49/185 = 26\%`$), and even then the safe move would only be searched, not chosen: the same score still prefers moves that step forward. A filter that proves which moves are unsafe (section 1.8) is the better fix.
 
 </details>
 

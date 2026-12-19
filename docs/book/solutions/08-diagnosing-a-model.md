@@ -4,15 +4,15 @@ Solutions to the pen-and-paper and code exercises of [chapter 8](../08-diagnosin
 
 ## Exercise 8.2
 
-**(a)** If every position is worth $v = 0.5$, the true spread is 0 and the observed win rates vary only by the playouts: $\mathrm{Var}(\bar y) = 0 + 0.25/n$ (section 8.1.2, with $E[v(1-v)] = 0.25$). The sample variance with divisor $m - 1$ has expectation $\mathrm{Var}(\bar y)$, so $E[\widehat{\mathrm{Var}}(\bar y)] = 0.25/n$. For each position $E[\bar y(1 - \bar y)] = 0.25\,(n-1)/n$, so the average over positions has the same expectation, and
+**(a)** If every position is worth $v = 0.5$, the true spread is 0 and the observed win rates vary only by the playouts: $\mathrm{Var}(\bar y) = 0 + 0.25/n$ (section 8.1.2, with $E[v(1-v)] = 0.25$). The sample variance with divisor $m - 1$ has expectation $\mathrm{Var}(\bar y)$, so $E[\widehat{\mathrm{Var}}(\bar y)] = 0.25/n$. For each position $`E[\bar y(1 - \bar y)] = 0.25\,(n-1)/n`$, so the average over positions has the same expectation, and
 
-$$
+```math
 E\Bigl[\frac{\overline{\bar y(1-\bar y)}}{n-1}\Bigr] = \frac{0.25\,(n-1)/n}{n-1} = \frac{0.25}{n}.
-$$
+```
 
-By linearity of expectation ([A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)) the estimate has expectation $0.25/n - 0.25/n = 0$: it is unbiased for the true $\sigma_v^2 = 0$. The factor $(n-1)/n$ is exactly what the division by $n - 1$ instead of $n$ undoes; with $n$ in its place the estimate would have expectation $0.25/n^2 > 0$ even here.
+By linearity of expectation ([A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)) the estimate has expectation $0.25/n - 0.25/n = 0$: it is unbiased for the true $\sigma_v^2 = 0$. The factor $(n-1)/n$ is exactly what the division by $n - 1$ instead of $n$ undoes; with $n$ in its place the estimate would have expectation $`0.25/n^2 > 0`$ even here.
 
-**(b)** Write $X$ for the unclipped estimate. It has expectation 0 but is random: in some samples the win rates happen to scatter more than the playouts explain ($X > 0$), in others less ($X < 0$). The code reports $\sqrt{\max(X, 0)}$. Now $\max(X, 0) \ge X$ always, with strict inequality whenever $X < 0$, which happens with positive probability, so $E[\max(X, 0)] > E[X] = 0$. And $\sqrt{\max(X, 0)}$ is never negative and is positive whenever $X > 0$, which also happens with positive probability, so $E[\hat\sigma_v] > 0$: a perfectly balanced set reports a small spread on average. (By simulation, for the early group's design of $m = 100$ positions and $n = 24$ playouts, all worth exactly 0.5: $X > 0$ in about half the samples, the reported $\hat\sigma_v$ averages about 0.016, and 5% of samples report more than 0.05.)
+**(b)** Write $X$ for the unclipped estimate. It has expectation 0 but is random: in some samples the win rates happen to scatter more than the playouts explain ($`X > 0`$), in others less ($`X < 0`$). The code reports $\sqrt{\max(X, 0)}$. Now $\max(X, 0) \ge X$ always, with strict inequality whenever $`X < 0`$, which happens with positive probability, so $`E[\max(X, 0)] > E[X] = 0`$. And $\sqrt{\max(X, 0)}$ is never negative and is positive whenever $`X > 0`$, which also happens with positive probability, so $`E[\hat\sigma_v] > 0`$: a perfectly balanced set reports a small spread on average. (By simulation, for the early group's design of $m = 100$ positions and $n = 24$ playouts, all worth exactly 0.5: $`X > 0`$ in about half the samples, the reported $\hat\sigma_v$ averages about 0.016, and 5% of samples report more than 0.05.)
 
 So a rule that called a group balanced only if its estimated spread were 0 would never fire, and a bar just above the spurious level would decide by luck. The bar of 0.10, with the *upper bound* of an interval required to be under it, sits well above the spread that noise alone produces. The late group, whose spread is known to be large, checks the other side (the control of section 8.1.3).
 
@@ -46,17 +46,17 @@ $$
 
 At $v = 0.5$: $H(0.5) = \ln 2$, $H'(0.5) = \ln 1 = 0$ and $H''(0.5) = -1/0.25 = -4$. The second-order Taylor approximation ([A.4](../appendix-a-mathematics.md#a4-taylors-approximation)) is
 
-$$
+```math
 H(0.5 + h) \approx \ln 2 + 0 \cdot h + \tfrac12(-4)\,h^2 = \ln 2 - 2h^2,
-$$
+```
 
 so $\ln 2 - H(0.5 + h) \approx 2h^2$.
 
 **(b)** Write each true value as $v = 0.5 + h$. If the values average 0.5, then $E[h] = 0$ and $E[h^2] = \mathrm{Var}(v) = \sigma_v^2$. Averaging (a) over positions,
 
-$$
+```math
 E[\ln 2 - H(v)] \approx 2\,E[h^2] = 2\sigma_v^2 .
-$$
+```
 
 The share of signal of section 8.1.2 is $\mathrm{Var}(v)/(\bar v(1-\bar v)) = \sigma_v^2/0.25 = 4\sigma_v^2$, so the most a perfect model can gain over a coin is about half the share of signal, in nats. The two halves of section 8.1.2, the split of the label variance and the floor of the log-loss, are two views of one quantity.
 
@@ -76,14 +76,14 @@ $\lVert \mathbf{g}_v \rVert^2 = 2^2 + 1^2 = 5$ and $\mathbf{g}_v^\top \mathbf{g}
 | 1 | 2 | −0.02 |
 | 3 | −4 | +0.04 |
 
-**(b)** $\Delta L_v > 0$ when $5 - 3\omega < 0$, that is $\omega > 5/3 \approx 1.67$. Below that, the step still lowers the value loss, but by less than without the extra task: the guess "any conflict hurts at once" is wrong, conflict first *slows* learning and only harms it past $\omega = 5/3$.
+**(b)** $`\Delta L_v > 0`$ when $`5 - 3\omega < 0`$, that is $`\omega > 5/3 \approx 1.67`$. Below that, the step still lowers the value loss, but by less than without the extra task: the guess "any conflict hurts at once" is wrong, conflict first *slows* learning and only harms it past $\omega = 5/3$.
 
-**(c)** The gradients here conflict ($\mathbf{g}_v^\top \mathbf{g}_x < 0$), so any $\omega > 0$ slows the value's progress, and more weight slows it more. In section 8.6.3 the test loss of the value rises monotonically with $\omega$ (+0.00079 at 0.1 up to +0.00273 at 3), as if the extra targets pulled against the value on average. The real fit is not one small step, and the "pull" also includes the competition for 64 units, so this is an illustration of the mechanism, not a measurement of it.
+**(c)** The gradients here conflict ($`\mathbf{g}_v^\top \mathbf{g}_x < 0`$), so any $`\omega > 0`$ slows the value's progress, and more weight slows it more. In section 8.6.3 the test loss of the value rises monotonically with $\omega$ (+0.00079 at 0.1 up to +0.00273 at 3), as if the extra targets pulled against the value on average. The real fit is not one small step, and the "pull" also includes the competition for 64 units, so this is an illustration of the mechanism, not a measurement of it.
 
 
 ## Exercise 8.6
 
-**(a)** Pearson's $r$ is built from products of deviations from the means. When 93 positions sit near a win rate of 0.5 and a score near 0.5, and 7 sit at (1, 1) far from both means, those 7 products are large and positive and dominate the sum: the correlation measures mostly "forced positions are both scored and won high". Tau-b only asks, pair by pair, whether the two orders agree, and every pair counts once, however far apart its points are. A forced position takes part in at most $7 \times 93 = 651$ pairs with an open position and in $\binom72 = 21$ pairs with another forced one: 672 of the 4 950 pairs, 14%. Even if each of those pairs turned from discordant into concordant, the numerator $n_{\mathrm{c}} - n_{\mathrm{d}}$ would change by at most $2 \times 672$, so tau-b could move by at most about $1\,344/4\,950 = 0.27$; and the pairs among the forced positions are tied in the score, so they add nothing. The prediction: tau-b falls much less than Pearson when the forced positions are removed.
+**(a)** Pearson's $r$ is built from products of deviations from the means. When 93 positions sit near a win rate of 0.5 and a score near 0.5, and 7 sit at (1, 1) far from both means, those 7 products are large and positive and dominate the sum: the correlation measures mostly "forced positions are both scored and won high". Tau-b only asks, pair by pair, whether the two orders agree, and every pair counts once, however far apart its points are. A forced position takes part in at most $7 \times 93 = 651$ pairs with an open position and in $\binom72 = 21$ pairs with another forced one: 672 of the 4 950 pairs, 14%. Even if each of those pairs turned from discordant into concordant, the numerator $n_{\mathrm{c}} - n_{\mathrm{d}}$ would change by at most $2 \times 672$, so tau-b could move by at most about $`1\,344/4\,950 = 0.27`$; and the pairs among the forced positions are tied in the score, so they add nothing. The prediction: tau-b falls much less than Pearson when the forced positions are removed.
 
 **(b)** The command prints a JSON report in about 2 seconds. Its key parts:
 

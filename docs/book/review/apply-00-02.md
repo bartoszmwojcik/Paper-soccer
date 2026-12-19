@@ -19,7 +19,7 @@ The numbering follows the review's map (§4) exactly:
 ## Knock-ons fixed in the chapters
 
 - `00`: the reading time is now "about 15 minutes for the exercise". The 0.2.2 sentence alluding to the cut counting exercise is reworded. The 0.3.2 citation and the sources row "exercise 0.6" now read 0.1.
-- `01`: the reading time is now "about 1 h 15 min". The sources row "(section 1.3.3, exercise 1.11)" drops the exercise. The typo in the 1.3 solution ("$a$ is worth at least 2") now reads $m_1$ (review §5).
+- `01`: the reading time is now "about 1 h 15 min". The sources row "(section 1.3.3, exercise 1.11)" drops the exercise. The typo in the 1.3 solution ("$`a`$ is worth at least 2") now reads $m_1$ (review §5).
 - `02`: the reading time is now "about 1 h 15 min". The parity note cites Exercise 2.4 (was 2.9). No sources row cited a cut exercise.
 
 ## Verification of the review's numbers
@@ -30,11 +30,11 @@ Every number in the rewrites was recomputed with Python. Those in the solutions 
 
 Checked values:
 
-- **1.4.** 196 to 9 892 leaves; 135 276 in the full tree; 0.14% and 7.3%; 369 against $\sqrt{135\,276} = 367.8$; a range factor of 50.
+- **1.4.** 196 to 9 892 leaves; 135 276 in the full tree; 0.14% and 7.3%; 369 against $`\sqrt{135\,276} = 367.8`$; a range factor of 50.
 - **1.5.** $q = 2.98 \times 10^{-8}$.
 - **1.6.** The scores 0.8750, 0.8170 and 0.7679 for $C$ against $B$'s 0.8124, 0.8127 and 0.8129: two visits. About 98 visits at $\Delta = 0.2$.
 - **2.2.** $p$ = 0.4546, 0.6832 and 0.0909; the factors −0.1127, +0.0686 and +0.0751; the ratios $p(1-p)$ 0.248, 0.216 and 0.083.
-- **2.3.** The second path is $s$-$e$-$d$-$t$; $\kappa = 2$; the last search reaches every point except $t$; the cut is $\{b\text{-}t, d\text{-}t\}$.
+- **2.3.** The second path is $`s`$-$`e`$-$`d`$-$`t`$; $\kappa = 2$; the last search reaches every point except $t$; the cut is $`\{b\text{-}t, d\text{-}t\}`$.
 - **2.6.** $p(599) = 0.557$.
 
 **Code outputs were not re-run.** This machine has no GHC or cabal. The outputs of exercises 1.7 (old 1.12), 2.5 (old 2.11) and 2.6 (old 2.12) are the ones the previous solutions recorded at the book pin, unchanged; 2.6 shows three of its four old lines. No new command output was invented.

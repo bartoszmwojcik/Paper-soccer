@@ -77,13 +77,13 @@ $$
 
 (Expand the bracket: $v \ln v - v \ln q + (1-v)\ln(1-v) - (1-v)\ln(1-q) = -H(v) + \ell(q; v)$, so the two sides agree.) The bracket is the **Kullback–Leibler divergence** of $q$ from $v$; it is zero only at $q = v$. Averaging over positions,
 
-$$
+```math
 E[\ell] = \underbrace{E\bigl[H(v(s))\bigr]}_{\text{noise floor}} + \underbrace{E\bigl[\mathrm{KL}(v(s) \,\Vert\, q(s))\bigr]}_{\text{what a better model can remove}} .
-$$
+```
 
 A model's held-out log-loss estimates the left side. Only the second term can be reduced by a better model on the same labels.
 
-**Worked example (`worked.py` example 8.3).** A coin, $v = 0.5$, has $H = \ln 2 = $ 0.6931: the log-loss of any prediction on a truly balanced position is at least that. A position worth $v = 0.7$ has $H(0.7) = -0.7 \ln 0.7 - 0.3 \ln 0.3 = $ 0.6109. Suppose half the early positions were worth 0.342 and half 0.658 (the mean 0.5 plus or minus a spread of 0.158; we will meet this number in section 8.1.3). A perfect model scores $H(0.342) = H(0.658) = $ 0.6424 on them; a model that always says 0.5 scores $\ln 2 = 0.6931$. The difference, 0.0508, is all that a perfect evaluation could gain there, and it is the second term above for the coin-like model: that model pays $\ell(0.5; v) = -v \ln 0.5 - (1-v) \ln 0.5 = \ln 2$ whatever $v$ is, so by the decomposition its KL term is $\ln 2 - H(v)$, here $0.6931 - 0.6424 = $ 0.0508, which is also $0.342 \ln\frac{0.342}{0.5} + 0.658 \ln\frac{0.658}{0.5}$.
+**Worked example (`worked.py` example 8.3).** A coin, $v = 0.5$, has $`H = \ln 2 =`$ 0.6931: the log-loss of any prediction on a truly balanced position is at least that. A position worth $v = 0.7$ has $`H(0.7) = -0.7 \ln 0.7 - 0.3 \ln 0.3 =`$ 0.6109. Suppose half the early positions were worth 0.342 and half 0.658 (the mean 0.5 plus or minus a spread of 0.158; we will meet this number in section 8.1.3). A perfect model scores $`H(0.342) = H(0.658) =`$ 0.6424 on them; a model that always says 0.5 scores $\ln 2 = 0.6931$. The difference, 0.0508, is all that a perfect evaluation could gain there, and it is the second term above for the coin-like model: that model pays $\ell(0.5; v) = -v \ln 0.5 - (1-v) \ln 0.5 = \ln 2$ whatever $v$ is, so by the decomposition its KL term is $\ln 2 - H(v)$, here $`0.6931 - 0.6424 =`$ 0.0508, which is also $0.342 \ln\frac{0.342}{0.5} + 0.658 \ln\frac{0.658}{0.5}$.
 
 **Measuring the spread with playouts.** We cannot see $v(s)$, but we can estimate it: play the position out $n$ times with the same policy and count the wins, $\bar y = (\text{wins})/n$. Then $E[\bar y \mid s] = v$ and $\mathrm{Var}(\bar y \mid s) = v(1-v)/n$ (the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error)). Over many positions the observed $\bar y$ vary for both reasons again:
 
@@ -93,9 +93,9 @@ $$
 
 To remove the second term we need $E[v(1-v)]$, which we cannot see either. But $\bar y(1-\bar y)$ estimates it, with a known bias. For one position,
 
-$$
+```math
 E[\bar y(1 - \bar y) \mid s] = E[\bar y \mid s] - E[\bar y^2 \mid s] = v - \Bigl(v^2 + \frac{v(1-v)}{n}\Bigr) = v(1 - v)\Bigl(1 - \frac1n\Bigr) = v(1-v)\,\frac{n-1}{n},
-$$
+```
 
 using $E[\bar y^2] = (E[\bar y])^2 + \mathrm{Var}(\bar y)$. So $v(1-v)/n = E[\bar y(1-\bar y)]/(n-1)$, and an estimate of the spread is
 
@@ -103,7 +103,7 @@ $$
 \hat\sigma_v^2 = \widehat{\mathrm{Var}}(\bar y) - \frac{\overline{\bar y(1-\bar y)}}{n - 1},
 $$
 
-the sample variance of the observed win rates minus their average $\bar y(1-\bar y)$ divided by $n - 1$ (set to 0 if negative). The first term alone would mistake playout noise for real differences: with $n = 24$ playouts, a position worth exactly 0.5 still shows a standard deviation of $\sqrt{0.25/24} = $ 0.102.
+the sample variance of the observed win rates minus their average $\bar y(1-\bar y)$ divided by $n - 1$ (set to 0 if negative). The first term alone would mistake playout noise for real differences: with $n = 24$ playouts, a position worth exactly 0.5 still shows a standard deviation of $`\sqrt{0.25/24} =`$ 0.102.
 
 > [!TIP]
 > **Key idea.** A label is the truth plus noise. The noise sets a floor under every model's loss; only the distance above the floor can be removed by a better model. Repeated playouts measure the truth's spread once the binomial noise is subtracted.
@@ -180,7 +180,7 @@ The early spread by hand (`worked.py` example 8.1): the sample variance of the 1
 **What it means.**
 
 - **Early positions are not alike.** A typical one is worth 50% ± 16 points under this policy, and about a quarter are at 30/70 or beyond. Cause 2 holds: the coin-like log-loss early is a limit of the models, not of the game.
-- **The labels are very noisy early.** By `worked.py` example 8.2, the signal variance is $0.158^2 = $ 0.0250, and the label variance at the mean win rate is $0.541 \times 0.459 = $ 0.2483; the share of signal is 0.101. With the note's round label variance of 0.25 it is 0.100: **each early label carries about a tenth of a clean label**: by variance, one part signal to nine parts noise. Averaging $k$ labels of the same position divides the noise by $k$, so the share of signal in the average is $\sigma_v^2/(\sigma_v^2 + E[v(1-v)]/k)$: 0.10 for one label, about 0.5 for nine and about 0.9 for eighty. Only a label carrying the true value has share 1.
+- **The labels are very noisy early.** By `worked.py` example 8.2, the signal variance is $`0.158^2 =`$ 0.0250, and the label variance at the mean win rate is $`0.541 \times 0.459 =`$ 0.2483; the share of signal is 0.101. With the note's round label variance of 0.25 it is 0.100: **each early label carries about a tenth of a clean label**: by variance, one part signal to nine parts noise. Averaging $k$ labels of the same position divides the noise by $k$, so the share of signal in the average is $\sigma_v^2/(\sigma_v^2 + E[v(1-v)]/k)$: 0.10 for one label, about 0.5 for nine and about 0.9 for eighty. Only a label carrying the true value has share 1.
 - **The models are far too timid.** The wider refitted network points the right way (correlation 0.46) but moves only 0.020 from 50% on average, where the true spread is 0.158. The note estimated, by shrinking the observed win rates towards their mean until their spread was $\sigma_v$ and averaging their binary entropy, that an evaluation knowing each early position's worth would score about 0.635 on these playouts, against about 0.692 for the models: the floor is well below them.
 
 > [!WARNING]
@@ -196,9 +196,9 @@ A search needs exactly this. Alpha-beta ([chapter 1](01-games-as-search.md#13-al
 
 ### 8.2.2 The mathematics: concordant pairs, tau-a, tau-b and the AUC
 
-**Pairs.** Take $n$ items with two numbers each, $x_i$ (a model's score) and $y_i$ (the truth, for example a win rate). A pair $i < j$ is
+**Pairs.** Take $n$ items with two numbers each, $x_i$ (a model's score) and $y_i$ (the truth, for example a win rate). A pair $`i < j`$ is
 
-- **concordant** if $x$ and $y$ order it the same way: $(x_i - x_j)(y_i - y_j) > 0$;
+- **concordant** if $x$ and $y$ order it the same way: $`(x_i - x_j)(y_i - y_j) > 0`$;
 - **discordant** if they order it oppositely: the product is negative;
 - **tied** if $x_i = x_j$ or $y_i = y_j$.
 
@@ -220,13 +220,13 @@ $$
 
 where $n_x$ is the number of pairs tied in $x$ and $n_y$ the number tied in $y$. The denominator is the geometric mean of the numbers of pairs each variable actually orders. Without ties $\tau_b = \tau_a$. If either variable is constant, the project's code returns 0 (no order to agree with).
 
-**Invariance.** $\tau$ depends only on the signs of differences, so replacing $x$ by $g(x)$ for any strictly increasing $g$ (a sigmoid, a doubling, a shift) leaves it unchanged. The **Pearson correlation**, $r = \mathrm{Cov}(x, y)/(\mathrm{sd}(x)\,\mathrm{sd}(y))$, measures how well a *straight line* fits, and changes under such a $g$. Use $r$ when the values matter (is the probability right?), $\tau$ when only the order matters (does the search pick the better move?).
+**Invariance.** $\tau$ depends only on the signs of differences, so replacing $x$ by $g(x)$ for any strictly increasing $g$ (a sigmoid, a doubling, a shift) leaves it unchanged. The **Pearson correlation**, $`r = \mathrm{Cov}(x, y)/(\mathrm{sd}(x)\,\mathrm{sd}(y))`$, measures how well a *straight line* fits, and changes under such a $g$. Use $r$ when the values matter (is the probability right?), $\tau$ when only the order matters (does the search pick the better move?).
 
-**Tau and the AUC.** When the truth $y$ has only two values (a move is safe or unsafe), only the pairs with one item of each kind can be concordant or discordant. With $n_1$ items of the higher kind and $n_2$ of the lower, the [AUC of section 4.7.2](04-supervised-learning.md#472-the-mathematics-reliability-tables-the-roc-curve-and-the-auc) is the share of those $n_1 n_2$ pairs in which the higher kind scores higher (ties half). With $t$ such pairs tied in $x$, $\mathrm{AUC} \cdot n_1 n_2 = n_{\mathrm{c}} + t/2$ and $(1 - \mathrm{AUC})\, n_1 n_2 = n_{\mathrm{d}} + t/2$; subtracting,
+**Tau and the AUC.** When the truth $y$ has only two values (a move is safe or unsafe), only the pairs with one item of each kind can be concordant or discordant. With $n_1$ items of the higher kind and $n_2$ of the lower, the [AUC of section 4.7.2](04-supervised-learning.md#472-the-mathematics-reliability-tables-the-roc-curve-and-the-auc) is the share of those $n_1 n_2$ pairs in which the higher kind scores higher (ties half). With $t$ such pairs tied in $x$, $\mathrm{AUC} \cdot n_1 n_2 = n_{\mathrm{c}} + t/2$ and $`(1 - \mathrm{AUC})\, n_1 n_2 = n_{\mathrm{d}} + t/2`$; subtracting,
 
-$$
+```math
 n_{\mathrm{c}} - n_{\mathrm{d}} = (2\,\mathrm{AUC} - 1)\, n_1 n_2 .
-$$
+```
 
 Kendall's tau and the AUC are two normalisations of the same count of pairs ordered right.
 
@@ -274,7 +274,7 @@ let good = sum [if a > b then 1 else if a == b then 0.5 else 0 | (a, True) <- sc
 
 The lines replay the first 148 passes, list every distinct complete move with chapter 1's `exhaustiveMoves`, and sort the moves that do not end the game by the network's score for the bot; `safe` is the third line of `test/fixtures/tactics.txt`. The last three lines count, over every (safe, unsafe) pair, 1 if the safe move scores higher and one half for a tie: the numerator of the AUC.
 
-**The result** (`worked.py` example 8.5). Of the 134 moves that do not end the game, the network ranks the 15 safe ones **3, 7, 10, 11, 16, 17, 18, 19, 21, 22, 23, 24, 29, 31, 35**: all of them in its top 35. The losing `N SW` is 109th (three moves tie on its score, −3092, with 108 above them). The two moves the network likes best, `SE S SW S` and `SE S SW SE W`, are unsafe; its third, `SE S SW SE S NW`, is safe. Over the $15 \times 119 = 1\,785$ (safe, unsafe) pairs:
+**The result** (`worked.py` example 8.5). Of the 134 moves that do not end the game, the network ranks the 15 safe ones **3, 7, 10, 11, 16, 17, 18, 19, 21, 22, 23, 24, 29, 31, 35**: all of them in its top 35. The losing `N SW` is 109th (three moves tie on its score, −3092, with 108 above them). The two moves the network likes best, `SE S SW S` and `SE S SW SE W`, are unsafe; its third, `SE S SW SE S NW`, is safe. Over the $`15 \times 119 = 1\,785`$ (safe, unsafe) pairs:
 
 | model | (safe, unsafe) pairs ordered right | AUC | tau-b, score against safe or not |
 |---|---|---|---|
@@ -287,7 +287,7 @@ Counting the 51 moves that end the game too, which every model puts last, the ne
 
 *Figure 8.3.* The bot's 134 moves that do not end the game in the running example, best first from left to right by each model's depth-one score; a tall green mark is one of the 15 proved safe moves. The network gathers them at the left; the first linear learned evaluation scatters them, mostly to the right. Made with `python3 docs/book/tools/examples/ch08.py figures` from the scores of the GHCi session above.
 
-Why is tau-b only 0.368 when the AUC is 0.9070? Its numerator is $1619 - 166 = $ 1453, but its denominator also counts the (unsafe, unsafe) and (safe, safe) pairs that the score orders and the label cannot judge: of the $n_{\mathrm{p}} = $ 8911 pairs, the score orders 8752 and the label 1785, so $\tau_b = 1453/\sqrt{8752 \times 1785}$. With a two-valued truth, report the AUC; tau suits a truth with many values, as in section 8.4.
+Why is tau-b only 0.368 when the AUC is 0.9070? Its numerator is $`1619 - 166 =`$ 1453, but its denominator also counts the (unsafe, unsafe) and (safe, safe) pairs that the score orders and the label cannot judge: of the $`n_{\mathrm{p}} =`$ 8911 pairs, the score orders 8752 and the label 1785, so $\tau_b = 1453/\sqrt{8752 \times 1785}$. With a two-valued truth, report the AUC; tau suits a truth with many values, as in section 8.4.
 
 **What it means.**
 
@@ -426,15 +426,15 @@ So: from an early position, does the network order its children (the positions a
 
 - **Positions.** The first 50 early positions of section 8.1's sample that the 200 000-node search did *not* prove forced ($k$ 0 to 19).
 - **Children.** Six per position: after the bot's own move, and after five distinct random moves that do not lose at once, each from a fixed seed.
-- **Truth.** 48 playouts per child, with the policy of section 8.1 (the playing champion at 10 000 nodes against itself, $\varepsilon = 0.1$): $50 \times 6 \times 48 = 14\,400$ games.
+- **Truth.** 48 playouts per child, with the policy of section 8.1 (the playing champion at 10 000 nodes against itself, $\varepsilon = 0.1$): $`50 \times 6 \times 48 = 14\,400`$ games.
 - **Scorers.** The released network's static evaluation of each child (no search), its search at 10 000 nodes, and its search at 200 000 nodes, the budget of level 5 in the project's tests (in play, level 5 has one second, about 75 000 nodes). A child that ends the game is forced: plus or minus the win score.
 - **Measure.** Per position, $\tau_b$ of each scorer against one half of the playouts, averaged over 200 random splits, then over positions; the ceiling $\bar\tau^\ast$ from the same 200 splits; 95% intervals by a bootstrap over positions, reported only.
 
 **The rule, committed before the runs.** With point estimates $\bar\tau^\ast$ and $\bar\tau(x)$ for scorer $x$:
 
-1. **Inconclusive** if $\bar\tau^\ast < 0.10$ or the lower end of $\bar\tau^\ast$'s interval is at or below 0.
-2. **No ranking gap** if $\bar\tau(\text{static}) \ge 0.75\,\bar\tau^\ast$: the evaluation orders early children close to what the playouts can resolve, and the coin-like value is not the bottleneck.
-3. **Ranking gap, the search closes it** if $\bar\tau(\text{static}) < 0.75\,\bar\tau^\ast$ and either $\bar\tau(200\text{k}) \ge 0.75\,\bar\tau^\ast$ or $\bar\tau(200\text{k}) - \bar\tau(\text{static}) \ge 0.25\,\bar\tau^\ast$. Then the search's chosen move is a useful target: the ranking-target work **may start**.
+1. **Inconclusive** if $`\bar\tau^\ast < 0.10`$ or the lower end of $\bar\tau^\ast$'s interval is at or below 0.
+2. **No ranking gap** if $`\bar\tau(\text{static}) \ge 0.75\,\bar\tau^\ast`$: the evaluation orders early children close to what the playouts can resolve, and the coin-like value is not the bottleneck.
+3. **Ranking gap, the search closes it** if $`\bar\tau(\text{static}) < 0.75\,\bar\tau^\ast`$ and either $`\bar\tau(200\text{k}) \ge 0.75\,\bar\tau^\ast`$ or $`\bar\tau(200\text{k}) - \bar\tau(\text{static}) \ge 0.25\,\bar\tau^\ast`$. Then the search's chosen move is a useful target: the ranking-target work **may start**.
 4. **Ranking gap in both** otherwise: the ranking-target work is not started.
 
 **The code.** The project's tau-b, and the inner loop of the ceiling:
@@ -458,7 +458,7 @@ def kendall_tau_b(x, y) -> float:
 ```
 
 1. **Lines 1–5.** The function takes two sequences of equal length and turns them into numpy arrays of floats.
-2. **Line 6.** `np.triu_indices(len(x), 1)` lists every pair $i < j$ (the upper triangle of a square matrix above the diagonal) as two arrays of indices.
+2. **Line 6.** `np.triu_indices(len(x), 1)` lists every pair $`i < j`$ (the upper triangle of a square matrix above the diagonal) as two arrays of indices.
 3. **Lines 7–8.** For every pair, the sign of the difference: +1, −1, or 0 for a tie.
 4. **Lines 9–10.** `nx` and `ny` count the pairs *not* tied in $x$ and in $y$: the $n_{\mathrm{p}} - n_x$ and $n_{\mathrm{p}} - n_y$ of section 8.2.2.
 5. **Lines 11–12.** A constant sequence has no order: return 0.
@@ -477,12 +477,12 @@ The ceiling (lines 337–345 of the same file): for each of 200 splits, each chi
 
 For every scorer, the interval of its tau minus the ceiling lies wholly below 0.
 
-**The verdict by the rule** (`worked.py` example 8.7). The ceiling, 0.238, has an interval above 0: not inconclusive. $\bar\tau(\text{static})/\bar\tau^\ast = 0.043/0.238 = 0.18$, below 0.75: a ranking gap. $\bar\tau(200\text{k})/\bar\tau^\ast = $ 0.40, below 0.75, and the search's gain over the static evaluation is $0.40 - 0.18 = 0.22$ of the ceiling, below 0.25. **Ranking gap in both (rule 4): the ranking-target work is not started.**
+**The verdict by the rule** (`worked.py` example 8.7). The ceiling, 0.238, has an interval above 0: not inconclusive. $\bar\tau(\text{static})/\bar\tau^\ast = 0.043/0.238 = 0.18$, below 0.75: a ranking gap. $`\bar\tau(200\text{k})/\bar\tau^\ast =`$ 0.40, below 0.75, and the search's gain over the static evaluation is $0.40 - 0.18 = 0.22$ of the ceiling, below 0.25. **Ranking gap in both (rule 4): the ranking-target work is not started.**
 
 **Reported only.**
 
 - **In shares of pairs** (`worked.py` example 8.7): half against half orders 62% of the pairs alike, the static evaluation 52%, the 10 000-node search 51%, the 200 000-node search 55%, against 50% for a coin.
-- **What a perfect scorer would reach.** By section 8.4.2, between 0.238 and $\sqrt{0.238} = $ 0.49 against one half; the study's normal-approximation estimate is 0.41, a ratio of about 1.7. So rule 2's bar, $0.75\,\bar\tau^\ast$, asks for about 43% of what perfect knowledge would score, and the static evaluation reaches about a tenth of it.
+- **What a perfect scorer would reach.** By section 8.4.2, between 0.238 and $`\sqrt{0.238} =`$ 0.49 against one half; the study's normal-approximation estimate is 0.41, a ratio of about 1.7. So rule 2's bar, $`0.75\,\bar\tau^\ast`$, asks for about 43% of what perfect knowledge would score, and the static evaluation reaches about a tenth of it.
 - **The bot's own move is no better than a random safe move early.** The mean win rate after the bot's move was 0.509, after the random ones 0.511. By the playouts the bot's move was the best of six (ties counted as best) in 11 of 50 positions, about the one in six chance would give.
 - **How much a better choice is worth.** Pick, in each position, the child with the best win rate in one half of its playouts and measure it on the other half (so the picking and the measuring never use the same games), against the bot's child on the same half. The mean gain is **+0.081 (0.039 to 0.130)**: a scorer that could see the playouts' order would win about 8 points more often than the bot's own early move. The ceiling says the children differ; this says by how much.
 - **Some of the deep search's gain is proofs**: it proved 16 children lost for the mover, and in four of them the playouts, at 10 000 nodes, missed the opponent's forced win: there the playouts are the weaker judge.
@@ -495,7 +495,7 @@ For every scorer, the interval of its tau minus the ceiling lies wholly below 0.
 > ```bash
 > M=.ai/specs/research/2026-12-13-move-ranking
 > python3 learn/early_positions.py ranking $M/playouts.csv \
->     static=$M/score-static.csv 10k=$M/score-10k.csv 200k=$M/score-200k.csv
+>     static=$`M/score-static.csv 10k=`$M/score-10k.csv 200k=$M/score-200k.csv
 > ```
 >
 > It prints a JSON report identical to the committed `report.json`: `"ceiling": 0.23820951238927665`, the three scorers' taus, and the verdict `"ranking gap in both"`.
@@ -510,7 +510,7 @@ The project's network was trained on one window of about 14 000 self-play games,
 
 ### 8.5.2 The mathematics: noise that averages away, and a paired comparison
 
-**Estimation noise falls with the data.** A model fitted to $m$ labelled rows errs for two reasons: its form cannot represent the truth (bias, [section 4.6](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)), and its parameters are estimated from noisy labels (variance). For a mean of $m$ independent labels the standard error falls as $1/\sqrt m$; the same holds for the fitted parameters of a model with a fixed number of parameters, by the standard theory of maximum likelihood (stated here, not derived). So multiplying the data by $c$ divides the parameters' standard errors by $\sqrt c$: 7.9 times the rows give $\sqrt{7.9} = $ 2.81. The extra held-out loss due to estimation then falls about $c$-fold. Why: let $\theta^\ast$ minimise the expected held-out loss $L$. Then $\nabla L(\theta^\ast) = 0$, and a second-order Taylor expansion gives $L(\hat\theta) - L(\theta^\ast) \approx \tfrac12 (\hat\theta - \theta^\ast)^\top H (\hat\theta - \theta^\ast)$, with $H$ the Hessian (the matrix of second derivatives) of $L$: a squared error. The variances of the errors $\hat\theta - \theta^\ast$ shrink like $1/m$, so the expected excess does too. This assumes a large $m$ and a fit that really minimises the training loss; early stopping makes it a guide, not a law. With rows of a game sharing one result, the independent unit is the game, not the row; the games grew in about the same ratio as the rows.
+**Estimation noise falls with the data.** A model fitted to $m$ labelled rows errs for two reasons: its form cannot represent the truth (bias, [section 4.6](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)), and its parameters are estimated from noisy labels (variance). For a mean of $m$ independent labels the standard error falls as $1/\sqrt m$; the same holds for the fitted parameters of a model with a fixed number of parameters, by the standard theory of maximum likelihood (stated here, not derived). So multiplying the data by $c$ divides the parameters' standard errors by $\sqrt c$: 7.9 times the rows give $`\sqrt{7.9} =`$ 2.81. The extra held-out loss due to estimation then falls about $c$-fold. Why: let $\theta^\ast$ minimise the expected held-out loss $L$. Then $\nabla L(\theta^\ast) = 0$, and a second-order Taylor expansion gives $L(\hat\theta) - L(\theta^\ast) \approx \tfrac12 (\hat\theta - \theta^\ast)^\top H (\hat\theta - \theta^\ast)$, with $H$ the Hessian (the matrix of second derivatives) of $L$: a squared error. The variances of the errors $\hat\theta - \theta^\ast$ shrink like $1/m$, so the expected excess does too. This assumes a large $m$ and a fit that really minimises the training loss; early stopping makes it a guide, not a law. With rows of a game sharing one result, the independent unit is the game, not the row; the games grew in about the same ratio as the rows.
 
 **What more data cannot do.** It cannot lower the noise floor $E[H(v)]$ of section 8.1.2, and it cannot remove bias. A learning curve that flattens above the floor says the model's form or its inputs are the limit.
 
@@ -522,7 +522,7 @@ $$
 
 which cancels the noise that both share (a hard row is hard for both). Its interval comes from a bootstrap that resamples **whole test games** with all their rows ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)), since rows of one game are not independent. The project's function for it is `paired` in `learn/matrix_compare.py` (2 000 resamples).
 
-**A margin worth acting on.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11)'s comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear learned evaluation and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $\Delta = 0.00849 / 3 = $ 0.00283, very roughly 35 Elo. The rate assumes that Elo is *proportional* to the log-loss gained: a line through zero, the same for every pair of models, which one pair cannot test. A gain in one phase of the game, or in values but not in the order of moves (section 8.2), could be worth more or less.
+**A margin worth acting on.** [Chapter 7](07-representations.md#733-case-study-the-offline-comparison-of-2026-12-11)'s comparison calibrated the log-loss against play: on the same test games the linear model scored 0.64079 and the refitted network 0.63230, a gap of **0.00849** (95% interval 0.00582 to 0.01112), while in the final tournament the first linear learned evaluation and the network of this shape were about 110 Elo apart (chapters 5 and 6); the comparison let the two refits stand for them. That gives a rough exchange rate, from one pair of models only: about 0.0085 of log-loss for 110 Elo. The project's margin for "worth control matches" is a third of the gap, chosen as the smallest gain worth confirming in games (about 35 Elo, the size a short control match can see) (`worked.py` example 8.8): $`\Delta = 0.00849 / 3 =`$ 0.00283, very roughly 35 Elo. The rate assumes that Elo is *proportional* to the log-loss gained: a line through zero, the same for every pair of models, which one pair cannot test. A gain in one phase of the game, or in values but not in the order of moves (section 8.2), could be worth more or less.
 
 ### 8.5.3 Case study: more of the same games, and other bots' positions
 
@@ -537,7 +537,7 @@ which cancels the noise that both share (a hard row is hard for both). Its inter
 **The rule, committed before the fits.** The A-more fit is whichever of more3-22 and more6-22 has the lower **validation** loss (the test set never chooses). With $D_{\text{more}}$ its paired test difference against base and its 95% interval:
 
 1. **better, worth control matches** if the interval lies below 0 and $D_{\text{more}} \le -\Delta$;
-2. **better, small** if the interval lies below 0 and $D_{\text{more}} > -\Delta$;
+2. **better, small** if the interval lies below 0 and $`D_{\text{more}} > -\Delta`$;
 3. **no gain** if the interval contains 0;
 4. **worse** if it lies above 0.
 
@@ -556,7 +556,7 @@ A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 
 | **more3-22, all test rows** | **−0.00101** | **−0.00182 to −0.00022** |
 | more3-22, early rows | −0.00013 | −0.00062 to +0.00038 |
 
-**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $0.00101 / 0.00849 \times 110 = $ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
+**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $`0.00101 / 0.00849 \times 110 =`$ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
 
 **Reported only: where the gain is.** By searched move $k$, almost all the gain is after move 20 (at $k$ 20–29, 0.6735 for base against 0.6729; at 30–44, 0.5808 against 0.5785; at 0–4, 0.6915 against 0.6926). On the playout positions of section 8.1, the early correlation with the win rate *fell*, from 0.51 for base to 0.12 for more3-22, while the late one stayed at 0.58; on the move-ranking children of section 8.4, no fit ordered early children better than chance (more3-22: tau −0.022, −0.098 to 0.056). The note's untested reading: the extra games were played by other champions, under whose play early positions are worth other amounts, diluting the early signal.
 
@@ -609,11 +609,11 @@ $$
 
 because $L$ is a sum and each term depends on $W^{(1)}$ through the same $\mathbf{h}$. Write $\mathbf{g}_v$ for the gradient of $L_v$ and $\mathbf{g}_x = \frac1J \sum_r \nabla L_r$ for that of the mean extra loss, as vectors over all shared weights. A small plain gradient step (Adam's steps differ, but the first-order argument is the same in spirit) $-\eta(\mathbf{g}_v + \omega \mathbf{g}_x)$ changes the value loss by about
 
-$$
+```math
 \Delta L_v \approx -\eta\, \mathbf{g}_v^\top (\mathbf{g}_v + \omega \mathbf{g}_x) = -\eta \bigl( \lVert \mathbf{g}_v \rVert^2 + \omega\, \mathbf{g}_v^\top \mathbf{g}_x \bigr)
-$$
+```
 
-(the first-order Taylor expansion, $L_v(\theta + \Delta\theta) \approx L_v(\theta) + \mathbf{g}_v^\top \Delta\theta$). When $\mathbf{g}_v^\top \mathbf{g}_x > 0$, the two tasks pull the shared weights the same way and the extra task speeds the value's learning. When it is negative, the extra task pulls against the value, and a large $\omega$ can make the value worse. Over a whole fit the same holds in a softer form: 64 units can represent only so much, and units spent on the extra targets are not spent on the value.
+(the first-order Taylor expansion, $L_v(\theta + \Delta\theta) \approx L_v(\theta) + \mathbf{g}_v^\top \Delta\theta$). When $`\mathbf{g}_v^\top \mathbf{g}_x > 0`$, the two tasks pull the shared weights the same way and the extra task speeds the value's learning. When it is negative, the extra task pulls against the value, and a large $\omega$ can make the value worse. Over a whole fit the same holds in a softer form: 64 units can represent only so much, and units spent on the extra targets are not spent on the value.
 
 ### 8.6.3 Case study: future goal access as extra targets
 
@@ -623,7 +623,7 @@ $$
 
 - **Data.** The released network's window again (iterations 6–8, 554 665 rows after duplicates, the split of section 8.5). No game is played or replayed.
 - **Extra targets, per row,** all computable from the saved rows: for 2 and 6 complete moves of the same side later (the row 4 or 12 rows on, since rows alternate sides), the side's number of paths into its own goal, into the attacked goal (each 0–3) and its seal state (4 classes); and the moves left in the game (standardised, squared error). Seven extra losses. The targets 2 moves on exist for 91% of the rows, 6 moves on for 72%.
-- **Fits.** `learn/train_mlp.py` with the released network's settings, 64 hidden units, the epoch chosen by the validation loss *of the value*: $\omega = 0$ (model A again, fitted this time by the training loop's own trainer: float64, without mirroring, from the run's start model; its test loss, 0.63263, is close to but not equal to the 0.63230 of section 8.5) and $\omega = $ 0.1, 0.3, 1 and 3, fixed before any run.
+- **Fits.** `learn/train_mlp.py` with the released network's settings, 64 hidden units, the epoch chosen by the validation loss *of the value*: $\omega = 0$ (model A again, fitted this time by the training loop's own trainer: float64, without mirroring, from the run's start model; its test loss, 0.63263, is close to but not equal to the 0.63230 of section 8.5) and $`\omega =`$ 0.1, 0.3, 1 and 3, fixed before any run.
 
 The extra losses, as the trainer computes them:
 
@@ -648,10 +648,10 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 3. **Line 10.** The seventh loss: the mean squared error of the last output against the moves left.
 4. **Line 11.** The seven losses as one tensor. In the training loop the loss of a batch is the value's log-loss plus `lam` times the mean of these seven plus the L2 term: the formula of section 8.6.2 with $J = 7$.
 
-**The rule, committed before any full run.** $\omega^\ast$ is the $\omega > 0$ with the lowest validation loss of the value; $D_{\text{aux}} = \mathrm{LL}(\omega^\ast) - \mathrm{LL}(\text{A})$, the difference of the test log-losses (LL) per row, with its 95% bootstrap interval over games; $\Delta = 0.00283$.
+**The rule, committed before any full run.** $\omega^\ast$ is the $`\omega > 0`$ with the lowest validation loss of the value; $D_{\text{aux}} = \mathrm{LL}(\omega^\ast) - \mathrm{LL}(\text{A})$, the difference of the test log-losses (LL) per row, with its 95% bootstrap interval over games; $\Delta = 0.00283$.
 
 1. **Help** if the upper end of $D_{\text{aux}}$'s interval is below 0 and $D_{\text{aux}} \le -\Delta$;
-2. **help, below the control-match margin** if the upper end is below 0 but $D_{\text{aux}} > -\Delta$;
+2. **help, below the control-match margin** if the upper end is below 0 but $`D_{\text{aux}} > -\Delta`$;
 3. **hurt** if the lower end of the interval is above 0;
 4. **no measurable effect** otherwise.
 
@@ -677,12 +677,12 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 | paths into own goal, 6 moves on | 0.513 | 0.358 | 0.345 |
 | moves left (squared error, standard units) | 1.005 | 0.364 | 0.355 |
 
-At $\omega = 0.1$ the head halves the uncertainty about one's own goal access two moves on ($0.217/0.434 = $ 0.50; six moves on, 0.70; the moves left, 0.36; `worked.py` example 8.9). Most of the increase in the value's loss was late (on each game's last move, 0.134 for A against 0.136 to 0.179); early, every model stayed within 0.002 of a coin, and the move-ranking taus of section 8.4 did not move.
+At $\omega = 0.1$ the head halves the uncertainty about one's own goal access two moves on ($`0.217/0.434 =`$ 0.50; six moves on, 0.70; the moves left, 0.36; `worked.py` example 8.9). Most of the increase in the value's loss was late (on each game's last move, 0.134 for A against 0.136 to 0.179); early, every model stayed within 0.002 of a coin, and the move-ranking taus of section 8.4 did not move.
 
 **What it means.**
 
 - **A head that learns is not a head that helps.** The shared layer learned to foresee goal access, yet that did not improve the prediction of the result, and the capacity it took cost a little, mostly in the endgame.
-- **A likely reading** (the note's inference, not tested): future access is largely predictable from today's features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, untested: $\mathbf{g}_v^\top \mathbf{g}_x < 0$ on average.)
+- **A likely reading** (the note's inference, not tested): future access is largely predictable from today's features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, untested: $`\mathbf{g}_v^\top \mathbf{g}_x < 0`$ on average.)
 - **What it does not test.** The targets shaped a representation; they did not change what the search optimises. A bot that used future access *in its search* would be a different experiment.
 
 > [!NOTE]
@@ -722,7 +722,7 @@ Each half would be less noisy, so each pair's chance $p$ of being ordered the tr
 
 ### With the code
 
-**Exercise 8.6.** (a) Before running anything: step 0's Pearson correlation on the 100 early positions was carried by 7 forced wins (section 8.3.3). Would Kendall's tau-b of the same scores against the same win rates be carried by them as much? Argue from how each measure weighs one extreme point (sections 8.2.2 and 8.3.2), and bound how many of the $100 \times 99/2 = 4\,950$ pairs involve a forced position. (b) Run the step-0 command (numpy only, about 2 seconds):
+**Exercise 8.6.** (a) Before running anything: step 0's Pearson correlation on the 100 early positions was carried by 7 forced wins (section 8.3.3). Would Kendall's tau-b of the same scores against the same win rates be carried by them as much? Argue from how each measure weighs one extreme point (sections 8.2.2 and 8.3.2), and bound how many of the $`100 \times 99/2 = 4\,950`$ pairs involve a forced position. (b) Run the step-0 command (numpy only, about 2 seconds):
 
 ```bash
 E=.ai/specs/research/2026-12-11-node-matrix-offline-comparison/early

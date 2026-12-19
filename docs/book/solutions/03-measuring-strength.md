@@ -10,7 +10,7 @@ $$
 \ln \mathcal{L} = k_1 \ln \pi_1 + k_2 \ln \pi_2 - (k_1 + k_2) \ln(\pi_1 + \pi_2).
 $$
 
-Only the ratio $\pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ln \mathcal{L}(\pi_1) = k_1 \ln \pi_1 - (k_1 + k_2)\ln(1 + \pi_1)$. Its derivative, $k_1/\pi_1 - (k_1 + k_2)/(1 + \pi_1) = 0$, gives $k_1(1 + \pi_1) = (k_1 + k_2) \pi_1$, so $k_1 = k_2 \pi_1$ and $\pi_1 = k_1/k_2$. The second derivative, $-k_1/\pi_1^2 + (k_1+k_2)/(1+\pi_1)^2$, equals $-k_2^2/k_1 + k_2^2/(k_1+k_2) < 0$ at $\pi_1 = k_1/k_2$, so this is a maximum. The Elo difference is $400 \log_{10} (\pi_1/\pi_2) = 400 \log_{10}(k_1/k_2)$.
+Only the ratio $\pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ln \mathcal{L}(\pi_1) = k_1 \ln \pi_1 - (k_1 + k_2)\ln(1 + \pi_1)$. Its derivative, $k_1/\pi_1 - (k_1 + k_2)/(1 + \pi_1) = 0$, gives $k_1(1 + \pi_1) = (k_1 + k_2) \pi_1$, so $k_1 = k_2 \pi_1$ and $\pi_1 = k_1/k_2$. The second derivative, $-k_1/\pi_1^2 + (k_1+k_2)/(1+\pi_1)^2$, equals $`-k_2^2/k_1 + k_2^2/(k_1+k_2) < 0`$ at $\pi_1 = k_1/k_2$, so this is a maximum. The Elo difference is $400 \log_{10} (\pi_1/\pi_2) = 400 \log_{10}(k_1/k_2)$.
 
 **One MM round.** From $\pi = (1, 1)$ the denominators are $n_{12}/(\pi_1 + \pi_2) = (k_1+k_2)/2$, so $\pi_1^{\text{new}} = k_1 / ((k_1+k_2)/2) = 2k_1/(k_1+k_2)$ and $\pi_2^{\text{new}} = 2k_2/(k_1+k_2)$. Their ratio is already $k_1/k_2$; rescaling to geometric mean 1 does not change the ratio. One more round leaves the ratio unchanged, so the iteration stops: with two players MM converges in one step.
 
@@ -20,7 +20,7 @@ Only the ratio $\pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ln \mathcal{L}
 
 Let $X$ be the number of wins, $X \sim \text{Binomial}(n, p)$ ([Appendix A.9](../appendix-a-mathematics.md#a9-the-bernoulli-and-binomial-distributions)).
 
-**(a)** At $n = 20$ and $p = 0.8$ the level fails when $X \le 13$, so $P(\text{fail}) = 1 - P(X \ge 14)$. The seven terms $\binom{20}{j} 0.8^j\, 0.2^{20-j}$ for $j = 14, \dots, 20$ are
+**(a)** At $n = 20$ and $p = 0.8$ the level fails when $X \le 13$, so $P(\text{fail}) = 1 - P(X \ge 14)$. The seven terms $`\binom{20}{j} 0.8^j\, 0.2^{20-j}`$ for $j = 14, \dots, 20$ are
 
 | $j$ | $\binom{20}{j}$ | term |
 |---|---|---|
@@ -34,26 +34,26 @@ Let $X$ be the number of wins, $X \sim \text{Binomial}(n, p)$ ([Appendix A.9](..
 
 They add up to $P(X \ge 14) = 0.9133$, so $P(\text{fail}) = 0.0867$: a level that truly wins 80% fails the test about one time in twelve.
 
-**(b)** At $n = 40$ the count has mean $40p$ and standard deviation $\sqrt{40\,p(1-p)}$. "At least 28" becomes "more than 27.5" (continuity correction).
+**(b)** At $n = 40$ the count has mean $40p$ and standard deviation $`\sqrt{40\,p(1-p)}`$. "At least 28" becomes "more than 27.5" (continuity correction).
 
 - $p = 0.5$: mean 20, standard deviation $\sqrt{10} = 3.162$, $z = (27.5 - 20)/3.162 = 2.37$. Interpolating in the table of Appendix A.10 between $\Phi(2.3) = 0.9893$ and $\Phi(2.4) = 0.9918$ gives $\Phi(2.37) \approx 0.9911$, so an equal level passes with probability about $1 - 0.9911 = 0.009$. (The exact binomial value is 0.0083.) At 20 games it was 0.0577 (section 3.1.3).
 - $p = 0.8$: mean 32, standard deviation $\sqrt{6.4} = 2.530$, $z = (27.5 - 32)/2.530 = -1.78$. The level fails when the count is at most 27, with probability $\Phi(-1.78) = 1 - \Phi(1.78) \approx 1 - 0.9624 = 0.038$, interpolating between $\Phi(1.7) = 0.9554$ and $\Phi(1.8) = 0.9641$. (Exact: 0.0432.) At 20 games it was 0.0867, from (a).
 
 Both error rates fall: the false pass by a factor of about six, the false fail by a factor of about two.
 
-**(c)** At $p = 0.7$: mean 28, standard deviation $\sqrt{8.4} = 2.898$, $z = (27.5 - 28)/2.898 = -0.17$. The level passes with probability $P(Z > -0.17) = \Phi(0.17) \approx 0.567$, interpolating between $\Phi(0.1) = 0.5398$ and $\Phi(0.2) = 0.5793$. (Exact: 0.5772.) At 20 games it was 0.608.
+**(c)** At $p = 0.7$: mean 28, standard deviation $\sqrt{8.4} = 2.898$, $z = (27.5 - 28)/2.898 = -0.17$. The level passes with probability $`P(Z > -0.17) = \Phi(0.17) \approx 0.567`$, interpolating between $\Phi(0.1) = 0.5398$ and $\Phi(0.2) = 0.5793$. (Exact: 0.5772.) At 20 games it was 0.608.
 
 **What more games buy.** A level that sits exactly at the bar passes about half the time however many games are played: the mean count sits on the bar, and more games only narrow the spread around it. (It is a little above one half because 70% of 40 is a count the level can reach, and "at least 28" includes it.) Doubling the games sharpens the test only for levels away from the bar, as in (b), where the distribution moves away from the bar by more standard deviations. More games cannot make a test decide a question its bar puts on the knife's edge; to separate levels near 70% one must move the bar or ask a different question.
 
 ## Exercise 3.5
 
-**(a)** The delta method of section 3.6.2 multiplies the score's standard error by the slope of $D(p) = 400 \log_{10}\frac{p}{1-p}$, that is $g'(p) = \frac{400}{\ln 10 \; p(1-p)}$. At $p = 0.75$, $p(1-p) = 0.1875$ and the slope is $400/(2.302585 \cdot 0.1875) = 926.5$ Elo per unit of score. The half-width is $1.96 \cdot 926.5 \cdot \sqrt{0.1875/n}$. Setting it to 35: $\sqrt{0.1875/n} = 35/(1.96 \cdot 926.5) = 0.019274$, so $n = 0.1875/0.019274^2 = 504.7$, that is **505 games**, against about 400 at an even score.
+**(a)** The delta method of section 3.6.2 multiplies the score's standard error by the slope of $D(p) = 400 \log_{10}\frac{p}{1-p}$, that is $`g'(p) = \frac{400}{\ln 10 \; p(1-p)}`$. At $p = 0.75$, $p(1-p) = 0.1875$ and the slope is $400/(2.302585 \cdot 0.1875) = 926.5$ Elo per unit of score. The half-width is $1.96 \cdot 926.5 \cdot \sqrt{0.1875/n}$. Setting it to 35: $\sqrt{0.1875/n} = 35/(1.96 \cdot 926.5) = 0.019274$, so $n = 0.1875/0.019274^2 = 504.7$, that is **505 games**, against about 400 at an even score.
 
 **(b)** Multiply the slope by $\mathrm{SE}(\hat p) = \sqrt{p(1-p)/n}$:
 
-$$
+```math
 1.96 \cdot \frac{400}{\ln 10 \; p(1-p)} \cdot \sqrt{\frac{p(1-p)}{n}} = 1.96 \cdot \frac{400}{\ln 10} \cdot \frac{\sqrt{p(1-p)}}{p(1-p)\sqrt{n}} = 1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}.
-$$
+```
 
 The score's standard error carries the factor $\sqrt{p(1-p)}$, which is smaller at 75% than at 50% ($0.433$ against $0.5$). But the slope carries $1/(p(1-p))$: near an even score a point of score is worth about 695 Elo, at 75% about 927, because the curve $D(p)$ steepens towards 0 and 1. The slope's factor is the square of the other one, so it wins, and the product grows like $1/\sqrt{p(1-p)}$. At 400 games the half-width is 34.0 Elo at 50%, 39.3 at 75% and 56.7 at 90%.
 
@@ -67,9 +67,9 @@ $$
 \frac{P(i \text{ beats } j)}{P(j \text{ beats } i)} = \frac{\pi_i/(\pi_i + \pi_j)}{\pi_j/(\pi_i + \pi_j)} = \frac{\pi_i}{\pi_j}.
 $$
 
-Then $\frac{\pi_A}{\pi_C} = \frac{\pi_A}{\pi_B} \cdot \frac{\pi_B}{\pi_C}$ is the chain of the exercise. Taking $400 \log_{10}$ of both sides and using $R_i - R_j = 400 \log_{10}(\pi_i/\pi_j)$ (section 3.3.2) gives $R_A - R_C = (R_A - R_B) + (R_B - R_C)$: Elo differences add. The model has no room for "$A$ beats $B$, $B$ beats $C$, $C$ beats $A$"; that is what one number per player means.
+Then $\frac{\pi_A}{\pi_C} = \frac{\pi_A}{\pi_B} \cdot \frac{\pi_B}{\pi_C}$ is the chain of the exercise. Taking $400 \log_{10}$ of both sides and using $R_i - R_j = 400 \log_{10}(\pi_i/\pi_j)$ (section 3.3.2) gives $R_A - R_C = (R_A - R_B) + (R_B - R_C)$: Elo differences add. The model has no room for "$`A`$ beats $B$, $B$ beats $C$, $C$ beats $A$"; that is what one number per player means.
 
-A 64% score is $400 \log_{10}(0.64/0.36) = 400 \log_{10} 1.7778 = 400 \cdot 0.24988 = 99.95$ Elo, so about +100. The two add to $+199.9$, and the predicted score of $A$ against $C$ is $E = 1/(1 + 10^{-199.9/400}) = 1/(1 + 0.31641) = 0.760$. Equivalently, the odds multiply: $1.7778^2 = 3.1605$, and $3.1605/4.1605 = 0.760$. Note that 76% is less than $64\% + 14\%$: scores do not add, odds multiply.
+A 64% score is $400 \log_{10}(0.64/0.36) = 400 \log_{10} 1.7778 = 400 \cdot 0.24988 = 99.95$ Elo, so about +100. The two add to $+199.9$, and the predicted score of $A$ against $C$ is $E = 1/(1 + 10^{-199.9/400}) = 1/(1 + 0.31641) = 0.760$. Equivalently, the odds multiply: $1.7778^2 = 3.1605$, and $3.1605/4.1605 = 0.760$. Note that 76% is less than $`64\% + 14\%`$: scores do not add, odds multiply.
 
 **(b)** The difference is $D = 242.88 - 181.17 = 61.71$. The expected score: $E = 1/(1 + 10^{-61.71/400}) = 1/(1 + 10^{-0.15428}) = 1/(1 + 0.70100) = 0.5879$. Expected wins: $94 \cdot 0.5879 = 55.26$ (the tournament record's win matrix, and `bot-tune elo`, print it rounded, 55). Standard deviation: $\sqrt{94 \cdot 0.5879 \cdot 0.4121} = 4.77$. Residual: $z = (50 - 55.26)/4.77 = -1.10$.
 
@@ -181,7 +181,7 @@ Why the intervals mislead ([section 3.5.3](../03-measuring-strength.md#353-case-
 
 [Section 3.3.2](../03-measuring-strength.md#332-the-mathematics-the-likelihood-and-its-maximum) shows that at an interior maximum every player's actual wins equal its expected wins. Here is the converse: any strengths that satisfy that condition are a maximum-likelihood fit.
 
-Write the log-likelihood in the log-strengths $\beta_i = \ln \pi_i$. Since $\pi_i = e^{\beta_i}$, the pair $\{i, j\}$ contributes
+Write the log-likelihood in the log-strengths $\beta_i = \ln \pi_i$. Since $\pi_i = e^{\beta_i}$, the pair $`\{i, j\}`$ contributes
 
 $$
 w_{ij}\beta_i + w_{ji}\beta_j - n_{ij}\ln\left(e^{\beta_i} + e^{\beta_j}\right).
@@ -189,20 +189,20 @@ $$
 
 The first two terms are linear in β. The function $h(a, b) = \ln(e^a + e^b)$ is convex. Write $q = e^a/(e^a + e^b)$. Then $\partial h/\partial a = q$ and $\partial h/\partial b = 1 - q$, and since $dq/da = q(1-q)$ and $dq/db = -q(1-q)$, its matrix of second derivatives is
 
-$$
+```math
 q(1-q)\begin{pmatrix} 1 & -1 \\ -1 & 1 \end{pmatrix}, \qquad
 \mathbf{v}^\top q(1-q)\begin{pmatrix} 1 & -1 \\ -1 & 1 \end{pmatrix}\mathbf{v} = q(1-q)(v_1 - v_2)^2 \ge 0
-$$
+```
 
 for every vector $\mathbf{v}$: positive semi-definite. So each pair's term, a linear function minus $n_{ij}$ times a convex one, is concave in β, and so is their sum, $\ln \mathcal{L}$. A differentiable concave function lies below each of its tangent planes, so at a point where its gradient is zero it reaches its global maximum.
 
-By the chain rule, $\partial \ln\mathcal{L}/\partial\beta_i = \frac{\partial \ln\mathcal{L}}{\partial \pi_i}\cdot\frac{d\pi_i}{d\beta_i} = \pi_i\,\partial \ln\mathcal{L}/\partial \pi_i$, and $\pi_i > 0$, so the gradient in β is zero exactly when the condition of section 3.3.2 holds. Any strengths that satisfy it are therefore a maximum-likelihood fit. If every two players are linked by a chain of pairs that played, the fit is also unique up to the common factor: the quadratic form above vanishes only for directions with $v_i = v_j$ for every pair that played, that is, only along "add the same number to every $\beta_i$", which multiplies every $\pi_i$ by the same factor. The same concavity is why MM, which never decreases $\ln\mathcal{L}$, cannot stop at a wrong stationary point.
+By the chain rule, $`\partial \ln\mathcal{L}/\partial\beta_i = \frac{\partial \ln\mathcal{L}}{\partial \pi_i}\cdot\frac{d\pi_i}{d\beta_i} = \pi_i\,\partial \ln\mathcal{L}/\partial \pi_i`$, and $`\pi_i > 0`$, so the gradient in β is zero exactly when the condition of section 3.3.2 holds. Any strengths that satisfy it are therefore a maximum-likelihood fit. If every two players are linked by a chain of pairs that played, the fit is also unique up to the common factor: the quadratic form above vanishes only for directions with $v_i = v_j$ for every pair that played, that is, only along "add the same number to every $\beta_i$", which multiplies every $\pi_i$ by the same factor. The same concavity is why MM, which never decreases $\ln\mathcal{L}$, cannot stop at a wrong stationary point.
 
 ### Why a 1–1 result in every pair keeps the order of a round robin
 
-In a round robin where every pair played the same number $n$ of games, the condition of section 3.3.2 reads $W_i = n\sum_{j \ne i} \pi_i/(\pi_i + \pi_j)$. Suppose $\pi_i < \pi_k$. Compare $W_i$ and $W_k$ term by term:
+In a round robin where every pair played the same number $n$ of games, the condition of section 3.3.2 reads $W_i = n\sum_{j \ne i} \pi_i/(\pi_i + \pi_j)$. Suppose $`\pi_i < \pi_k`$. Compare $W_i$ and $W_k$ term by term:
 
-- for each third player $j$, $\frac{\pi_i}{\pi_i + \pi_j} < \frac{\pi_k}{\pi_k + \pi_j}$, because $x/(x + \pi_j)$ increases with $x$;
-- the remaining terms are $i$'s against $k$ and $k$'s against $i$: $\frac{\pi_i}{\pi_i + \pi_k} < \frac12 < \frac{\pi_k}{\pi_k + \pi_i}$.
+- for each third player $j$, $`\frac{\pi_i}{\pi_i + \pi_j} < \frac{\pi_k}{\pi_k + \pi_j}`$, because $x/(x + \pi_j)$ increases with $x$;
+- the remaining terms are $i$'s against $k$ and $k$'s against $i$: $`\frac{\pi_i}{\pi_i + \pi_k} < \frac12 < \frac{\pi_k}{\pi_k + \pi_i}`$.
 
-So $W_i < W_k$: the fitted strengths are in the same order as the total wins. A 1–1 result added to every pair adds the same number, $m - 1$ for $m$ players, to every $W_i$, and keeps every pair's number of games equal, so the order of the totals, and with it the order of the ratings, does not change. With an uneven schedule this argument fails, and so can the order.
+So $`W_i < W_k`$: the fitted strengths are in the same order as the total wins. A 1–1 result added to every pair adds the same number, $m - 1$ for $m$ players, to every $W_i$, and keeps every pair's number of games equal, so the order of the totals, and with it the order of the ratings, does not change. With an uneven schedule this argument fails, and so can the order.

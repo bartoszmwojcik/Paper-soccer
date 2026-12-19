@@ -32,19 +32,19 @@ Two words recur. A question is **causal** if it asks what *would* happen if we c
 
 **Potential outcomes.** Take a unit (one game, one opening), a **treatment** $T$ that can be 0 or 1 (search 250 000 nodes or 500 000; play with or without a rule that forbids moves letting the opponent score at once, section 9.2.2), and an **outcome** $Y$ (1 if our bot wins, 0 if it loses). For each unit there are two **potential outcomes**: $Y(1)$, the outcome if the unit gets the treatment, and $Y(0)$, the outcome if it does not. The causal effect on that unit is $Y(1) - Y(0)$, and the **average causal effect** over a population of units is
 
-$$
+```math
 \mathrm{ACE} = E[\,Y(1)\,] - E[\,Y(0)\,].
-$$
+```
 
 The difficulty (the *fundamental problem of causal inference*) is that we usually see only one of a unit's two potential outcomes.
 
 **Conditioning is not intervening.** Suppose we do not choose the treatment, but observe it: some units happen to get $T = 1$. The obvious estimate compares the average outcomes of the two groups. Add and subtract $E[Y(0) \mid T = 1]$:
 
-$$
+```math
 E[Y \mid T=1] - E[Y \mid T=0]
 = \underbrace{E[Y(1) \mid T=1] - E[Y(0) \mid T=1]}_{\text{effect on the treated}}
 + \underbrace{E[Y(0) \mid T=1] - E[Y(0) \mid T=0]}_{\text{selection bias}}.
-$$
+```
 
 Every step is an identity. The first uses *consistency*: the outcome we observe is the potential outcome of the treatment the unit got, so among units with $T = 1$ we see $Y = Y(1)$ and $E[Y \mid T = 1] = E[Y(1) \mid T = 1]$, and likewise $E[Y \mid T = 0] = E[Y(0) \mid T = 0]$. Then the middle term $E[Y(0) \mid T = 1]$ is added once and subtracted once. The first bracket is a causal effect (on the units that were treated). The second is a **selection bias**: how the treated units would have fared *without* the treatment, compared with the untreated ones. It is not zero when something that affects the outcome also affects who gets treated. That something is a **confounder**.
 
@@ -192,7 +192,7 @@ $$
 
 As $\mathcal{B}$ grows, "shallower" falls and "deeper" rises. A natural **equivalent budget** is the $\mathcal{B}$ at which the two balance: the node budget that is, on average, neither weaker nor stronger in depth than the clock. Both shares can be computed for every $\mathcal{B}$ from one log of the clock's iterations, without playing again: for each move, the depth a budget $\mathcal{B}$ would have reached is the deepest logged iteration whose cumulative node count is at most $\mathcal{B}$.
 
-**How far the premise was off (`worked.py` example 9.4).** The probe below found the balance near 250 000 nodes. The premise had been 75 000: $250\,000 / 75\,000 = 3.33$ times too low, or $\log_2 3.33 = 1.74$ doublings. At the probe's median node rate of 258 000 per second, one second is about 258 000 nodes, consistent with the balance.
+**How far the premise was off (`worked.py` example 9.4).** The probe below found the balance near 250 000 nodes. The premise had been 75 000: $`250\,000 / 75\,000 = 3.33`$ times too low, or $\log_2 3.33 = 1.74$ doublings. At the probe's median node rate of 258 000 per second, one second is about 258 000 nodes, consistent with the balance.
 
 ### 9.3.3 Case study: the clock probe and measurement 1b
 
@@ -387,13 +387,13 @@ estimated by replacing each $\mu$ with its estimate $\hat\mu$ from $G$ jittered 
 
 **The cause point.** The project's rule, committed before the run, defines the **cause point** $C$ as "the first k at which [level 5]'s win rate is below the baseline by more than 5 points with a 95% interval (bootstrap over losses) wholly below the baseline". "5 points" means 5 percentage points, 0.05 in win rate. The bootstrap draws the lost games with replacement ([section 3.5](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)), each with all its replay points and replays, because the points of one game are dependent; the game is the cluster.
 
-**Why the profile starts below the baseline.** Let $Y = 1$ if level 5 wins a game and 0 if it loses, with $E[Y] = p_0$, and write $\mu_k = \mu(s_k)$ for the win chance of the game's position after $k$ moves, a random variable over the games of the matchup. Assume two things. First, the game after move $k$ is played by a random process whose law depends only on the position $s_k$ (which includes the side to move and the move count), not on how the game reached it: a *Markov* property. Second, the replays follow that same process. Then the chance of a win given $s_k$ is a function of $s_k$ alone, and it is what the replays measure: $P(Y = 1 \mid s_k) = \mu_k$. (Both facts below use this.) We want the average of $\mu_k$ over the *lost* games, $E[\mu_k \mid Y = 0]$. Write $\mathbb{1}\{\mathcal{A}\}$ for the *indicator* of an event $\mathcal{A}$: 1 if it happens, 0 if not, so $E[\mathbb{1}\{\mathcal{A}\}] = P(\mathcal{A})$; since $Y$ is 0 or 1, $\mathbb{1}\{Y = 0\} = 1 - Y$. By the definition of conditional expectation given an event,
+**Why the profile starts below the baseline.** Let $Y = 1$ if level 5 wins a game and 0 if it loses, with $E[Y] = p_0$, and write $\mu_k = \mu(s_k)$ for the win chance of the game's position after $k$ moves, a random variable over the games of the matchup. Assume two things. First, the game after move $k$ is played by a random process whose law depends only on the position $s_k$ (which includes the side to move and the move count), not on how the game reached it: a *Markov* property. Second, the replays follow that same process. Then the chance of a win given $s_k$ is a function of $s_k$ alone, and it is what the replays measure: $P(Y = 1 \mid s_k) = \mu_k$. (Both facts below use this.) We want the average of $\mu_k$ over the *lost* games, $E[\mu_k \mid Y = 0]$. Write $`\mathbb{1}\{\mathcal{A}\}`$ for the *indicator* of an event $\mathcal{A}$: 1 if it happens, 0 if not, so $`E[\mathbb{1}\{\mathcal{A}\}] = P(\mathcal{A})`$; since $Y$ is 0 or 1, $`\mathbb{1}\{Y = 0\} = 1 - Y`$. By the definition of conditional expectation given an event,
 
-$$
+```math
 E[\mu_k \mid Y = 0] = \frac{E[\mu_k \,\mathbb{1}\{Y = 0\}]}{P(Y = 0)} = \frac{E[\mu_k (1 - Y)]}{1 - p_0} = \frac{E[\mu_k] - E[\mu_k Y]}{1 - p_0}.
-$$
+```
 
-Two facts finish it. First, $E[\mu_k] = E[\,E[Y \mid s_k]\,] = E[Y] = p_0$, by the law of total expectation (the *tower rule*: averaging a conditional average over the condition gives the plain average). Second, condition on the position first: $E[\mu_k Y] = E[\,E[\mu_k Y \mid s_k]\,]$ by the same rule, and given $s_k$ the factor $\mu_k$ is a fixed number, so it comes out of the inner expectation: $E[\mu_k Y \mid s_k] = \mu_k E[Y \mid s_k] = \mu_k^2$. Hence $E[\mu_k Y] = E[\mu_k^2]$. So
+Two facts finish it. First, $`E[\mu_k] = E[\,E[Y \mid s_k]\,] = E[Y] = p_0`$, by the law of total expectation (the *tower rule*: averaging a conditional average over the condition gives the plain average). Second, condition on the position first: $`E[\mu_k Y] = E[\,E[\mu_k Y \mid s_k]\,]`$ by the same rule, and given $s_k$ the factor $\mu_k$ is a fixed number, so it comes out of the inner expectation: $E[\mu_k Y \mid s_k] = \mu_k E[Y \mid s_k] = \mu_k^2$. Hence $E[\mu_k Y] = E[\mu_k^2]$. So
 
 $$
 E[\mu_k \mid Y = 0] = \frac{p_0 - E[\mu_k^2]}{1 - p_0} = \frac{p_0 - p_0^2 - \mathrm{Var}(\mu_k)}{1 - p_0} = p_0 - \frac{\mathrm{Var}(\mu_k)}{1 - p_0},
@@ -420,11 +420,11 @@ the share of the result's variance that is already settled by move $k$. The prof
 
 ### 9.5.3 Case study: measurement 2b, where level 5's losses begin
 
-**The question.** In the games level 5 loses, is the loss caused early ($k \le 20$), in the middle game ($20 < k \le 30$) or late ($k > 30$)? The note committed one rule for each answer before any run:
+**The question.** In the games level 5 loses, is the loss caused early ($k \le 20$), in the middle game ($`20 < k \le 30`$) or late ($`k > 30`$)? The note committed one rule for each answer before any run:
 
 1. **Early** if $C \le 20$: continue the early-game programme, with better training positions (from the empty board) and a stronger judge; an *opening book* (a stored table of good first moves, computed in advance by a deep search) is the first candidate.
-2. **Mid-game** if $20 < C \le 30$: train with *labels* (the target values a model is trained to predict, chapter 4) that carry late knowledge back to middle-game positions.
-3. **Late** if $C > 30$, or no point meets the bar: stop the early-game programme; the levers are the late game (search speed, and the *endgame solver*, which proves wins once the board is nearly full; [section 1.10](01-games-as-search.md#110-the-endgame-solver)).
+2. **Mid-game** if $`20 < C \le 30`$: train with *labels* (the target values a model is trained to predict, chapter 4) that carry late knowledge back to middle-game positions.
+3. **Late** if $`C > 30`$, or no point meets the bar: stop the early-game programme; the levers are the late game (search speed, and the *endgame solver*, which proves wins once the board is nearly full; [section 1.10](01-games-as-search.md#110-the-endgame-solver)).
 
 **The method.** Measurement 1b moved the operating point, so the run, called **measurement 2b**, used level 5 at 250 000 nodes and took its losses from the 1b match against 500 000 nodes. The briefs that report it give the settings: "From 30 lost games of 250k against 500k, 16 jittered replays per point", with the node budgets of both sides jittered within ±15%, at $k = 0, 10, 20, 30, 40$. The tool of section 9.4.3 was written for it and merged first, with its tests. The run departs from the note's plan in four ways: the note planned 24 replays per point against the 1 000 000-node bot (its update after measurement 1b), and the run used 16 against 500 000; the note's replays were "at the same settings" as the games, which with deterministic bots would repeat each game, and the jitter was added in the tool's design; and the plan's *visibility point* (the first move after which a deep search scores the game as lost for level 5) and its second profile, of about 20 server losses to the phase-aware bot, are not reported. The committed record does not say why, and we report the run as it was made.
 
@@ -480,13 +480,13 @@ To choose, price both in one currency, Elo, with an exchange rate: the Elo of on
 
 **Knowledge in doublings.** Let a new evaluation gain $D_K$ Elo over an old one *at the same node budget*. The same gain from search alone needs $D_K/\Delta_2$ doublings, a search $2^{D_K/\Delta_2}$ times larger: by the model, $R(2^{D_K/\Delta_2}\mathcal{B}) - R(\mathcal{B}) = \Delta_2 \log_2 2^{D_K/\Delta_2} = D_K$.
 
-**The cost of knowledge.** If the new evaluation makes each node $\rho > 1$ times as expensive, a search on a clock examines $1/\rho$ times the nodes, which costs $R(\mathcal{B}) - R(\mathcal{B}/\rho) = \Delta_2 \log_2 \rho$ Elo. On a clock, the expected net gain is
+**The cost of knowledge.** If the new evaluation makes each node $`\rho > 1`$ times as expensive, a search on a clock examines $1/\rho$ times the nodes, which costs $R(\mathcal{B}) - R(\mathcal{B}/\rho) = \Delta_2 \log_2 \rho$ Elo. On a clock, the expected net gain is
 
 $$
 D_K - \Delta_2 \log_2 \rho.
 $$
 
-Knowledge pays on a clock when $D_K > \Delta_2 \log_2 \rho$, that is, when its gain is larger than the search it costs. The formula assumes that the exchange rate $\Delta_2$ is the same for both evaluations, that is, no interaction between knowledge and search in the sense of section 9.2.2; a better evaluation can change what one more doubling is worth, so this is an approximation.
+Knowledge pays on a clock when $`D_K > \Delta_2 \log_2 \rho`$, that is, when its gain is larger than the search it costs. The formula assumes that the exchange rate $\Delta_2$ is the same for both evaluations, that is, no interaction between knowledge and search in the sense of section 9.2.2; a better evaluation can change what one more doubling is worth, so this is an approximation.
 
 **Worked example: what the network was worth (`worked.py` example 9.8).** In the project's final tournament of the learned evaluations ([section 5.10](05-neural-networks.md#510-what-the-network-bought)), the released network finished **+106** Elo (+88 to +123) above the first linear learned evaluation by node count, and **+116** (+84 to +151) on the one-second clock. Before training, the project had measured the network's cost per node at 13.26 µs against 11.72 µs for its linear twin, the first linear learned evaluation's weights without the network ([section 5.8](05-neural-networks.md#58-exporting-the-model-and-the-cost-of-a-forward-pass)).
 
@@ -503,8 +503,8 @@ The measured gain on the clock, +116 (+84 to +151), is above this estimate, whic
 **The method.** The network at 200 000 nodes against the retreat bot, on the control seeds 3001–3030, both seats: 60 games. The decision rule, committed before the run, for the retreat bot's points $B$ (a game cut off would count a half):
 
 1. **In line with the placement** if $3 \le B \le 18$ ("roughly 150 to 470 Elo below" the network): keep the control opponent, and $B$ becomes the reference.
-2. **A blind spot already** if $B > 18$: report it to the owner as a finding against the released level.
-3. **Too few wins to read** if $B < 3$.
+2. **A blind spot already** if $`B > 18`$: report it to the owner as a finding against the released level.
+3. **Too few wins to read** if $`B < 3`$.
 
 The expectation, from matches that placed the retreat bot about 300 Elo below the network: an expected score of $1/(1 + 10^{300/400}) \approx 0.15$, "about 9 points of 60". Then each won game was replayed (`bot-tune endings`, a mode that replays games of a match file and records how each ended) to see how it ended. A later *champion* (a model accepted by the training loop, [chapter 6](06-self-play.md#64-the-acceptance-gate-and-the-champion)) is **flagged** for a human to look at if the retreat bot scores at least $B + 6$ against it, a little over two standard deviations at a 15% rate.
 

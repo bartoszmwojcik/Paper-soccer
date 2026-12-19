@@ -33,7 +33,7 @@ In paper soccer, a question is a position, and the answer is "will the side to m
 
 ### 4.1.2 The mathematics: examples, a model family and a loss
 
-**The data.** A data set is a list of $m$ examples $(\mathbf{x}_i, y_i)$, $i = 1, \dots, m$. The input $\mathbf{x}_i \in \mathbb{R}^{n_f}$ is a **feature vector**: $n_f$ numbers that describe example $i$ ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores) defined features). The **label** $y_i$ is the answer. When the label is one of two classes, coded $y \in \{0, 1\}$, the problem is called **binary classification**. Our label is 1 if the side to move went on to win the game and 0 if it lost. ([Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) wrote it $r_i$.)
+**The data.** A data set is a list of $m$ examples $(\mathbf{x}_i, y_i)$, $i = 1, \dots, m$. The input $\mathbf{x}_i \in \mathbb{R}^{n_f}$ is a **feature vector**: $n_f$ numbers that describe example $i$ ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores) defined features). The **label** $y_i$ is the answer. When the label is one of two classes, coded $`y \in \{0, 1\}`$, the problem is called **binary classification**. Our label is 1 if the side to move went on to win the game and 0 if it lost. ([Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) wrote it $r_i$.)
 
 **The model.** A model is a function $\hat{y} = h_\theta(\mathbf{x})$ with parameters $\theta$, a vector of real numbers. A **model family** is the set of all functions $h_\theta$ as $\theta$ ranges over its possible values. Choosing the family (linear? a network?) is a design decision made before learning; learning chooses $\theta$ within it. For a binary label we want the model to output a probability, $p = \hat{P}(y = 1 \mid \mathbf{x})$, the model's estimate of the chance that the label is 1. The hat says "estimated by a model".
 
@@ -109,7 +109,7 @@ How should we score a probability once the game is over? A forecaster who said "
 
 ![The sigmoid, and the log-loss against the squared error](figures/04-sigmoid-and-losses.svg)
 
-*Figure 4.1.* (a) The sigmoid $\sigma(z)$, with the running example's value under the first linear learned evaluation marked. (b) The log-loss of a prediction $p$ when the label is 1 ($-\ln p$) and when it is 0 ($-\ln(1-p)$), and the squared error $(1 - p)^2$ of [chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) for a label of 1: the squared error never exceeds 1, however confident and wrong the prediction. Made with `python3 docs/book/figures/04-figures.py`.
+*Figure 4.1.* (a) The sigmoid $\sigma(z)$, with the running example's value under the first linear learned evaluation marked. (b) The log-loss of a prediction $p$ when the label is 1 ($-\ln p$) and when it is 0 ($`-\ln(1-p)`$), and the squared error $(1 - p)^2$ of [chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) for a label of 1: the squared error never exceeds 1, however confident and wrong the prediction. Made with `python3 docs/book/figures/04-figures.py`.
 
 ### 4.2.2 The mathematics: the sigmoid, the likelihood and the gradient
 
@@ -129,34 +129,34 @@ The constant $w_0$ is the **bias**: the logit of a position whose features are a
 
 **Four properties of the sigmoid**, each with its derivation:
 
-1. *Range and order.* $e^{-z} > 0$, so the denominator exceeds 1 and $0 < \sigma(z) < 1$. As $z$ grows, $e^{-z}$ falls, so $\sigma$ increases. $\sigma(0) = 1/(1 + 1) = 1/2$.
+1. *Range and order.* $`e^{-z} > 0`$, so the denominator exceeds 1 and $`0 < \sigma(z) < 1`$. As $z$ grows, $e^{-z}$ falls, so $\sigma$ increases. $\sigma(0) = 1/(1 + 1) = 1/2$.
 2. *Symmetry.* $1 - \sigma(z) = \dfrac{1 + e^{-z} - 1}{1 + e^{-z}} = \dfrac{e^{-z}}{1 + e^{-z}}$; multiplying top and bottom by $e^{z}$ gives $\dfrac{1}{e^{z} + 1} = \sigma(-z)$. So if the logit for one player is $z$ and for the other $-z$, their probabilities add to 1, as zero-sum scores require ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores)).
 3. *The inverse is the log-odds.* The **odds** of $p$ are $p/(1 - p)$. From (2), $\dfrac{\sigma(z)}{1 - \sigma(z)} = \dfrac{1/(1 + e^{-z})}{e^{-z}/(1 + e^{-z})} = e^{z}$, so $z = \ln\dfrac{p}{1 - p}$. The logit *is* the natural logarithm of the odds, which gives it its name. One more unit of feature $j$ adds $w_j$ to the logit and so multiplies the odds by $e^{w_j}$.
 4. *The derivative.* By the chain rule, $\dfrac{d}{dz}(1 + e^{-z})^{-1} = -(1 + e^{-z})^{-2} \cdot (-e^{-z}) = \dfrac{e^{-z}}{(1 + e^{-z})^2} = \dfrac{1}{1 + e^{-z}} \cdot \dfrac{e^{-z}}{1 + e^{-z}}$, and by (2) the second factor is $1 - \sigma(z)$:
 
-$$
+```math
 \sigma'(z) = \sigma(z)\,\bigl(1 - \sigma(z)\bigr).
-$$
+```
 
 **Chapter 2's logistic is the same function.** [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) wrote $p = 1/(1 + 10^{-f/K})$ for a score $f$ and a scale $K$. Since $10^{a} = e^{a \ln 10}$, this is $\sigma(z)$ with $z = f \ln 10 / K$: the score in points, rescaled into natural-log odds. With $K = 6000$ (`worked.py` example 4.1): the factor is ln 10 / 6000 = 0.000384, so the running example's fitted score of −475 is a logit of z = -0.18229, and sigma(z) = 0.4546, the probability chapter 2 found.
 
-**Maximum likelihood.** Read the model as a probability model of the label: given $\mathbf{x}$, the label is a Bernoulli random variable that is 1 with probability $p = \sigma(z)$. The probability of observing label $y \in \{0, 1\}$ is then
+**Maximum likelihood.** Read the model as a probability model of the label: given $\mathbf{x}$, the label is a Bernoulli random variable that is 1 with probability $p = \sigma(z)$. The probability of observing label $`y \in \{0, 1\}`$ is then
 
-$$
+```math
 P(y \mid \mathbf{x}; \theta) = p^{\,y} (1 - p)^{1 - y},
-$$
+```
 
 which is $p$ when $y = 1$ and $1 - p$ when $y = 0$. If the examples are independent, the probability of all the labels of the data set is the product, the **likelihood** of $\theta$:
 
-$$
+```math
 \mathcal{L}(\theta) = \prod_{i=1}^{m} p_i^{\,y_i} (1 - p_i)^{1 - y_i}, \qquad p_i = \sigma(\mathbf{w}^\top \mathbf{x}_i + w_0).
-$$
+```
 
 The principle of **maximum likelihood** says: choose the parameters under which the observed data were most probable. The logarithm is increasing, so maximising $\mathcal{L}$ is the same as maximising $\ln \mathcal{L}$, which turns the product into a sum; and maximising a function is minimising its negative. Dividing by $m$ changes nothing about where the minimum is. So maximum likelihood minimises
 
-$$
+```math
 L(\theta) = -\frac{1}{m} \ln \mathcal{L}(\theta) = \frac{1}{m} \sum_{i=1}^{m} \ell(p_i, y_i), \qquad \ell(p, y) = -\bigl[\, y \ln p + (1 - y) \ln(1 - p) \,\bigr].
-$$
+```
 
 This $\ell$ is the **log-loss**. It is also the **cross-entropy** $-\sum q \ln \hat{q}$ between the label's distribution $q = (y, 1 - y)$ over win and loss and the prediction $\hat{q} = (p, 1 - p)$; read that way it also covers the label 0.5 of a game cut off without a winner.
 
@@ -178,15 +178,15 @@ $$
 
 since $e^{z}/(1 + e^{z}) = 1/(e^{-z} + 1)$. The logit depends on weight $j$ through $\partial z / \partial w_j = x_j$ (and $\partial z / \partial w_0 = 1$), so by the chain rule
 
-$$
+```math
 \frac{\partial \ell}{\partial w_j} = (p - y)\, x_j, \qquad \frac{\partial \ell}{\partial w_0} = p - y, \qquad \nabla_\theta L = \frac{1}{m} \sum_{i=1}^{m} (p_i - y_i)\, \tilde{\mathbf{x}}_i,
-$$
+```
 
-where $\tilde{\mathbf{x}}_i = (1, x_{i1}, \dots, x_{in_f})$ is the feature vector with a 1 in front for the bias. The **gradient** $\nabla_\theta L$ is the vector of all the partial derivatives. In words: each example pushes the weights along its features, by its error $p - y$.
+where $`\tilde{\mathbf{x}}_i = (1, x_{i1}, \dots, x_{in_f})`$ is the feature vector with a 1 in front for the bias. The **gradient** $\nabla_\theta L$ is the vector of all the partial derivatives. In words: each example pushes the weights along its features, by its error $p - y$.
 
-**Convexity.** Differentiate once more. In $\partial \ell / \partial w_j = (p - y)\, x_j$ only $p$ depends on the weights, and by the chain rule $\partial p / \partial w_k = \sigma'(z)\, x_k = p(1 - p)\, x_k$, so $\partial^2 \ell / \partial w_j \partial w_k = p(1 - p)\, x_j x_k$ (with $x_0 = 1$ for the bias): the $(j, k)$ entry of $p(1 - p)\, \tilde{\mathbf{x}} \tilde{\mathbf{x}}^\top$. Averaged over the examples, the matrix of second derivatives (the **Hessian**) of $L$ is $H = \frac{1}{m} \sum_i p_i (1 - p_i)\, \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top$. For any vector $\mathbf{v}$, $\mathbf{v}^\top H \mathbf{v} = \frac{1}{m} \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \ge 0$, so $H$ is positive semi-definite and $L$ is **convex**: it has no local minimum that is not a global one. Whatever method we use to go downhill cannot get stuck in a bad valley. Convexity does not promise that a minimum exists, though: if some weights separate the wins from the losses perfectly, the loss keeps falling as those weights grow (Exercise 4.4(c)), and only a penalty (section 4.6) restores a minimum. [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent on the squared error had no such guarantee.
+**Convexity.** Differentiate once more. In $`\partial \ell / \partial w_j = (p - y)\, x_j`$ only $p$ depends on the weights, and by the chain rule $`\partial p / \partial w_k = \sigma'(z)\, x_k = p(1 - p)\, x_k`$, so $`\partial^2 \ell / \partial w_j \partial w_k = p(1 - p)\, x_j x_k`$ (with $x_0 = 1$ for the bias): the $(j, k)$ entry of $`p(1 - p)\, \tilde{\mathbf{x}} \tilde{\mathbf{x}}^\top`$. Averaged over the examples, the matrix of second derivatives (the **Hessian**) of $L$ is $`H = \frac{1}{m} \sum_i p_i (1 - p_i)\, \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top`$. For any vector $\mathbf{v}$, $\mathbf{v}^\top H \mathbf{v} = \frac{1}{m} \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \ge 0$, so $H$ is positive semi-definite and $L$ is **convex**: it has no local minimum that is not a global one. Whatever method we use to go downhill cannot get stuck in a bad valley. Convexity does not promise that a minimum exists, though: if some weights separate the wins from the losses perfectly, the loss keeps falling as those weights grow (Exercise 4.4(c)), and only a penalty (section 4.6) restores a minimum. [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent on the squared error had no such guarantee.
 
-**Why not the squared error?** [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) used $(y - p)^2$. With $p = \sigma(z)$ its derivative is $-2\,(y - p)\, p(1 - p)$. When the model is confidently wrong, say $y = 1$ and $p = 0.001$, the factor $p(1 - p)$ is about 0.001: the error that most needs correcting barely moves the weights, while the log-loss gradient is $p - y \approx -1$. And the squared error of a sigmoid is not convex in $z$ (Exercise 4.2).
+**Why not the squared error?** [Chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) used $(y - p)^2$. With $p = \sigma(z)$ its derivative is $`-2\,(y - p)\, p(1 - p)`$. When the model is confidently wrong, say $y = 1$ and $p = 0.001$, the factor $p(1 - p)$ is about 0.001: the error that most needs correcting barely moves the weights, while the log-loss gradient is $p - y \approx -1$. And the squared error of a sigmoid is not convex in $z$ (Exercise 4.2).
 
 **A worked example: the log-loss of one position.** Section 4.2.3 computes that the first linear learned evaluation gives the bot to move in the running example a probability of 0.0445 of winning. The bot lost, so $y = 0$ (`worked.py` example 4.4):
 
@@ -197,7 +197,7 @@ where $\tilde{\mathbf{x}}_i = (1, x_{i1}, \dots, x_{in_f})$ is the feature vecto
 **What an average log-loss means.** An average log-loss $\bar\ell$ is the negative logarithm of the *geometric mean* of the probabilities the model gave to what happened: $\bar\ell = -\frac{1}{m}\sum \ln q_i = -\ln\bigl(\prod q_i\bigr)^{1/m}$, where $q_i$ is $p_i$ if $y_i = 1$ and $1 - p_i$ if $y_i = 0$. So $e^{-\bar\ell}$ is that geometric mean (`worked.py` example 4.5): for the first linear learned evaluation's held-out log-loss of 0.639, exp(-0.6390) = 0.5278; for the coin, exp(-0.6931) = 0.5000. On a typical self-play position the model puts about 53% on what actually happens, against the coin's 50%.
 
 > [!TIP]
-> **Key idea.** Logistic regression is a linear score passed through the sigmoid. Maximum likelihood gives the log-loss $\ln(1 + e^{z}) - yz$, which is convex, and whose gradient is the error times the features: $(p - y)\,\tilde{\mathbf{x}}$.
+> **Key idea.** Logistic regression is a linear score passed through the sigmoid. Maximum likelihood gives the log-loss $\ln(1 + e^{z}) - yz$, which is convex, and whose gradient is the error times the features: $`(p - y)\,\tilde{\mathbf{x}}`$.
 
 ### 4.2.3 Case study: the running example under the first linear learned evaluation
 
@@ -228,7 +228,7 @@ modelLogit m s xs = case mdNet m of
 1. `modelScore` turns a position into the integer score the search uses at its leaves. From the inside out: `uncurry f (a, b)` is `f a b`; the logit is multiplied by 1000, clamped between `negate cap` and `cap` (100 000, as a `Double`) by `max` and `min`, and rounded.
 2. `modelLogit` is read line by line in [Appendix B.6](appendix-b-reading-haskell.md#b6-let-where-and-local-definitions): the seal state's bias `b` plus the sum of weight times feature. A linear model has no network (`Nothing`).
 
-So the leaf score is $\mathrm{round}(1000\, z)$; the factor only keeps three decimals of the logit in an integer, since the search only compares scores.
+So the leaf score is $`\mathrm{round}(1000\, z)`$; the factor only keeps three decimals of the logit in an integer, since the search only compares scores.
 
 **The result.** The running example's seal state is **attacked**: the goal the bot attacks (the top one) can no longer be reached, while its own is open with at least three edge-disjoint paths (the count is capped at 3). Its features are
 
@@ -314,23 +314,23 @@ That is **gradient descent**. The hillside is the loss as a function of the para
 
 **The rule.** Start from some $\theta^{(0)}$ (for us, all zeros) and repeat
 
-$$
+```math
 \theta^{(t+1)} = \theta^{(t)} - \eta\, \nabla_\theta L\bigl(\theta^{(t)}\bigr),
-$$
+```
 
-where $\eta > 0$ is the **learning rate**. Each repetition is a **step**; one pass over all the training data is an **epoch** (here, with the full data in every step, a step is an epoch). Stop after a fixed number of steps, or when the loss stops falling.
+where $`\eta > 0`$ is the **learning rate**. Each repetition is a **step**; one pass over all the training data is an **epoch** (here, with the full data in every step, a step is an epoch). Stop after a fixed number of steps, or when the loss stops falling.
 
-**Why it goes downhill.** For a small vector $\boldsymbol{\delta}$, the first-order Taylor expansion gives $L(\theta + \boldsymbol{\delta}) \approx L(\theta) + \nabla L(\theta)^\top \boldsymbol{\delta}$. With $\boldsymbol{\delta} = -\eta \nabla L$, the change is $-\eta\, \lVert \nabla L \rVert^2$, negative unless the gradient is zero. No step of the same length decreases it more: by the Cauchy–Schwarz inequality, $\lvert \mathbf{a}^\top \mathbf{b} \rvert \le \lVert \mathbf{a} \rVert\, \lVert \mathbf{b} \rVert$, every step $\boldsymbol{\delta}$ of length $r$ changes the approximation by $\nabla L^\top \boldsymbol{\delta} \ge -\lVert \nabla L \rVert\, r$, with equality only when $\boldsymbol{\delta}$ points along $-\nabla L$. "Small" is the catch: the approximation holds only for steps short compared with how fast the slope changes.
+**Why it goes downhill.** For a small vector $\boldsymbol{\delta}$, the first-order Taylor expansion gives $L(\theta + \boldsymbol{\delta}) \approx L(\theta) + \nabla L(\theta)^\top \boldsymbol{\delta}$. With $\boldsymbol{\delta} = -\eta \nabla L$, the change is $`-\eta\, \lVert \nabla L \rVert^2`$, negative unless the gradient is zero. No step of the same length decreases it more: by the Cauchy–Schwarz inequality, $`\lvert \mathbf{a}^\top \mathbf{b} \rvert \le \lVert \mathbf{a} \rVert\, \lVert \mathbf{b} \rVert`$, every step $\boldsymbol{\delta}$ of length $r$ changes the approximation by $`\nabla L^\top \boldsymbol{\delta} \ge -\lVert \nabla L \rVert\, r`$, with equality only when $\boldsymbol{\delta}$ points along $-\nabla L$. "Small" is the catch: the approximation holds only for steps short compared with how fast the slope changes.
 
-**The step size on a quadratic.** Take the simplest valley, $L(w) = \tfrac{c}{2} w^2$ with curvature $c = L''(w) > 0$ and minimum at $w = 0$. The gradient is $c w$, so a step gives $w \leftarrow w - \eta c w = (1 - \eta c)\, w$. After $t$ steps, $w^{(t)} = (1 - \eta c)^t w^{(0)}$, which goes to 0 if and only if $\lvert 1 - \eta c \rvert < 1$, that is
+**The step size on a quadratic.** Take the simplest valley, $L(w) = \tfrac{c}{2} w^2$ with curvature $`c = L''(w) > 0`$ and minimum at $w = 0$. The gradient is $c w$, so a step gives $`w \leftarrow w - \eta c w = (1 - \eta c)\, w`$. After $t$ steps, $w^{(t)} = (1 - \eta c)^t w^{(0)}$, which goes to 0 if and only if $`\lvert 1 - \eta c \rvert < 1`$, that is
 
 $$
 0 < \eta < \frac{2}{c}.
 $$
 
-With $c = 4$ and $w^{(0)} = 1$ (`worked.py` example 4.7): at eta = 0.1, factor 0.6, and after 3 steps w = 0.216 (slow but sure); at eta = 0.25, factor 0.0, the minimum in one step ($\eta = 1/c$ is ideal); at eta = 0.45, factor -0.8, the iterate jumps from side to side but closes in; at eta = 0.55, factor -1.2, and after 3 steps w = -1.728: it diverges. Near a minimum $\theta^\ast$ every smooth loss looks like a quadratic, $L(\theta) \approx L(\theta^\ast) + \tfrac12 (\theta - \theta^\ast)^\top H (\theta - \theta^\ast)$, whose gradient is $H(\theta - \theta^\ast)$, so a step multiplies $\theta - \theta^\ast$ by $I - \eta H$. Along an eigenvector of $H$ ([Appendix A.7](appendix-a-mathematics.md#a7-eigenvalues-of-a-symmetric-matrix)) with eigenvalue $\lambda_k > 0$, that is multiplication by $1 - \eta \lambda_k$: the one-dimensional case with $c = \lambda_k$. Every component shrinks if and only if $\eta < 2/\lambda_k$ for every $k$: $\eta$ must be below $2/\lambda_{\max}$, for the largest eigenvalue of the Hessian, the largest curvature among all directions.
+With $c = 4$ and $w^{(0)} = 1$ (`worked.py` example 4.7): at eta = 0.1, factor 0.6, and after 3 steps w = 0.216 (slow but sure); at eta = 0.25, factor 0.0, the minimum in one step ($\eta = 1/c$ is ideal); at eta = 0.45, factor -0.8, the iterate jumps from side to side but closes in; at eta = 0.55, factor -1.2, and after 3 steps w = -1.728: it diverges. Near a minimum $\theta^\ast$ every smooth loss looks like a quadratic, $L(\theta) \approx L(\theta^\ast) + \tfrac12 (\theta - \theta^\ast)^\top H (\theta - \theta^\ast)$, whose gradient is $H(\theta - \theta^\ast)$, so a step multiplies $\theta - \theta^\ast$ by $I - \eta H$. Along an eigenvector of $H$ ([Appendix A.7](appendix-a-mathematics.md#a7-eigenvalues-of-a-symmetric-matrix)) with eigenvalue $`\lambda_k > 0`$, that is multiplication by $1 - \eta \lambda_k$: the one-dimensional case with $c = \lambda_k$. Every component shrinks if and only if $`\eta < 2/\lambda_k`$ for every $k$: $\eta$ must be below $2/\lambda_{\max}$, for the largest eigenvalue of the Hessian, the largest curvature among all directions.
 
-**The curvature of logistic regression.** At $\theta = 0$ every $p_i = 1/2$, so the Hessian of section 4.2.2 is $\frac14 \cdot \frac{1}{m}\sum_i \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top$. Its diagonal entry for feature $j$ is $c_j = \frac14 \mathbb{E}[x_j^2]$, the average of $x_j^2$ over the data times one quarter. A feature with large values makes the valley steep in its direction. Section 4.4 shows what this does to the project's features. Why at $\theta = 0$? Because the curvature is largest there: $p(1 - p) \le \tfrac14$ for every $p$, so for every θ and every direction $\mathbf{v}$, $\mathbf{v}^\top H(\theta) \mathbf{v} = \frac1m \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \le \mathbf{v}^\top H(0)\, \mathbf{v}$. A learning rate below $2/\lambda_{\max}$ of $H(0)$ is therefore safe at every point of the descent, not only at its start.
+**The curvature of logistic regression.** At $\theta = 0$ every $p_i = 1/2$, so the Hessian of section 4.2.2 is $`\frac14 \cdot \frac{1}{m}\sum_i \tilde{\mathbf{x}}_i \tilde{\mathbf{x}}_i^\top`$. Its diagonal entry for feature $j$ is $`c_j = \frac14 \mathbb{E}[x_j^2]`$, the average of $`x_j^2`$ over the data times one quarter. A feature with large values makes the valley steep in its direction. Section 4.4 shows what this does to the project's features. Why at $\theta = 0$? Because the curvature is largest there: $`p(1 - p) \le \tfrac14`$ for every $p$, so for every θ and every direction $\mathbf{v}$, $`\mathbf{v}^\top H(\theta) \mathbf{v} = \frac1m \sum_i p_i(1 - p_i) (\mathbf{v}^\top \tilde{\mathbf{x}}_i)^2 \le \mathbf{v}^\top H(0)\, \mathbf{v}`$. A learning rate below $2/\lambda_{\max}$ of $H(0)$ is therefore safe at every point of the descent, not only at its start.
 
 **A worked example: one step by hand.** Take two positions from the running example's game and one feature, the best reachable end point (`reply_best`): the running example itself, $x_1 = 5$, the bot lost, $y_1 = 0$; and the position after `N SW`, $x_2 = 10$, the owner won, $y_2 = 1$. The model is $z = b + w x$, starting from $b = w = 0$, with $\eta = 0.1$ (`worked.py` example 4.6).
 
@@ -395,7 +395,7 @@ def fit(x: np.ndarray, y: np.ndarray, l2: float) -> tuple[float, np.ndarray, flo
 1. `fit` takes the features `x` (one row per position), the labels `y` and the penalty `l2`, and returns the bias, the weights for the *raw* features, and the length of the standardised weights (the training log records it).
 2. `live` marks the features whose standard deviation exceeds $10^{-9}$. `a` is the design matrix: a column of ones, then the live features standardised (section 4.4).
 3. `pen` is `l2` for every weight and $10^{-6}$ for the bias (Exercise 4.3 says why). `loss(w)` is the summed log-loss plus $\tfrac12 \sum_j \text{pen}_j w_j^2$.
-4. From zero weights, at most 100 iterations: the predictions `p` (logits clipped to ±500 so `np.exp` cannot overflow); the summed gradient plus the penalty's `pen * w`; the Hessian $\sum_i p_i(1 - p_i)\, \mathbf{a}_i \mathbf{a}_i^\top$ plus the penalty's diagonal (`(a * (p * (1 - p))[:, None])` multiplies each row of `a` by its $p_i(1 - p_i)$); the Newton step, by solving $H\,\text{step} = \text{grad}$.
+4. From zero weights, at most 100 iterations: the predictions `p` (logits clipped to ±500 so `np.exp` cannot overflow); the summed gradient plus the penalty's `pen * w`; the Hessian $`\sum_i p_i(1 - p_i)\, \mathbf{a}_i \mathbf{a}_i^\top`$ plus the penalty's diagonal (`(a * (p * (1 - p))[:, None])` multiplies each row of `a` by its $`p_i(1 - p_i)`$); the Newton step, by solving $`H\,\text{step} = \text{grad}`$.
 5. A **line search**: halve the step while the loss would rise; stop if even a tiny step does not help, or when the gain is below $10^{-12}$ of the loss.
 6. The last three lines undo the standardisation (section 4.4): raw weights, 0 for a dead feature, and the matching bias.
 
@@ -433,9 +433,9 @@ One learning rate must be stable for `space`, so below 0.0001661; at that rate t
 
 **Mapping the weights back.** A model fitted on standardised features computes
 
-$$
+```math
 z = b' + \sum_j w'_j \,\frac{x_j - \mu_j}{\sigma_j} = \Bigl(b' - \sum_j \frac{w'_j \mu_j}{\sigma_j}\Bigr) + \sum_j \frac{w'_j}{\sigma_j}\, x_j .
-$$
+```
 
 This is a linear model in the raw features with
 
@@ -538,7 +538,7 @@ The real **test set** was games: the control matches and the final tournament of
 
 *Figure 4.2.* The mean log-loss of each of the linear loop's 25 models on its training rows and on its held-out rows (10% of the games, by seed). The vertical lines mark the loop's changes of setting (iterations 12 and 19). From `learn/runs/linear/log.csv`; made with `python3 docs/book/figures/04-figures.py`.
 
-**What it means.** A held-out loss below the training loss is not a miracle. The held-out games are a different 10%, a little easier or harder to predict; with about 1 400 of them per window, and fewer distinct ones, that variation is larger than the generalisation gap. A rough count shows by how much. For a maximum-likelihood fit of $k$ parameters to $m$ rows, the expected gap in mean log-loss is about $k/m$ (Akaike's argument): $64/500\,000 \approx 0.0001$ here. The held-out mean over about 1 400 games varies from window to window by about $s/\sqrt{1400}$, where $s$ is the spread of one game's mean loss; even $s = 0.1$ gives 0.003, more than twenty times the gap. The difference in iteration 24, 0.0065, is of that second size. Exercise 4.8 shows the other side on the committed bot-game rows: split by game, the held-out loss is above the training loss in every split and varies between splits; split by row, the two are nearly equal. The row split looks more precise and is less honest.
+**What it means.** A held-out loss below the training loss is not a miracle. The held-out games are a different 10%, a little easier or harder to predict; with about 1 400 of them per window, and fewer distinct ones, that variation is larger than the generalisation gap. A rough count shows by how much. For a maximum-likelihood fit of $k$ parameters to $m$ rows, the expected gap in mean log-loss is about $k/m$ (Akaike's argument): $`64/500\,000 \approx 0.0001`$ here. The held-out mean over about 1 400 games varies from window to window by about $s/\sqrt{1400}$, where $s$ is the spread of one game's mean loss; even $s = 0.1$ gives 0.003, more than twenty times the gap. The difference in iteration 24, 0.0065, is of that second size. Exercise 4.8 shows the other side on the committed bot-game rows: split by game, the held-out loss is above the training loss in every split and varies between splits; split by row, the two are nearly equal. The row split looks more precise and is less honest.
 
 > [!WARNING]
 > **Pitfall: comparing losses across different data.** The held-out log-loss of iteration 24 (0.62337) is lower than that of iteration 0 (0.65219). That does not show that the later model is better: each was measured on held-out games of its *own* window, played by a different champion, with different openings. A loss can only be compared between models evaluated on the *same* rows. In the record's words, it "depends on the games of the window, so it says nothing about strength".
@@ -564,9 +564,9 @@ $$
 
 Square and take the expectation over the noise and over $D$. The three cross terms vanish:
 
-- $\mathbb{E}[\varepsilon (f - \bar f)] = (f - \bar f)\,\mathbb{E}[\varepsilon] = 0$, since $f - \bar f$ is a constant;
-- $\mathbb{E}[\varepsilon (\bar f - \hat f)] = \mathbb{E}[\varepsilon]\,\mathbb{E}[\bar f - \hat f] = 0$, since the new example's noise is independent of the training set;
-- $\mathbb{E}[(f - \bar f)(\bar f - \hat f)] = (f - \bar f)\,(\bar f - \mathbb{E}_D[\hat f]) = 0$, by the definition of $\bar f$.
+- $`\mathbb{E}[\varepsilon (f - \bar f)] = (f - \bar f)\,\mathbb{E}[\varepsilon] = 0`$, since $f - \bar f$ is a constant;
+- $`\mathbb{E}[\varepsilon (\bar f - \hat f)] = \mathbb{E}[\varepsilon]\,\mathbb{E}[\bar f - \hat f] = 0`$, since the new example's noise is independent of the training set;
+- $`\mathbb{E}[(f - \bar f)(\bar f - \hat f)] = (f - \bar f)\,(\bar f - \mathbb{E}_D[\hat f]) = 0`$, by the definition of $\bar f$.
 
 What is left is
 
@@ -584,13 +584,13 @@ $$
 
 The **strength** $\lambda \ge 0$ is a hyperparameter. The bias $w_0$ is usually not penalised: shifting every logit by a constant is not a sign of fitting noise. The penalty's gradient is $\lambda w_j$, so a gradient step becomes
 
-$$
+```math
 w_j \leftarrow w_j - \eta\Bigl(\frac{\partial L}{\partial w_j} + \lambda w_j\Bigr) = (1 - \eta\lambda)\, w_j - \eta \frac{\partial L}{\partial w_j},
-$$
+```
 
 which shrinks every weight by the factor $1 - \eta\lambda$ before the usual step; hence its other name, **weight decay**. A weight survives only if the data keep pushing it out.
 
-**The penalty as a prior.** If before seeing data we believe each weight is normal with mean 0 and variance $1/\lambda$ (density proportional to $e^{-\lambda w_j^2 / 2}$), Bayes' rule says the posterior density of θ is proportional to likelihood times prior, $\mathcal{L}(\theta) \prod_j e^{-\lambda w_j^2 / 2}$: the weights' priors are independent, so their densities multiply, and the bias gets a flat prior, which is why it is not penalised. Taking $-\ln$ turns the product into a sum, the unknown normalising constant into $+\,\text{const}$, and each factor into $\frac{\lambda}{2} w_j^2$: the negative log of the posterior is $-\ln \mathcal{L}(\theta) + \frac{\lambda}{2}\sum_j w_j^2 + \text{const}$. Minimising the penalised *summed* log-loss gives the most probable weights after the data (the **maximum a posteriori** estimate).
+**The penalty as a prior.** If before seeing data we believe each weight is normal with mean 0 and variance $1/\lambda$ (density proportional to $e^{-\lambda w_j^2 / 2}$), Bayes' rule says the posterior density of θ is proportional to likelihood times prior, $\mathcal{L}(\theta) \prod_j e^{-\lambda w_j^2 / 2}$: the weights' priors are independent, so their densities multiply, and the bias gets a flat prior, which is why it is not penalised. Taking $-\ln$ turns the product into a sum, the unknown normalising constant into $`+\,\text{const}`$, and each factor into $\frac{\lambda}{2} w_j^2$: the negative log of the posterior is $-\ln \mathcal{L}(\theta) + \frac{\lambda}{2}\sum_j w_j^2 + \text{const}$. Minimising the penalised *summed* log-loss gives the most probable weights after the data (the **maximum a posteriori** estimate).
 
 **Sum or mean?** The trainer penalises the *summed* log-loss, $\sum_i \ell_i + \frac{\lambda}{2}\lVert\mathbf{w}\rVert^2$. Dividing by the number of rows $m$ gives the mean loss plus $\frac{\lambda}{2m}\lVert\mathbf{w}\rVert^2$, so the effective strength per row is $\lambda / m$: the prior counts for little when there are many rows and for much when there are few. This is exactly the Bayesian behaviour: plentiful data overrule the prior.
 
@@ -647,9 +647,9 @@ $$
 
 where $p_{+}$ is the prediction for a randomly chosen positive example (label 1) and $p_{-}$ for a randomly chosen negative one, drawn independently. Why: sort the examples by decreasing prediction and lower the threshold past them one by one. A negative moves the curve right by $1/n_0$ ($n_0$ negatives), a positive moves it up by $1/n_1$ ($n_1$ positives). Now compute the area by horizontal strips instead of vertical ones. When a positive is passed, the curve stands at an FPR equal to the share of negatives scored above it. The curve only goes up and to the right, so the strip of height $1/n_1$ from there to the right edge, $\mathrm{FPR} = 1$, lies under the curve, and its width, $1 - \mathrm{FPR}$, is the share of negatives scored *below* this positive. These strips tile the area under the curve. Summed over the positives, that is the probability that a random positive outscores a random negative. (Where scores tie, the curve moves diagonally and the area counts each tied pair as one half.) On data, count the pairs:
 
-$$
+```math
 \mathrm{AUC} = \frac{1}{n_1 n_0} \sum_{i:\,y_i = 1} \; \sum_{k:\,y_k = 0} \Bigl( [\,p_i > p_k\,] + \tfrac12 [\,p_i = p_k\,] \Bigr),
-$$
+```
 
 with $[\cdot]$ equal to 1 when the condition holds and 0 otherwise. (This is the Mann–Whitney statistic divided by the number of pairs.) An AUC of 0.5 is a coin; 1 is perfect separation; 0 is perfect separation the wrong way round.
 
@@ -727,7 +727,7 @@ A single weighted sum cannot express "this feature is good in one situation and 
 
 ### 4.8.2 The mathematics: a linear model per region
 
-**The model.** Let $s \in \{\text{neither}, \text{own}, \text{attacked}, \text{both}\}$ be the seal state of a position. Each state has its own bias and weights, $(b_s, \mathbf{w}_s)$, and
+**The model.** Let $`s \in \{\text{neither}, \text{own}, \text{attacked}, \text{both}\}`$ be the seal state of a position. Each state has its own bias and weights, $(b_s, \mathbf{w}_s)$, and
 
 $$
 z = b_s + \mathbf{w}_s^\top \mathbf{x}, \qquad p = \sigma(z).
@@ -739,9 +739,9 @@ The model is linear within each state and **piecewise linear** over the whole in
 
 **It fits as four separate problems.** Each row touches only the parameters of its own state, so the loss splits:
 
-$$
+```math
 \sum_{i=1}^{m} \ell_i = \sum_{k} \; \sum_{i:\, s_i = k} \ell\bigl(\sigma(b_k + \mathbf{w}_k^\top \mathbf{x}_i),\, y_i\bigr),
-$$
+```
 
 and the penalty splits the same way. The $k$-th inner sum depends only on $(b_k, \mathbf{w}_k)$, so minimising the total means minimising each inner sum separately: four independent logistic regressions, one per state, on that state's rows. That is how the trainer does it: a loop over the four states, each calling `fit` on its own rows.
 
@@ -781,7 +781,7 @@ Strength is in **Elo** ([chapter 3](03-measuring-strength.md#32-elo-and-the-expe
 ## Key takeaways
 
 - Supervised learning fits a model family to labelled examples by minimising a loss; success is a small loss on examples the model has not seen.
-- Logistic regression passes a linear logit through the sigmoid. Maximum likelihood gives the log-loss, $\ln(1 + e^{z}) - yz$: convex, with gradient $(p - y)\,\tilde{\mathbf{x}}$. A coin scores $\ln 2 = 0.6931$.
+- Logistic regression passes a linear logit through the sigmoid. Maximum likelihood gives the log-loss, $\ln(1 + e^{z}) - yz$: convex, with gradient $`(p - y)\,\tilde{\mathbf{x}}`$. A coin scores $\ln 2 = 0.6931$.
 - Gradient descent steps against the gradient; the learning rate must stay below $2/c$ for the steepest curvature $c$. Standardised features make one learning rate fit all directions. Newton's method uses the curvature itself and suits small convex problems such as the project's.
 - Hold data out by *group*: the rows of one game share its result. A held-out loss can be compared only between models measured on the same rows.
 - Overfitting depends on the data per region: the same 16 weights are stable with 600 000 rows and contradictory with 1 778. L2 regularisation shrinks weights, most where rows are few.
@@ -804,11 +804,11 @@ On average it is perfectly calibrated: the side to move won a share of 0.5030 of
 
 **Exercise 4.2.** (a) For $p = \sigma(z)$, show that the second derivative of the log-loss with respect to $z$ is $p(1-p)$ for either label, so that the log-loss is convex in $z$. (b) For the squared error with label 1, $g(z) = (1 - \sigma(z))^2$, compute $g''(z)$ and find where it is negative. (c) Using (b) and the comparison of the two gradients in section 4.2.2, explain what goes wrong when [chapter 2](02-evaluation-by-hand.md#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent)'s coordinate descent minimises the squared error from weights that make some positions confidently wrong.
 
-**Exercise 4.3.** The trainer penalises the bias with $10^{-6}$ (section 4.3.3). Take a seal state in which all $m$ rows have $y = 1$. (a) Show that without any penalty the summed log-loss has no minimum. (b) With the trainer's penalties ($\lambda = 10$ on the standardised weights, $10^{-6}$ on the bias), show that the standardised weights stay at 0 and that the bias $b$ satisfies $m\,(1 - \sigma(b)) = 10^{-6}\, b$. (Hint: a standardised feature has mean 0 over the state's rows, and the penalised loss is convex.) (c) For $m = 1778$, solve the equation approximately, using $1 - \sigma(b) \approx e^{-b}$ for large $b$: guess $b$, compute $\ln\bigl(m/(10^{-6} b)\bigr)$ as the next guess, and repeat. What probability does the model give every position of this state, what is its leaf score $\mathrm{round}(1000\,b)$, and does it stay below the cap of 100 000?
+**Exercise 4.3.** The trainer penalises the bias with $10^{-6}$ (section 4.3.3). Take a seal state in which all $m$ rows have $y = 1$. (a) Show that without any penalty the summed log-loss has no minimum. (b) With the trainer's penalties ($\lambda = 10$ on the standardised weights, $10^{-6}$ on the bias), show that the standardised weights stay at 0 and that the bias $b$ satisfies $`m\,(1 - \sigma(b)) = 10^{-6}\, b`$. (Hint: a standardised feature has mean 0 over the state's rows, and the penalised loss is convex.) (c) For $m = 1778$, solve the equation approximately, using $1 - \sigma(b) \approx e^{-b}$ for large $b$: guess $b$, compute $\ln\bigl(m/(10^{-6} b)\bigr)$ as the next guess, and repeat. What probability does the model give every position of this state, what is its leaf score $`\mathrm{round}(1000\,b)`$, and does it stay below the cap of 100 000?
 
-**Exercise 4.4.** Continue the worked example of section 4.3.2. (a) Take the second step with $\eta = 0.1$ from $b = 0$, $w = 0.125$ and compute the new loss. (b) Start again from zero with $\eta = 1$ and take two steps. What happens to the loss? (c) Show that the loss on these two positions has no minimum: find parameters with a loss below any $\varepsilon > 0$. What would L2 regularisation change? Relate this to [chapter 2](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s four-game fit.
+**Exercise 4.4.** Continue the worked example of section 4.3.2. (a) Take the second step with $\eta = 0.1$ from $b = 0$, $w = 0.125$ and compute the new loss. (b) Start again from zero with $\eta = 1$ and take two steps. What happens to the loss? (c) Show that the loss on these two positions has no minimum: find parameters with a loss below any $`\varepsilon > 0`$. What would L2 regularisation change? Relate this to [chapter 2](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s four-game fit.
 
-**Exercise 4.5.** Section 4.7.3 found the first linear learned evaluation overconfident at both ends on the bot games. Consider recalibrating it with one number $a > 0$, so that the new logit is $a z$. (a) Show that the AUC does not depend on $a$. (b) Show that the derivative of the mean log-loss with respect to $a$ is $\frac1m\sum_i (p_i - y_i)\, z_i$, where $p_i = \sigma(a z_i)$. (c) At $a = 1$, use the reliability table of section 4.7.3 to argue for the sign of this derivative, and so whether the best $a$ is above or below 1. Would recalibration change the moves of a search that uses the model?
+**Exercise 4.5.** Section 4.7.3 found the first linear learned evaluation overconfident at both ends on the bot games. Consider recalibrating it with one number $`a > 0`$, so that the new logit is $a z$. (a) Show that the AUC does not depend on $a$. (b) Show that the derivative of the mean log-loss with respect to $a$ is $`\frac1m\sum_i (p_i - y_i)\, z_i`$, where $p_i = \sigma(a z_i)$. (c) At $a = 1$, use the reliability table of section 4.7.3 to argue for the sign of this derivative, and so whether the best $a$ is above or below 1. Would recalibration change the moves of a search that uses the model?
 
 ### With the code
 

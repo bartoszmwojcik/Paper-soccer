@@ -260,7 +260,7 @@ Reading time ("plus … for the exercises"): 1 hour → about 1 hour 30 minutes.
 
 All recomputed in Python; the pen-and-paper ones are registered in `tools/examples/ch12.py` as `12.1-sol`, `12.2-sol`, `12.3-sol` (path `solutions/12-research-method.md`) and pass `worked.py --check`.
 
-- **12.1 (old 12.7):** α′ = 1 − 0.975^{1/4} = 0.00631; z ≈ 2.49 by interpolation between Φ(2.4) and Φ(2.5) (exact 2.494). Added (new, not in the review): the cost of the correction, power for +20 at 400 games 0.209 → ≈ 0.09.
+- **12.1 (old 12.7):** $`\alpha' = 1 - 0.975^{1/4} = 0.00631`$; z ≈ 2.49 by interpolation between Φ(2.4) and Φ(2.5) (exact 2.494). Added (new, not in the review): the cost of the correction, power for +20 at 400 games 0.209 → ≈ 0.09.
 - **12.2 (old 12.8, kept):** 8.69, 17.02, −0.343, 0.634, 25.2 re-verified and now checked by `worked.py`.
 - **12.3 (old 12.9):** +77.7, SE 35.6, chain +155.4, SE 50.4, half-width 98.7; σ = 694.87 × 0.05 = 34.74 (694.87 = (400/ln 10)/0.25, the Elo slope at p = 0.5, as in the 12.2 solution); b = 34.86; a = 1.003; mean among passes +53 (52.98 with table values, 53.08 exact), chain +106; at +40: a = −0.148, +64.5, chain +129. All as in the review. Solution adds: selection explains ≈ 49 of the 75-Elo excess, the rest ≈ ½ SE; and that the normal model passes an equal candidate with 0.159 vs the exact binomial 0.1841 of 6.4.2.
 - **12.5 (old 12.12):** all four git commands run at this revision; the solution shows their real output (diff lines shortened with "[...]").
@@ -304,7 +304,7 @@ Contribution to the book total: 4 pen-and-paper (unchanged count) and 2 code (wa
 #### Appendix A (`appendix-a-mathematics.md`)
 
 - **A.10, Φ table.** The solutions read Φ by linear interpolation: $\Phi(2.49) \approx 0.9937$ (exact 0.99361) for the 2.49 SE of exercise 12.1, $\Phi(1.34) \approx 0.9096$ (exact 0.90988) for its power, $\Phi(0.15) \approx 0.5596$ (exact 0.55962) in exercise 12.3; $\Phi(1.0) = 0.8413$ is in the table. Either add "between two rows of the table, interpolate linearly" (also asked by the chapter 3–5 report) or add rows 2.49 / 0.9936 and 0.15 / 0.5596 labelled "exercises 12.1, 12.3".
-- **Formulas.** The truncated-normal mean $E[\hat D \mid \hat D > b] = \Delta + \sigma\varphi(a)/(1-\Phi(a))$ is derived in 12.3.2 itself; nothing missing from A.
+- **Formulas.** The truncated-normal mean $`E[\hat D \mid \hat D > b] = \Delta + \sigma\varphi(a)/(1-\Phi(a))`$ is derived in 12.3.2 itself; nothing missing from A.
 - **Citations of old chapter-12 exercise numbers in Appendix A:** none (grep).
 
 #### Expected `check-book.mjs` errors

@@ -10,7 +10,7 @@ $$
 \frac{\partial^2 \ell}{\partial z^2} = \frac{dp}{dz} = \sigma'(z) = \sigma(z)\bigl(1 - \sigma(z)\bigr) = p(1 - p),
 $$
 
-using $\sigma' = \sigma(1 - \sigma)$ (section 4.2.2, and the example of [Appendix A.3](../appendix-a-mathematics.md#a3-partial-derivatives-and-gradients)). Since $0 < p < 1$, the second derivative is positive for every $z$, whatever the label: the log-loss is convex in $z$, and the same for $y = 0$, $y = 1$ or $y = \tfrac12$.
+using $\sigma' = \sigma(1 - \sigma)$ (section 4.2.2, and the example of [Appendix A.3](../appendix-a-mathematics.md#a3-partial-derivatives-and-gradients)). Since $`0 < p < 1`$, the second derivative is positive for every $z$, whatever the label: the log-loss is convex in $z$, and the same for $y = 0$, $y = 1$ or $y = \tfrac12$.
 
 **(b)** Take $y = 1$ and $g(z) = (1 - \sigma(z))^2$. Then $g' = -2(1 - \sigma)\sigma(1 - \sigma) = -2\sigma(1 - \sigma)^2$, and
 
@@ -18,7 +18,7 @@ $$
 g'' = -2\bigl[\sigma'(1 - \sigma)^2 - 2\sigma(1 - \sigma)\sigma'\bigr] = -2\sigma'(1 - \sigma)(1 - 3\sigma) = -2\sigma(1 - \sigma)^2(1 - 3\sigma).
 $$
 
-For $\sigma < 1/3$, that is $z < -\ln 2$, the last factor is positive and $g'' < 0$: the function is concave there, so not convex. (It also flattens towards a constant as $z \to -\infty$, the vanishing gradient of section 4.2.2.)
+For $`\sigma < 1/3`$, that is $`z < -\ln 2`$, the last factor is positive and $`g'' < 0`$: the function is concave there, so not convex. (It also flattens towards a constant as $z \to -\infty$, the vanishing gradient of section 4.2.2.)
 
 The two derivatives also say how fast each loss pushes. For a confidently wrong position, $y = 1$ and $z$ far below 0, the squared error's slope is $g' = -2\sigma(1-\sigma)^2 \approx -2\sigma \approx -2e^{z}$, which vanishes as $z \to -\infty$; the log-loss slope is $p - 1 \to -1$. At $z = -5$, for example, $p = 0.0067$: $g' = -0.0132$ against $-0.9933$, a factor of 75.
 
@@ -26,7 +26,7 @@ The two derivatives also say how fast each loss pushes. For a confidently wrong 
 
 ## Exercise 4.3
 
-**(a)** With every $y_i = 1$, each row's log-loss is $\ell_i = -\ln p_i = \ln(1 + e^{-z_i})$. Take all standardised weights 0 and the bias $b$: then $z_i = b$, and the summed loss $m \ln(1 + e^{-b})$ falls towards 0 as $b \to \infty$ but never reaches 0, because $e^{-b} > 0$. The loss is positive at every finite point, and points with a loss as close to 0 as we like exist, so no finite point is a minimum.
+**(a)** With every $y_i = 1$, each row's log-loss is $\ell_i = -\ln p_i = \ln(1 + e^{-z_i})$. Take all standardised weights 0 and the bias $b$: then $z_i = b$, and the summed loss $m \ln(1 + e^{-b})$ falls towards 0 as $b \to \infty$ but never reaches 0, because $`e^{-b} > 0`$. The loss is positive at every finite point, and points with a loss as close to 0 as we like exist, so no finite point is a minimum.
 
 **(b)** The trainer fits, for this state, the standardised columns $a_{ij} = (x_{ij} - \mu_j)/s_j$ (section 4.4.2), with $\mu_j$ and $s_j$ the mean and the standard deviation over the state's rows. So $\sum_i a_{ij} = (\sum_i x_{ij} - m \mu_j)/s_j = 0$ for every live feature $j$. The penalised loss is
 
@@ -36,11 +36,11 @@ $$
 
 and its gradient, by section 4.2.2 with $y_i = 1$, has the components
 
-$$
+```math
 \frac{\partial F}{\partial w_j} = \sum_i (p_i - 1)\, a_{ij} + 10\, w_j, \qquad \frac{\partial F}{\partial b} = \sum_i (p_i - 1) + 10^{-6} b.
-$$
+```
 
-At $\mathbf{w} = 0$ every row has the same logit $b$, so the same $p = \sigma(b)$, and $\partial F/\partial w_j = (p - 1)\sum_i a_{ij} + 0 = 0$. The bias component is zero when $m\,(\sigma(b) - 1) + 10^{-6} b = 0$, that is $m\,(1 - \sigma(b)) = 10^{-6} b$. The left side falls from $m/2$ at $b = 0$ towards 0 and the right side rises from 0, so exactly one $b > 0$ solves it. The log-loss is convex (section 4.2.2) and the penalties are convex, so $F$ is convex, and a point where its gradient is zero is its minimum: the trainer returns $\mathbf{w} = 0$ and this $b$.
+At $\mathbf{w} = 0$ every row has the same logit $b$, so the same $p = \sigma(b)$, and $\partial F/\partial w_j = (p - 1)\sum_i a_{ij} + 0 = 0$. The bias component is zero when $`m\,(\sigma(b) - 1) + 10^{-6} b = 0`$, that is $`m\,(1 - \sigma(b)) = 10^{-6} b`$. The left side falls from $m/2$ at $b = 0$ towards 0 and the right side rises from 0, so exactly one $`b > 0`$ solves it. The log-loss is convex (section 4.2.2) and the penalties are convex, so $F$ is convex, and a point where its gradient is zero is its minimum: the trainer returns $\mathbf{w} = 0$ and this $b$.
 
 **(c)** For large $b$, $1 - \sigma(b) = 1/(1 + e^{b}) \approx e^{-b}$, so the equation becomes $m e^{-b} = 10^{-6} b$, or $b = \ln\bigl(m/(10^{-6} b)\bigr)$. With $m = 1778$, start from the guess $b = 20$:
 
@@ -59,31 +59,31 @@ The lesson: in a state with one result only, the data say "more confident is alw
 
 **(a)** From $b = 0$, $w = 0.125$ the gradient is $(0.2143, 0.5149)$ (`worked.py` example 4.6). With $\eta = 0.1$: $b = -0.02143$, $w = 0.125 - 0.05149 = 0.07351$. The logits are $-0.02143 + 5 \cdot 0.07351 = 0.3461$ and $-0.02143 + 10 \cdot 0.07351 = 0.7137$, the probabilities $0.5857$ and $0.6712$, and the loss $\tfrac12(-\ln(1 - 0.5857) - \ln 0.6712) = \tfrac12(0.8811 + 0.3987) = 0.6399$, lower than 0.6528.
 
-**(b)** With $\eta = 1$ the first step gives $b = 0$, $w = 1.25$: logits 6.25 and 12.5, probabilities 0.9981 and 1.0000, and a loss of 3.126 (the first position, a loss for the bot, is now predicted as a near-certain win). The second step gives $b = -0.4990$, $w = -1.2452$ and a loss of 6.4759. The loss rises at every step: the step is too long for the curvature, as in the quadratic of section 4.3.2 with $\eta > 2/c$. (Here $c = \tfrac14 \cdot \tfrac12(5^2 + 10^2) = 15.6$ in the direction of $w$, so $\eta$ must be below about 0.13; 0.1 was safe, 1 is not.)
+**(b)** With $\eta = 1$ the first step gives $b = 0$, $w = 1.25$: logits 6.25 and 12.5, probabilities 0.9981 and 1.0000, and a loss of 3.126 (the first position, a loss for the bot, is now predicted as a near-certain win). The second step gives $b = -0.4990$, $w = -1.2452$ and a loss of 6.4759. The loss rises at every step: the step is too long for the curvature, as in the quadratic of section 4.3.2 with $`\eta > 2/c`$. (Here $c = \tfrac14 \cdot \tfrac12(5^2 + 10^2) = 15.6$ in the direction of $w$, so $\eta$ must be below about 0.13; 0.1 was safe, 1 is not.)
 
-**(c)** The two positions are *separable*: any $w > 0$ with $b = -7.5 w$ gives the first a logit of $-2.5w$ and the second $+2.5w$. As $w \to \infty$ both predictions go to the correct label and the loss $\ln(1 + e^{-2.5w})$ goes to 0, without ever reaching it. For any $\varepsilon > 0$, $w > \ln(1/(e^{\varepsilon} - 1))/2.5$ gives a loss below $\varepsilon$. So the minimum does not exist, and gradient descent with a small step would grow $w$ for ever, ever more slowly. An L2 penalty $\tfrac{\lambda}{2}w^2$ grows without limit as $w$ grows, so the penalised loss has a finite minimum. With 2 positions and 2 parameters the data can be fitted perfectly; [chapter 2](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s fit to four games, ten weights reaching the thousands, is the same phenomenon in a softer form: too few rows for the parameters.
+**(c)** The two positions are *separable*: any $`w > 0`$ with $b = -7.5 w$ gives the first a logit of $-2.5w$ and the second $+2.5w$. As $w \to \infty$ both predictions go to the correct label and the loss $\ln(1 + e^{-2.5w})$ goes to 0, without ever reaching it. For any $`\varepsilon > 0`$, $`w > \ln(1/(e^{\varepsilon} - 1))/2.5`$ gives a loss below $\varepsilon$. So the minimum does not exist, and gradient descent with a small step would grow $w$ for ever, ever more slowly. An L2 penalty $\tfrac{\lambda}{2}w^2$ grows without limit as $w$ grows, so the penalised loss has a finite minimum. With 2 positions and 2 parameters the data can be fitted perfectly; [chapter 2](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s fit to four games, ten weights reaching the thousands, is the same phenomenon in a softer form: too few rows for the parameters.
 
 ## Exercise 4.5
 
-**(a)** The AUC is the share of win–loss pairs in which the win has the higher prediction, ties counted half (section 4.7.2). For $a > 0$, $\sigma(a z_i) > \sigma(a z_k)$ exactly when $a z_i > a z_k$, exactly when $z_i > z_k$, because $\sigma$ is increasing and multiplying by a positive number keeps the order. Every pair is ordered (or tied) in the same way for every $a > 0$, so every pair counts the same, and the AUC does not depend on $a$. (At $a < 0$ the order would reverse and the AUC become $1 - \mathrm{AUC}$.)
+**(a)** The AUC is the share of win–loss pairs in which the win has the higher prediction, ties counted half (section 4.7.2). For $`a > 0`$, $`\sigma(a z_i) > \sigma(a z_k)`$ exactly when $`a z_i > a z_k`$, exactly when $`z_i > z_k`$, because $\sigma$ is increasing and multiplying by a positive number keeps the order. Every pair is ordered (or tied) in the same way for every $`a > 0`$, so every pair counts the same, and the AUC does not depend on $a$. (At $`a < 0`$ the order would reverse and the AUC become $1 - \mathrm{AUC}$.)
 
 **(b)** The mean log-loss is $L(a) = \frac1m \sum_i \ell(y_i, \sigma(a z_i))$. By the chain rule, with $u_i = a z_i$, $\partial\ell/\partial u_i = p_i - y_i$ (section 4.2.2) and $du_i/da = z_i$, so
 
-$$
+```math
 \frac{dL}{da} = \frac1m \sum_i (p_i - y_i)\, z_i, \qquad p_i = \sigma(a z_i).
-$$
+```
 
-(The same derivation, applied twice, gives $d^2L/da^2 = \frac1m \sum_i p_i(1 - p_i)\, z_i^2 \ge 0$: $L$ is convex in $a$, so the sign of the slope at $a = 1$ tells on which side of 1 the best $a$ lies.)
+(The same derivation, applied twice, gives $`d^2L/da^2 = \frac1m \sum_i p_i(1 - p_i)\, z_i^2 \ge 0`$: $L$ is convex in $a$, so the sign of the slope at $a = 1$ tells on which side of 1 the best $a$ lies.)
 
 **(c)** Sort the terms $(p_i - y_i) z_i$ by the bins of the reliability table of section 4.7.3. In a bin, the sum of $p_i - y_i$ is the number of positions times (mean prediction − share won), and $z$ has the sign of $p - \tfrac12$.
 
-- Top bins: $z > 0$, and the mean prediction exceeds the share won (0.960 against 0.921 in 0.9–1.0, with 4 511 positions; 0.820 against 0.672 in 0.8–0.9; 0.760 against 0.694 in 0.7–0.8). So $p - y > 0$ on average and $(p - y) z > 0$.
-- Bottom bin: $z < 0$ (for $p = 0.044$, $z \approx -3$), and the mean prediction is below the share won (0.044 against 0.082, 4 543 positions). So $p - y < 0$ on average, and again $(p - y)z > 0$.
+- Top bins: $`z > 0`$, and the mean prediction exceeds the share won (0.960 against 0.921 in 0.9–1.0, with 4 511 positions; 0.820 against 0.672 in 0.8–0.9; 0.760 against 0.694 in 0.7–0.8). So $`p - y > 0`$ on average and $`(p - y) z > 0`$.
+- Bottom bin: $`z < 0`$ (for $p = 0.044$, $z \approx -3$), and the mean prediction is below the share won (0.044 against 0.082, 4 543 positions). So $`p - y < 0`$ on average, and again $`(p - y)z > 0`$.
 - The middle bins, where most positions are, have $z$ close to 0 and predictions within 0.016 of the share won, so they add little. Two smaller bins point the other way, 0.2–0.3 and 0.6–0.7 (the model is not confident enough there), but they hold 2 905 positions with moderate $z$, against the 9 000 confident ones at the ends, where $\lvert z \rvert$ is about 3.
 
-So $dL/da > 0$ at $a = 1$: the loss falls as $a$ decreases, and by the convexity of (b) the best $a$ is below 1. Shrinking every logit towards 0 is exactly the cure for overconfidence at both ends. (On the 43 816 rows, a few lines of NumPy, computed for this solution, give $dL/da = 0.0350$ at $a = 1$ and a best $a$ of 0.770, where the mean log-loss falls from 0.5958 to 0.5914.)
+So $`dL/da > 0`$ at $a = 1$: the loss falls as $a$ decreases, and by the convexity of (b) the best $a$ is below 1. Shrinking every logit towards 0 is exactly the cure for overconfidence at both ends. (On the 43 816 rows, a few lines of NumPy, computed for this solution, give $dL/da = 0.0350$ at $a = 1$ and a best $a$ of 0.770, where the mean log-loss falls from 0.5958 to 0.5914.)
 
-**The search.** The search compares leaf scores $\mathrm{round}(1000\, a z)$ (section 4.2.3). For $a > 0$ these are in the same order as $\mathrm{round}(1000\,z)$, apart from rounding (two scores that differ by less than one point at $a = 1$ may become equal) and the cap of 100 000 (which $a < 1$ reaches less often). Since alpha-beta search only compares scores, and every leaf is scaled by the same $a$, it chooses the same moves, apart from those ties. Recalibration changes the probabilities the model *reports*, which matter to anyone who reads them as chances; it does not change the *ranking* a bot plays by (section 4.8.3: a bot needs to rank).
+**The search.** The search compares leaf scores $`\mathrm{round}(1000\, a z)`$ (section 4.2.3). For $`a > 0`$ these are in the same order as $`\mathrm{round}(1000\,z)`$, apart from rounding (two scores that differ by less than one point at $a = 1$ may become equal) and the cap of 100 000 (which $`a < 1`$ reaches less often). Since alpha-beta search only compares scores, and every leaf is scaled by the same $a$, it chooses the same moves, apart from those ties. Recalibration changes the probabilities the model *reports*, which matter to anyone who reads them as chances; it does not change the *ranking* a bot plays by (section 4.8.3: a bot needs to rank).
 
 ## Exercise 4.6
 
@@ -161,7 +161,7 @@ for path in sys.argv[1:]:
             print(f"  {i / 10:.1f}-{(i + 1) / 10:.1f}: {int((k == i).sum()):6d} rows, predicted {p[k == i].mean():.3f}, won {y[k == i].mean():.3f}")
 ```
 
-The function `auc` is the formula of the exercise: `ranks` are the average ranks, and the last line is $(R_1 - n_1(n_1+1)/2)/(n_1 n_0)$, here with $n_1 = 22\,041$ wins and $n_0 = 21\,775$ losses, about $4.8 \times 10^8$ pairs that the formula never lists.
+The function `auc` is the formula of the exercise: `ranks` are the average ranks, and the last line is $(R_1 - n_1(n_1+1)/2)/(n_1 n_0)$, here with $`n_1 = 22\,041`$ wins and $`n_0 = 21\,775`$ losses, about $4.8 \times 10^8$ pairs that the formula never lists.
 
 It prints, in under a second:
 
@@ -279,8 +279,8 @@ OK
 
 The test `test_the_fit_is_the_minimum` fits `train.fit(x, y, 5.0)` to 400 random rows of four features on very different scales, and checks that
 
-$$
+```math
 \mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + 5.0\, \mathbf{w} \odot \boldsymbol{\sigma} \approx \mathbf{0},
-$$
+```
 
 where $\mathbf{a}$ holds the standardised features, $\mathbf{w}$ the raw weights, $\boldsymbol{\sigma}$ the standard deviations and $\odot$ the element-wise product. The trainer minimises the summed log-loss plus $\tfrac{\lambda}{2}\lVert\mathbf{w}'\rVert^2$ over the *standardised* weights $\mathbf{w}'$ (section 4.3.3). Its gradient with respect to $\mathbf{w}'$ is $\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + \lambda\mathbf{w}'$ (section 4.2.2, summed; plus the penalty's gradient), and at a minimum of a convex differentiable function the gradient is zero. The file stores raw weights, $w_j = w'_j / \sigma_j$ (section 4.4.2), so $\mathbf{w}' = \mathbf{w} \odot \boldsymbol{\sigma}$: that is why the test multiplies by the standard deviations. The bias is not in $\mathbf{a}$ here because its own condition is the one of Exercise 4.3. The test passes when every component is below $10^{-4}$, which shows the returned weights are the minimum, not merely a point with a low loss.

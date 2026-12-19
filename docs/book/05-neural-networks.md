@@ -32,17 +32,17 @@ The linear evaluations of [chapter 2](02-evaluation-by-hand.md) and the logistic
 
 **The perceptron.** Given an input vector $\mathbf{x} \in \mathbb{R}^{n_f}$, a weight vector $\mathbf{w}$ and a bias $w_0$, the perceptron outputs
 
-$$
+```math
 \hat{y} = \begin{cases} 1 & \text{if } \mathbf{w}^\top \mathbf{x} + w_0 > 0, \\ 0 & \text{otherwise.} \end{cases}
-$$
+```
 
 The set where $\mathbf{w}^\top \mathbf{x} + w_0 = 0$ is a *hyperplane* (a line when $n_f = 2$), and the perceptron answers 1 on one side of it and 0 on the other. A data set is *linearly separable* when some hyperplane puts all its 1s on one side and all its 0s on the other.
 
-**The perceptron learning rule.** Go through the examples $(\mathbf{x}_i, y_i)$ one at a time. When the perceptron answers wrongly, move the weights towards the right answer: $\mathbf{w} \leftarrow \mathbf{w} + \eta\,(y_i - \hat{y}_i)\,\mathbf{x}_i$ and $w_0 \leftarrow w_0 + \eta\,(y_i - \hat{y}_i)$, with a learning rate $\eta > 0$. A correct answer changes nothing. Why "towards"? The update changes the example's sum $z_i = \mathbf{w}^\top \mathbf{x}_i + w_0$ by $\eta\,(y_i - \hat y_i)(\lVert \mathbf{x}_i \rVert^2 + 1)$: up if the answer should have been 1, down if it should have been 0. One update need not fix the example, but it pushes its sum the right way. If the data are linearly separable, this rule stops making mistakes after finitely many updates (the perceptron convergence theorem; Bishop (2006), section 4.1.7, states it and points to proofs); if not, it never settles.
+**The perceptron learning rule.** Go through the examples $(\mathbf{x}_i, y_i)$ one at a time. When the perceptron answers wrongly, move the weights towards the right answer: $`\mathbf{w} \leftarrow \mathbf{w} + \eta\,(y_i - \hat{y}_i)\,\mathbf{x}_i`$ and $`w_0 \leftarrow w_0 + \eta\,(y_i - \hat{y}_i)`$, with a learning rate $`\eta > 0`$. A correct answer changes nothing. Why "towards"? The update changes the example's sum $z_i = \mathbf{w}^\top \mathbf{x}_i + w_0$ by $`\eta\,(y_i - \hat y_i)(\lVert \mathbf{x}_i \rVert^2 + 1)`$: up if the answer should have been 1, down if it should have been 0. One update need not fix the example, but it pushes its sum the right way. If the data are linearly separable, this rule stops making mistakes after finitely many updates (the perceptron convergence theorem; Bishop (2006), section 4.1.7, states it and points to proofs); if not, it never settles.
 
 **Logistic regression is a smooth perceptron.** Replace the step by the sigmoid, $\sigma(z) = 1/(1 + e^{-z})$, and the output becomes a probability $p = \sigma(\mathbf{w}^\top \mathbf{x} + w_0)$ instead of a hard 0 or 1. That is the logistic regression of [chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient). The smoothness matters: the step's derivative is 0 almost everywhere, which gives gradient descent nothing to follow. The boundary $p = 1/2$ is still the same hyperplane.
 
-**The limit: XOR.** Take two inputs $x_1, x_2 \in \{0, 1\}$ and the target "exactly one of them is 1", the exclusive or (XOR): $y = 1$ for $(0, 1)$ and $(1, 0)$, $y = 0$ for $(0, 0)$ and $(1, 1)$. No line separates these four points. Suppose one did, with $w_1 x_1 + w_2 x_2 + w_0 > 0$ exactly on the 1s. From $(0, 0)$, whose sum is just $w_0$ and whose target is 0: $w_0 \le 0$. From $(1, 0)$ and $(0, 1)$: $w_1 + w_0 > 0$ and $w_2 + w_0 > 0$. Adding these two gives $w_1 + w_2 + 2 w_0 > 0$; subtracting $w_0$ from both sides, $w_1 + w_2 + w_0 > -w_0$, and $-w_0 \ge 0$. But $(1, 1)$ needs $w_1 + w_2 + w_0 \le 0$. The contradiction proves that no perceptron computes XOR. Nor does a logistic regression that answers 1 when $p > 1/2$, since $\sigma$ is increasing with $\sigma(0) = 1/2$: that happens exactly when the sum is positive. The same holds for any threshold on a non-decreasing function of one weighted sum ([proof](solutions/05-neural-networks.md#proof-a-threshold-on-one-weighted-sum-section-512)).
+**The limit: XOR.** Take two inputs $`x_1, x_2 \in \{0, 1\}`$ and the target "exactly one of them is 1", the exclusive or (XOR): $y = 1$ for $(0, 1)$ and $(1, 0)$, $y = 0$ for $(0, 0)$ and $(1, 1)$. No line separates these four points. Suppose one did, with $`w_1 x_1 + w_2 x_2 + w_0 > 0`$ exactly on the 1s. From $(0, 0)$, whose sum is just $w_0$ and whose target is 0: $w_0 \le 0$. From $(1, 0)$ and $(0, 1)$: $`w_1 + w_0 > 0`$ and $`w_2 + w_0 > 0`$. Adding these two gives $`w_1 + w_2 + 2 w_0 > 0`$; subtracting $w_0$ from both sides, $`w_1 + w_2 + w_0 > -w_0`$, and $-w_0 \ge 0$. But $(1, 1)$ needs $w_1 + w_2 + w_0 \le 0$. The contradiction proves that no perceptron computes XOR. Nor does a logistic regression that answers 1 when $`p > 1/2`$, since $\sigma$ is increasing with $\sigma(0) = 1/2$: that happens exactly when the sum is positive. The same holds for any threshold on a non-decreasing function of one weighted sum ([proof](solutions/05-neural-networks.md#proof-a-threshold-on-one-weighted-sum-section-512)).
 
 XOR is the simplest *interaction*: the effect of $x_1$ depends on the value of $x_2$. Raising $x_1$ from 0 to 1 helps when $x_2 = 0$ and hurts when $x_2 = 1$. A linear model gives each feature one effect, everywhere.
 
@@ -88,15 +88,15 @@ That is a *multilayer perceptron* (MLP). Each sub-committee is a *hidden unit*: 
 
 **One hidden layer.** Let the input be $\mathbf{a} \in \mathbb{R}^{n}$. A hidden layer of $n_h$ units has a weight matrix $\mathbf{W}^{(1)} \in \mathbb{R}^{n_h \times n}$ and a bias vector $\mathbf{b}^{(1)} \in \mathbb{R}^{n_h}$. Unit $j$ computes its *pre-activation* $u_j$ and its *activation* $h_j$:
 
-$$
+```math
 u_j = b^{(1)}_j + \sum_{k=1}^{n} W^{(1)}_{jk}\, a_k, \qquad h_j = g(u_j),
-$$
+```
 
 where $g$ is the *activation function*. In vector form, $\mathbf{u} = \mathbf{W}^{(1)} \mathbf{a} + \mathbf{b}^{(1)}$ and $\mathbf{h}^{(1)} = g(\mathbf{u})$, with $g$ applied to each component. The output layer is one more weighted sum, without an activation:
 
-$$
+```math
 \mathrm{net}(\mathbf{a}) = b^{(2)} + \sum_{j=1}^{n_h} W^{(2)}_{j}\, h_j .
-$$
+```
 
 Here $\mathbf{W}^{(2)}$ is a row of $n_h$ weights and $b^{(2)}$ a single number. The output is a logit, which the sigmoid turns into a probability, as in [chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient). Computing the output from the input, layer by layer, is the *forward pass*. Deeper networks repeat the hidden layer: $\mathbf{h}^{(l)} = g(\mathbf{W}^{(l)} \mathbf{h}^{(l-1)} + \mathbf{b}^{(l)})$ with $\mathbf{h}^{(0)} = \mathbf{a}$.
 
@@ -106,11 +106,11 @@ Here $\mathbf{W}^{(2)}$ is a row of $n_h$ weights and $b^{(2)}$ a single number.
 
 | Name | $g(u)$ | $g'(u)$ | Range |
 |---|---|---|---|
-| sigmoid | $1/(1+e^{-u})$ | $g(u)\,(1 - g(u))$ | $(0, 1)$ |
+| sigmoid | $1/(1+e^{-u})$ | $`g(u)\,(1 - g(u))`$ | $(0, 1)$ |
 | tanh | $(e^{u} - e^{-u})/(e^{u} + e^{-u})$ | $1 - g(u)^2$ | $(-1, 1)$ |
-| ReLU | $\max(0, u)$ | 1 if $u > 0$, 0 if $u < 0$ | $[0, \infty)$ |
+| ReLU | $\max(0, u)$ | 1 if $`u > 0`$, 0 if $`u < 0`$ | $[0, \infty)$ |
 
-The *rectified linear unit*, $\mathrm{ReLU}(u) = \max(0, u)$, is the default of modern networks and the project's choice. It is cheap, its derivative is 0 or 1, so gradients pass through an active unit undiminished, and it does not *saturate* like the sigmoid, whose derivative is at most $1/4$ and tends to 0 at both ends. At $u = 0$ code uses the derivative 0; an exact 0 is rare. A unit with $u < 0$ is *inactive*: it outputs 0 and, as section 5.4 shows, passes no gradient back.
+The *rectified linear unit*, $\mathrm{ReLU}(u) = \max(0, u)$, is the default of modern networks and the project's choice. It is cheap, its derivative is 0 or 1, so gradients pass through an active unit undiminished, and it does not *saturate* like the sigmoid, whose derivative is at most $1/4$ and tends to 0 at both ends. At $u = 0$ code uses the derivative 0; an exact 0 is rare. A unit with $`u < 0`$ is *inactive*: it outputs 0 and, as section 5.4 shows, passes no gradient back.
 
 **XOR with two ReLUs.** Take $h_1 = \mathrm{ReLU}(x_1 + x_2)$, $h_2 = \mathrm{ReLU}(x_1 + x_2 - 1)$ and the output $h_1 - 2 h_2$ (`worked.py` example 5.1):
 
@@ -125,7 +125,7 @@ The second unit switches on only when both inputs are 1, and its weight of −2 
 
 **Piecewise linear functions.** A ReLU network is linear on each region of input space where the same units are active, and bends where a unit switches on or off. With enough units it can follow any continuous function on a bounded region as closely as you like (the *universal approximation theorem*); the theorem says such weights exist, not that training finds them, nor how many units, the *width*, are enough.
 
-**Counting parameters.** A *dense* (fully connected) layer, in which every output unit sees every input, with $n$ inputs and $n_h$ outputs has $n\,n_h$ weights and $n_h$ biases. The project's network has 19 inputs, 64 hidden units and 1 output, which we write 19 → 64 → 1 (`worked.py` example 5.2):
+**Counting parameters.** A *dense* (fully connected) layer, in which every output unit sees every input, with $n$ inputs and $n_h$ outputs has $`n\,n_h`$ weights and $n_h$ biases. The project's network has 19 inputs, 64 hidden units and 1 output, which we write 19 → 64 → 1 (`worked.py` example 5.2):
 
 | Part | Count |
 |---|---|
@@ -145,7 +145,7 @@ That is the "about 1 400 parameters" of the project's README. A forward pass cos
 
 1. **The inputs.** The 15 features of the linear model, raw (not rescaled), followed by the seal state *one-hot*: four numbers, all 0 except a 1 for the position's state, so $15 + 4 = 19$ inputs. One-hot coding treats the states as unrelated categories; one number 0–3 would wrongly suggest that "both sealed" is three times "own sealed".
 2. **The size.** One hidden layer of 64 ReLU units, 19 → 64 → 1. Two layers of 32 were the fallback if one layer underfitted; the runs used one layer of 64.
-3. **A linear part plus a network,** in the formula below. The search wants whole-number scores, so the leaf score is $\mathrm{round}(1000\,z)$, clamped to $\pm 100\,000$, far below the search's score for a won game.
+3. **A linear part plus a network,** in the formula below. The search wants whole-number scores, so the leaf score is $`\mathrm{round}(1000\,z)`$, clamped to $`\pm 100\,000`$, far below the search's score for a won game.
 4. **No raw board.** The network sees only the features, so "the only difference between the linear and the MLP models is capacity". [Chapter 7](07-representations.md#72-designed-features-against-raw-input) asks what a richer input would have done.
 
 The logit for the side to move, with $s$ the seal state, $b_s$ and $\mathbf{w}_s$ its weight set and $\mathbf{x}$ the 15 features, is
@@ -219,17 +219,17 @@ The forward pass on one position has five steps:
 
 1. compute the features $\mathbf{x}$ and the seal state $s$;
 2. the linear part, $z_{\text{lin}} = b_s + \mathbf{w}_s^\top \mathbf{x}$;
-3. the 64 pre-activations $u_j = b^{(1)}_j + \sum_k W^{(1)}_{jk} a_k$ on the 19 inputs $\mathbf{a} = (\mathbf{x}, \text{one-hot}(s))$, and $h_j = \mathrm{ReLU}(u_j)$;
+3. the 64 pre-activations $`u_j = b^{(1)}_j + \sum_k W^{(1)}_{jk} a_k`$ on the 19 inputs $\mathbf{a} = (\mathbf{x}, \text{one-hot}(s))$, and $h_j = \mathrm{ReLU}(u_j)$;
 4. the network's output, $\mathrm{net} = b^{(2)} + \sum_j W^{(2)}_j h_j$;
 5. the logit $z = z_{\text{lin}} + \mathrm{net}$, and the probability $p = \sigma(z)$ that the side to move wins.
 
 Step 3 simplifies because of the one-hot code: of the four seal inputs only one is 1, so the sum over them is just one weight, the column of the position's seal state:
 
-$$
+```math
 u_j = b^{(1)}_j + \sum_{k=1}^{15} W^{(1)}_{jk}\, x_k + W^{(1)}_{j,\,16+s} .
-$$
+```
 
-Here the features are columns 1 to 15 and the seal inputs columns 16 to 19, and $s \in \{0, 1, 2, 3\}$ numbers the states in the order neither, own, attacked, both, as the code and the model file do.
+Here the features are columns 1 to 15 and the seal inputs columns 16 to 19, and $`s \in \{0, 1, 2, 3\}`$ numbers the states in the order neither, own, attacked, both, as the code and the model file do.
 
 ### 5.3.3 Case study: the released network's verdict on the running example
 
@@ -332,49 +332,49 @@ flowchart LR
 
 **The chain rule.** If the loss $L$ depends on a quantity $q$ only through the nodes $r_1, \dots, r_m$ that use $q$, then
 
-$$
+```math
 \frac{\partial L}{\partial q} = \sum_{i=1}^{m} \frac{\partial L}{\partial r_i}\,\frac{\partial r_i}{\partial q}.
-$$
+```
 
 This is the multivariable chain rule. Backpropagation visits the nodes in reverse order of the forward pass, so that when it reaches $q$ it already knows every $\partial L / \partial r_i$; it multiplies each by the *local* derivative $\partial r_i / \partial q$, which depends only on the node $r_i$ and the values computed in the forward pass, and adds. We write $\delta_q = \partial L / \partial q$ and call it the *error signal* at $q$.
 
 **The output: sigmoid and log-loss together.** [Chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) derives the gradient of the log-loss of a logistic regression; we need the same step here. With $p = \sigma(z)$ and $L = -y \ln p - (1 - y) \ln (1 - p)$:
 
-$$
+```math
 \frac{\partial L}{\partial p} = -\frac{y}{p} + \frac{1 - y}{1 - p}, \qquad \frac{dp}{dz} = \sigma(z)\,(1 - \sigma(z)) = p\,(1 - p).
-$$
+```
 
 The second follows from $\sigma(z) = (1 + e^{-z})^{-1}$ by the chain rule: $w \mapsto w^{-1}$ has derivative $-w^{-2}$, and $w = 1 + e^{-z}$ has derivative $-e^{-z}$, so the two minus signs cancel and $\sigma'(z) = e^{-z} (1 + e^{-z})^{-2} = \sigma(z) \cdot \frac{e^{-z}}{1 + e^{-z}}$. The second factor is $1 - \sigma(z)$, because $1 - \frac{1}{1 + e^{-z}} = \frac{e^{-z}}{1 + e^{-z}}$. Multiplying, $p$ cancels in the first term and $1 - p$ in the second:
 
-$$
+```math
 \delta_z = \left(-\frac{y}{p} + \frac{1 - y}{1 - p}\right) p\,(1 - p) = -y\,(1 - p) + (1 - y)\,p = -y + yp + p - yp = p - y .
-$$
+```
 
 The error signal at the logit is simply *prediction minus label*. This is why the project computes the sigmoid and the log-loss together from the logit (section 5.4.3).
 
 **The output layer.** $z = \sum_j o_j h_j + c$, so $\partial z / \partial o_j = h_j$, $\partial z / \partial c = 1$ and $\partial z / \partial h_j = o_j$:
 
-$$
+```math
 \frac{\partial L}{\partial o_j} = \delta_z\, h_j, \qquad \frac{\partial L}{\partial c} = \delta_z, \qquad \delta_{h_j} = \delta_z\, o_j .
-$$
+```
 
-**Through the ReLU.** $h_j = \mathrm{ReLU}(u_j)$ has derivative $\mathbf{1}[u_j > 0]$, which is 1 when the unit is active and 0 otherwise:
+**Through the ReLU.** $h_j = \mathrm{ReLU}(u_j)$ has derivative $`\mathbf{1}[u_j > 0]`$, which is 1 when the unit is active and 0 otherwise:
 
-$$
+```math
 \delta_{u_j} = \delta_{h_j}\, \mathbf{1}[u_j > 0] .
-$$
+```
 
 An inactive unit stops the error signal: nothing it is fed by gets any gradient from this example.
 
 **The first layer.** $u_j = \sum_k W_{jk} a_k + b_j$, so
 
-$$
+```math
 \frac{\partial L}{\partial W_{jk}} = \delta_{u_j}\, a_k, \qquad \frac{\partial L}{\partial b_j} = \delta_{u_j} .
-$$
+```
 
-**The project's network.** Put the pieces together for the 19 → 64 → 1 network with its linear part, $z = b_s + \mathbf{w}_s^\top \mathbf{x} + b^{(2)} + \sum_j W^{(2)}_j\, \mathrm{ReLU}(u_j)$. For one position with label $y$:
+**The project's network.** Put the pieces together for the 19 → 64 → 1 network with its linear part, $`z = b_s + \mathbf{w}_s^\top \mathbf{x} + b^{(2)} + \sum_j W^{(2)}_j\, \mathrm{ReLU}(u_j)`$. For one position with label $y$:
 
-$$
+```math
 \begin{aligned}
 \delta_z &= p - y, \\
 \frac{\partial L}{\partial b_s} &= \delta_z, \qquad \frac{\partial L}{\partial w_{s,k}} = \delta_z\, x_k \quad (\text{only the position's own seal state } s), \\
@@ -382,11 +382,11 @@ $$
 \delta_{u_j} &= \delta_z\, W^{(2)}_j\, \mathbf{1}[u_j > 0], \\
 \frac{\partial L}{\partial b^{(1)}_j} &= \delta_{u_j}, \qquad \frac{\partial L}{\partial W^{(1)}_{jk}} = \delta_{u_j}\, a_k .
 \end{aligned}
-$$
+```
 
 For a batch of positions the loss is the mean of the per-position losses, so each gradient is the mean of the per-position gradients.
 
-So a first-layer weight learns only from positions where its unit is active *and* its input is non-zero, and only while its unit's output weight is non-zero: its gradient is the product $\delta_z\, W^{(2)}_j\, \mathbf{1}[u_j > 0]\, a_k$ (section 5.6.2 uses the factor $W^{(2)}_j$). The backward pass touches each weight once, costing a small multiple of the forward pass (one-sided finite differences would need 1409 extra forward passes per position).
+So a first-layer weight learns only from positions where its unit is active *and* its input is non-zero, and only while its unit's output weight is non-zero: its gradient is the product $`\delta_z\, W^{(2)}_j\, \mathbf{1}[u_j > 0]\, a_k`$ (section 5.6.2 uses the factor $W^{(2)}_j$). The backward pass touches each weight once, costing a small multiple of the forward pass (one-sided finite differences would need 1409 extra forward passes per position).
 
 **A worked step.** Take the tiny network of Figure 5.2 with input $\mathbf{x} = (1, 2)$, label $y = 1$ and the weights $w_{11} = 0.5$, $w_{12} = 0.25$, $w_{21} = -1$, $w_{22} = 0.25$, $b_1 = b_2 = 0$, $o_1 = o_2 = 0.5$, $c = 0$ (an illustration, not project data; `worked.py` example 5.5).
 
@@ -436,21 +436,21 @@ Some parameters have steep, consistent gradients and others shallow, noisy ones,
 
 **Mini-batch gradient descent.** Let the training loss be the mean over $N$ rows, $L(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell_i(\theta)$, where $\theta$ holds all the parameters. Draw a mini-batch $B$ of $m$ rows and use
 
-$$
+```math
 \mathbf{g} = \frac{1}{m} \sum_{i \in B} \nabla_\theta \ell_i(\theta), \qquad \theta \leftarrow \theta - \eta\, \mathbf{g} .
-$$
+```
 
-Write $\mathbf{g} = \frac{1}{m} \sum_{i=1}^{N} \mathbf{1}[i \in B]\, \nabla_\theta \ell_i(\theta)$. If $B$ is a uniformly random set of $m$ of the $N$ rows, each row is in it with probability $m/N$, so by linearity of expectation $\mathbb{E}[\mathbf{g}] = \frac{1}{m} \sum_{i=1}^{N} \frac{m}{N} \nabla_\theta \ell_i(\theta) = \nabla_\theta L(\theta)$: $\mathbf{g}$ is an *unbiased* estimate of the full gradient. Its variance falls like $1/m$. Let $s^2$ be the variance, in some coordinate, of the gradient of one row chosen uniformly at random; the mean of $m$ rows drawn independently (with replacement) has variance $s^2/m$. The trainer draws without replacement (below), which multiplies this by $\frac{N - m}{N - 1}$: 0.998 for $m = 1024$ and the fit's $N \approx 502\,000$ rows, no real difference. So a batch of 1024 gives an estimate whose standard deviation is $1/32$ of one row's, at about 1/500th of the cost of a full pass over the released network's half a million rows. $m = 1$ is *stochastic gradient descent* (SGD) in the strict sense; "SGD" usually means mini-batches too. In practice the rows are shuffled once per *epoch*, a full pass over the training data, and cut into consecutive batches: an epoch of $N$ rows is $\lceil N/m \rceil$ steps.
+Write $`\mathbf{g} = \frac{1}{m} \sum_{i=1}^{N} \mathbf{1}[i \in B]\, \nabla_\theta \ell_i(\theta)`$. If $B$ is a uniformly random set of $m$ of the $N$ rows, each row is in it with probability $m/N$, so by linearity of expectation $\mathbb{E}[\mathbf{g}] = \frac{1}{m} \sum_{i=1}^{N} \frac{m}{N} \nabla_\theta \ell_i(\theta) = \nabla_\theta L(\theta)$: $\mathbf{g}$ is an *unbiased* estimate of the full gradient. Its variance falls like $1/m$. Let $s^2$ be the variance, in some coordinate, of the gradient of one row chosen uniformly at random; the mean of $m$ rows drawn independently (with replacement) has variance $s^2/m$. The trainer draws without replacement (below), which multiplies this by $\frac{N - m}{N - 1}$: 0.998 for $m = 1024$ and the fit's $`N \approx 502\,000`$ rows, no real difference. So a batch of 1024 gives an estimate whose standard deviation is $1/32$ of one row's, at about 1/500th of the cost of a full pass over the released network's half a million rows. $m = 1$ is *stochastic gradient descent* (SGD) in the strict sense; "SGD" usually means mini-batches too. In practice the rows are shuffled once per *epoch*, a full pass over the training data, and cut into consecutive batches: an epoch of $N$ rows is $\lceil N/m \rceil$ steps.
 
 **Adam.** Adam keeps, for every parameter, a running mean of its gradient, $m_t$, and of its squared gradient, $v_t$. (These $m_t$ and $v_t$ are Adam's own; in this subsection only, $m$ without an index is still the batch size.) With the gradient $g_t$ of step $t$, and starting from $m_0 = v_0 = 0$:
 
-$$
+```math
 \begin{aligned}
 m_t &= \beta_1 m_{t-1} + (1 - \beta_1)\, g_t, & v_t &= \beta_2 v_{t-1} + (1 - \beta_2)\, g_t^2, \\
 \hat{m}_t &= \frac{m_t}{1 - \beta_1^t}, & \hat{v}_t &= \frac{v_t}{1 - \beta_2^t}, \\
 \theta_t &= \theta_{t-1} - \eta\, \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} .
 \end{aligned}
-$$
+```
 
 The usual constants, which the project's trainer leaves unchanged, are $\beta_1 = 0.9$, $\beta_2 = 0.999$ and $\epsilon = 10^{-8}$.
 
@@ -460,7 +460,7 @@ The usual constants, which the project's trainer leaves unchanged, are $\beta_1 
 
 **A worked step.** Take one parameter $\theta$, the output weight $o_1$ of the tiny network, whose gradient was $g_1 = -0.3775$, and a learning rate of $10^{-3}$ (`worked.py` example 5.6). Below, $m_t$ and $v_t$ are Adam's averages, not network weights.
 
-- Step 1: $m_1 = 0.1 \times (-0.3775) = -0.037750$, $v_1 = 0.001 \times 0.3775^2 = 0.00014251$; corrected, $\hat m_1 = -0.3775$ and $\hat v_1 = 0.142506$. The change is $-10^{-3} \times (-0.3775) / (\sqrt{0.142506} + 10^{-8}) = +0.001000$. On its first step Adam moves a parameter by $\eta\,\lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)$ against its gradient (exercise 5.4): almost exactly the learning rate whenever $\lvert g_1 \rvert \gg \epsilon$, whatever the gradient's size. A parameter whose gradient is zero, such as $o_2$ of the tiny network, does not move.
+- Step 1: $m_1 = 0.1 \times (-0.3775) = -0.037750$, $v_1 = 0.001 \times 0.3775^2 = 0.00014251$; corrected, $\hat m_1 = -0.3775$ and $\hat v_1 = 0.142506$. The change is $-10^{-3} \times (-0.3775) / (\sqrt{0.142506} + 10^{-8}) = +0.001000$. On its first step Adam moves a parameter by $`\eta\,\lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)`$ against its gradient (exercise 5.4): almost exactly the learning rate whenever $\lvert g_1 \rvert \gg \epsilon$, whatever the gradient's size. A parameter whose gradient is zero, such as $o_2$ of the tiny network, does not move.
 - Step 2, with a gradient ten times smaller, $g_2 = -0.03775$: $m_2 = 0.9 \times (-0.037750) + 0.1 \times (-0.03775) = -0.037750$, $v_2 = 0.00014379$, $\hat m_2 = -0.1987$, $\hat v_2 = 0.071930$, and the change is $+0.000741$. The momentum keeps the step large although the new gradient is small.
 - Plain gradient descent at the same rate would have moved $\theta$ by $+0.000378$ on the first step.
 
@@ -531,11 +531,11 @@ The project added one twist: its output layer starts at exactly zero, so the mod
 
 ### 5.6.2 The mathematics: symmetry, scale and folding
 
-**Symmetry.** Suppose units $j$ and $j'$ have equal incoming weights, equal biases and equal output weights. Then $u_j = u_{j'}$ on every input, so $h_j = h_{j'}$, and by the formulas of section 5.4.2 $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = \delta_{u_{j'}}$. Their gradients are equal, so after the update their weights are equal again, and by induction at every step. Random initialisation breaks this symmetry.
+**Symmetry.** Suppose units $j$ and $j'$ have equal incoming weights, equal biases and equal output weights. Then $u_j = u_{j'}$ on every input, so $h_j = h_{j'}$, and by the formulas of section 5.4.2 $`\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = \delta_{u_{j'}}`$. Their gradients are equal, so after the update their weights are equal again, and by induction at every step. Random initialisation breaks this symmetry.
 
-**Zero output layer, random hidden layer.** The project starts the output layer at $\mathbf{W}^{(2)} = \mathbf{0}$, $b^{(2)} = 0$. At the first step $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = 0$, so the hidden weights get no gradient from the loss. (The weight decay of section 5.7.2 still gives each a gradient $10^{-4}\theta$, so Adam's first step moves each about $\eta = 10^{-3}$ towards zero: a slight shrinking that carries nothing from the data.) But $\partial L / \partial W^{(2)}_j = \delta_z h_j$ is not zero, because the random hidden layer gives non-zero $h_j$ that differ from unit to unit. So the output weights receive different gradients, and once they are non-zero, the hidden units' different activations give them different error signals: the symmetry is broken by the random hidden layer. (Had the hidden layer also started at zero, every $u_j$ and $h_j$ would be 0, and so would every gradient of the network except the output bias's, $\partial L / \partial b^{(2)} = \delta_z$ (the ReLU's derivative is $\mathbf{1}[0 > 0] = 0$ there). The network could learn only a constant, which the linear part's biases already provide.)
+**Zero output layer, random hidden layer.** The project starts the output layer at $\mathbf{W}^{(2)} = \mathbf{0}$, $b^{(2)} = 0$. At the first step $`\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = 0`$, so the hidden weights get no gradient from the loss. (The weight decay of section 5.7.2 still gives each a gradient $10^{-4}\theta$, so Adam's first step moves each about $\eta = 10^{-3}$ towards zero: a slight shrinking that carries nothing from the data.) But $\partial L / \partial W^{(2)}_j = \delta_z h_j$ is not zero, because the random hidden layer gives non-zero $h_j$ that differ from unit to unit. So the output weights receive different gradients, and once they are non-zero, the hidden units' different activations give them different error signals: the symmetry is broken by the random hidden layer. (Had the hidden layer also started at zero, every $u_j$ and $h_j$ would be 0, and so would every gradient of the network except the output bias's, $\partial L / \partial b^{(2)} = \delta_z$ (the ReLU's derivative is $`\mathbf{1}[0 > 0] = 0`$ there). The network could learn only a constant, which the linear part's biases already provide.)
 
-**Scale.** A common default draws each weight of a layer with $n$ inputs uniformly from $[-1/\sqrt{n}, 1/\sqrt{n}]$. A uniform variable on $[-a, a]$ has variance $a^2/3$, so each weight has variance $1/(3n)$. If the $n$ inputs are independent with mean 0 and variance 1, and the weights are drawn independently of each other and of the inputs, each term $W_{jk} a_k$ has mean $\mathbb{E}[W_{jk}]\,\mathbb{E}[a_k] = 0$ and variance $\mathbb{E}[W_{jk}^2]\,\mathbb{E}[a_k^2] = \frac{1}{3n}$. The terms are independent, so their variances add: the sum $\sum_k W_{jk} a_k$ has variance $n \times \frac{1}{3n} = \frac{1}{3}$, whatever $n$ is: the scale of a unit's input does not grow with the number of inputs. For the project's first layer, $n = 19$: the bound is $1/\sqrt{19} = 0.2294$, a weight's variance $1/57 = 0.0175$, and the sum's variance $19/57 = 0.3333$ (`worked.py` example 5.8). (Deep ReLU networks usually use the *He initialisation*, variance $2/n$, because ReLU zeroes about half of the units.)
+**Scale.** A common default draws each weight of a layer with $n$ inputs uniformly from $[-1/\sqrt{n}, 1/\sqrt{n}]$. A uniform variable on $[-a, a]$ has variance $a^2/3$, so each weight has variance $1/(3n)$. If the $n$ inputs are independent with mean 0 and variance 1, and the weights are drawn independently of each other and of the inputs, each term $W_{jk} a_k$ has mean $`\mathbb{E}[W_{jk}]\,\mathbb{E}[a_k] = 0`$ and variance $`\mathbb{E}[W_{jk}^2]\,\mathbb{E}[a_k^2] = \frac{1}{3n}`$. The terms are independent, so their variances add: the sum $\sum_k W_{jk} a_k$ has variance $n \times \frac{1}{3n} = \frac{1}{3}$, whatever $n$ is: the scale of a unit's input does not grow with the number of inputs. For the project's first layer, $n = 19$: the bound is $1/\sqrt{19} = 0.2294$, a weight's variance $1/57 = 0.0175$, and the sum's variance $19/57 = 0.3333$ (`worked.py` example 5.8). (Deep ReLU networks usually use the *He initialisation*, variance $2/n$, because ReLU zeroes about half of the units.)
 
 **Standardisation.** The variance argument assumes inputs of about unit size. The project's raw features are not: `space` runs to 255 and `k_own` only to 3. So the trainer *standardises* each feature, $a_k = (x_k - \mu_k)/\sigma_k$, with the mean $\mu_k$ and standard deviation $\sigma_k$ of the training rows (a subscripted $\sigma_k$ is a standard deviation; $\sigma(z)$ with an argument stays the sigmoid; [chapter 4](04-supervised-learning.md#44-feature-scaling) explains why scaling also speeds up gradient descent).
 
@@ -545,7 +545,7 @@ $$
 b_j + \sum_k W_{jk} \frac{x_k - \mu_k}{\sigma_k} = \underbrace{\left(b_j - \sum_k W_{jk} \frac{\mu_k}{\sigma_k}\right)}_{b'_j} + \sum_k \underbrace{\frac{W_{jk}}{\sigma_k}}_{W'_{jk}} x_k .
 $$
 
-So the exported first layer has weights $W'_{jk} = W_{jk}/\sigma_k$ and biases $b'_j = b_j - \sum_k W_{jk} \mu_k / \sigma_k$, and it gives the same sums on raw features. A one-number example (`worked.py` example 5.9): a standardised weight of 0.5 on a feature with mean 4 and standard deviation 2, and a bias of 0.1, become a raw weight $0.5/2 = 0.25$ and a raw bias $0.1 - 0.5 \times 4/2 = -0.9$. At $x = 7$ both give $0.1 + 0.5 \times (7 - 4)/2 = -0.9 + 0.25 \times 7 = 0.85$. A folded bias absorbs the features' means, which is how a first-layer bias such as unit 44's 4.2012 in section 5.3.3 can be large.
+So the exported first layer has weights $`W'_{jk} = W_{jk}/\sigma_k`$ and biases $`b'_j = b_j - \sum_k W_{jk} \mu_k / \sigma_k`$, and it gives the same sums on raw features. A one-number example (`worked.py` example 5.9): a standardised weight of 0.5 on a feature with mean 4 and standard deviation 2, and a bias of 0.1, become a raw weight $0.5/2 = 0.25$ and a raw bias $0.1 - 0.5 \times 4/2 = -0.9$. At $x = 7$ both give $0.1 + 0.5 \times (7 - 4)/2 = -0.9 + 0.25 \times 7 = 0.85$. A folded bias absorbs the features' means, which is how a first-layer bias such as unit 44's 4.2012 in section 5.3.3 can be large.
 
 ### 5.6.3 Case study: the start models and the export
 
@@ -718,9 +718,9 @@ A `Double` (IEEE 754 double precision) stores a number as a sign, a 53-bit signi
 | $(10^{16} + 1) - 10^{16}$ | 0.0 |
 | $(10^{16} - 10^{16}) + 1$ | 1.0 |
 
-In the first pair, $0.1 + 0.2$ rounds up and the error survives. In the second, $2^{53} < 10^{16} < 2^{54}$, so numbers near $10^{16}$ have 53 significant bits spread over 54 bits of magnitude: their spacing is $2^{54-53} = 2$. The exact sum $10^{16} + 1$ lies halfway between the neighbouring doubles $10^{16}$ and $10^{16} + 2$, and IEEE 754 breaks such ties towards the neighbour whose last significand bit is 0 (*round half to even*), here $10^{16}$: the 1 is lost. A long sum therefore depends on the order of its terms, and a parallel sum, which adds partial sums from several threads, can depend on the number of threads.
+In the first pair, $0.1 + 0.2$ rounds up and the error survives. In the second, $`2^{53} < 10^{16} < 2^{54}`$, so numbers near $10^{16}$ have 53 significant bits spread over 54 bits of magnitude: their spacing is $2^{54-53} = 2$. The exact sum $10^{16} + 1$ lies halfway between the neighbouring doubles $10^{16}$ and $10^{16} + 2$, and IEEE 754 breaks such ties towards the neighbour whose last significand bit is 0 (*round half to even*), here $10^{16}$: the 1 is lost. A long sum therefore depends on the order of its terms, and a parallel sum, which adds partial sums from several threads, can depend on the number of threads.
 
-There is also a *signed zero*: IEEE 754 has both $+0$ and $-0$, equal when compared but distinguishable (for example $1/{+0} = +\infty$ and $1/{-0} = -\infty$). $w \times 0$ is $-0$ when $w < 0$. $\max(0, x)$ for $x = -0$ may return either zero, depending on how the function compares, and so on the order of its arguments.
+There is also a *signed zero*: IEEE 754 has both $+0$ and $-0$, equal when compared but distinguishable (for example $1/{+0} = +\infty$ and $1/{-0} = -\infty$). $w \times 0$ is $-0$ when $`w < 0`$. $\max(0, x)$ for $x = -0$ may return either zero, depending on how the function compares, and so on the order of its arguments.
 
 **Determinism** here means: the same inputs give the same bits. Seeds fix the random choices ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)); the order of the sums must be fixed too.
 
@@ -833,7 +833,7 @@ done
 
 Turn each logit into a probability. Which seal state is the real one, and which of the others are impossible with these feature values? Why must you be careful interpreting the network's output on them?
 
-**Exercise 5.6.** Write a short script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` from `learn/mlp.py` and works on the running example (seal state 2, the features above). (a) Count the active hidden units. (b) For each of the 15 features compute, by the chain rule of section 5.4.2, the exact derivative of the logit with respect to $x_k$: the linear weight $w_{s,k}$ plus $\sum_j W^{(2)}_j\,\mathbf{1}[u_j > 0]\,W^{(1)}_{jk}$. (c) Compare each with the change of `mlp.logits` when $x_k$ alone is raised by 1. For which features do (b) and (c) differ, and why? Which of these unit steps ask the network about an input that cannot occur?
+**Exercise 5.6.** Write a short script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` from `learn/mlp.py` and works on the running example (seal state 2, the features above). (a) Count the active hidden units. (b) For each of the 15 features compute, by the chain rule of section 5.4.2, the exact derivative of the logit with respect to $x_k$: the linear weight $w_{s,k}$ plus $`\sum_j W^{(2)}_j\,\mathbf{1}[u_j > 0]\,W^{(1)}_{jk}`$. (c) Compare each with the change of `mlp.logits` when $x_k$ alone is raised by 1. For which features do (b) and (c) differ, and why? Which of these unit steps ask the network about an input that cannot occur?
 
 **Exercise 5.7.** In the GHCi session of section 5.3.3, add `let Just net = mdNet Mlp.releaseModel` and evaluate `netOutput net s xs == netOutputReference net s xs`. Before you run it, predict the answer from section 5.9.3. Then explain why the project's tests may demand bit-for-bit equality between these two Haskell passes, while its test against numpy allows a relative error of $10^{-9}$. (Optionally, run that test: `cabal test --test-options='-p "/forward pass/"'`.)
 
@@ -848,7 +848,7 @@ Turn each logit into a probability. Which seal state is the real one, and which 
 | The running example: 148 passes, 185 moves, 15 safe; the owner won; chapter 2's features and seven paths | `test/fixtures/tactics.txt:3`, `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`; derived: chapter 2, [section 2.2.2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example) |
 | Its seal state, features, logit and leaf | derived: GHCi session of section 5.3.3; `python3 learn/mlp.py logit …` |
 | Every worked number (parameters, forward pass, unit 44 and its mobility weight, XOR, backpropagation, Adam, batches, initialisation, fold, ln 2, leaf-cost ratios, floating point) | derived: `worked.py` examples 5.1–5.12, on `learn/runs/mlp-a/models/it08.json` where needed |
-| Batch 1024: 1/32, about 1/500 of a pass, 0.998, 490; the $2^{53}$ spacing, round half to even | derived: $\sqrt{1024}$, $1024/501\,974$, $(N - m)/(N - 1)$, $N/m$ with $N = 501\,974$; IEEE 754 |
+| Batch 1024: 1/32, about 1/500 of a pass, 0.998, 490; the $2^{53}$ spacing, round half to even | derived: $\sqrt{1024}$, $`1024/501\,974`$, $(N - m)/(N - 1)$, $N/m$ with $`N = 501\,974`$; IEEE 754 |
 | Adam's first step; decay at step 1 | derived: solution 5.4; `learn/train_mlp.py:281` |
 | PyTorch: Adam's defaults, coupled weight decay, `nn.Linear`'s bound $1/\sqrt n$ | derived: PyTorch's documentation; `learn/train_mlp.py:281` sets only the rate and the decay |
 | Fit settings, the trainer's model, loop, L2, optimiser, export, determinism | `learn/train_mlp.py:16-31`, `learn/train_mlp.py:63-64`, `learn/train_mlp.py:80`, `learn/train_mlp.py:152-176`, `learn/train_mlp.py:180-230`, `learn/train_mlp.py:258-259`, `learn/train_mlp.py:281-317`, `learn/train_mlp.py:336-337`, `.ai/specs/2026-12-01-learned-eval-bot.md:261-271` |

@@ -47,11 +47,11 @@ $$
 G_t = r_{t+1} + \gamma r_{t+2} + \gamma^2 r_{t+3} + \dots + \gamma^{T-t-1} r_T,
 $$
 
-with a **discount factor** $\gamma \in [0, 1]$: with $\gamma < 1$ a reward now counts more than the same reward later. A game is finite, so $\gamma = 1$ is allowed, and we use it. The **value function** of a policy is the expected return from a state:
+with a **discount factor** $\gamma \in [0, 1]$: with $`\gamma < 1`$ a reward now counts more than the same reward later. A game is finite, so $\gamma = 1$ is allowed, and we use it. The **value function** of a policy is the expected return from a state:
 
-$$
+```math
 v_\pi(s) = \mathbb{E}_\pi\left[\, G_t \mid s_t = s \,\right],
-$$
+```
 
 the expectation being over everything random after $s$.
 
@@ -111,7 +111,7 @@ Positions are rarely repeated exactly, so a learned model counts more cleverly: 
 
 **Worked example (`worked.py` example 6.1).** A game has five complete moves after its random opening moves (a *ply* is one complete move by one side). The first player makes the first, third and fifth of them and wins. The targets are **1, 0, 1, 0, 1**. A real game gives more: the network run's first iteration produced 172 094 rows from 4 625 games, 37.2 rows per game.
 
-**Why the target is right on average.** By the definition of the value function, $\mathbb{E}_\pi[\, G_t \mid s_t = s \,] = v_\pi(s)$: $G_t$ is an **unbiased** sample of $v_\pi(s)$. Each $G_t$ is 0 or 1 with mean $v_\pi(s)$, so the average of $n$ independent targets from games through $s$ has variance $v_\pi(s)(1 - v_\pi(s))/n$, the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), provided the games are independent and the policy stays the same.
+**Why the target is right on average.** By the definition of the value function, $`\mathbb{E}_\pi[\, G_t \mid s_t = s \,] = v_\pi(s)`$: $G_t$ is an **unbiased** sample of $v_\pi(s)$. Each $G_t$ is 0 or 1 with mean $v_\pi(s)$, so the average of $n$ independent targets from games through $s$ has variance $v_\pi(s)(1 - v_\pi(s))/n$, the binomial model of [section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error), provided the games are independent and the policy stays the same.
 
 **With a model.** We fit $\theta$ to $m$ rows $(\mathbf{x}_i, y_i)$, with $y_i$ the target of row $i$, by minimising [chapter 4's](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) **log-loss**,
 
@@ -127,7 +127,7 @@ plus a regularisation term, a penalty on large weights ([chapter 4](04-supervise
 2. **The policy changes.** Each fit uses the games of the last three iterations (a *window*), played by up to three champions, so the target mixes their values. That is harmless when the champions are similar.
 3. **Early targets are noisy.** A position at move 5 of 40 is followed by 35 moves; its label says more about them than about it. [Chapter 8](08-diagnosing-a-model.md#81-label-noise-and-the-noise-ceiling) measures the project's label noise.
 
-**Worked example: a value read from data (`worked.py` example 6.2).** In the first linear fit (section 6.2.3), 2 212 held-out positions had the side to move's *own* goal sealed: no path of undrawn segments led into it, so it could not concede ([section 2.5](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)). Their average label was 0.977. Under the binomial model its standard error is $\sqrt{0.977 \times 0.023 / 2212} = $ 0.0032, a 95% interval of 0.971 to 0.983. The model predicted 0.970 on average, 0.007 lower. By caution 1 that interval is too narrow, since the positions came from fewer games; the project did not compute the honest one.
+**Worked example: a value read from data (`worked.py` example 6.2).** In the first linear fit (section 6.2.3), 2 212 held-out positions had the side to move's *own* goal sealed: no path of undrawn segments led into it, so it could not concede ([section 2.5](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow)). Their average label was 0.977. Under the binomial model its standard error is $`\sqrt{0.977 \times 0.023 / 2212} =`$ 0.0032, a 95% interval of 0.971 to 0.983. The model predicted 0.970 on average, 0.007 lower. By caution 1 that interval is too narrow, since the positions came from fewer games; the project did not compute the honest one.
 
 ### 6.2.3 Case study: the rows of a self-play game
 
@@ -228,14 +228,14 @@ The **policy improvement theorem** (for a fixed environment) says the greedy pol
 
 **The loop as approximate policy iteration.**
 
-- **Evaluate:** the champion $\pi_k$ plays $n_{\text{sp}} = 5\,000$ self-play games, and $\hat v(\cdot\,; \theta_{k+1})$ is fitted to their Monte Carlo targets, pooled with the previous two iterations': a noisy approximation of $v_{\pi_k}$.
-- **Improve:** the candidate $\pi_{k+1}$ is the search with $\hat v(\cdot\,; \theta_{k+1})$ at its leaves, which looks several moves ahead (at 10 000 positions per move in self-play) rather than one.
+- **Evaluate:** the champion $\pi_k$ plays $`n_{\text{sp}} = 5\,000`$ self-play games, and $`\hat v(\cdot\,; \theta_{k+1})`$ is fitted to their Monte Carlo targets, pooled with the previous two iterations': a noisy approximation of $v_{\pi_k}$.
+- **Improve:** the candidate $\pi_{k+1}$ is the search with $`\hat v(\cdot\,; \theta_{k+1})`$ at its leaves, which looks several moves ahead (at 10 000 positions per move in self-play) rather than one.
 
 Neither step is exact, so the theorem's guarantee is lost. Worse, in self-play the opponent changes too: even exact greedy steps guarantee only that $\pi_{k+1}$ does well against $\pi_k$, not against every earlier policy (section 6.5). And the fitted value has errors, and a search can steer towards positions the model overrates. Hence the gate (section 6.4): $\pi_{k+1}$ replaces $\pi_k$ only if it beats it.
 
 **The start from zero.** With every weight 0 the model says $\sigma(0) = 0.5$ everywhere and the leaf score is 0, so the search sees only what it can prove within its horizon: a goal, a player stuck. The first champion is a pure tactician, and its games are the first data. Rule S4 of the specification: "The bot then sees only the game's end within its horizon".
 
-**Seeds.** The loop uses three disjoint seed ranges: training games of iteration $i$ use $100\,000 + 10\,000\,i + j$, gates $500\,000 + 1\,000\,i + j$, control matches 3001–3030. The ranges allow 40 iterations, and a test checks that they never meet. (Section 6.6 shows that different seeds can still give the same opening.)
+**Seeds.** The loop uses three disjoint seed ranges: training games of iteration $i$ use $`100\,000 + 10\,000\,i + j`$, gates $`500\,000 + 1\,000\,i + j`$, control matches 3001–3030. The ranges allow 40 iterations, and a test checks that they never meet. (Section 6.6 shows that different seeds can still give the same opening.)
 
 ### 6.3.3 Case study: `learn/loop.py`, and the linear loop from zero
 
@@ -314,7 +314,7 @@ A challenger takes the title only if it wins clearly. Why not "more than half"? 
 
 ### 6.4.2 The mathematics: the gate as a statistical test
 
-**The test.** The candidate plays the champion $n$ games and scores $k$ points. It is promoted if $k \ge k_{\min}$, the smallest score (points may be halves) with $100\,k_{\min} \ge \text{percent} \times n$. Model the games as independent, each won by the candidate with probability $p$ ([section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error)). Then
+**The test.** The candidate plays the champion $n$ games and scores $k$ points. It is promoted if $k \ge k_{\min}$, the smallest score (points may be halves) with $`100\,k_{\min} \ge \text{percent} \times n`$. Model the games as independent, each won by the candidate with probability $p$ ([section 3.1.2](03-measuring-strength.md#312-the-mathematics-the-binomial-model-and-its-standard-error)). Then
 
 $$
 P(\text{pass} \mid p) = P(k \ge k_{\min}) = \sum_{j = k_{\min}}^{n} \binom{n}{j} p^j (1 - p)^{n - j}.
@@ -322,7 +322,7 @@ $$
 
 This is a one-sided test of $H_0: p = 0.5$ (the candidate is no better). Its **false-promotion rate** (its *size*, or type I error rate) is $P(\text{pass} \mid 0.5)$; its **power** at a better $p$ is $P(\text{pass} \mid p)$.
 
-**Worked example: 100 games at 55% (`worked.py` example 6.3).** The bar is 55 of 100. Under $H_0$ the score's standard error is $\sqrt{0.25 / 100} = $ 0.050, so the bar is only 1.0 standard error above 0.5; in Elo ([section 3.2.2](03-measuring-strength.md#322-the-mathematics-the-expected-score)) a 55% score is $400 \log_{10}(0.55/0.45) = $ +34.9. Summing the 46 binomial terms:
+**Worked example: 100 games at 55% (`worked.py` example 6.3).** The bar is 55 of 100. Under $H_0$ the score's standard error is $`\sqrt{0.25 / 100} =`$ 0.050, so the bar is only 1.0 standard error above 0.5; in Elo ([section 3.2.2](03-measuring-strength.md#322-the-mathematics-the-expected-score)) a 55% score is $`400 \log_{10}(0.55/0.45) =`$ +34.9. Summing the 46 binomial terms:
 
 | true win rate $p$ | $P(\text{pass})$, 100 games at 55% |
 |---|---|
@@ -331,7 +331,7 @@ This is a one-sided test of $H_0: p = 0.5$ (the candidate is no better). Its **f
 | 0.60 | 0.8689 |
 | 0.65 | 0.9850 |
 
-**An equal candidate passes 18% of the time**, and one that is truly +35 Elo better only about half the time. In the linear loop, 24 gates followed the first. Had every candidate been exactly as strong as its champion, we would expect $24 \times 0.1841 = $ 4.42 promotions; the loop promoted 5: it05, it11, it12, it20, it24. (From iteration 12 a candidate also had to score 50 of 100 against the previous champion, which an equal candidate does with probability $P(k \ge 50) = 0.5398$, more than one half because exactly 50 passes. If the two matches are independent, gates 1–11 promote an equal candidate with probability 0.1841 and the thirteen gates 12–24 with $0.1841 \times 0.5398 = 0.0994$, so the expectation is $11 \times 0.1841 + 13 \times 0.0994 = 3.32$.) The research record: "After iteration 0 the gates look like coin tosses. … In 24 gates that makes about 4 lucky champions, and there were 5." That does not prove every promotion was luck; it shows the gates are no evidence of progress.
+**An equal candidate passes 18% of the time**, and one that is truly +35 Elo better only about half the time. In the linear loop, 24 gates followed the first. Had every candidate been exactly as strong as its champion, we would expect $`24 \times 0.1841 =`$ 4.42 promotions; the loop promoted 5: it05, it11, it12, it20, it24. (From iteration 12 a candidate also had to score 50 of 100 against the previous champion, which an equal candidate does with probability $P(k \ge 50) = 0.5398$, more than one half because exactly 50 passes. If the two matches are independent, gates 1–11 promote an equal candidate with probability 0.1841 and the thirteen gates 12–24 with $0.1841 \times 0.5398 = 0.0994$, so the expectation is $11 \times 0.1841 + 13 \times 0.0994 = 3.32$.) The research record: "After iteration 0 the gates look like coin tosses. … In 24 gates that makes about 4 lucky champions, and there were 5." That does not prove every promotion was luck; it shows the gates are no evidence of progress.
 
 **Worked example: 400 games at 54% (`worked.py` example 6.4).** The bar is 216 of 400. The standard error halves to 0.025, so the bar is 1.6 standard errors above 0.5, and +27.9 in Elo.
 
@@ -342,7 +342,7 @@ This is a one-sided test of $H_0: p = 0.5$ (the candidate is no better). Its **f
 | 0.60 | 0.9935 |
 | 0.65 | 1.0000 |
 
-The four times larger sample cuts false promotions from 18% to 6% even with a lower bar, and the lower bar raises the power at $p = 0.55$ from 54% to 67% (at 55% of 400 games it would be 0.52). The candidate must also score 200 of 400 against each of up to two older champions, which an equal candidate does with probability 0.5199. If the three matches were independent and all equal, an impostor would pass all of them with probability $0.0605 \times 0.5199^2 = $ 0.0164. (They share the candidate and the seeds, so this is an order of magnitude only.) Figure 6.2 plots both gates' probability of passing.
+The four times larger sample cuts false promotions from 18% to 6% even with a lower bar, and the lower bar raises the power at $p = 0.55$ from 54% to 67% (at 55% of 400 games it would be 0.52). The candidate must also score 200 of 400 against each of up to two older champions, which an equal candidate does with probability 0.5199. If the three matches were independent and all equal, an impostor would pass all of them with probability $`0.0605 \times 0.5199^2 =`$ 0.0164. (They share the candidate and the seeds, so this is an order of magnitude only.) Figure 6.2 plots both gates' probability of passing.
 
 ![The probability of passing the gate against the candidate's true win rate, for 100 games at 55% and 400 games at 54%](figures/06-gate-power.svg)
 
@@ -421,7 +421,7 @@ $$
 
 so if $A$ beats $B$ and $B$ beats $C$, the model predicts that $A$ beats $C$ by more than either. Results that contradict this fit no set of ratings: they show **non-transitivity**. Chapter 3 tests a whole table with χ² ([section 3.8](03-measuring-strength.md#38-does-one-number-fit-the-χ²-check)); here is the smallest case.
 
-**Worked example: three gate results (`worked.py` example 6.5).** In the network's run, it16 scored 57 of 100 against it10, so $R_{16} - R_{10} = 400 \log_{10}(0.57/0.43) = $ +49.0; it18 scored 60 of 100 against it16, $R_{18} - R_{16} = $ +70.4. The model predicts $R_{18} - R_{10} = $ +119.4, an expected score of $E(119.4) = $ 0.665. In the same gate it18 also played it10 and scored 0.46. The standard error of a score near 0.46 over 100 games is $\sqrt{0.46 \times 0.54/100} = $ 0.050, so the prediction is 4.1 standard errors above the observation: it18 beats it16, it16 beats it10, it10 beats it18.
+**Worked example: three gate results (`worked.py` example 6.5).** In the network's run, it16 scored 57 of 100 against it10, so $`R_{16} - R_{10} = 400 \log_{10}(0.57/0.43) =`$ +49.0; it18 scored 60 of 100 against it16, $`R_{18} - R_{16} =`$ +70.4. The model predicts $`R_{18} - R_{10} =`$ +119.4, an expected score of $`E(119.4) =`$ 0.665. In the same gate it18 also played it10 and scored 0.46. The standard error of a score near 0.46 over 100 games is $`\sqrt{0.46 \times 0.54/100} =`$ 0.050, so the prediction is 4.1 standard errors above the observation: it18 beats it16, it16 beats it10, it10 beats it18.
 
 Treat that number with care: the 57 and the 60 are noisy too, and a pattern picked *because* it looks strange is more extreme than one chosen in advance. The example shows the *kind* of evidence, not a test.
 
@@ -439,7 +439,7 @@ Treat that number with care: the 57 and the 60 are noisy too, and a pattern pick
 
 *Figure 6.3.* The control Elo of each champion that had a control match, with its 95% interval, by the iteration in which it was promoted: the linear loop (5, 11, 12, 24), the network's run with the 100-game gate (1, 8, 16), and the network's run with the stricter gate (3, 5). The guard-only bot is at 0; the grey dashed lines mark the goal-access search (+237) and the trap-aware search (+139) on the same scale. The runs are shifted slightly sideways so their intervals do not overlap, and the dashed lines joining a run's points do not mean anything between them. Made with `python3 docs/book/tools/examples/ch06.py figures` from the runs' `control.csv` files.
 
-**Worked example (`worked.py` example 6.6).** The difference is −114 Elo: under one rating per bot, it16 would score $E(-114) = $ 0.342 against it08. The intervals do not even overlap: it08's lower end, +359, is 9 Elo above it16's upper end (the record says they "barely touch"). The replay placed it10 at +337, between them: "the fall began with the first champion after `it08`."
+**Worked example (`worked.py` example 6.6).** The difference is −114 Elo: under one rating per bot, it16 would score $`E(-114) =`$ 0.342 against it08. The intervals do not even overlap: it08's lower end, +359, is 9 Elo above it16's upper end (the record says they "barely touch"). The replay placed it10 at +337, between them: "the fall began with the first champion after `it08`."
 
 The record's diagnosis: the same self-play cycle the linear loop had shown (it11 below it05): "beating the last champion in a 100-game gate does not mean beating an older one." From iteration 17, candidates also had to score 50 of 100 against it10; it18 then beat it16 60–40 but lost to it10 46–54 (example 6.5) and was refused. The run ended by its time budget after its twenty-third iteration (iteration 22) with it16 as champion: **training on had made the bot weaker**, and the released network is the champion of iteration 8, not the last one. The linear loop showed the same, more mildly: it11 (+266) below it05 (+282), within the noise; from iteration 12 its gates also played the previous champion, which turned it21 away (58 against it20, 45 against it12).
 
@@ -522,7 +522,7 @@ with $n_{\text{sp}}$ self-play games at $\rho$ games per hour, $n_{\text{gate}}$
 
 Games are independent, so they parallelise perfectly across processes: $n_c$ cores running one single-threaded process each (the "split" layout) play about $n_c$ times one core's games. One process with $n_c$ threads was slower, because the Haskell runtime's garbage collector "makes all threads wait for each other, which costs little on 3 cores and a lot on 16".
 
-**Worked example (`worked.py` example 6.8).** At 10 000 nodes with zero weights, the development machine played 7 060 games per hour on 3 cores, split, and the rented 16-core machine 63 080. A generation's $n_{\text{sp}} = 5\,000$ games take $5000/7060 \times 60$ and $5000/63080 \times 60$ minutes: 42.5 min at home and 4.8 min on the rented machine, a ratio of 8.9. At \$0.48 an hour the rented machine played 131 417 games per dollar. The linear loop's 9.360 rented hours would have taken $9.360 \times 63\,080 / 7\,060$, about 84 h at home.
+**Worked example (`worked.py` example 6.8).** At 10 000 nodes with zero weights, the development machine played 7 060 games per hour on 3 cores, split, and the rented 16-core machine 63 080. A generation's $`n_{\text{sp}} = 5\,000`$ games take $5000/7060 \times 60$ and $5000/63080 \times 60$ minutes: 42.5 min at home and 4.8 min on the rented machine, a ratio of 8.9. At \$0.48 an hour the rented machine played 131 417 games per dollar. The linear loop's 9.360 rented hours would have taken $`9.360 \times 63\,080 / 7\,060`$, about 84 h at home.
 
 **Worked example: the ledger (`worked.py` example 6.9).** Every rented block has a row in `learn/runpod-hours.csv`: start, end, machine type, price per hour, hours. At the book pin it has 39 rows, 20 of them with 0 hours (attempts that found no machine in stock):
 
@@ -579,21 +579,21 @@ On Monday a forecaster gives Friday a 0.6 chance of sun; on Tuesday, with more d
 
 Write the estimate as a table, one number $\hat v(s)$ per state. After a game, the **Monte Carlo update** moves each visited state towards its return, with step size $\eta \in (0, 1]$ ([chapter 4's learning rate](04-supervised-learning.md#43-gradient-descent-and-the-learning-rate)):
 
-$$
+```math
 \hat v(s_t) \leftarrow \hat v(s_t) + \eta \,\big[\, G_t - \hat v(s_t) \,\big].
-$$
+```
 
 **TD(0)** replaces $G_t$ by the reward just received plus the discounted value of the next state:
 
-$$
+```math
 \hat v(s_t) \leftarrow \hat v(s_t) + \eta \, \delta_t, \qquad \delta_t = r_{t+1} + \gamma\, \hat v(s_{t+1}) - \hat v(s_t),
-$$
+```
 
-where $\delta_t$ is the **TD error** and a terminal state's value is 0. Why is this sensible? Use $G_t = r_{t+1} + \gamma G_{t+1}$ and linearity of expectation: $v_\pi(s) = \mathbb{E}[r_{t+1} \mid s_t = s] + \gamma\, \mathbb{E}[G_{t+1} \mid s_t = s]$. In the second term, first condition on the next state (the law of total expectation, or *tower property*): $\mathbb{E}[G_{t+1} \mid s_t = s] = \mathbb{E}\big[\, \mathbb{E}[G_{t+1} \mid s_{t+1}, s_t = s] \,\big|\, s_t = s \big]$. The future depends on the past only through the current state (the *Markov property*), so the inner expectation depends only on $s_{t+1}$; and since the policy and the rules are the same at every step, it is the same function at every $t$: $\mathbb{E}[G_{t+1} \mid s_{t+1}] = v_\pi(s_{t+1})$. Together they give the **Bellman equation**
+where $\delta_t$ is the **TD error** and a terminal state's value is 0. Why is this sensible? Use $G_t = r_{t+1} + \gamma G_{t+1}$ and linearity of expectation: $`v_\pi(s) = \mathbb{E}[r_{t+1} \mid s_t = s] + \gamma\, \mathbb{E}[G_{t+1} \mid s_t = s]`$. In the second term, first condition on the next state (the law of total expectation, or *tower property*): $`\mathbb{E}[G_{t+1} \mid s_t = s] = \mathbb{E}\big[\, \mathbb{E}[G_{t+1} \mid s_{t+1}, s_t = s] \,\big|\, s_t = s \big]`$. The future depends on the past only through the current state (the *Markov property*), so the inner expectation depends only on $s_{t+1}$; and since the policy and the rules are the same at every step, it is the same function at every $t$: $\mathbb{E}[G_{t+1} \mid s_{t+1}] = v_\pi(s_{t+1})$. Together they give the **Bellman equation**
 
-$$
+```math
 v_\pi(s) = \mathbb{E}_\pi[\, r_{t+1} + \gamma\, v_\pi(s_{t+1}) \mid s_t = s \,].
-$$
+```
 
 The TD target is a one-sample version of its right-hand side, with $\hat v$ for $v_\pi$; if $\hat v = v_\pi$, TD errors average zero.
 
@@ -607,9 +607,9 @@ Under TD(0) the news of the win travels back one state per game, while Monte Car
 
 **The two-player target.** With values *for the side to move*, the next position belongs to the opponent, so my chance there is $1 - \hat v(s_{t+1})$, and the TD target of a non-final position is $1 - \hat v(s_{t+1})$ (the reward is 0). At the last step there is no flip: the target is the final reward alone, 1 if my move wins.
 
-**Worked example (`worked.py` example 6.11).** My position has $\hat v(s_t) = 0.45$; after my move the opponent's has $\hat v(s_{t+1}) = 0.60$. My target is $1 - 0.60 = $ 0.40, the TD error $0.40 - 0.45 = $ −0.05, and with $\eta = 0.1$ my new value is 0.445: the negamax flip again.
+**Worked example (`worked.py` example 6.11).** My position has $\hat v(s_t) = 0.45$; after my move the opponent's has $\hat v(s_{t+1}) = 0.60$. My target is $`1 - 0.60 =`$ 0.40, the TD error $`0.40 - 0.45 =`$ −0.05, and with $\eta = 0.1$ my new value is 0.445: the negamax flip again.
 
-**With a model, and TD(λ).** With a model $\hat v(s; \theta)$, TD updates $\theta \leftarrow \theta + \eta\, \delta_t \nabla_\theta \hat v(s_t; \theta)$, treating the target as a constant ($\nabla_\theta \hat v$ is the gradient of the model's output, which [chapter 5](05-neural-networks.md#54-backpropagation-and-the-computational-graph) computes by backpropagation). Between TD(0) and Monte Carlo lies **TD(λ)**, whose target mixes the $k$-step returns $G_t^{(k)} = r_{t+1} + \dots + \gamma^{k-1} r_{t+k} + \gamma^k \hat v(s_{t+k})$ with weights $(1 - \lambda)\lambda^{k-1}$, which add up to 1 (a geometric series). In a game that ends at step $T$, every $k$-step return with $k \ge T - t$ is the full return $G_t$ (no later estimate is left to use), so the target is $G_t^\lambda = (1 - \lambda) \sum_{k=1}^{T-t-1} \lambda^{k-1} G_t^{(k)} + \lambda^{T-t-1} G_t$. At $\lambda = 0$ only $G_t^{(1)}$ remains, the TD(0) target; at $\lambda = 1$ only $G_t$, the Monte Carlo target (this $\lambda$ is not [chapter 4's](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation) L2 strength). Tesauro's backgammon program TD-Gammon, described in Tesauro (1995), learned a network evaluation by TD(λ) from self-play. Sutton and Barto (2018), chapters 6, 7 and 12, teach it in full.
+**With a model, and TD(λ).** With a model $\hat v(s; \theta)$, TD updates $`\theta \leftarrow \theta + \eta\, \delta_t \nabla_\theta \hat v(s_t; \theta)`$, treating the target as a constant ($\nabla_\theta \hat v$ is the gradient of the model's output, which [chapter 5](05-neural-networks.md#54-backpropagation-and-the-computational-graph) computes by backpropagation). Between TD(0) and Monte Carlo lies **TD(λ)**, whose target mixes the $k$-step returns $G_t^{(k)} = r_{t+1} + \dots + \gamma^{k-1} r_{t+k} + \gamma^k \hat v(s_{t+k})$ with weights $(1 - \lambda)\lambda^{k-1}$, which add up to 1 (a geometric series). In a game that ends at step $T$, every $k$-step return with $k \ge T - t$ is the full return $G_t$ (no later estimate is left to use), so the target is $G_t^\lambda = (1 - \lambda) \sum_{k=1}^{T-t-1} \lambda^{k-1} G_t^{(k)} + \lambda^{T-t-1} G_t$. At $\lambda = 0$ only $G_t^{(1)}$ remains, the TD(0) target; at $\lambda = 1$ only $G_t$, the Monte Carlo target (this $\lambda$ is not [chapter 4's](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation) L2 strength). Tesauro's backgammon program TD-Gammon, described in Tesauro (1995), learned a network evaluation by TD(λ) from self-play. Sutton and Barto (2018), chapters 6, 7 and 12, teach it in full.
 
 ### 6.8.3 In this project: why final results, and what TD would have changed
 
@@ -640,24 +640,24 @@ the value on [chapter 1's](01-games-as-search.md#12-minimax-and-negamax) $\pm 1$
 
 **The search: PUCT.** Each node keeps, per move $a$, a visit count $N(s, a)$, the mean value $Q(s, a)$ of the simulations through it, and the prior $P(s, a)$. A simulation walks down from the root choosing the move that maximises
 
-$$
+```math
 Q(s, a) + U(s, a), \qquad U(s, a) = c_{\text{puct}}\, P(s, a)\, \frac{\sqrt{N(s)}}{1 + N(s, a)},
-$$
+```
 
-with $N(s) = \sum_b N(s, b)$ and a constant $c_{\text{puct}}$ (AlphaGo Zero's form; AlphaZero lets it grow slowly with $N(s)$). Like UCT's bonus ([section 1.9.2](01-games-as-search.md#192-the-mathematics-bandits-ucb1-and-uct)) the exploration term shrinks with visits, but it is scaled by the prior, so moves the network likes are explored far more. At a new leaf the network evaluates it, the leaf's children are added with their priors, and $\hat v$ is passed back up the path, flipping sign at each level as in negamax.
+with $N(s) = \sum_b N(s, b)$ and a constant $c_{\text{puct}}$ (AlphaGo Zero's form; AlphaZero lets it grow slowly with $`N(s)`$). Like UCT's bonus ([section 1.9.2](01-games-as-search.md#192-the-mathematics-bandits-ucb1-and-uct)) the exploration term shrinks with visits, but it is scaled by the prior, so moves the network likes are explored far more. At a new leaf the network evaluates it, the leaf's children are added with their priors, and $\hat v$ is passed back up the path, flipping sign at each level as in negamax.
 
 **Worked example: one choice (`worked.py` example 6.12).** $N(s) = 100$, $c_{\text{puct}} = 1.5$. Move $a$: $Q = 0.60$, $P = 0.20$, 40 visits. Move $b$: $Q = 0.50$, $P = 0.50$, 10 visits. With $\sqrt{100} = 10$:
 
-- $a$: $0.60 + 1.5 \times 0.20 \times 10 / 41 = $ 0.60 + 0.073 = 0.673;
-- $b$: $0.50 + 1.5 \times 0.50 \times 10 / 11 = $ 0.50 + 0.682 = 1.182.
+- $a$: $`0.60 + 1.5 \times 0.20 \times 10 / 41 =`$ 0.60 + 0.073 = 0.673;
+- $b$: $`0.50 + 1.5 \times 0.50 \times 10 / 11 =`$ 0.50 + 0.682 = 1.182.
 
 The search visits $b$: lower mean so far, but the network likes it and it was tried four times less.
 
-**The improved policy and the loss.** After the search, the root's visit counts define a policy $\boldsymbol{\pi}$, $\pi(a) \propto N(s, a)^{1/T}$ with a *temperature* $T$ ($T = 1$ samples moves in proportion to visits, which explores; $T \to 0$ takes the most visited). Self-play records $\boldsymbol{\pi}$ for each position and, at the end, the result $z \in \{-1, +1\}$ (and 0 for a draw in chess) for that position's side to move ($z$ here is a result, not a logit; $T$ here is a temperature, not the last step). The network minimises
+**The improved policy and the loss.** After the search, the root's visit counts define a policy $\boldsymbol{\pi}$, $\pi(a) \propto N(s, a)^{1/T}$ with a *temperature* $T$ ($T = 1$ samples moves in proportion to visits, which explores; $T \to 0$ takes the most visited). Self-play records $\boldsymbol{\pi}$ for each position and, at the end, the result $`z \in \{-1, +1\}`$ (and 0 for a draw in chess) for that position's side to move ($z$ here is a result, not a logit; $T$ here is a temperature, not the last step). The network minimises
 
-$$
+```math
 \ell(\theta) = (z - \hat v)^2 \;-\; \boldsymbol{\pi}^\top \ln \mathbf{p} \;+\; c_2\,\lVert \theta \rVert^2 .
-$$
+```
 
 The first term is a **Monte Carlo value target**, the project's kind; the second, a cross-entropy (the log-loss of [chapter 4](04-supervised-learning.md#42-logistic-regression-and-the-log-loss) for more than two outcomes), teaches the network to suggest what the search preferred; the third, with a small constant $c_2$, is L2 regularisation, a penalty on large weights ([chapter 4](04-supervised-learning.md#46-overfitting-the-biasvariance-trade-off-and-l2-regularisation)). AlphaZero's value learning is the project's slice; what it adds is the policy and a search that uses it. AlphaZero trained one network continually, with no gate; AlphaGo Zero still promoted a new network only after it won a match against the current best, a gate like section 6.4's.
 

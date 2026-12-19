@@ -340,7 +340,7 @@ def _():
     # shares printed by the solution's script on probe/clock/*.csv
     x = 100_000 + 25_000 * (18.4 - 7.3) / ((18.4 - 7.3) - (10.6 - 12.8))
     return [
-        ("0.5 s balance", f"100\\,000 + 25\\,000 \\times 11.1/13.3$"),
+        ("0.5 s balance", f"100\\,000 + 25\\,000 \\times 11.1/13.3`$"),
         ("interpolated", f"about {round(x, -4):,.0f}".replace(",", " ")),
         ("time at the 10th-percentile rate", f"take about {500_000 / 117_322:.1f} s"),
     ]

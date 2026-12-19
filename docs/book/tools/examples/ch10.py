@@ -405,7 +405,7 @@ def _():
     t3 = t2 / 1.175
     t4 = round(t3 / 1.156, 4)
     return [
-        ("bound at 13%", f"1/0.87 = $ **{1 / 0.87:.3f}**"),
+        ("bound at 13%", f"1/0.87 =`$ **{1 / 0.87:.3f}**"),
         ("1/1.156", f"\\frac{{1}}{{1.156}} = {inv:.4f}"),
         ("mu", f"\\frac{{0.180}}{{\\mu}} = {rest:.4f}, \\qquad \\mu = \\frac{{0.180}}{{{rest:.4f}}} = {mu:.2f}"),
         ("time after step 1", f"T_1 = 1/1.158 = {t1:.4f}"),
@@ -415,8 +415,8 @@ def _():
         ("share now", f"\\frac{{{fp:.3f}}}{{{total:.4f}}} = {share:.3f}"),
         ("features left", f"features at about {0.20 - t2 * (1 - 1 / 1.175):.3f}"),
         ("generator left", f"generator's own work at about {0.13 - t3 * (1 - 1 / 1.156):.3f}"),
-        ("bound now", f"$1/(1 - {share:.3f}) = $ **{bound:.3f}**"),
-        ("Elo", f"$119 \\log_2 {bound:.3f} = 119 \\cdot {math.log2(bound):.3f} = $ **+{119 * math.log2(bound):.0f}**"),
+        ("bound now", f"$`1/(1 - {share:.3f}) =`$ **{bound:.3f}**"),
+        ("Elo", f"$`119 \\log_2 {bound:.3f} = 119 \\cdot {math.log2(bound):.3f} =`$ **+{119 * math.log2(bound):.0f}**"),
         ("table removed", f"$T_4 (1 - 1/1.282) = {t4:.4f} \\cdot {1 - 1 / 1.282:.3f} = {t4 * (1 - 1 / 1.282):.3f}$"),
     ]
 
@@ -425,10 +425,10 @@ def _():
 def _():
     s1, s2 = 20.2, 20.7
     out = [
-        ("SE 1", f"$(162 - 83)/2/1.96 = 79/3.92 = $ **{(162 - 83) / 2 / Z95:.1f}**"),
-        ("SE 2", f"$81/3.92 = $ **{81 / 3.92:.1f}**"),
-        ("covariance factor", f"$r \\cdot 20.2 \\cdot 20.7 = {s1 * s2:.2f}\\,r$"),
-        ("variance", f"= {s1 ** 2 + s2 ** 2:.2f} - {2 * s1 * s2:.2f}\\,r$"),
+        ("SE 1", f"$`(162 - 83)/2/1.96 = 79/3.92 =`$ **{(162 - 83) / 2 / Z95:.1f}**"),
+        ("SE 2", f"$`81/3.92 =`$ **{81 / 3.92:.1f}**"),
+        ("covariance factor", f"$`r \\cdot 20.2 \\cdot 20.7 = {s1 * s2:.2f}\\,r`$"),
+        ("variance", f"= {s1 ** 2 + s2 ** 2:.2f} - {2 * s1 * s2:.2f}\\,r`$"),
     ]
     for r in (0, 0.5, 0.8):
         v = s1 ** 2 + s2 ** 2 - 2 * r * s1 * s2
@@ -437,8 +437,8 @@ def _():
         out.append((f"r = {r}", f"| {r} | {v:.2f} | {se:.1f} | ±{hw:.1f} | {2 - hw:+.1f} … {2 + hw:+.1f} |".replace("-", "−").replace("+0.5", "0.5").replace("+0.8", "0.8").replace("| 0 |", "| 0 |")))
     need = (33 / Z95) ** 2
     rstar = (s1 ** 2 + s2 ** 2 - round(need, 2)) / (2 * s1 * s2)
-    out.append(("SE needed", f"$\\mathrm{{SE}} < 33/1.96 = {33 / Z95:.2f}$"))
-    out.append(("variance needed", f"$\\mathrm{{Var}}(X - Y) < {need:.2f}$"))
+    out.append(("SE needed", f"$`\\mathrm{{SE}} < 33/1.96 = {33 / Z95:.2f}`$"))
+    out.append(("variance needed", f"$`\\mathrm{{Var}}(X - Y) < {need:.2f}`$"))
     out.append(("threshold", f"= {rstar:.2f}."))
     return out
 
@@ -465,10 +465,10 @@ def _():
     new = [r * 2 if i in slow else r for i, r in enumerate(rates)]
     t1, tot1, med1, mean1 = summaries(new)
     return [
-        ("total from ms", f"$4\\,451\\,107 / 8.508 = {sp(u / (sum(ms) / 1000)).replace(' ', '\\,')}$"),
+        ("total from ms", f"$`4\\,451\\,107 / 8.508 = {sp(u / (sum(ms) / 1000)).replace(' ', '\\,')}`$"),
         ("time from rates", f"$\\sum_i u_i/\\nu_i = {t0:.4f}$ s"),
         ("harmonic mean", f"\\frac{{4\\,451\\,107}}{{{t0:.4f}}} = {sp(tot0).replace(' ', '\\,')}"),
-        ("median", f"= {med0:,.1f}$".replace(",", "\\,")),
+        ("median", f"= {med0:,.1f}`$".replace(",", "\\,")),
         ("time after", f"from {t0:.4f} s to {t1:.4f} s"),
         ("total row", f"| total rate | {sp(tot0)} | {sp(tot1)} | {100 * (tot1 / tot0 - 1):+.1f}% |"),
         ("median row", f"| median rate | {sp(math.floor(med0 + 0.5))} | {sp(med1)} | {100 * (med1 / med0 - 1):+.1f}% |"),
@@ -479,11 +479,11 @@ def _():
 @example("10.6-sol", SOL, "Collections and their cost per collection, -N, -A64m, -N1")
 def _():
     return [
-        ("factor", f"$4\\,315 / 66 = {4315 / 66:.1f}$"),
-        ("-N elapsed", f"$0.855 / 4\\,315 = {1000 * 0.855 / 4315:.3f}$ ms"),
-        ("-N cpu", f"$1.158 / 4\\,315 = {1000 * 1.158 / 4315:.3f}$ ms"),
-        ("-N1 elapsed", f"$0.716 / 4\\,317 = {1000 * 0.716 / 4317:.3f}$ ms"),
-        ("-N1 cpu", f"$0.708 / 4\\,317 = {1000 * 0.708 / 4317:.3f}$ ms"),
+        ("factor", f"$`4\\,315 / 66 = {4315 / 66:.1f}`$"),
+        ("-N elapsed", f"$`0.855 / 4\\,315 = {1000 * 0.855 / 4315:.3f}`$ ms"),
+        ("-N cpu", f"$`1.158 / 4\\,315 = {1000 * 1.158 / 4315:.3f}`$ ms"),
+        ("-N1 elapsed", f"$`0.716 / 4\\,317 = {1000 * 0.716 / 4317:.3f}`$ ms"),
+        ("-N1 cpu", f"$`0.708 / 4\\,317 = {1000 * 0.708 / 4317:.3f}`$ ms"),
     ]
 
 
@@ -494,12 +494,12 @@ def _():
     gen = 0.367 * total / 908996 * 1e6
     skipped = 2422214 - 2203254
     return [
-        ("soEval", f"$0.413 \\cdot 464.98 / 2\\,203\\,254 = {so:.1f}$ µs"),
+        ("soEval", f"$`0.413 \\cdot 464.98 / 2\\,203\\,254 = {so:.1f}`$ µs"),
         ("soEval real", f"about **{so / 3.1:.0f}** µs in the real build"),
-        ("genS", f"$0.367 \\cdot 464.98 / 908\\,996 = {gen:.1f}$ µs"),
+        ("genS", f"$`0.367 \\cdot 464.98 / 908\\,996 = {gen:.1f}`$ µs"),
         ("genS real", f"about **{gen / 3.1:.0f}** µs."),
         ("pre-check", f"$47.0 - 41.3 = {47.0 - 41.3:.1f}$"),
-        ("skipped", f"= {sp(skipped).replace(' ', '\\,')}$ more times"),
+        ("skipped", f"= {sp(skipped).replace(' ', '\\,')}`$ more times"),
         ("fraction", f"**{100 * skipped / 2422214:.1f}%**"),
     ]
 

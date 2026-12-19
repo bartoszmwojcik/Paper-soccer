@@ -4,7 +4,7 @@ Solutions to the pen-and-paper and code exercises of [chapter 10](../10-speed-is
 
 ## Exercise 10.2
 
-**(a)** Removing the part entirely gives at most $1/(1 - 0.13) = 1/0.87 = $ **1.149**, below the measured 1.156. Solving $1/1.156 = 0.87 + 0.13/\mu$ would need $0.13/\mu = 0.8651 - 0.87 = -0.0049$, a negative $\mu$: impossible. With the share corrected for steps 1–3, 0.180, the rest of the time is 0.820 and
+**(a)** Removing the part entirely gives at most $`1/(1 - 0.13) = 1/0.87 =`$ **1.149**, below the measured 1.156. Solving $1/1.156 = 0.87 + 0.13/\mu$ would need $0.13/\mu = 0.8651 - 0.87 = -0.0049$, a negative $\mu$: impossible. With the share corrected for steps 1–3, 0.180, the rest of the time is 0.820 and
 
 $$
 \frac{1}{1.156} = 0.8651 = 0.820 + \frac{0.180}{\mu}, \qquad \frac{0.180}{\mu} = 0.0451, \qquad \mu = \frac{0.180}{0.0451} = 3.99:
@@ -26,7 +26,7 @@ $$
 
 almost double the profile's 19.3%. The same bookkeeping leaves the features at about 0.074 and the generator's own work at about 0.033 of the original time, so under this assumption the forward pass is now the largest single item the profile named.
 
-**(c)** Making it free would give at most $1/(1 - 0.362) = $ **1.567**, worth by the rule of thumb $119 \log_2 1.567 = 119 \cdot 0.648 = $ **+77** Elo. The item that gave 2% has become the largest target, which is why the parked later phase planned a lower-precision network (section 10.6.3). Two cautions: making a forward pass free is not possible, only cheaper; and at the budgets level 5 now plays, about 500 000 nodes, section 10.1.3 found the gain per doubling "spent", so 119 per doubling probably overstates the Elo.
+**(c)** Making it free would give at most $`1/(1 - 0.362) =`$ **1.567**, worth by the rule of thumb $`119 \log_2 1.567 = 119 \cdot 0.648 =`$ **+77** Elo. The item that gave 2% has become the largest target, which is why the parked later phase planned a lower-precision network (section 10.6.3). Two cautions: making a forward pass free is not possible, only cheaper; and at the budgets level 5 now plays, about 500 000 nodes, section 10.1.3 found the gain per doubling "spent", so 119 per doubling probably overstates the Elo.
 
 **(d)** Under the assumption, the table's work would have been $0.075$ of the original time, but step 5 removed $T_4 (1 - 1/1.282) = 0.6233 \cdot 0.220 = 0.137$, more than there was: some of the table step's gain came from other parts (or the profile charged the table's cost elsewhere, section 10.4.3). Steps do not make other parts slower, so the only way the assumption can fail for the forward pass is that some other step *also* shortened it. Its remaining time is then at most 0.176, while the final total, 0.4864, is measured. So 0.362 is an *upper* estimate of the share, and 1.567 and +77 are upper estimates too. With the profiling build's distortion of small functions (section 10.3.2) on top, the right next step is a new profile of the final build before acting.
 
@@ -40,7 +40,7 @@ $$
 
 which is *smaller* than the independent formula when the covariance is positive. The difference is known more precisely than the two ratings are.
 
-**(b)** By section 10.6.2, $\mathrm{SE} \approx$ half the interval's width over 1.96: for +119 (+83 … +162), $(162 - 83)/2/1.96 = 79/3.92 = $ **20.2**; for +121 (+81 … +162), $81/3.92 = $ **20.7**. With correlation $r$ the covariance is $r \cdot 20.2 \cdot 20.7 = 418.14\,r$, and $\mathrm{Var}(X - Y) = 20.2^2 + 20.7^2 - 2 \cdot 418.14\,r = 836.53 - 836.28\,r$:
+**(b)** By section 10.6.2, $\mathrm{SE} \approx$ half the interval's width over 1.96: for +119 (+83 … +162), $`(162 - 83)/2/1.96 = 79/3.92 =`$ **20.2**; for +121 (+81 … +162), $`81/3.92 =`$ **20.7**. With correlation $r$ the covariance is $`r \cdot 20.2 \cdot 20.7 = 418.14\,r`$, and $`\mathrm{Var}(X - Y) = 20.2^2 + 20.7^2 - 2 \cdot 418.14\,r = 836.53 - 836.28\,r`$:
 
 | correlation $r$ | $\mathrm{Var}(X - Y)$ | SE | 95% half-width | interval for +2 |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ which is *smaller* than the independent formula when the covariance is positive.
 | 0.5 | 418.39 | 20.5 | ±40.1 | −38.1 … +42.1 |
 | 0.8 | 167.51 | 12.9 | ±25.4 | −23.4 … +27.4 |
 
-**(c)** To rule out +35 the upper end must lie below it: $2 + 1.96\,\mathrm{SE} < 35$, so $\mathrm{SE} < 33/1.96 = 16.84$ and $\mathrm{Var}(X - Y) < 283.48$. That needs $836.53 - 836.28\,r < 283.48$, that is
+**(c)** To rule out +35 the upper end must lie below it: $`2 + 1.96\,\mathrm{SE} < 35`$, so $`\mathrm{SE} < 33/1.96 = 16.84`$ and $`\mathrm{Var}(X - Y) < 283.48`$. That needs $`836.53 - 836.28\,r < 283.48`$, that is
 
 $$
 r > \frac{836.53 - 283.48}{836.28} = 0.66.
@@ -120,13 +120,13 @@ Their scores are mate scores ([chapter 1](../01-games-as-search.md#12-minimax-an
 
 The checksum printed, `a099023dab56f56b`, is the checksum of these 20 lines only, so it is not the reference's `b91caeb2cb8e9026` of all 300; that is why the exercise compares lines with `diff`.
 
-**(b)** Add up the 20 lines. The nodes spent sum to $4\,451\,107$ and the printed times to $8\,508$ ms, so the total rate is $4\,451\,107 / 8.508 = 523\,167$ nodes per second, against the printed **523 133**: the printed milliseconds are rounded, and the tool divides by the unrounded time. The rates are exact enough to recover that time: $\sum_i u_i/\nu_i = 8.5086$ s, and
+**(b)** Add up the 20 lines. The nodes spent sum to $`4\,451\,107`$ and the printed times to $`8\,508`$ ms, so the total rate is $`4\,451\,107 / 8.508 = 523\,167`$ nodes per second, against the printed **523 133**: the printed milliseconds are rounded, and the tool divides by the unrounded time. The rates are exact enough to recover that time: $\sum_i u_i/\nu_i = 8.5086$ s, and
 
-$$
+```math
 \nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i u_i / \nu_i} = \frac{4\,451\,107}{8.5086} = 523\,133,
-$$
+```
 
-the work-weighted harmonic mean of the per-position rates, as section 10.2.2 says it must be (the identity is algebra: the time of position $i$ is $u_i/\nu_i$). For the median, sort the 20 rates; the 10th and 11th are 640 647 (p007) and 715 526 (p010), so the median is $(640\,647 + 715\,526)/2 = 678\,086.5$, printed as **678 087**.
+the work-weighted harmonic mean of the per-position rates, as section 10.2.2 says it must be (the identity is algebra: the time of position $i$ is $u_i/\nu_i$). For the median, sort the 20 rates; the 10th and 11th are 640 647 (p007) and 715 526 (p010), so the median is $`(640\,647 + 715\,526)/2 = 678\,086.5`$, printed as **678 087**.
 
 **(c)** *The prediction.* The total rate is pulled towards the slow positions, which take most of the time, so doubling the four slowest should move it a lot. The median looks only at the middle of the sorted rates, so changing values below the middle should move it little, unless one of them jumps past the middle.
 
@@ -192,9 +192,9 @@ checksum a099023dab56f56b
   Productivity  92.0% of total user, 91.9% of total elapsed
 ```
 
-Against the predictions: the checksum is the same in all three, as predicted, and `-A64m` holds the most memory (274 MiB, against 32 and 17). The number of collections falls from 4 315 to 66, a factor of $4\,315 / 66 = 65.4$, four times more than the 16 the area grew by. `-A64m` is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster), and its collector time is almost nothing (0.024 s elapsed, productivity 99.7%). `-N1` makes 4 317 collections, about the same as `-N`, and lands in between.
+Against the predictions: the checksum is the same in all three, as predicted, and `-A64m` holds the most memory (274 MiB, against 32 and 17). The number of collections falls from 4 315 to 66, a factor of $`4\,315 / 66 = 65.4`$, four times more than the 16 the area grew by. `-A64m` is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster), and its collector time is almost nothing (0.024 s elapsed, productivity 99.7%). `-N1` makes 4 317 collections, about the same as `-N`, and lands in between.
 
-**(c)** Time collecting is the number of collections times the cost of each. The number is set by how often the nursery fills, $\mathcal{A}/\mathcal{N}$: the same allocation and the same 4 MiB area give the same count with one capability or four, 4 315 against 4 317. The cost of each differs. In the `-N` setting every collection is parallel (`4315 par`): it stops and wakes all 4 capabilities to collect a nursery that one thread filled. Per collection that is $0.855 / 4\,315 = 0.198$ ms of elapsed time and $1.158 / 4\,315 = 0.268$ ms of processor time, against $0.716 / 4\,317 = 0.166$ ms and $0.708 / 4\,317 = 0.164$ ms for `-N1`, whose collections run on its one thread (`0 par`). The same number of collections, each dearer, is the whole difference in collection time: about 0.14 s of elapsed time on a 9 s run here; on the full corpus, the server's setting spent 11.1% of its time collecting (section 10.5.3).
+**(c)** Time collecting is the number of collections times the cost of each. The number is set by how often the nursery fills, $\mathcal{A}/\mathcal{N}$: the same allocation and the same 4 MiB area give the same count with one capability or four, 4 315 against 4 317. The cost of each differs. In the `-N` setting every collection is parallel (`4315 par`): it stops and wakes all 4 capabilities to collect a nursery that one thread filled. Per collection that is $`0.855 / 4\,315 = 0.198`$ ms of elapsed time and $`1.158 / 4\,315 = 0.268`$ ms of processor time, against $`0.716 / 4\,317 = 0.166`$ ms and $`0.708 / 4\,317 = 0.164`$ ms for `-N1`, whose collections run on its one thread (`0 par`). The same number of collections, each dearer, is the whole difference in collection time: about 0.14 s of elapsed time on a 9 s run here; on the full corpus, the server's setting spent 11.1% of its time collecting (section 10.5.3).
 
 The factor of 65 is not explained by section 10.5.2, whose model predicts 16, nor anywhere in the repository: the runtime sweep found the same excess on the full corpus (61.6 times fewer collections, worked example 10.9) and left it open. The honest answer is to say so rather than invent a mechanism; a further run with `-A16m` and `-A32m` would show whether the count falls in proportion to the area above some size, and would be the next experiment. (A run of 20 positions is short and noisy; the note's 300-position runs, three of each, are the measurement.)
 
@@ -238,11 +238,11 @@ orderMoves inherited   5.5%  entries   630094
 
 **(b)** A share of the 464.98 s divided by the calls:
 
-- `soEval`: $0.413 \cdot 464.98 / 2\,203\,254 = 87.2$ µs per call in the profiled build; divided by 3.1, about **28** µs in the real build.
-- `genS`: $0.367 \cdot 464.98 / 908\,996 = 187.7$ µs per call; divided by 3.1, about **61** µs.
+- `soEval`: $`0.413 \cdot 464.98 / 2\,203\,254 = 87.2`$ µs per call in the profiled build; divided by 3.1, about **28** µs in the real build.
+- `genS`: $`0.367 \cdot 464.98 / 908\,996 = 187.7`$ µs per call; divided by 3.1, about **61** µs.
 
 (Worked example 10.5 found 40.1 µs for the forward pass alone, about half of `soEval`'s 87 µs; the features are most of the rest.)
 
-**(c)** `leafValue` ran $2\,422\,214 - 2\,203\,254 = 218\,960$ more times than `soEval`, that is $218\,960 / 2\,422\,214 = $ **9.0%** of the leaves never reached the evaluation. Section 10.3.3 says what settled them: the quick pre-check and the threat check (a scoring move, or no move that avoids losing at once), or the budget running out at the leaf.
+**(c)** `leafValue` ran $`2\,422\,214 - 2\,203\,254 = 218\,960`$ more times than `soEval`, that is $`218\,960 / 2\,422\,214 =`$ **9.0%** of the leaves never reached the evaluation. Section 10.3.3 says what settled them: the quick pre-check and the threat check (a scoring move, or no move that avoids losing at once), or the budget running out at the leaf.
 
 **(d)** `genS` costs about twice as much per call, but it is called less than half as often, and what matters for Amdahl's law is the share, per-call cost times calls: 36.7% against 41.3%, nearly equal. So (b) alone does not rank them. Three more things weaken it. A call is not a unit of work: one `genS` call generates all the moves of a node, one `soEval` call evaluates one leaf, so "per call" compares different things. Dividing by 3.1 assumes that profiling slows every function alike, and section 10.3.2 says the opposite: small, frequently called functions lose their inlining and look dearest. And the profile predates the rewrites: steps 3 and 4 of section 10.4.3 rewrote the features and the generator, so the shares *now* are what matter, and only a new profile and the unprofiled benchmark can give them (the pitfall of section 10.3.3). Exercise 10.2 does this estimate for the forward pass.

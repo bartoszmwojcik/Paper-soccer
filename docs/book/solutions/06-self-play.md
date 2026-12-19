@@ -6,9 +6,9 @@ Solutions to the pen-and-paper and code exercises of [chapter 6](../06-self-play
 
 **(a)** At $n = 400$ and $p = 0.55$, $k$ has mean $400 \times 0.55 = 220$ and standard deviation $\sqrt{400 \times 0.55 \times 0.45} = \sqrt{99} = 9.95$. "At least 216" is "more than 215.5" with the continuity correction, so
 
-$$
+```math
 P(k \ge 216) \approx P\!\left(Z > \frac{215.5 - 220}{9.95}\right) = P(Z > -0.45) = \Phi(0.45).
-$$
+```
 
 The table of A.10 has $\Phi(0.4) = 0.6554$ and $\Phi(0.5) = 0.6915$; halfway between them, $\Phi(0.45) \approx 0.673$. The exact binomial value of example 6.4 is 0.6749, so the approximation, with its rounded $z$ and a straight line between two table rows, is off by about 0.002.
 
@@ -29,9 +29,9 @@ so $n \ge 616.2$, and the smallest whole number is **$n = 617$ games**. The bar 
 
 **(a)** After $B$ the game is won with probability $\tfrac12$, so $v(B) = 1 \times \tfrac12 + 0 \times \tfrac12 = 0.5$. From $A$ the game always passes through $B$ with no reward on the way, so $v(A) = v(B) = 0.5$.
 
-**(b)** The Monte Carlo target for $A$ is the game's return $G \in \{0, 1\}$, a Bernoulli variable with $q = \tfrac12$: mean 0.5, variance $q(1-q) = 0.25$ ([A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)). The TD(0) target is $r + \gamma\,\hat v(B) = 0 + \hat v(B) = 0.5$, the same number in every game: variance 0. The randomness of the result happens *after* $B$, and TD's target for $A$ does not look that far.
+**(b)** The Monte Carlo target for $A$ is the game's return $`G \in \{0, 1\}`$, a Bernoulli variable with $q = \tfrac12$: mean 0.5, variance $q(1-q) = 0.25$ ([A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)). The TD(0) target is $`r + \gamma\,\hat v(B) = 0 + \hat v(B) = 0.5`$, the same number in every game: variance 0. The randomness of the result happens *after* $B$, and TD's target for $A$ does not look that far.
 
-**(c)** With $\hat v(B) = 0.6$ the TD target of $A$ is 0.6 in every game, so each update moves $\hat v(A)$ a fraction $\eta$ of the way to 0.6, and repeated updating drives it to **0.6**. Monte Carlo ignores $\hat v(B)$; its target $G$ averages 0.5, so $\hat v(A)$ settles around **0.5**, but every game moves it by $\eta\,(G - \hat v(A)) \approx \eta \times (\pm 0.5)$, so it never stays still. TD's **bias** is $0.6 - 0.5 = 0.1$, inherited from the wrong estimate of the next state; Monte Carlo's **variance** is the 0.25 of its target, which shows as the scatter of $\hat v(A)$ from game to game. This is the trade-off stated in section 6.8.2.
+**(c)** With $\hat v(B) = 0.6$ the TD target of $A$ is 0.6 in every game, so each update moves $\hat v(A)$ a fraction $\eta$ of the way to 0.6, and repeated updating drives it to **0.6**. Monte Carlo ignores $\hat v(B)$; its target $G$ averages 0.5, so $\hat v(A)$ settles around **0.5**, but every game moves it by $`\eta\,(G - \hat v(A)) \approx \eta \times (\pm 0.5)`$, so it never stays still. TD's **bias** is $0.6 - 0.5 = 0.1$, inherited from the wrong estimate of the next state; Monte Carlo's **variance** is the 0.25 of its target, which shows as the scatter of $\hat v(A)$ from game to game. This is the trade-off stated in section 6.8.2.
 
 **(d)** In game 3. Under TD(0) the target of $A$ is $\hat v(B)$, which first moves away from 0.5 in game 2 (to 0.5050); and $\hat v(B)$ waited in turn for $\hat v(C)$, which first moved in game 1. With the states updated in the order they are visited, the news of the win travels back one state per game, so the first state of a three-state chain learns it in game 3 (0.5005 after game 3).
 
@@ -39,7 +39,7 @@ so $n \ge 616.2$, and the smallest whole number is **$n = 617$ games**. The bar 
 
 **(a)** $R_{20} - R_{12} = 400 \log_{10}(0.59/0.41) = +63.2$ and $R_{21} - R_{20} = 400 \log_{10}(0.58/0.42) = +56.1$, so the Elo model predicts $R_{21} - R_{12} = +119.3$. The observed 45 of 100 is $400 \log_{10}(0.45/0.55) = -34.9$.
 
-**(b)** By section 3.6.2, $\mathrm{SE}(D) \approx \dfrac{400}{\ln 10 \; p(1-p)} \sqrt{\dfrac{p(1-p)}{n}} = \dfrac{400}{\ln 10 \sqrt{n\,p(1-p)}}$. With $n = 100$:
+**(b)** By section 3.6.2, $`\mathrm{SE}(D) \approx \dfrac{400}{\ln 10 \; p(1-p)} \sqrt{\dfrac{p(1-p)}{n}} = \dfrac{400}{\ln 10 \sqrt{n\,p(1-p)}}`$. With $n = 100$:
 
 - $p = 0.59$: $p(1-p) = 0.2419$, SE $= 400/(2.3026 \times 10 \times 0.4918) = 35.3$ Elo;
 - $p = 0.58$: $p(1-p) = 0.2436$, SE $= 35.2$ Elo;

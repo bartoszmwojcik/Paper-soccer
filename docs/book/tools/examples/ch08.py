@@ -200,9 +200,9 @@ def _():
         ("linear: safe above unsafe", f"{gl:g} of {nl}"),
         ("linear: AUC", f"{al:.4f}"),
         ("tau-b, network", f"{tn:.3f}"),
-        ("all pairs", f"$n_{{\\mathrm{{p}}}} = $ {len(net) * (len(net) - 1) // 2}"),
+        ("all pairs", f"$`n_{{\\mathrm{{p}}}} =`$ {len(net) * (len(net) - 1) // 2}"),
         ("pairs ordered by the score", f"{kendall([s for s, _ in net], [ok for _, ok in net])[2]}"),
-        ("tau-b numerator", f"$1619 - 166 = $ {kendall([s for s, _ in net], [ok for _, ok in net])[0] - kendall([s for s, _ in net], [ok for _, ok in net])[1]}"),
+        ("tau-b numerator", f"$`1619 - 166 =`$ {kendall([s for s, _ in net], [ok for _, ok in net])[0] - kendall([s for s, _ in net], [ok for _, ok in net])[1]}"),
         ("tau-b, linear", f"{tl:.3f}".replace("-", "−")),
     ]
 
@@ -247,7 +247,7 @@ def _():
     d = 0.00101
     rows = (442150, 2948274, 3493400)
     return [
-        ("margin", f"{gap} / 3 = $ {delta:.5f}"),
+        ("margin", f"{gap} / 3 =`$ {delta:.5f}"),
         ("gain as a share of the margin", f"{d / 0.00283:.2f}"),
         ("rough Elo", f"{d / gap * 110:.1f} Elo"),
         ("rows, times the base", f"{rows[1] / rows[0]:.1f} and {rows[2] / rows[0]:.1f}"),
@@ -391,7 +391,7 @@ def _():
     return [
         ("pairs", f"$7 \\times 93 = {nf * no}$ pairs"),
         ("touched", f"{touched} of the {pairs // 1000} {pairs % 1000} pairs, {100 * touched / pairs:.0f}%"),
-        ("bound", f"$1\\,344/4\\,950 = {2 * touched / pairs:.2f}$"),
+        ("bound", f"$`1\\,344/4\\,950 = {2 * touched / pairs:.2f}`$"),
         ("output all", f"all {len(rows)} {r_all:.3f} {t_all:.3f}"),
         ("output open", f"open {no} {r_open:.3f} {t_open:.3f}"),
         ("Pearson fell", f"Pearson fell by {r_all - r_open:.3f}, from {r_all:.3f} to {r_open:.3f}"),

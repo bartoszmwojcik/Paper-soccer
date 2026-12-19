@@ -34,17 +34,17 @@ $$
 
 **2. The range.** The best move is one of the 134 open moves (none of the 185 wins at once, and a move that loses at once cannot be best while safe moves exist), so $r^\ast$ lies between the smallest and the largest reply count of section 1.1.3, 12 and 9 708:
 
-$$
+```math
 184 + 12 = 196 \;\le\; L \;\le\; 184 + 9\,708 = 9\,892.
-$$
+```
 
-The full depth-2 tree has $51 + 135\,225 = 135\,276$ leaves, so alpha-beta at its best evaluates between $196 / 135\,276 = 0.14\%$ and $9\,892 / 135\,276 = 7.3\%$ of them. The uniform formula with $b = 185$, $d = 2$ gives $185^1 + 185^1 - 1 = 369$, close to $\sqrt{135\,276} = 367.8$: that is what the "square root" rule predicts. The real best case is anywhere from about half of 369 to about 27 times it, a range of a factor of $9\,892 / 196 = 50$.
+The full depth-2 tree has $`51 + 135\,225 = 135\,276`$ leaves, so alpha-beta at its best evaluates between $`196 / 135\,276 = 0.14\%`$ and $`9\,892 / 135\,276 = 7.3\%`$ of them. The uniform formula with $b = 185$, $d = 2$ gives $185^1 + 185^1 - 1 = 369$, close to $`\sqrt{135\,276} = 367.8`$: that is what the "square root" rule predicts. The real best case is anywhere from about half of 369 to about 27 times it, a range of a factor of $`9\,892 / 196 = 50`$.
 
 **3. What it says.** On a uniform tree the minimal tree has the same size whichever move is best. On a real tree it does not: proof 1 needs *all* the replies to the best move, so the cost of the best case is dominated by $r^\ast$, the reply count of the one move the search cannot choose to make cheap. If the best move is a quiet one with 12 replies, alpha-beta's best case is tiny; if it is a move that opens a crowded area with 9 708 replies, the best case is already 7% of the tree, and every worse ordering costs more. "About the square root" is a statement about uniform trees; in paper soccer, where reply counts range over three orders of magnitude, the best case is "about $r^\ast$ plus one leaf per other move".
 
 ## Exercise 1.5
 
-**1. One segment of difference.** Let $s_1$ have the segments $\mathcal{E}$ and $s_2$ the segments $\mathcal{E} \cup \{e\}$, with the same ball point and the same side to move. Every key other than $Z_{\text{seg}}(e)$ appears in both hashes, so
+**1. One segment of difference.** Let $s_1$ have the segments $\mathcal{E}$ and $s_2$ the segments $`\mathcal{E} \cup \{e\}`$, with the same ball point and the same side to move. Every key other than $Z_{\text{seg}}(e)$ appears in both hashes, so
 
 $$
 h(s_1) \oplus h(s_2) = \bigl(X \bigr) \oplus \bigl(X \oplus Z_{\text{seg}}(e)\bigr) = Z_{\text{seg}}(e),
@@ -154,22 +154,22 @@ The position has 33 stuck traps. The trap-aware search at 200 000 nodes finishes
 
 ## Proof: what alpha-beta returns (section 1.3.2)
 
-The claim, from [section 1.3.2](../01-games-as-search.md#132-the-mathematics-the-window-the-cut-off-and-the-best-case): let $x$ be the depth-limited negamax value of a node and $u$ what the sketch `alphabeta` returns with window $(\alpha, \beta)$. If $x \le \alpha$, then $x \le u \le \alpha$; if $x \ge \beta$, then $\beta \le u \le x$; if $\alpha < x < \beta$, then $u = x$.
+The claim, from [section 1.3.2](../01-games-as-search.md#132-the-mathematics-the-window-the-cut-off-and-the-best-case): let $x$ be the depth-limited negamax value of a node and $u$ what the sketch `alphabeta` returns with window $(\alpha, \beta)$. If $x \le \alpha$, then $x \le u \le \alpha$; if $x \ge \beta$, then $\beta \le u \le x$; if $`\alpha < x < \beta`$, then $u = x$.
 
 *Proof*, by induction on depth. At a leaf $u = x$. At an inner node, number the children $1, 2, \dots$ in search order. Let $y_i$ be child $i$'s value, so $x = \max_i(-y_i)$; let $\alpha_i$ be the alpha when child $i$ is searched ($\alpha_1 = \alpha$, and alpha only rises); and let $u_i$ be what the child returns with window $(-\beta, -\alpha_i)$. The claim holds for the child by induction. Negating it gives three facts about our candidate $-u_i$:
 
 - (A) if $-y_i \le \alpha_i$, then $-y_i \le -u_i \le \alpha_i$;
-- (B) if $\alpha_i < -y_i < \beta$, then $-u_i = -y_i$;
+- (B) if $`\alpha_i < -y_i < \beta`$, then $-u_i = -y_i$;
 - (C) if $-y_i \ge \beta$, then $\beta \le -u_i \le -y_i$.
 
-As long as there has been no cut-off, $\alpha_i < \beta$. So a candidate reaches $\beta$ only in case (C), and the loop cuts off exactly at the first child in case (C).
+As long as there has been no cut-off, $`\alpha_i < \beta`$. So a candidate reaches $\beta$ only in case (C), and the loop cuts off exactly at the first child in case (C).
 
-*If $x \ge \beta$:* some child has $-y_i = x \ge \beta$, which is case (C). So the loop cuts off at the first child $j$ in case (C), and $u \ge -u_j \ge \beta$. Every candidate is at most $x$: in (C) and (B) it is at most $-y_i \le x$, and in (A) it is at most $\alpha_i$, which is either $\alpha < \beta \le x$ or an earlier candidate, already at most $x$. So $\beta \le u \le x$.
+*If $`x \ge \beta`$:* some child has $-y_i = x \ge \beta$, which is case (C). So the loop cuts off at the first child $j$ in case (C), and $u \ge -u_j \ge \beta$. Every candidate is at most $x$: in (C) and (B) it is at most $-y_i \le x$, and in (A) it is at most $\alpha_i$, which is either $`\alpha < \beta \le x`$ or an earlier candidate, already at most $x$. So $\beta \le u \le x$.
 
-*If $x < \beta$:* no child is in case (C), so all children are searched and $u = \max_i(-u_i)$. Every child is in case (A) or (B), where $-u_i \ge -y_i$, so $u \ge \max_i(-y_i) = x$.
+*If $`x < \beta`$:* no child is in case (C), so all children are searched and $u = \max_i(-u_i)$. Every child is in case (A) or (B), where $-u_i \ge -y_i$, so $u \ge \max_i(-y_i) = x$.
 
-- If moreover $x \le \alpha$: case (B) would need $-y_i > \alpha_i \ge \alpha \ge x$, which is impossible since $-y_i \le x$. So every child is in case (A), alpha never rises, every candidate is at most $\alpha$, and $x \le u \le \alpha$.
-- If $\alpha < x < \beta$: every candidate is at most $\max(\alpha, x) = x$, by the same reasoning as in the case $x \ge \beta$, so $u \le x$. Together with $u \ge x$, this gives $u = x$. $\square$
+- If moreover $x \le \alpha$: case (B) would need $`-y_i > \alpha_i \ge \alpha \ge x`$, which is impossible since $-y_i \le x$. So every child is in case (A), alpha never rises, every candidate is at most $\alpha$, and $x \le u \le \alpha$.
+- If $`\alpha < x < \beta`$: every candidate is at most $\max(\alpha, x) = x$, by the same reasoning as in the case $x \ge \beta$, so $u \le x$. Together with $u \ge x$, this gives $u = x$. $\square$
 
 ## How the running example's numbers were produced
 

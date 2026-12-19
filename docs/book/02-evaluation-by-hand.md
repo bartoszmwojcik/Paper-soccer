@@ -29,19 +29,19 @@ A game program needs the same thing. The *search* of [chapter 1](01-games-as-sea
 
 ### 2.1.2 The mathematics: features, weights and zero-sum scores
 
-**Evaluation function.** An evaluation function is a function $f$ from positions to numbers. We write $f(s)$ for the score of position $s$ from the view of the *side to move*: the larger, the better for that side. It is *static*: it looks only at $s$, not at the moves that follow. The project's scores are integers; a game that is over scores $+1\,000\,000$ for the winner and $-1\,000\,000$ for the loser, far above any open position ([chapter 1](01-games-as-search.md#122-the-mathematics-minimax-negamax-and-the-horizon) shows how the search adjusts these to prefer faster wins).
+**Evaluation function.** An evaluation function is a function $f$ from positions to numbers. We write $f(s)$ for the score of position $s$ from the view of the *side to move*: the larger, the better for that side. It is *static*: it looks only at $s$, not at the moves that follow. The project's scores are integers; a game that is over scores $`+1\,000\,000`$ for the winner and $`-1\,000\,000`$ for the loser, far above any open position ([chapter 1](01-games-as-search.md#122-the-mathematics-minimax-negamax-and-the-horizon) shows how the search adjusts these to prefer faster wins).
 
 **Feature.** A *feature* is a number computed from a position that describes one aspect of it: how far the ball is from a goal, how many directions are free at the ball. We write the features of $s$ as a vector $\mathbf{x}(s) = (x_1(s), \dots, x_{n_f}(s))$.
 
 **Linear evaluation and weights.** The simplest way to combine features is a weighted sum:
 
-$$
+```math
 f(s) = \mathbf{w}^\top \mathbf{x}(s) = \sum_{j=1}^{n_f} w_j \, x_j(s).
-$$
+```
 
 The numbers $w_j$ are the **weights**: $w_j$ is the number of score points one unit of feature $j$ is worth. A feature that is always 1 makes its weight a constant term (the *bias*, $w_0$ in [Appendix C](appendix-c-notation.md)). Such an $f$ is a **linear evaluation**: linear in the features, which themselves can be complicated functions of $s$.
 
-**Only the order matters to the search.** Minimax only ever compares scores. Replace $f$ by $g \circ f$ with $g$ strictly increasing (say $g(v) = 3v$): then $f(s) < f(s')$ exactly when $g(f(s)) < g(f(s'))$, so every maximum and minimum in the tree is taken at the same leaf, and the search chooses the same move. Only the *order* an evaluation puts positions in matters, not its size. (Two provisos: $g$ must keep open scores below the $\pm 1\,000\,000$ of finished games, and for a search that negates scores it must keep the zero-sum property, $g(-v) = -g(v)$, as $g(v) = 3v$ does.) Sections 2.5.3 and 2.6.2 use this.
+**Only the order matters to the search.** Minimax only ever compares scores. Replace $f$ by $g \circ f$ with $g$ strictly increasing (say $g(v) = 3v$): then $`f(s) < f(s')`$ exactly when $`g(f(s)) < g(f(s'))`$, so every maximum and minimum in the tree is taken at the same leaf, and the search chooses the same move. Only the *order* an evaluation puts positions in matters, not its size. (Two provisos: $g$ must keep open scores below the $`\pm 1\,000\,000`$ of finished games, and for a search that negates scores it must keep the zero-sum property, $g(-v) = -g(v)$, as $g(v) = 3v$ does.) Sections 2.5.3 and 2.6.2 use this.
 
 **Points of view and zero-sum scores.** Write $f_P(s)$ for the score of $s$ from player $P$'s view, and $\bar{P}$ for the other player. An evaluation is **zero-sum** when one player's gain is exactly the other's loss:
 
@@ -51,9 +51,9 @@ $$
 
 The game is zero-sum (no draws; one player's win is the other's loss), but an evaluation need not be. Why care? *Negamax* ([chapter 1](01-games-as-search.md#12-minimax-and-negamax)) keeps one number per node, the score for the side to move there, and passes it up by negating it: the parent's score of a child is minus the child's own. That step *is* the identity above. With an evaluation that is not zero-sum, the negated number is not the parent's view, and the search silently mixes two questions. A simple way to get the property: compute a score $v(s)$ for the side to move and define
 
-$$
+```math
 f_P(s) = \begin{cases} v(s) & \text{if } P \text{ is to move in } s, \\ -v(s) & \text{otherwise.} \end{cases}
-$$
+```
 
 The ten-feature evaluation of section 2.2 is built this way.
 
@@ -126,7 +126,7 @@ The project's second evaluation, written for its main search (*the trap-aware se
 | 9 | their-goal density | the same around the goal line attacked |
 | 10 | tempo | always 1 |
 
-**The reachable end points.** Features 4 to 7 need the set $\mathcal{R}$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $\mathcal{R}$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. Still, every real end point is in $\mathcal{R}$. Take a real move from the ball $p_0$ through $p_1, \dots, p_k$. A chain touches a point only by landing on it, and landing on a free point ends the move; so every $p_i$ with $i < k$ was occupied before the move, $p_k$ was free, and every segment $p_i p_{i+1}$ was undrawn. By induction the fill reaches every $p_i$: it starts at $p_0$, and from an occupied $p_i$ it follows every undrawn segment, $p_i p_{i+1}$ among them. So it reaches the free point $p_k$ and puts it in $\mathcal{R}$. But $\mathcal{R}$ may hold a few points that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
+**The reachable end points.** Features 4 to 7 need the set $\mathcal{R}$ of points on which $P$'s next move could end. Generating every complete move would be exact but can mean hundreds of thousands of moves, so the project uses a cheap *flood fill*. Start at the ball and follow every undrawn segment the rules allow. A segment into a goal is ignored. One that reaches an *occupied* point (touched by a drawn segment, or on a side) not seen before is a bounce: continue the fill from there. One that reaches a *free* point ends a move: put the point in $\mathcal{R}$ and stop there. Each point is visited at most once. The fill over-approximates: a real chain draws segments as it goes, which can block its own later passes, and the fill ignores this. Still, every real end point is in $\mathcal{R}$. Take a real move from the ball $p_0$ through $p_1, \dots, p_k$. A chain touches a point only by landing on it, and landing on a free point ends the move; so every $p_i$ with $`i < k`$ was occupied before the move, $p_k$ was free, and every segment $p_i p_{i+1}$ was undrawn. By induction the fill reaches every $p_i$: it starts at $p_0$, and from an occupied $p_i$ it follows every undrawn segment, $p_i p_{i+1}$ among them. So it reaches the free point $p_k$ and puts it in $\mathcal{R}$. But $\mathcal{R}$ may hold a few points that no real move reaches. The evaluation runs at every leaf, so cheap beats exact.
 
 **The running example, by hand.** Below, the bot's reachable end points are marked `E`; `B` is the ball, `o` a touched point, `#` an untouched side point, `.` a free point, `G` a goal point.
 
@@ -305,9 +305,9 @@ Every point of a row scores the same. Retreat is zero-sum, since $\text{progress
 
 **The guard.** A move $a$ in position $s$ *concedes* when in $s \cdot a$ the opponent has a complete move that ends in our goal. Let
 
-$$
+```math
 A_{\text{safe}}(s) = \{ a \in A(s) : \text{the game goes on after } a, \text{ and } a \text{ does not concede} \}.
-$$
+```
 
 The guard searches $A_{\text{safe}}(s)$, or all of $A(s)$ when it is empty (the bot must still move); a winning move is played at once. Checking "concedes" generates the opponent's moves until one scores, capped at 20 000 expanded positions, after the flood fill of section 2.2.2 has had a chance to prove cheaply that no goal is reachable. A capped check counts as "does not concede". The guard runs at every node of the alpha-beta tree, for both sides, before the *beam* (alpha-beta at these levels searches only the 12 best moves of each node by static score), and the leaves get a *threat check* one complete move deep: if the side to move there can score, the leaf counts as its win.
 
@@ -498,7 +498,7 @@ A path through a point uses two of its edges, so a point with $q$ open edges is 
 **Maximum flow by augmenting paths.** Let every edge carry one unit of *flow* in either direction, from the ball (the *source*) to the goal (the *sink*):
 
 1. Start with no flow.
-2. Find, by breadth-first search, an *augmenting path* from source to sink in the *residual graph*, where an edge $\{u, v\}$ can be crossed from $u$ to $v$ if it carries no flow, or if it carries flow from $v$ to $u$ (crossing it *cancels* that flow).
+2. Find, by breadth-first search, an *augmenting path* from source to sink in the *residual graph*, where an edge $`\{u, v\}`$ can be crossed from $u$ to $v$ if it carries no flow, or if it carries flow from $v$ to $u$ (crossing it *cancels* that flow).
 3. If there is none, stop. Otherwise push one unit along it and go to step 2.
 
 Each round adds one unit of flow, and the flow can never exceed the number of open edges at the source, so the loop stops. At the end the flow splits into edge-disjoint paths, and the edges leaving the points the last search reached form a cut of the same size (the proof is in any algorithms text, for example Cormen and others, *Introduction to Algorithms*, chapter on maximum flow). This is the *Ford–Fulkerson method*; using breadth-first search, so each augmenting path is a shortest one, is the *Edmonds–Karp* variant, which the project uses.
@@ -516,11 +516,11 @@ graph LR
 
 *Figure 2.2.* A small graph: the source $s$ (the ball), the sink $t$ (all goal points merged into one), four other points and seven open edges.
 
-**A worked example.** Figure 2.2 has three shortest paths, each of 3 edges: $s$-$a$-$b$-$t$, $s$-$a$-$d$-$t$ and $s$-$c$-$b$-$t$. Suppose the first search finds $s$-$a$-$b$-$t$ (`worked.py` example 2.4):
+**A worked example.** Figure 2.2 has three shortest paths, each of 3 edges: $`s`$-$`a`$-$`b`$-$`t`$, $`s`$-$`a`$-$`d`$-$`t`$ and $`s`$-$`c`$-$`b`$-$`t`$. Suppose the first search finds $`s`$-$`a`$-$`b`$-$`t`$ (`worked.py` example 2.4):
 
 - first augmenting path: s-a-b-t;
-- the second search goes $s \to c \to b$; edge $b$-$t$ is used, but $a$-$b$ carries flow from $a$ to $b$, so it crosses back from $b$ to $a$, cancelling it, and continues to $d$ and $t$: second augmenting path: s-c-b-a-d-t;
-- the flow now runs along $s$-$a$-$d$-$t$ and $s$-$c$-$b$-$t$: $\kappa = 2$;
+- the second search goes $s \to c \to b$; edge $`b`$-$`t`$ is used, but $`a`$-$`b`$ carries flow from $a$ to $b$, so it crosses back from $b$ to $a$, cancelling it, and continues to $d$ and $t$: second augmenting path: s-c-b-a-d-t;
+- the flow now runs along $`s`$-$`a`$-$`d`$-$`t`$ and $`s`$-$`c`$-$`b`$-$`t`$: $\kappa = 2$;
 - a third search cannot leave $s$, and the cut {s-a, s-c}: 2 edges, proves the maximum.
 
 Without cancelling, the algorithm would have stopped at $\kappa = 1$: the first path blocks both other shortest paths. The residual graph lets a greedy choice be undone.
@@ -573,11 +573,11 @@ flowchart TD
   C -- otherwise --> O["−100 × |δ(own goal) − target|"]
 ```
 
-*Figure 2.3.* The tiers of the goal-access evaluation, first match wins. The defaults are $S = 20\,000$, $G = 2\,000$ and a target of 2 passes; $\kappa$ is capped at 3.
+*Figure 2.3.* The tiers of the goal-access evaluation, first match wins. The defaults are $`S = 20\,000`$, $`G = 2\,000`$ and a target of 2 passes; $\kappa$ is capped at 3.
 
 Figure 2.3 reads as a plan: a sealed goal nearly decides the game, so it scores $\pm S$, just below a win; with both sealed the side to move can only be stuck; a bottleneck at one goal while the other is wide scores $\pm G$; otherwise, in the opening, keep the ball **two passes** from the own goal, a modified retreat. The code is `accessScore` in `src/PaperSoccer/Bot.hs`, a `case` on the pair (own goal sealed?, attacked goal sealed?) with guards for the bottleneck tiers. The sealed and bottleneck tiers are zero-sum, since swapping the players swaps "own" and "attacked"; the opening tier is not, as it reads only one's own goal.
 
-**On the running example** it gives the bot $-S = -20\,000$. Of its 185 moves, 51 lose at once (49 getting stuck, 2 own goals) and score $-1\,000\,000$; the other 134, the 15 safe ones and `N SW` among them, all score exactly $-20\,000$. The evaluation sees the trouble but cannot rank the moves; that is left to the search and the trap filter.
+**On the running example** it gives the bot $`-S = -20\,000`$. Of its 185 moves, 51 lose at once (49 getting stuck, 2 own goals) and score $`-1\,000\,000`$; the other 134, the 15 safe ones and `N SW` among them, all score exactly $`-20\,000`$. The evaluation sees the trouble but cannot rank the moves; that is left to the search and the trap filter.
 
 > [!NOTE]
 > **The parity of fresh points (a draft, not built at the book pin).** With both goals sealed, call the field points the ball can still reach along open segments its *region*, and a point of the region *fresh* if no segment touches it and it is not on a side. Every completed move uses up exactly one fresh point: its passes land on occupied points until the last, which lands on a free point, and a segment touches only its two ends, so the only point that changes from untouched to touched is the move's end point, which was fresh. (A move can also cut fresh points off from the region without touching them; hence "if play uses them all".) So with $\phi$ of them the side to move makes the last move when $\phi$ is odd, if play uses them all. A draft specification (`.ai/specs/2026-12-09-sealed-goal-scores.md`) found "odd $\phi$ wins" right in 30 of 30 solved positions, and the same rule with the number of undrawn segments in place of $\phi$ right in 20 of the 30. It is exact only for $\phi \le 1$ (Exercise 2.4). The tier of Figure 2.3 for both goals sealed, $-S/2$ for the side to move, is a provisional value that this draft would replace.
@@ -614,7 +614,7 @@ Then the battle test with the same rule, plus a *mechanism check*: is C's own go
 
 C was accepted: 48 of 60 is 80%, well above the rule's 55%, though measured over 60 games instead of 100. (Acceptance means joining the catalogue; C did not have to beat A, which won 27 of their 40 games.) The mechanism held halfway: its own goal was sealed first far more often (against the retreat bot, C's goal was sealed first in 29 games and the opponent's in 5; C won 27 of those 29), but its losses under 30 moves did not halve (13 against the trap-aware alpha-beta bot, as many as the retreat bot's).
 
-A *sensitivity test* tried $S \in \{10\,000, 20\,000\}$, $G \in \{1\,000, 2\,000, 4\,000\}$ and target 2 or 3, 40 games each against the retreat bot: every variant won 32 of 40, and at each target every $S$ and $G$ played *the same games*, move for move. Section 2.1.2 explains why. Within a tier all positions score the same, so what matters is the order of the tiers: $S > S/2 > G > 0 \ge \text{opening} > -G > -S/2 > -S$. Every $S$ and $G$ tried keeps the outer links (the smallest $S/2$, 5 000, is above the largest $G$, 4 000). The opening term, $-100 \cdot \lvert\delta - \text{target}\rvert$, stays above $-G$ only while the distance to the own goal is under about 12 passes at the smallest $G$; the project notes it is at most a few hundred in practice, and in these games it was, since they were identical. Same order, same choices; but this is an observation about these games, not a guarantee.
+A *sensitivity test* tried $`S \in \{10\,000, 20\,000\}`$, $`G \in \{1\,000, 2\,000, 4\,000\}`$ and target 2 or 3, 40 games each against the retreat bot: every variant won 32 of 40, and at each target every $S$ and $G$ played *the same games*, move for move. Section 2.1.2 explains why. Within a tier all positions score the same, so what matters is the order of the tiers: $`S > S/2 > G > 0 \ge \text{opening} > -G > -S/2 > -S`$. Every $S$ and $G$ tried keeps the outer links (the smallest $S/2$, 5 000, is above the largest $G$, 4 000). The opening term, $-100 \cdot \lvert\delta - \text{target}\rvert$, stays above $-G$ only while the distance to the own goal is under about 12 passes at the smallest $G$; the project notes it is at most a few hundred in practice, and in these games it was, since they were identical. Same order, same choices; but this is an observation about these games, not a guarantee.
 
 **From candidate to level 4.** C was weak in short games, where the trap-aware search was strong, so the project put the goal-access evaluation at the leaves of that search, with its root trap filter (which drops root moves that let the opponent score or leave us stuck, [chapter 1](01-games-as-search.md#18-threats-beyond-the-horizon-the-threat-check-and-the-root-trap-filter)): *the goal-access search* (`search-access`). In the round-robin tournament of 2026-11-30 (every bot against every other, 1410 games) it came first, at +243 Elo above the guard-only bot ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30) explains this number), and it became a public level, first in place of the search with the endgame solver at the top and, since the owner's decision of 2026-12-05, as **level 4** below the learned level 5. The tournament's wins by game length show what each kind of knowledge is good for:
 
@@ -642,7 +642,7 @@ The ten weights of section 2.2 were first picked by hand. Are they right? There 
 
 **The data.** $m$ positions with feature vectors $\mathbf{x}_i$ and results $r_i$: 1 if the side to move in position $i$ went on to win, 0 if it lost. ([Chapter 4](04-supervised-learning.md#412-the-mathematics-examples-a-model-family-and-a-loss) calls $r_i$ the *label* $y$; here $y$ is a row of the board.)
 
-**From a score to a probability.** The score $f = \mathbf{w}^\top\mathbf{x}$ can be any integer; a probability must lie between 0 and 1. The project uses the *logistic* function with a scale $K > 0$:
+**From a score to a probability.** The score $f = \mathbf{w}^\top\mathbf{x}$ can be any integer; a probability must lie between 0 and 1. The project uses the *logistic* function with a scale $`K > 0`$:
 
 $$
 p(f) = \frac{1}{1 + 10^{-f/K}}.
@@ -666,7 +666,7 @@ $$
 
 A perfect predictor has $Q = 0$. Predicting $p = 1/2$ everywhere gives $(1 - \tfrac12)^2 = (0 - \tfrac12)^2 = \tfrac14$ per position, so $Q = 0.25$ exactly, whatever the results: the baseline to beat. ([Chapter 4](04-supervised-learning.md#422-the-mathematics-the-sigmoid-the-likelihood-and-the-gradient) explains why machine learning usually prefers the log-loss for probabilities, and fits such models by gradient descent.)
 
-**The scale and the weights are tied.** Multiplying every weight and $K$ by the same $c > 0$ leaves $f/K$, every prediction and $Q$ unchanged, so the data cannot tell them apart. The project therefore fixes $K$ first: it tries 100, 200, …, 1000, then 1500, 2000, …, 60 000, and keeps the value at which the *hand-picked* weights have the smallest error. Then it fits the weights with $K$ fixed, which keeps them in whole points on the hand-picked scale. (To the search the scale does not matter anyway, section 2.1.2.)
+**The scale and the weights are tied.** Multiplying every weight and $K$ by the same $`c > 0`$ leaves $f/K$, every prediction and $Q$ unchanged, so the data cannot tell them apart. The project therefore fixes $K$ first: it tries 100, 200, …, 1000, then 1500, 2000, …, 60 000, and keeps the value at which the *hand-picked* weights have the smallest error. Then it fits the weights with $K$ fixed, which keeps them in whole points on the hand-picked scale. (To the search the scale does not matter anyway, section 2.1.2.)
 
 **Coordinate descent.** The weights are integers and $Q$ is cheap, so the project changes one weight (one coordinate) at a time:
 
@@ -800,7 +800,7 @@ The project later learned a linear model of 15 features, with one weight set for
 
 <details><summary>Answer</summary>
 
-At a leaf, the side to move $Q$ scores $100\,\text{progress}_Q - 8\lvert x - 4 \rvert$. Negamax hands the player $P$ one ply above the negation, $-100\,\text{progress}_Q + 8\lvert x - 4 \rvert = 100\,\text{progress}_P + 8\lvert x - 4 \rvert$, since $\text{progress}_P = -\text{progress}_Q$. The progress term comes through correctly, but the centre term has flipped: from $P$'s view, a ball far from the middle column is *rewarded*. So wherever the leaves have the opponent to move (at odd depth, seen from the root), the search prefers to leave the ball near a side, the opposite of what the term was written for. This is why section 2.1.2 asks a negamax evaluation to be zero-sum, and why levels 1 and 2, which score every node from the root player's view, do not need the property.
+At a leaf, the side to move $Q$ scores $`100\,\text{progress}_Q - 8\lvert x - 4 \rvert`$. Negamax hands the player $P$ one ply above the negation, $`-100\,\text{progress}_Q + 8\lvert x - 4 \rvert = 100\,\text{progress}_P + 8\lvert x - 4 \rvert`$, since $\text{progress}_P = -\text{progress}_Q$. The progress term comes through correctly, but the centre term has flipped: from $P$'s view, a ball far from the middle column is *rewarded*. So wherever the leaves have the opponent to move (at odd depth, seen from the root), the search prefers to leave the ball near a side, the opposite of what the term was written for. This is why section 2.1.2 asks a negamax evaluation to be zero-sum, and why levels 1 and 2, which score every node from the root player's view, do not need the property.
 
 </details>
 
@@ -808,13 +808,13 @@ At a leaf, the side to move $Q$ scores $100\,\text{progress}_Q - 8\lvert x - 4 \
 
 **Exercise 2.2.** The fit of [section 2.6.2](#262-the-mathematics-a-logistic-of-the-score-squared-error-coordinate-descent) lowers $Q(\mathbf{w}) = \frac1m \sum_i (r_i - p_i)^2$, with $p_i = p(f_i)$, $f_i = \mathbf{w}^\top \mathbf{x}_i$ and $p(f) = 1/(1 + 10^{-f/K})$.
 
-1. Write $p(f) = \sigma(a f)$ with $\sigma(z) = 1/(1 + e^{-z})$, and find $a$. Using the derivative of the sigmoid ([Appendix A.2](appendix-a-mathematics.md#a2-derivatives-and-the-chain-rule)), show that $dp/df = a\,p(1 - p)$, and that it is largest at $f = 0$.
-2. Show that $\partial Q / \partial w_j = -\frac{2a}{m} \sum_i (r_i - p_i)\, p_i (1 - p_i)\, x_{ij}$.
-3. At $K = 6000$, compute the factor $(r_i - p_i)\,p_i(1 - p_i)$ for three positions: the two of the worked example of section 2.6.2 (the running example, $f = -475$, lost; after `N SW`, $f = 2003$, won), and an imagined third, scored $f = -6000$, whose side to move nevertheless won. Relative to how wrong its prediction is, which position pulls hardest on the weights, and which least? What weakness of the squared error does this show?
+1. Write $p(f) = \sigma(a f)$ with $\sigma(z) = 1/(1 + e^{-z})$, and find $a$. Using the derivative of the sigmoid ([Appendix A.2](appendix-a-mathematics.md#a2-derivatives-and-the-chain-rule)), show that $`dp/df = a\,p(1 - p)`$, and that it is largest at $f = 0$.
+2. Show that $`\partial Q / \partial w_j = -\frac{2a}{m} \sum_i (r_i - p_i)\, p_i (1 - p_i)\, x_{ij}`$.
+3. At $K = 6000$, compute the factor $`(r_i - p_i)\,p_i(1 - p_i)`$ for three positions: the two of the worked example of section 2.6.2 (the running example, $f = -475$, lost; after `N SW`, $f = 2003$, won), and an imagined third, scored $f = -6000$, whose side to move nevertheless won. Relative to how wrong its prediction is, which position pulls hardest on the weights, and which least? What weakness of the squared error does this show?
 
-**Exercise 2.3.** Add to the graph of Figure 2.2 a new point $e$ with two edges, $s$-$e$ and $e$-$d$. The ball's point $s$ now has three open edges.
+**Exercise 2.3.** Add to the graph of Figure 2.2 a new point $e$ with two edges, $`s`$-$`e`$ and $`e`$-$`d`$. The ball's point $s$ now has three open edges.
 
-1. Find $\kappa$, the largest number of edge-disjoint paths from $s$ to $t$, by augmenting paths with breadth-first search as in [section 2.5.2](#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow), starting with $s$-$a$-$b$-$t$. At each round, give the path found.
+1. Find $\kappa$, the largest number of edge-disjoint paths from $s$ to $t$, by augmenting paths with breadth-first search as in [section 2.5.2](#252-the-mathematics-reachability-edge-disjoint-paths-and-max-flow), starting with $`s`$-$`a`$-$`b`$-$`t`$. At each round, give the path found.
 2. When no augmenting path is left, list the points the last search reaches and the edges that leave them. Check that these edges form a cut of size $\kappa$.
 3. Where is the bottleneck: at the ball or at the goal? Would more open edges at $s$ raise $\kappa$? What would sealing this goal take? (Keep in mind the caveat of section 2.5.2 about how segments get drawn.)
 

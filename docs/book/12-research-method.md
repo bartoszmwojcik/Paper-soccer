@@ -37,7 +37,7 @@ Three properties make a rule usable.
 
 1. **It is total.** Every possible result falls in some region. The project's rules usually begin with a region for *invalid* data: "If either fails, the run gives **no verdict**." A rule without that region forces a verdict out of a broken run.
 2. **It is unambiguous.** Two readers applying it to the same result reach the same action. Wording like "first by point estimate" is ambiguous when two bots are level within the noise, and section 12.2.3 shows what happened when a rule was.
-3. **It is fixed before the data.** This is what makes its error rates true. [Chapter 3](03-measuring-strength.md#372-the-mathematics-error-rates-and-multiple-comparisons) showed that a rule "act if $L > 0$" acts on a true effect of zero with probability about 0.025, and that this guarantee holds *for one test chosen in advance*.
+3. **It is fixed before the data.** This is what makes its error rates true. [Chapter 3](03-measuring-strength.md#372-the-mathematics-error-rates-and-multiple-comparisons) showed that a rule "act if $`L > 0`$" acts on a true effect of zero with probability about 0.025, and that this guarantee holds *for one test chosen in advance*.
 
 **Several tests.** The project tested the deep opening (the deeper search in level 5's first ten moves, [chapter 11](11-openings-and-limits.md#111-ceilings-measure-the-best-case-first)) four times (rows 16–19 of the table in section 12.3.3), each time with a rule whose "go" region was "the lower end $L$ of the 95% interval is above 0" (the confirmation runs added a "not settled" region inside $L \le 0$, which does not change the chance of a false "go"). If there were no effect at all and the tests were independent, the chance that at least one of $m$ tests passes by luck is $1 - (1 - 0.025)^m$, chapter 3's formula with $\alpha = 0.025$ (one side of the interval).
 
@@ -47,7 +47,7 @@ Three properties make a rule usable.
 - Three tests (the three runs on games that differ): $1 - 0.975^3 = 1 - 0.926859 =$ 0.0731.
 - Four tests (with the first match): $1 - 0.975^4 = 1 - 0.903688 =$ 0.0963.
 
-The tests were not independent (the third run pooled its games with the second's), but the dependence moves the numbers one way. Whatever the dependence, the chance of at least one false pass is at most $m\alpha$, here $4 \times 0.025 = $ 0.100, because the probability of a union is at most the sum of the probabilities. And these tests are *positively* dependent (shared games, the same idea); for such tests, roughly normal statistics with positive correlations, the chance is at most the independent value (Slepian's inequality). So 0.0731 and 0.0963 are close to upper bounds. The lesson is in their size: a fourth look at the same idea nearly quadruples the chance of a false "go". The project's last opening note said so in its own rule (the note's names: S01b, S01c and S01d are the confirmation run, its follow-up and the last run itself): "This is the third test of the opening idea (S01b, S01c, S01d), each with its own 95% rule. Rule 1 releases nothing by itself: it only starts a timed match with its own committed release rule." A pass would not have released anything; it would have bought a fresh, independent test.
+The tests were not independent (the third run pooled its games with the second's), but the dependence moves the numbers one way. Whatever the dependence, the chance of at least one false pass is at most $m\alpha$, here $`4 \times 0.025 =`$ 0.100, because the probability of a union is at most the sum of the probabilities. And these tests are *positively* dependent (shared games, the same idea); for such tests, roughly normal statistics with positive correlations, the chance is at most the independent value (Slepian's inequality). So 0.0731 and 0.0963 are close to upper bounds. The lesson is in their size: a fourth look at the same idea nearly quadruples the chance of a false "go". The project's last opening note said so in its own rule (the note's names: S01b, S01c and S01d are the confirmation run, its follow-up and the last run itself): "This is the third test of the opening idea (S01b, S01c, S01d), each with its own 95% rule. Rule 1 releases nothing by itself: it only starts a timed match with its own committed release rule." A pass would not have released anything; it would have bought a fresh, independent test.
 
 **Forks in the analysis.** The danger is not only in running several experiments. One experiment can be analysed in several ways, and if the way is chosen after the results are seen, the same inflation happens silently. The confirmation run of chapter 11 is the clearest case: its interval over seeds was +5 … +79, which excludes zero, and its interval over clusters of starts was −2 … +86, which does not ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)). Both are defensible statistics. An analyst free to choose after seeing them would have reported a success. The rule had named the clustered interval before the first game, so the verdict was "not settled", and the run that followed was designed to settle it.
 
@@ -95,7 +95,7 @@ Read it against section 12.1.2.
 
 1. **The statistic is named exactly**, down to how a printed "−0" is read. Nothing is left for the analyst to choose: which interval (over clusters, not seeds), which tool, which rounding, and that this run is *not* pooled with the earlier ones.
 2. **The validity checks come first** and have their own region: if the games do not differ enough (the danger of [section 11.2](11-openings-and-limits.md#112-games-that-do-not-vary)), the rule gives no verdict at all.
-3. **The two action regions cover the rest**: $L > 0$ and $L \le 0$. Even the awkward case is covered: "If U < 0 (the deep opening measurably loses), this rule applies too."
+3. **The two action regions cover the rest**: $`L > 0`$ and $L \le 0$. Even the awkward case is covered: "If U < 0 (the deep opening measurably loses), this rule applies too."
 4. **Everything else is "reported only".** The note lists in advance what it will report without letting it change the verdict: "The seed-level interval, the classes counted once, the splits by seat and length, D2, the calibration and the diagnostic are reported, but they do not change the verdict." (D2 is the note's count of distinct positions in the opening, not one of the owner's decisions.)
 
 **What it means.** The note is a contract with its future reader. When the result came in, +30 with an interval over clusters of −5 … +66, the verdict was mechanical: "rule 2, no opening clock. L = −5 ≤ 0." The note then added, under "read alongside the rule (none of this changes the verdict)", that "a real gain of about +20 to +30 Elo is plausible". That sentence is allowed because it is labelled: the reader sees both the rule's verdict and the author's impression, and knows which is which.
@@ -169,7 +169,7 @@ A negative result has a second value, which is subtler: if only the successes we
 
 ### 12.3.2 The mathematics: what a negative verdict rules out, and the winner's curse
 
-**A "not proven" interval still rules things out.** [Chapter 11](11-openings-and-limits.md#1152-the-mathematics-four-outcomes-and-an-equivalence-margin) distinguished the four outcomes of an interval against zero and a margin. When the verdict is "not proven" ($L \le 0 < U$), the lower end says the effect may be zero, but the upper end $U$ still says how large it can plausibly be. Translated into a score with [chapter 3's](03-measuring-strength.md#322-the-mathematics-the-expected-score) expected-score formula $E(D) = 1/(1 + 10^{-D/400})$, an upper end is a ceiling on the share of games the idea could win against the bot without it.
+**A "not proven" interval still rules things out.** [Chapter 11](11-openings-and-limits.md#1152-the-mathematics-four-outcomes-and-an-equivalence-margin) distinguished the four outcomes of an interval against zero and a margin. When the verdict is "not proven" ($`L \le 0 < U`$), the lower end says the effect may be zero, but the upper end $U$ still says how large it can plausibly be. Translated into a score with [chapter 3's](03-measuring-strength.md#322-the-mathematics-the-expected-score) expected-score formula $E(D) = 1/(1 + 10^{-D/400})$, an upper end is a ceiling on the share of games the idea could win against the bot without it.
 
 **Worked example (`worked.py` example 12.3).** The three opening runs on games that differ ended with upper ends +86 (two random moves), +44 (pooled with three random moves) and +66 (at the server's budget). As scores:
 
@@ -179,13 +179,13 @@ A negative result has a second value, which is subtler: if only the successes we
 
 So the pooled run says the deep opening at that budget wins, plausibly, no more than about 56 games in 100 against plain level 5. The rule, not this bound, decided against the book; but the bound says how much the decision plausibly cost at most (with 95% confidence, not certainty), since a book could only reproduce the deep opening.
 
-**The winner's curse.** Suppose an idea has a true effect $\Delta$ and is tested by a match whose estimate $\hat D$ is approximately normal with mean $\Delta$ and standard error $\sigma$. A result is "reported" only when its interval excludes zero from above, that is when $\hat D > b$ with $b = 1.96\,\sigma$. (Here $\Delta$ is a true effect, not the log-loss margin of section 12.3.3.) Among the reported results, the average estimate is not $\Delta$ but
+**The winner's curse.** Suppose an idea has a true effect $\Delta$ and is tested by a match whose estimate $\hat D$ is approximately normal with mean $\Delta$ and standard error $\sigma$. A result is "reported" only when its interval excludes zero from above, that is when $`\hat D > b`$ with $`b = 1.96\,\sigma`$. (Here $\Delta$ is a true effect, not the log-loss margin of section 12.3.3.) Among the reported results, the average estimate is not $\Delta$ but
 
-$$
+```math
 E[\hat D \mid \hat D > b] = \Delta + \sigma\,\frac{\varphi(a)}{1 - \Phi(a)}, \qquad a = \frac{b - \Delta}{\sigma},
-$$
+```
 
-where $\varphi(z) = e^{-z^2/2}/\sqrt{2\pi}$ and $\Phi$ are the standard normal density and distribution function. The derivation: write $\hat D = \Delta + \sigma Z$ with $Z$ standard normal; the event $\hat D > b$ is $Z > a$; and given $Z > a$, $Z$ has density $\varphi(z)/(1 - \Phi(a))$ on $z > a$, so $E[Z \mid Z > a] = \int_a^\infty z\,\varphi(z)\,dz \,/\, (1 - \Phi(a))$. Since $\varphi'(z) = -z\,\varphi(z)$, the integral is $[-\varphi(z)]_a^\infty = \varphi(a)$. The ratio $\varphi(a)/(1 - \Phi(a))$ is positive, so the passing estimates are always too high on average.
+where $\varphi(z) = e^{-z^2/2}/\sqrt{2\pi}$ and $\Phi$ are the standard normal density and distribution function. The derivation: write $\hat D = \Delta + \sigma Z$ with $Z$ standard normal; the event $`\hat D > b`$ is $`Z > a`$; and given $`Z > a`$, $Z$ has density $\varphi(z)/(1 - \Phi(a))$ on $`z > a`$, so $`E[Z \mid Z > a] = \int_a^\infty z\,\varphi(z)\,dz \,/\, (1 - \Phi(a))`$. Since $`\varphi'(z) = -z\,\varphi(z)`$, the integral is $[-\varphi(z)]_a^\infty = \varphi(a)$. The ratio $\varphi(a)/(1 - \Phi(a))$ is positive, so the passing estimates are always too high on average.
 
 **Worked example (`worked.py` example 12.4).** A true gain of +20 Elo, a 400-game match at about an even score. By [chapter 3's delta method](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) the standard error is $\sigma = \frac{400}{\ln 10} \cdot \frac{1}{p(1-p)} \cdot \sqrt{p(1-p)/n}$ at $p = 0.5$, $n = 400$: $\sigma = 173.72 \times 4 \times 0.025 =$ 17.37 Elo.
 
@@ -246,9 +246,9 @@ A survey of one village, done carefully, tells you a great deal about that villa
 
 An estimate is always an estimate *of something under some conditions*. Write a match's result as an estimate of the expected score
 
-$$
+```math
 \mu(C) = E[\,Y \mid C\,],
-$$
+```
 
 where $Y$ is the score of one game and $C$ lists the conditions the games were drawn from: the two bots, their node budgets or clock, the way games start, the board, the machine (for timed games). The interval of [chapter 3](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap) is an interval for $\mu(C)$ with *this* $C$. Nothing in the statistics licenses a claim about $\mu(C')$ for other conditions $C'$; that needs an argument, or another experiment. [Chapter 9](09-where-does-the-bot-lose.md#93-the-operating-point) called the conditions that matter in use the *operating point*, and showed a measurement made at the wrong one.
 
@@ -327,7 +327,7 @@ Two parts can be repeated in seconds on a laptop, once `bot-tune` is built ([App
 > cabal run -v0 bot-tune -- starts /tmp/starts.csv --random 3 --first 10001 --seeds 200
 > sha256sum /tmp/starts.csv
 > D=.ai/specs/research/2026-12-16-opening-clock4
-> cabal run -v0 bot-tune -- elo $D/oc.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters $D/starts.csv
+> cabal run -v0 bot-tune -- elo $`D/oc.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters`$D/starts.csv
 > ```
 >
 > The first prints "200 seeds (10001 to 10200), 3 random complete moves from the empty board: 154 distinct starts, 131 clusters (a start and its mirror image), largest cluster 6 seeds", and the digest is example 12.2's. The `elo` command prints the note's tables, including "+30 | -5 … +66" over clusters: the bootstrap is seeded, so its interval is the same on every machine.
@@ -387,9 +387,9 @@ A hiker with one day cannot walk every trail. She looks at the map, estimates wh
 
 A rough rule for choosing the next experiment compares an idea's expected gain with its cost:
 
-$$
+```math
 \text{try idea } i \text{ if } \; p_i\,G_i > c_i,
-$$
+```
 
 where $p_i$ is the chance it works, $G_i$ the gain if it does (in Elo, say), and $c_i$ its cost (in hours, or in the gain of the best alternative use of those hours). None of the three is known in advance, but each can be bounded, and the project bounded them in three ways.
 
@@ -439,9 +439,9 @@ $$
 
 which falls quickly with $k$: with $p = 0.5$ (for illustration), two checks let through $0.5^2 = 0.25$ of such errors and four checks $0.0625$. But the checks are rarely independent. If a share $s$ of errors lies in a *common blind spot*, one that no checker of this kind looks at (for instance, a claim that every reviewer takes on trust because it sounds like a property of the code), those errors survive every check, and
 
-$$
+```math
 P(\text{survive}) = s + (1 - s)(1 - p)^k \;\ge\; s .
-$$
+```
 
 No number of similar reviews pushes survival below $s$. What lowers $s$ is a check of a *different kind*: recomputing a number instead of reading it, reading the code instead of the note's description of the code, or a reader who lacks the author's context (the cold read of this book's reviews).
 
@@ -489,7 +489,7 @@ Other kinds of error the record shows:
 
 ### Pen and paper
 
-**Exercise 12.1.** The opening programme tested one idea four times (rows 16–19 of the table in section 12.3.3), each time with the rule "go ahead if $L > 0$" on a 95% interval. (a) What one-sided level $\alpha'$ per test would keep the chance of at least one false "go" at 0.025 over four independent tests? About how many standard errors above zero would the lower end then have to lie (use the table of $\Phi$ in [Appendix A](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz))? (b) The project made no such correction. Read the last run's rule 1, quoted in section 12.1.2 ("releases nothing by itself: it only starts a timed match with its own committed release rule"), and the confirmation run's rule 3 ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)), and argue whether a correction was needed. Say which false-positive rate matters for the decision to *release*, and what the correction would have cost. (c) Name one way the chain of four tests could still have misled the project that no correction of $\alpha$ would fix.
+**Exercise 12.1.** The opening programme tested one idea four times (rows 16–19 of the table in section 12.3.3), each time with the rule "go ahead if $`L > 0`$" on a 95% interval. (a) What one-sided level $\alpha'$ per test would keep the chance of at least one false "go" at 0.025 over four independent tests? About how many standard errors above zero would the lower end then have to lie (use the table of $\Phi$ in [Appendix A](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz))? (b) The project made no such correction. Read the last run's rule 1, quoted in section 12.1.2 ("releases nothing by itself: it only starts a timed match with its own committed release rule"), and the confirmation run's rule 3 ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)), and argue whether a correction was needed. Say which false-positive rate matters for the decision to *release*, and what the correction would have cost. (c) Name one way the chain of four tests could still have misled the project that no correction of $\alpha$ would fix.
 
 **Exercise 12.2.** Redo worked example 12.4 for a 1 600-game match. (a) Compute $\sigma$, the bar $b$, $a$ and the probability of passing for a true +20 Elo. (b) Compute the mean estimate among the passes. (c) Compare the overstatement with the 400-game case and explain the difference in one sentence. (A normal table is in [Appendix A](appendix-a-mathematics.md); $\varphi(a) = e^{-a^2/2}/\sqrt{2\pi}$.)
 
@@ -511,7 +511,7 @@ git diff af81b35 84a9a61 -- $N | grep '^@@'
 
 A line starting `@@ -a,b +c,d @@` marks a changed region: $b$ lines from line $a$ of the old file become $d$ lines from line $c$ of the new one, including up to three unchanged lines of context on each side; `--numstat` counts the added and removed lines; in the full diff, lines starting with `-` were removed and lines starting with `+` added. (a) Which parts of the note, and of its decision rule, changed between the rule commit and the amendment, and which did not? (b) Which rule later decided the run? Does that make the amendment more or less serious? (c) Which of the note's claims can the history prove, and which rest on the author's word? (The note's **Results** section gives the job's duration.) Compare with the last opening run of section 12.2.3. (d) Propose one change to the project's procedure that would have made the claim "before any result was read" checkable.
 
-**Exercise 12.6.** (Needs the build of [Appendix E](appendix-e-running-the-code.md).) Write a short Python script (standard library only) that applies the *confirmation run's* committed rule mechanically. The rule ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)) has validity checks (a) at least 25 clusters among the counted seeds and (b) the largest (seat, winner, length) class at most 5% of the games; with valid games, rule 1 if $L > 0$, rule 2 if $L \le 0$ and $E < +35$, rule 3 ("not settled") if $L \le 0$ and $E \ge +35$, and rule 2 also whenever $U < 0$. The inputs are the output of
+**Exercise 12.6.** (Needs the build of [Appendix E](appendix-e-running-the-code.md).) Write a short Python script (standard library only) that applies the *confirmation run's* committed rule mechanically. The rule ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)) has validity checks (a) at least 25 clusters among the counted seeds and (b) the largest (seat, winner, length) class at most 5% of the games; with valid games, rule 1 if $`L > 0`$, rule 2 if $L \le 0$ and $`E < +35`$, rule 3 ("not settled") if $L \le 0$ and $E \ge +35$, and rule 2 also whenever $`U < 0`$. The inputs are the output of
 
 ```bash
 R=.ai/specs/research/2026-12-16-opening-confirmation

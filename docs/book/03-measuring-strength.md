@@ -57,15 +57,15 @@ We do not know $p$, so in practice we put $\hat{p}$ in its place. Note the $\sqr
 
 For $n$ of a few dozen or more, the central limit theorem says $\hat{p}$ is roughly normal with mean $p$ and standard deviation $\mathrm{SE}$. A normal variable lies within $1.96$ standard deviations of its mean with probability 0.95, so
 
-$$
+```math
 \hat{p} \pm 1.96 \, \mathrm{SE}(\hat{p})
-$$
+```
 
 is an approximate **95% confidence interval** for $p$ (section 3.5 says exactly what "95%" means there).
 
 **Worked example (`worked.py` example 3.2).** How noisy is a match between two *equal* bots, $p = 0.5$? Then $p(1-p) = 0.25$ and $1.96 \sqrt{0.25 / n}$ is, in percentage points:
 
-| games $n$ | $1.96\,\mathrm{SE}$ |
+| games $n$ | $`1.96\,\mathrm{SE}`$ |
 |---|---|
 | 20 | ±21.9 points |
 | 40 | ±15.5 points |
@@ -100,7 +100,7 @@ requiredWins weak strong n = case (levelAlgorithm weak, levelAlgorithm strong) o
 1. `requiredWins` takes the weaker level, the stronger level and the number of games $n$, and returns the number of wins the stronger level needs (types and signatures: [Appendix B](appendix-b-reading-haskell.md#b2-types-and-type-signatures)).
 2. It looks at the pair of algorithms with a `case`. `levelAlgorithm` reads a level's algorithm: `AlphaBetaRetreat _` is level 3's retreat bot, `Search _` is the full search (levels 4 and 5), and `_` matches anything ([Appendix B, section B.4](appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
 3. If the weaker level is the retreat bot (level 3), any stronger level needs $\lfloor n/2 \rfloor + 1$ wins, that is more than half. `div` is integer division ([Appendix B, section B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)).
-4. Otherwise, if the stronger level is a full search, it needs $\lfloor (7n + 9)/10 \rfloor$ wins. Adding 9 before the integer division rounds $0.7n$ *up*: for $n = 20$, $(140 + 9) \,\mathrm{div}\, 10 =$ 14 wins (`worked.py` example 3.3).
+4. Otherwise, if the stronger level is a full search, it needs $\lfloor (7n + 9)/10 \rfloor$ wins. Adding 9 before the integer division rounds $0.7n$ *up*: for $n = 20$, $`(140 + 9) \,\mathrm{div}\, 10 =`$ 14 wins (`worked.py` example 3.3).
 5. Every other pair needs more than half.
 
 **The result.** On 2026-11-30 the trap-aware search (`strong`, a full search with the trap-aware evaluation of [chapter 2](02-evaluation-by-hand.md#223-case-study-the-trap-aware-evaluation-in-the-search)) was level 4, and the goal-access search (`search-access`) was about to become level 5 (it is level 4 today). In their pair of the test, the goal-access search moved first on the even seeds only. It won **15 of 20**, where 14 were needed. The project also played the other twenty games, each opening with the colours the other way round (section 3.4 explains this pairing); over all 40 games it won 28. Today the top pair is level 4 against level 5, the released network, with the same 70% bar, and the network "wins 14 of 20 here (14 needed)".
@@ -170,9 +170,9 @@ Going back: at $D = +100$, $E = 1/(1 + 10^{-0.25}) = 0.640$; at $D = +200$, $E =
 
 **Elo near 50%.** Near the middle the curve is almost straight. Its slope there tells you how many Elo points one percentage point of score is worth. Since $\log_{10} x = \ln x / \ln 10$ ([Appendix A.1](appendix-a-mathematics.md#a1-logarithms-and-exponentials)), $D(p) = \frac{400}{\ln 10} \left(\ln p - \ln(1 - p)\right)$. The derivative of $\ln p$ is $\frac1p$; by the chain rule that of $\ln(1-p)$ is $\frac{1}{1-p} \cdot (-1)$, so $-\ln(1-p)$ contributes $+\frac{1}{1-p}$; and $\frac1p + \frac{1}{1-p} = \frac{(1-p) + p}{p(1-p)}$:
 
-$$
+```math
 \frac{dD}{dp} = \frac{400}{\ln 10}\left(\frac{1}{p} + \frac{1}{1-p}\right) = \frac{400}{\ln 10 \; p(1-p)}.
-$$
+```
 
 At $p = 0.5$ this is $400 / (2.302585 \cdot 0.25) =$ 694.9 Elo per unit of score, so **one percentage point is 6.95 Elo** (`worked.py` example 3.11). A 54% score is about $4 \cdot 6.95 = 27.8$ by the straight line, close to the exact 27.9. Far from 50% the slope grows without bound, which is why a small change in a lopsided score is a large change in Elo.
 
@@ -229,13 +229,13 @@ $$
 \mathcal{L}(\pi) = \prod_{i \ne j} \left(\frac{\pi_i}{\pi_i + \pi_j}\right)^{w_{ij}}.
 $$
 
-(The order in which the games were won does not matter, and the binomial coefficients do not depend on $\pi$, so we leave them out.) The **maximum-likelihood estimate** is the $\pi$ that makes $\mathcal{L}$ largest. Products are awkward, so we maximise the logarithm, which has its maximum at the same place. The logarithm of a product is the sum of the logarithms, and $\ln\frac{a}{b} = \ln a - \ln b$, so $\ln \mathcal{L} = \sum_{i \ne j} w_{ij}\left[\ln \pi_i - \ln(\pi_i + \pi_j)\right]$. Each unordered pair $\{i, j\}$ appears twice in this sum, as $(i, j)$ and as $(j, i)$; the two terms share $\ln(\pi_i + \pi_j)$, whose coefficients add up to $w_{ij} + w_{ji} = n_{ij}$. Taking each unordered pair once,
+(The order in which the games were won does not matter, and the binomial coefficients do not depend on $\pi$, so we leave them out.) The **maximum-likelihood estimate** is the $\pi$ that makes $\mathcal{L}$ largest. Products are awkward, so we maximise the logarithm, which has its maximum at the same place. The logarithm of a product is the sum of the logarithms, and $\ln\frac{a}{b} = \ln a - \ln b$, so $\ln \mathcal{L} = \sum_{i \ne j} w_{ij}\left[\ln \pi_i - \ln(\pi_i + \pi_j)\right]$. Each unordered pair $`\{i, j\}`$ appears twice in this sum, as $(i, j)$ and as $(j, i)$; the two terms share $\ln(\pi_i + \pi_j)$, whose coefficients add up to $w_{ij} + w_{ji} = n_{ij}$. Taking each unordered pair once,
 
 $$
 \ln \mathcal{L}(\pi) = \sum_{i < j} \left[ w_{ij} \ln \pi_i + w_{ji} \ln \pi_j - n_{ij} \ln(\pi_i + \pi_j) \right].
 $$
 
-**The condition at the maximum.** At an interior maximum every partial derivative is zero. Player $i$ appears in the terms of its pairs with every $j$. In the term of a pair $\{i, j\}$, whichever of the two is written first, $\pi_i$ appears as $w_{ij} \ln \pi_i$ and inside $-n_{ij} \ln(\pi_i + \pi_j)$. Differentiating $w_{ij} \ln \pi_i$ gives $w_{ij}/\pi_i$, and differentiating $-n_{ij} \ln(\pi_i + \pi_j)$ gives $-n_{ij}/(\pi_i + \pi_j)$. Summing over $j$ and writing $W_i = \sum_j w_{ij}$ for $i$'s total wins,
+**The condition at the maximum.** At an interior maximum every partial derivative is zero. Player $i$ appears in the terms of its pairs with every $j$. In the term of a pair $`\{i, j\}`$, whichever of the two is written first, $\pi_i$ appears as $w_{ij} \ln \pi_i$ and inside $-n_{ij} \ln(\pi_i + \pi_j)$. Differentiating $w_{ij} \ln \pi_i$ gives $w_{ij}/\pi_i$, and differentiating $-n_{ij} \ln(\pi_i + \pi_j)$ gives $-n_{ij}/(\pi_i + \pi_j)$. Summing over $j$ and writing $W_i = \sum_j w_{ij}$ for $i$'s total wins,
 
 $$
 \frac{\partial \ln \mathcal{L}}{\partial \pi_i} = \frac{W_i}{\pi_i} - \sum_{j \ne i} \frac{n_{ij}}{\pi_i + \pi_j} = 0
@@ -248,7 +248,7 @@ The right-hand side is the number of games the model *expects* $i$ to win. So:
 > [!TIP]
 > **Key idea.** At the Bradley–Terry maximum-likelihood fit, every player's actual number of wins equals the number of wins the model expects for it.
 
-This is one equation per player, and the equations are not independent. Add them all: the left sides give $\sum_i W_i$, the total number of games; on the right, the pair $\{i, j\}$ contributes $n_{ij}\frac{\pi_i}{\pi_i+\pi_j} + n_{ij}\frac{\pi_j}{\pi_i+\pi_j} = n_{ij}$, so the right sides also give the total number of games, whatever $\pi$ is. One equation is therefore implied by the others, which is the algebraic form of "only ratios matter".
+This is one equation per player, and the equations are not independent. Add them all: the left sides give $\sum_i W_i$, the total number of games; on the right, the pair $`\{i, j\}`$ contributes $n_{ij}\frac{\pi_i}{\pi_i+\pi_j} + n_{ij}\frac{\pi_j}{\pi_i+\pi_j} = n_{ij}$, so the right sides also give the total number of games, whatever $\pi$ is. One equation is therefore implied by the others, which is the algebraic form of "only ratios matter".
 
 Conversely, any strengths that satisfy the condition are a maximum-likelihood fit, and the only one up to the common factor when every two players are linked by a chain of pairs that played. The reason is that $\ln \mathcal{L}$ is concave in the log-strengths $\beta_i$, so a point where its gradient is zero is its global maximum ([the proof is in the solutions](solutions/03-measuring-strength.md#why-the-bradleyterry-condition-gives-the-maximum)).
 
@@ -260,7 +260,7 @@ $$
 \pi_i^{\text{new}} = \frac{W_i}{\sum_{j \ne i} \dfrac{n_{ij}}{\pi_i + \pi_j}},
 $$
 
-using the current strengths on the right. A fixed point of this update satisfies the maximum-likelihood condition. Better, every step increases $\ln \mathcal{L}$. Here is why. The logarithm is concave, so it lies below its tangent at any point $y > 0$: $\ln x \le \ln y + (x - y)/y$. Multiply by $-1$:
+using the current strengths on the right. A fixed point of this update satisfies the maximum-likelihood condition. Better, every step increases $\ln \mathcal{L}$. Here is why. The logarithm is concave, so it lies below its tangent at any point $`y > 0`$: $\ln x \le \ln y + (x - y)/y$. Multiply by $-1$:
 
 $$
 -\ln x \ \ge\ -\ln y - \frac{x}{y} + 1.
@@ -272,7 +272,7 @@ $$
 \mathcal{M}(\pi \mid \pi^t) = \sum_{i<j}\left[w_{ij}\ln\pi_i + w_{ji}\ln\pi_j - n_{ij}\frac{\pi_i + \pi_j}{\pi_i^t + \pi_j^t}\right] + \text{const},
 $$
 
-where the constant, $\sum_{i<j} n_{ij}\left(1 - \ln(\pi_i^t + \pi_j^t)\right)$, does not depend on $\pi$. $\mathcal{M}$ separates into one function per player. Regroup the sum by player: the pair $\{i, j\}$ gives $w_{ij}\ln\pi_i$ to $i$ and $w_{ji}\ln\pi_j$ to $j$, and its last term splits into a part in $\pi_i$ and a part in $\pi_j$. So $\mathcal{M} = \sum_i f_i(\pi_i) + \text{const}$ with $f_i(x) = W_i \ln x - c_i x$, where $c_i = \sum_{j \ne i} n_{ij}/(\pi^t_i + \pi^t_j)$ is fixed by the current strengths. Each $f_i$ is maximised on its own, all at once. Since $f_i''(x) = -W_i/x^2 < 0$, $f_i$ is concave, and its only stationary point, where $f_i'(x) = W_i/x - c_i = 0$, is its maximum: $x = W_i/c_i$, exactly the update above. Then $\ln \mathcal{L}(\pi^{t+1}) \ge \mathcal{M}(\pi^{t+1} \mid \pi^t) \ge \mathcal{M}(\pi^t \mid \pi^t) = \ln \mathcal{L}(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a general recipe for maximising a function through a sequence of simpler ones. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
+where the constant, $`\sum_{i<j} n_{ij}\left(1 - \ln(\pi_i^t + \pi_j^t)\right)`$, does not depend on $\pi$. $\mathcal{M}$ separates into one function per player. Regroup the sum by player: the pair $`\{i, j\}`$ gives $w_{ij}\ln\pi_i$ to $i$ and $w_{ji}\ln\pi_j$ to $j$, and its last term splits into a part in $\pi_i$ and a part in $\pi_j$. So $\mathcal{M} = \sum_i f_i(\pi_i) + \text{const}$ with $f_i(x) = W_i \ln x - c_i x$, where $c_i = \sum_{j \ne i} n_{ij}/(\pi^t_i + \pi^t_j)$ is fixed by the current strengths. Each $f_i$ is maximised on its own, all at once. Since $`f_i''(x) = -W_i/x^2 < 0`$, $f_i$ is concave, and its only stationary point, where $f_i'(x) = W_i/x - c_i = 0$, is its maximum: $x = W_i/c_i$, exactly the update above. Then $\ln \mathcal{L}(\pi^{t+1}) \ge \mathcal{M}(\pi^{t+1} \mid \pi^t) \ge \mathcal{M}(\pi^t \mid \pi^t) = \ln \mathcal{L}(\pi^t)$: the likelihood never decreases. This is **minorization–maximization** (MM), a general recipe for maximising a function through a sequence of simpler ones. After each round the project rescales the strengths so that their geometric mean is 1, which changes no ratio.
 
 **Worked example: Bradley–Terry by hand (`worked.py` example 3.6).** The project's tests contain a hand-made file with three players whose strengths should come out exactly as $4 : 2 : 1$. It has eight games: A beat B once and one A–B game was cut off; B beat C once and one B–C game was cut off; A beat C three times and one A–C game was cut off. A game cut off counts half to each side, so the raw counts are A–B 1.5 : 0.5, B–C 1.5 : 0.5, A–C 3.5 : 0.5. After half a win is added each way, the win counts are:
 
@@ -386,13 +386,13 @@ The second design choice is the **round robin**: every bot plays every other on 
 
 ### 3.4.2 The mathematics: pairing and its variance
 
-**Counting games.** With $n_{\text{bots}}$ bots, a round robin has $\binom{n_{\text{bots}}}{2} = n_{\text{bots}}(n_{\text{bots}}-1)/2$ pairs. On $n_{\text{seeds}}$ seeds, two games per seed and pair, it has $n_{\text{bots}}(n_{\text{bots}}-1)\,n_{\text{seeds}}$ games, and each bot plays $2(n_{\text{bots}}-1)\,n_{\text{seeds}}$ of them (`worked.py` example 3.8). For the tournament of section 3.3.3: six bots on 50 seeds is **1500 games**, played in two rounds, **1000 games** among the first five bots and then **500 games** of the sixth against them. After three seeds are dropped, 47 seeds remain: **1410 games**, **470 games** per bot.
+**Counting games.** With $n_{\text{bots}}$ bots, a round robin has $\binom{n_{\text{bots}}}{2} = n_{\text{bots}}(n_{\text{bots}}-1)/2$ pairs. On $n_{\text{seeds}}$ seeds, two games per seed and pair, it has $`n_{\text{bots}}(n_{\text{bots}}-1)\,n_{\text{seeds}}`$ games, and each bot plays $`2(n_{\text{bots}}-1)\,n_{\text{seeds}}`$ of them (`worked.py` example 3.8). For the tournament of section 3.3.3: six bots on 50 seeds is **1500 games**, played in two rounds, **1000 games** among the first five bots and then **500 games** of the sixth against them. After three seeds are dropped, 47 seeds remain: **1410 games**, **470 games** per bot.
 
-**Why pairing helps.** Let $X_1, X_2 \in \{0, 1\}$ be $A$'s results in the two games of one opening, $A$ first in game 1 and second in game 2. $A$'s points on the opening are $X_1 + X_2$, with
+**Why pairing helps.** Let $`X_1, X_2 \in \{0, 1\}`$ be $A$'s results in the two games of one opening, $A$ first in game 1 and second in game 2. $A$'s points on the opening are $X_1 + X_2$, with
 
-$$
+```math
 \mathrm{Var}(X_1 + X_2) = \mathrm{Var}(X_1) + \mathrm{Var}(X_2) + 2\,\mathrm{Cov}(X_1, X_2).
-$$
+```
 
 If the two games were independent, the covariance would be 0. With colours swapped it tends to be **negative**: an opening that strongly favours the first mover makes $A$ win game 1 and lose game 2, so $X_1$ and $X_2$ move in opposite directions, and $A$'s total for the opening is pulled towards 1 of 2. Negative covariance lowers the variance of the total, so paired openings measure strength with less noise than the same number of independent games. (Section 3.5.2 measures it on real data.) The extreme case is an opening where the side to move scores at once: the pair always ends 1–1, whoever plays. Such a pair carries no information about strength at all.
 
@@ -457,7 +457,7 @@ The one decision that matters is **what to draw**. The bootstrap assumes the uni
 
 **The bootstrap principle.** The spread of $\hat\theta$ depends on the unknown distribution $F$ the data came from. The bootstrap replaces $F$ by the **empirical distribution** $\hat F$, which puts probability $1/n$ on each of the $n$ observed units. Drawing a sample of size $n$ from $\hat F$ is drawing $n$ units from the data with replacement. The algorithm:
 
-1. From the data $x_1, \dots, x_n$, draw $n$ units with replacement: $x_1^*, \dots, x_n^*$.
+1. From the data $x_1, \dots, x_n$, draw $n$ units with replacement: $`x_1^*, \dots, x_n^*`$.
 2. Compute the statistic on them: $\hat\theta^*_j$.
 3. Repeat for $j = 1, \dots, B$ ($B$ is the number of **resamples**, typically 1000).
 4. Sort the $B$ values. The **percentile interval** at 95% runs from the value with 2.5% of the resamples below it to the value with 97.5% below it.
@@ -476,7 +476,7 @@ The interval also has **Monte Carlo error**: with $B = 1000$, the 2.5% point is 
 
 Counting them, the seeds with 0, 1, 2 wins number 1, 10, 9: **28 of 40** in total. (The test itself counts only the games where the goal-access search is the first argument: **15 of 20**.) The statistic is the score, total wins divided by twice the number of seeds.
 
-1. Draw 20 seeds from the 20, with replacement. For example the draw $\{3, 3, 5, 8, \dots\}$ contributes $0 + 0 + 1 + 2 + \dots$ wins.
+1. Draw 20 seeds from the 20, with replacement. For example the draw $`\{3, 3, 5, 8, \dots\}`$ contributes $0 + 0 + 1 + 2 + \dots$ wins.
 2. Divide the total by 40.
 3. Repeat 1000 times (the book's helper `bootstrap` in `tools/worked.py`, seed 1), sort, and take the 2.5% and 97.5% points.
 
@@ -560,13 +560,13 @@ A match is a ruler for strength, and its finest mark, its **resolution**, is set
 
 ### 3.6.2 The mathematics: from score noise to Elo noise
 
-An Elo difference is a function of the score, $D = g(\hat{p})$ with $g(x) = 400 \log_{10}\frac{x}{1-x}$. If $\hat{p}$ varies a little around $p$, a first-order Taylor expansion gives $g(\hat{p}) \approx g(p) + g'(p)(\hat{p} - p)$: a constant plus the number $g'(p)$ times the random $\hat p$. A constant does not change a variance, and $\mathrm{Var}(a + b\hat p) = b^2\,\mathrm{Var}(\hat p)$. Taking square roots, with $g'(p) > 0$,
+An Elo difference is a function of the score, $D = g(\hat{p})$ with $g(x) = 400 \log_{10}\frac{x}{1-x}$. If $\hat{p}$ varies a little around $p$, a first-order Taylor expansion gives $g(\hat{p}) \approx g(p) + g'(p)(\hat{p} - p)$: a constant plus the number $g'(p)$ times the random $\hat p$. A constant does not change a variance, and $`\mathrm{Var}(a + b\hat p) = b^2\,\mathrm{Var}(\hat p)`$. Taking square roots, with $`g'(p) > 0`$,
 
-$$
+```math
 \mathrm{SE}(D) \approx g'(p)\, \mathrm{SE}(\hat{p}) = \frac{400}{\ln 10\; p(1-p)} \sqrt{\frac{p(1-p)}{n}}.
-$$
+```
 
-(This is the **delta method**.) The half-width of a 95% interval is $1.96\,\mathrm{SE}(D)$. Its value depends on the score through $g'(p)$ and on $n$ through $1/\sqrt{n}$. At $p = 0.5$, $g'(0.5) = 694.9$ (section 3.2.2), and (`worked.py` example 3.11):
+(This is the **delta method**.) The half-width of a 95% interval is $`1.96\,\mathrm{SE}(D)`$. Its value depends on the score through $g'(p)$ and on $n$ through $1/\sqrt{n}$. At $p = 0.5$, $g'(0.5) = 694.9$ (section 3.2.2), and (`worked.py` example 3.11):
 
 - **400 games at 50%:** $1.96 \cdot 694.9 \cdot \sqrt{0.25/400} = 1.96 \cdot 694.9 \cdot 0.025 =$ **±34.0 Elo**. This is the project's rule of thumb, "400 games resolve about ±35 Elo".
 - **376 games at the release score** $p = 220/376 = 0.5851$: the slope is larger away from 50%, $400/(2.302585 \cdot 0.5851 \cdot 0.4149) = 715.6$, the standard error of the score is $\sqrt{0.5851 \cdot 0.4149/376} = 0.0254$, and the half-width is $1.96 \cdot 715.6 \cdot 0.0254 =$ **±35.6 Elo**, the half-width of the bootstrap interval of section 3.5.3 within a point: $(98 - 28)/2 = 35$.
@@ -637,7 +637,7 @@ Look at the shape of the guard. It is deliberately one-sided and lenient: a nega
 
 **The result.**
 
-1. **Bar: met.** The speed-up is $519\,085 / 253\,097 =$ 2.05× (at least 1.1 was needed), and every run gave the reference checksum.
+1. **Bar: met.** The speed-up is $`519\,085 / 253\,097 =`$ 2.05× (at least 1.1 was needed), and every run gave the reference checksum.
 2. **Guard: passed.** +60, 95% interval +28 … +98: the upper end is not below 0.
 3. **Validity: valid.** 400 of 400 games, no position mismatch.
 
@@ -653,11 +653,11 @@ One number per bot works only if strength is one-dimensional: if a bot that beat
 
 ### 3.8.2 The mathematics: residuals and the χ² statistic
 
-For each pair $i < j$ the model predicts $i$'s expected score $e_{ij} = E(R_i - R_j)$ and so $e_{ij} n_{ij}$ wins in $n_{ij}$ games, with binomial standard deviation $\sqrt{n_{ij} e_{ij}(1 - e_{ij})}$. The standardised **residual** of the pair is
+For each pair $`i < j`$ the model predicts $i$'s expected score $e_{ij} = E(R_i - R_j)$ and so $e_{ij} n_{ij}$ wins in $n_{ij}$ games, with binomial standard deviation $\sqrt{n_{ij} e_{ij}(1 - e_{ij})}$. The standardised **residual** of the pair is
 
-$$
+```math
 z_{ij} = \frac{w_{ij} - n_{ij} e_{ij}}{\sqrt{n_{ij}\, e_{ij}(1 - e_{ij})}}.
-$$
+```
 
 If the model is right and $n_{ij}$ is large, each $z_{ij}$ is roughly a standard normal variable. The sum of their squares,
 
@@ -671,7 +671,7 @@ $$
 \text{dof} = \binom{m}{2} - (m - 1)
 $$
 
-degrees of freedom. (We state this correction without proof; it is the standard result for a χ² statistic whose expectations come from parameters fitted to the same data.) A value near dof, within a couple of $\sqrt{2\,\text{dof}}$, says the ratings explain the table about as well as chance allows; a value far above says there is structure the ratings miss. The **p-value**, $P(\chi^2_{\text{dof}} \ge \text{observed})$, is the probability of a misfit at least this large if the model were right; a small p-value (say below 0.05) means the model is hard to believe. For even dof it has a closed form, $e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$: integrating the χ² density by parts $\text{dof}/2 - 1$ times gives it, and it is also the probability that a Poisson variable with mean $x/2$ is at most $\text{dof}/2 - 1$. This is what `worked.py` uses.
+degrees of freedom. (We state this correction without proof; it is the standard result for a χ² statistic whose expectations come from parameters fitted to the same data.) A value near dof, within a couple of $`\sqrt{2\,\text{dof}}`$, says the ratings explain the table about as well as chance allows; a value far above says there is structure the ratings miss. The **p-value**, $P(\chi^2_{\text{dof}} \ge \text{observed})$, is the probability of a misfit at least this large if the model were right; a small p-value (say below 0.05) means the model is hard to believe. For even dof it has a closed form, $e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$: integrating the χ² density by parts $\text{dof}/2 - 1$ times gives it, and it is also the probability that a Poisson variable with mean $x/2$ is at most $\text{dof}/2 - 1$. This is what `worked.py` uses.
 
 The same caveats as before apply: games of one seed are correlated, so the binomial standard deviation is only approximately right, and the half win added each way shifts the ratings slightly. Read χ² as a diagnostic, not a precise test.
 
@@ -770,7 +770,7 @@ No. Each of the up to eight looks is another test (section 3.7.2). If they were 
 
 **Exercise 3.4.** The ordering test needs 14 of 20 wins for a search level (section 3.1.3). Treat the games as independent with a fixed win rate $p$. (a) What is the probability that a level that truly wins 80% fails the test? (b) Suppose the test played both colours of every seed, 40 games, with the same 70% bar of 28 wins. Use the normal approximation with continuity correction ([Appendix A.10](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz)) to estimate the probability that an equal level ($p = 0.5$) passes and the probability that an 80% level fails. Compare with 20 games. (c) Take a level whose true win rate is exactly 0.7, the bar itself. Estimate its chance of passing at 40 games (section 3.1.3 gives 0.608 at 20). What do (b) and (c) together say about what more games buy?
 
-**Exercise 3.5.** (a) By the delta method of section 3.6.2, how many games give a 95% half-width of ±35 Elo when the score is about 75%? (b) Show that the half-width in Elo is $1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}$, and explain why a lopsided match measures an Elo difference less precisely, game for game, although the score's own standard error is smaller there. (c) What does (b) suggest about choosing a new bot's control opponents?
+**Exercise 3.5.** (a) By the delta method of section 3.6.2, how many games give a 95% half-width of ±35 Elo when the score is about 75%? (b) Show that the half-width in Elo is $`1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}`$, and explain why a lopsided match measures an Elo difference less precisely, game for game, although the score's own standard error is smaller there. (c) What does (b) suggest about choosing a new bot's control opponents?
 
 **Exercise 3.6.** (a) Show from section 3.3.2 that the Bradley–Terry model makes odds multiply along a chain,
 
