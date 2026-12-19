@@ -171,3 +171,66 @@ def _():
         ("solver proofs", f"28/317 = {100 * 28 / 317:.1f}%"),
         ("long games", f"68/315 = {100 * 68 / 315:.1f}%"),
     ]
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/01-games-as-search.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/01-games-as-search.md"
+
+
+def thin(n):
+    """An integer as the solutions write it in maths: 135\\,276."""
+    return f"{n:,}".replace(",", "\\,")
+
+
+@example("1.4-sol", SOL, "Alpha-beta's best case on the running example's uneven tree")
+def _():
+    lose_now, open_moves, replies, r_min, r_max = 51, 134, 135225, 12, 9708  # chapter 1.1.3
+    others = open_moves - 1
+    lo, hi = lose_now + others + r_min, lose_now + others + r_max
+    full = lose_now + replies
+    uniform = 185 + 185 - 1
+    return [
+        ("leaves as a function of r*", f"{lose_now} + r^\\ast + {others} = {lose_now + others} + r^\\ast"),
+        ("smallest", f"{lose_now + others} + {r_min} = {lo}"),
+        ("largest", f"{lose_now + others} + {thin(r_max)} = {thin(hi)}"),
+        ("full depth-2 tree", f"{lose_now} + {thin(replies)} = {thin(full)}"),
+        ("share, smallest", f"{lo} / {thin(full)} = {100 * lo / full:.2f}\\%"),
+        ("share, largest", f"{thin(hi)} / {thin(full)} = {100 * hi / full:.1f}\\%"),
+        ("uniform formula", f"185^1 + 185^1 - 1 = {uniform}"),
+        ("square root of the tree", f"\\sqrt{{{thin(full)}}} = {math.sqrt(full):.1f}"),
+        ("range", f"{thin(hi)} / {lo} = {hi / lo:.0f}"),
+    ]
+
+
+@example("1.5-sol", SOL, "Full tables until one is expected to hold a collision")
+def _():
+    n = 2 ** 20
+    q = n * (n - 1) / 2 * 2.0 ** -64
+    mant, exp = f"{q:.2e}".split("e")
+    m2, e2 = f"{1 / q:.2e}".split("e")
+    return [
+        ("q", f"{mant} \\times 10^{{{int(exp)}}}"),
+        ("1/q", f"{m2} \\times 10^{{{int(e2)}}}"),
+        ("in millions", f"about **{1 / q / 1e6:.0f} million full tables**"),
+    ]
+
+
+@example("1.6-sol", SOL, "UCT while the least-visited child keeps losing")
+def _():
+    c = 0.7
+
+    def score(w, n, parent):
+        return w / n + c * math.sqrt(math.log(parent) / n)
+
+    out = []
+    for parent, n_c in ((100, 10), (101, 11), (102, 12)):
+        a, b, cc = score(22, 40, parent), score(30, 50, parent), score(4, n_c, parent)
+        out.append((f"N = {parent}", f"| {parent} | {math.log(parent):.3f} | {a:.4f} | {b:.4f} |"))
+        if parent > 100:
+            mean, bonus = 4 / n_c, c * math.sqrt(math.log(parent) / n_c)
+            out.append((f"C at N = {parent}", f"{mean:.4f} + {bonus:.4f} = {cc:.4f}"))
+    ln = math.log(3000)
+    out.append(("ln 3000", f"\\ln 3000 = {ln:.3f}"))
+    out.append(("visit bound", f"\\frac{{0.49 \\cdot {ln:.3f}}}{{0.04}} = \\frac{{{0.49 * ln:.3f}}}{{0.04}} \\approx {0.49 * ln / 0.04:.0f}"))
+    return out

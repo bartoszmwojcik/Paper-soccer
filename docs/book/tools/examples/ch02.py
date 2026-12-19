@@ -236,3 +236,46 @@ def _():
     out.append(("after one pass", f"error {e:.5f}"))
     out.append(("scores after the pass", f"first still {dot(w, X_148)}, second {dot(HAND, X_150)} to {dot(w, X_150)}"))
     return out
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/02-evaluation-by-hand.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/02-evaluation-by-hand.md"
+
+
+@example("2.2-sol", SOL, "How hard three positions pull on the squared-error fit")
+def _():
+    import math
+    k = 6000.0
+    a = math.log(10) / k
+    out = [
+        ("a at K = 6000", f"a = 2.303 / 6000 = {a * 1e4:.2f} \\times 10^{{-4}}"),
+        ("largest slope", f"{a / 4 * 1e5:.1f} \\times 10^{{-5}}"),
+        ("p(-6000)", f"1/(1 + 10) = {logistic(-6000):.4f}"),
+    ]
+    for name, f, r in (("the running example", -475, 0), ("after `N SW`", 2003, 1), ("imagined", -6000, 1)):
+        p = logistic(f, k)
+        row = f"| {p:.4f} | {r - p:+.4f} | {p * (1 - p):.4f} | {(r - p) * p * (1 - p):+.4f} |"
+        out.append((name, row.replace("-", "−")))
+    return out
+
+
+@example("2.3-sol", SOL, "Figure 2.2 with an extra point e")
+def _():
+    edges = TOY + [("s", "e"), ("e", "d")]
+    k, paths = max_flow(edges, "s", "t", ["s", "a", "c", "e", "b", "d", "t"])
+    math_path = lambda p: "-".join(f"${v}$" for v in p.split("-"))
+    return [
+        ("first path", f"finds {math_path(paths[0])}"),
+        ("second path", f"**Second path: {math_path(paths[1])}.**"),
+        ("kappa", f"So $\\kappa = {k}$"),
+    ]
+
+
+@example("2.6-sol", SOL, "The owner's predicted chance three passes before the running example")
+def _():
+    return [
+        ("exponent", f"10^{{{-599 / 6000:.4f}}}"),
+        ("10^(-599/6000)", f"\\frac{{1}}{{1 + {10 ** (-599 / 6000):.4f}}}"),
+        ("p(599)", f"= {logistic(599):.3f}"),
+    ]
