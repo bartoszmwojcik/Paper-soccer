@@ -1,7 +1,7 @@
 # Chapter 3. Measuring strength
 
 **Prerequisites:** [chapter 0](00-preface-and-the-game.md), and from your courses: the binomial distribution, expectation and variance, the normal approximation, logarithms, and partial derivatives. Chapters [1](01-games-as-search.md) and [2](02-evaluation-by-hand.md) (search and evaluation) help but are not needed: this chapter says in one sentence what each bot is.
-**Reading time:** about 1 h 30 min, plus about 1 h for the exercises.
+**Reading time:** about 1 h 30 min, plus about 1 h 30 min for the exercises.
 
 ## Learning objectives
 
@@ -550,7 +550,7 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:215-219`
 **Differences between two bots.** Each rating's interval is relative to the anchor. To compare two bots that both played the same openings, the right interval is that of their **difference**, computed from the same resamples: in each resample, subtract one bot's rating from the other's, then take percentiles of the differences. Because the two bots met the same openings in each resample, much of the noise cancels. The project's script `diff.py` does this: on the tournament of 2026-11-30, the goal-access search minus the trap-aware search is **+136 (95% +89 to +181)**. A later tournament added two bots with a *learned* evaluation ([chapter 4](04-supervised-learning.md#483-case-study-the-linear-learned-evaluation-from-the-first-fit-to-the-final-tournament)): the search with *the linear loop's last champion* (`search-learned:200000`) and with *the first linear learned evaluation* (`search-learned-g3:200000`), played once by node budget and once on the one-second clock. The linear loop's last champion minus the trap-aware search was **+133 (+99 to +169)** by node count, clearly above zero. The first linear learned evaluation minus the goal-access search was **+57 (+15 to +99)** by node count, but **+34 (−11 to +81)** on the clock, an interval that includes zero, so "a small loss there cannot be ruled out".
 
 > [!WARNING]
-> **Pitfall: overlapping intervals.** Two ratings whose intervals overlap may still differ clearly. Each rating's interval contains noise that the two bots share (both are measured against the same anchor, on the same openings), and that shared noise cancels in their difference. Do not compare two bots by eye from their intervals against the anchor; compute the interval of their difference from the same resamples (Exercise 3.15 shows a case).
+> **Pitfall: overlapping intervals.** Two ratings whose intervals overlap may still differ clearly. Each rating's interval contains noise that the two bots share (both are measured against the same anchor, on the same openings), and that shared noise cancels in their difference. Do not compare two bots by eye from their intervals against the anchor; compute the interval of their difference from the same resamples (Exercise 3.9 shows a case).
 
 ## 3.6 Sample size and the resolution of a match
 
@@ -748,82 +748,52 @@ Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:259-272`
 
 ### Check yourself
 
-**Exercise 3.1.** Why does a 400-game match not resolve a 20 Elo difference?
+**Exercise 3.1.** Two copies of one deterministic bot play each other at a fixed node budget, one game on each of seeds 1–20, the seed's parity deciding who moves first. The first copy wins 12 to 8. Could this happen with identical programs? What would the score be if every seed were played twice with colours swapped, and what does that tell you about why the project pairs its openings?
 
 <details><summary>Answer</summary>
 
-Because its 95% resolution is about ±35 Elo (section 3.6.2): a true +20 would typically be measured somewhere from −15 to +55, with an interval that usually includes 0. Even a half-width of ±20 Elo, about 1 160 games at an even score, only just excludes 0 when the estimate is +20; reliably *detecting* a 20-Elo difference needs more still ([chapter 11](11-openings-and-limits.md#1142-the-mathematics-power-detectable-effects-and-sample-size), statistical power).
+Yes. Each game is fixed by its opening and by who moves first ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)). If more of the seeds on which the first copy moves first happen to favour the side to move, that copy wins more often: the frozen noise of section 3.1.3, not strength. With colours swapped, a seed's second game is its first with the roles exchanged, so every seed ends 1–1 and the score is 20–20. Pairing removes the opening's advantage to the side to move completely in this extreme case, and partly in general, through the negative covariance of section 3.4.2.
 
 </details>
 
-**Exercise 3.2.** The tournament gives the guard-only bot a rating of 0. Does that mean it has no strength?
+**Exercise 3.2.** A researcher plays a candidate against the champion and, after every 50 games up to 400, computes the 95% bootstrap interval of the difference, stopping and releasing the candidate as soon as the interval lies wholly above 0. If the candidate is truly no stronger, is the chance of a false release still about 2.5%? Give an upper bound.
 
 <details><summary>Answer</summary>
 
-No. Elo ratings are defined only up to an additive constant (Bradley–Terry strengths up to a common factor), so one player is fixed at 0, the anchor. 0 means "the reference point", and every other rating is a difference from it. The guard-only bot was chosen as the anchor because it is the simplest bot, a search with no evaluation (it is also the weakest of the six).
-
-</details>
-
-**Exercise 3.3.** Why does the project play every opening twice, with colours swapped?
-
-<details><summary>Answer</summary>
-
-Because an opening can favour the side to move. Playing it once with each bot first gives each the same advantage, so the advantage cancels from the comparison. The two results of an opening are then negatively correlated, which reduces the variance of the bot's total on the opening (section 3.4.2).
-
-</details>
-
-**Exercise 3.4.** Why are the two games of a seed resampled together in the bootstrap, and not separately?
-
-<details><summary>Answer</summary>
-
-Because they are not independent: they share an opening, and their results are correlated. The bootstrap assumes the units it draws are independent, so the unit must be the seed (or a cluster of seeds if several seeds share a start). Drawing single games would get the variance wrong, in either direction.
-
-</details>
-
-**Exercise 3.5.** The release rule says a negative point estimate whose interval reaches 0 "still releases". Is that a mistake?
-
-<details><summary>Answer</summary>
-
-No, it is the design. The decision rests on the benchmark bar, which measured the speed-up and checked that the moves did not change; the match only guards against a large regression the benchmark could miss, and a 400-game match cannot resolve small ones.
-
-</details>
-
-**Exercise 3.6.** A tournament's χ² is 51.7 on 21 degrees of freedom. What does this tell you about the ratings?
-
-<details><summary>Answer</summary>
-
-That one number per bot does not explain the win matrix well: about $21 \pm 6$ would be expected if strength were transitive, and 51.7 is $(51.7 - 21)/\sqrt{42} = 4.7$ standard deviations above that. Some pairs do much better or worse than their ratings predict (styles, blind spots), and the order of close bots may change with the panel.
+No. Each of the up to eight looks is another test (section 3.7.2). If they were independent, the chance that at least one releases would be $1 - 0.975^8 = 0.18$. They are positively correlated, because each look reuses the earlier games, so the true rate lies between 2.5% and 18%: still several times the rate the researcher believes in. This is why the release rule fixed its 400 games in advance (section 3.7.3).
 
 </details>
 
 ### Pen and paper
 
-**Exercise 3.7.** (a) Starting from $E(D) = 1/(1 + 10^{-D/400})$, derive $D(p) = 400 \log_{10}\frac{p}{1-p}$. (b) Compute the Elo difference for scores of 59%, 70% and 220/376. (c) Show that $E(D) + E(-D) = 1$.
+**Exercise 3.3.** Two players met; player 1 won $k_1$ games and player 2 won $k_2$. Write the Bradley–Terry log-likelihood, set its derivative to zero, and show that the maximum-likelihood Elo difference is $400 \log_{10}(k_1/k_2)$. Then show that one MM round from $\pi = (1, 1)$, followed by rescaling, already reaches it. What happens when $k_2 = 0$, and how does adding half a win each way fix it?
 
-**Exercise 3.8.** Two players met; player 1 won $k_1$ games and player 2 won $k_2$. Write the Bradley–Terry log-likelihood, set its derivative to zero, and show that the maximum-likelihood Elo difference is $400 \log_{10}(k_1/k_2)$. Then show that one MM round from $\pi = (1, 1)$, followed by rescaling, already reaches it. What happens when $k_2 = 0$, and how does adding half a win each way fix it?
+**Exercise 3.4.** The ordering test needs 14 of 20 wins for a search level (section 3.1.3). Treat the games as independent with a fixed win rate $p$. (a) What is the probability that a level that truly wins 80% fails the test? (b) Suppose the test played both colours of every seed, 40 games, with the same 70% bar of 28 wins. Use the normal approximation with continuity correction ([Appendix A.10](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz)) to estimate the probability that an equal level ($p = 0.5$) passes and the probability that an 80% level fails. Compare with 20 games. (c) Take a level whose true win rate is exactly 0.7, the bar itself. Estimate its chance of passing at 40 games (section 3.1.3 gives 0.608 at 20). What do (b) and (c) together say about what more games buy?
 
-**Exercise 3.9.** The ordering test needs 14 of 20 for a search level. (a) Compute the probability that a level whose true win rate is 0.5 passes, and the probability that a level whose true win rate is 0.8 fails. (b) How many wins out of 40 would keep the same 70% bar, and what is the probability that a level at 0.5 passes it? (c) Why does the test nevertheless give the same answer on every run?
+**Exercise 3.5.** (a) By the delta method of section 3.6.2, how many games give a 95% half-width of ±35 Elo when the score is about 75%? (b) Show that the half-width in Elo is $1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}$, and explain why a lopsided match measures an Elo difference less precisely, game for game, although the score's own standard error is smaller there. (c) What does (b) suggest about choosing a new bot's control opponents?
 
-**Exercise 3.10.** Using the delta method, (a) compute the 95% half-width in Elo of a 100-game match at an even score; (b) find how many games give ±35 Elo at a score of 75%; (c) explain why the answer to (b) is larger than 400.
+**Exercise 3.6.** (a) Show from section 3.3.2 that the Bradley–Terry model makes odds multiply along a chain,
 
-**Exercise 3.11.** In the tournament of 2026-11-30 the goal-access search won 50 of 94 against the phase-aware alpha-beta bot, and the fitted ratings are +242.88 and +181.17. Compute the model's expected wins and the residual $z$ for this pair. Is it one of the pairs beyond 2σ?
+$$
+\frac{P(A \text{ beats } C)}{P(C \text{ beats } A)} = \frac{P(A \text{ beats } B)}{P(B \text{ beats } A)} \cdot \frac{P(B \text{ beats } C)}{P(C \text{ beats } B)},
+$$
+
+so that Elo differences add. If $A$ scores 64% against $B$ and $B$ scores 64% against $C$, what score does the model predict for $A$ against $C$? (b) In the tournament of 2026-11-30 the goal-access search, rated +242.88, won only 50 of 94 games against the phase-aware alpha-beta bot, rated +181.17. The project noted this as an intransitivity. Compute the model's expected wins and the residual $z$ of section 3.8.2. (c) Does this pair alone support the word "intransitivity"? How many wins of 94 would have put it beyond 2σ?
 
 ### With the code
 
-**Exercise 3.12.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
+**Exercise 3.7.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, with GHC 9.10 and `cabal` installed, `cabal build exe:bot-tune` in the repository root; the build does not count towards the ten minutes). Reproduce the tournament's table from the committed files:
 
 ```bash
 T=.ai/specs/research/2026-11-30-bot-tournament
 cabal run -v0 bot-tune -- elo $T/round1.csv $T/round2.csv
 ```
 
-Then run it again with `--boot 200` and `--boot 5000`. Which numbers change, which do not, and why?
+Before running it again with `--boot 200` and `--boot 5000` (the default is 1000), write down which numbers you expect to change, and roughly how far the interval ends will move from 1000 to 200 resamples and from 1000 to 5000. (Hint: with 200 resamples the 2.5% point is the 6th of 200 sorted values.) Then run both and compare. Would 50 000 resamples make the intervals narrower?
 
-**Exercise 3.13.** With the same tool, fit (a) `round1.csv` alone (five bots, before the goal-access search joined) and (b) the tournament files together with the two files of the learned bots' final tournament, `.ai/specs/research/2026-12-learned-eval/final/counts-learned.csv` and `counts-g3.csv`. Compare the order and ratings of the goal-access alpha-beta bot, the trap-aware search and the trap-aware alpha-beta bot across the three fits. What does this tell you about ratings of close bots?
+**Exercise 3.8.** Write a short Python script (standard library only) that reads the release match, `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv`, drops the degenerate seeds (the file has one row per game with, among others, the columns `seed`, `winner` (`l5-new` or `l5-old`) and `moves`, the game's length in complete moves), and computes a 95% percentile bootstrap interval of the faster level 5's Elo (half a win each way) twice: resampling seeds, and resampling single games. Use 1000 resamples and `random.Random(1)`; to reproduce the project's draws, take the counted seeds in increasing order and call `choice` once per seed of a resample. Compare the two intervals with each other and with the published +28 … +98.
 
-**Exercise 3.14.** Write a short Python script (standard library only) that reads the release match, `.ai/specs/research/2026-12-16-faster-l5-release/match/match.csv`, drops the degenerate seeds (the file has one row per game with, among others, the columns `seed`, `winner` (`l5-new` or `l5-old`) and `moves`, the game's length in complete moves), and computes a 95% percentile bootstrap interval of the faster level 5's Elo (half a win each way) twice: resampling seeds, and resampling single games. Use 1000 resamples and `random.Random(1)`; to reproduce the project's draws, take the counted seeds in increasing order and call `choice` once per seed of a resample. Compare the two intervals with each other and with the published +28 … +98.
-
-**Exercise 3.15.** Run the project's script for differences on the tournament files:
+**Exercise 3.9.** From the table of section 3.3.3 alone, decide whether the goal-access search is clearly stronger than the phase-aware alpha-beta bot, and write down why. Then run the project's script for differences on this pair and on the goal-access search against the trap-aware search:
 
 ```bash
 T=.ai/specs/research/2026-11-30-bot-tournament
@@ -831,7 +801,7 @@ python3 .ai/specs/research/2026-12-learned-eval/final/diff.py \
     search-access:200000 strong ab-phase:4 -- $T/round1.csv $T/round2.csv
 ```
 
-Compare the interval of each difference with the two bots' individual intervals in the tournament table. For which pair do the individual intervals overlap, and is the difference nevertheless clear?
+Compare with your decision. Explain, from what the two ratings share from one resample to the next, why a difference's interval can lie wholly above 0 while the two individual intervals overlap.
 
 ## Sources
 

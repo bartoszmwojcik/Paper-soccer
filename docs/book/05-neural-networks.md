@@ -1,7 +1,7 @@
 # Chapter 5. Neural networks
 
 **Prerequisites:** [chapter 4](04-supervised-learning.md) (logistic regression, the sigmoid, log-loss, gradient descent, feature scaling, training and held-out data, L2 regularisation, one weight set per seal state), [chapter 2](02-evaluation-by-hand.md) (features and evaluation functions), [chapter 1](01-games-as-search.md) (the search, nodes per second) and [chapter 3](03-measuring-strength.md) (Elo and confidence intervals); from your courses, the chain rule, matrix–vector products and floating-point numbers.
-**Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus about 1 hour 15 minutes for the exercises.
 
 ## Learning objectives
 
@@ -456,11 +456,11 @@ The usual constants, which the project's trainer leaves unchanged, are $\beta_1 
 
 - $m_t$ is *momentum*: an exponentially weighted average of past gradients, which keeps the direction when they agree and cancels noise when they do not.
 - $v_t$ estimates the gradient's typical square; dividing by $\sqrt{\hat v_t}$ makes the step size roughly independent of the gradient's scale.
-- The *bias corrections* undo the start at zero: $m_1 = (1 - \beta_1) g_1$ is ten times too small, and dividing by $1 - \beta_1^1 = 0.1$ restores it. At every step $m_t$ is a weighted sum of the gradients so far whose weights add up to $1 - \beta_1^t$, so dividing by $1 - \beta_1^t$ makes it a true weighted average; likewise for $v_t$ ([solution 5.10](solutions/05-neural-networks.md#exercise-510) unrolls the recursion). As $\beta^t \to 0$ the corrections fade.
+- The *bias corrections* undo the start at zero: $m_1 = (1 - \beta_1) g_1$ is ten times too small, and dividing by $1 - \beta_1^1 = 0.1$ restores it. At every step $m_t$ is a weighted sum of the gradients so far whose weights add up to $1 - \beta_1^t$, so dividing by $1 - \beta_1^t$ makes it a true weighted average; likewise for $v_t$ ([solution 5.4](solutions/05-neural-networks.md#exercise-54) unrolls the recursion). As $\beta^t \to 0$ the corrections fade.
 
 **A worked step.** Take one parameter $\theta$, the output weight $o_1$ of the tiny network, whose gradient was $g_1 = -0.3775$, and a learning rate of $10^{-3}$ (`worked.py` example 5.6). Below, $m_t$ and $v_t$ are Adam's averages, not network weights.
 
-- Step 1: $m_1 = 0.1 \times (-0.3775) = -0.037750$, $v_1 = 0.001 \times 0.3775^2 = 0.00014251$; corrected, $\hat m_1 = -0.3775$ and $\hat v_1 = 0.142506$. The change is $-10^{-3} \times (-0.3775) / (\sqrt{0.142506} + 10^{-8}) = +0.001000$. On its first step Adam moves a parameter by $\eta\,\lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)$ against its gradient (exercise 5.10): almost exactly the learning rate whenever $\lvert g_1 \rvert \gg \epsilon$, whatever the gradient's size. A parameter whose gradient is zero, such as $o_2$ of the tiny network, does not move.
+- Step 1: $m_1 = 0.1 \times (-0.3775) = -0.037750$, $v_1 = 0.001 \times 0.3775^2 = 0.00014251$; corrected, $\hat m_1 = -0.3775$ and $\hat v_1 = 0.142506$. The change is $-10^{-3} \times (-0.3775) / (\sqrt{0.142506} + 10^{-8}) = +0.001000$. On its first step Adam moves a parameter by $\eta\,\lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)$ against its gradient (exercise 5.4): almost exactly the learning rate whenever $\lvert g_1 \rvert \gg \epsilon$, whatever the gradient's size. A parameter whose gradient is zero, such as $o_2$ of the tiny network, does not move.
 - Step 2, with a gradient ten times smaller, $g_2 = -0.03775$: $m_2 = 0.9 \times (-0.037750) + 0.1 \times (-0.03775) = -0.037750$, $v_2 = 0.00014379$, $\hat m_2 = -0.1987$, $\hat v_2 = 0.071930$, and the change is $+0.000741$. The momentum keeps the step large although the new gradient is small.
 - Plain gradient descent at the same rate would have moved $\theta$ by $+0.000378$ on the first step.
 
@@ -606,7 +606,7 @@ $$
 
 The training step works on a batch, with objective $\frac{1}{m} \sum_{i \in B} \ell_i + \frac{\lambda}{2N} \lVert \tilde{\mathbf{w}} \rVert^2$. A random batch's mean is an unbiased estimate of the mean over all $N$ rows (section 5.5.2), so the expected batch objective is exactly the divided objective above. The penalty is therefore divided by $N$, not by the batch size $m$; with $\lambda/(2m)$ it would be $N/m \approx 490$ times too strong. That is why the training step of section 5.5.3 adds `l2 / (2 * n) * model.penalty()` to the batch's mean loss: the same L2 as the linear model, on the scale of a mean.
 
-**Weight decay on the network.** For the network's weight matrices the trainer uses Adam's `weight_decay` of $10^{-4}$, which adds $10^{-4} \theta$ to each weight's gradient (section 5.5.2): a steady pull towards zero, opposed by the data's gradient. A weight whose input never varies has nothing opposing the pull. With Adam such a weight first steps towards zero by about $\eta$ per step; once its gradient is small next to the larger gradients Adam remembers in $v_t$, its step becomes proportional to its size, and it shrinks geometrically (exercise 5.8). The biases are not decayed, as is usual.
+**Weight decay on the network.** For the network's weight matrices the trainer uses Adam's `weight_decay` of $10^{-4}$, which adds $10^{-4} \theta$ to each weight's gradient (section 5.5.2): a steady pull towards zero, opposed by the data's gradient. A weight whose input never varies has nothing opposing the pull. With Adam such a weight first steps towards zero by about $\eta$ per step; once its gradient is small next to the larger gradients Adam remembers in $v_t$, its step becomes proportional to its size, and it shrinks geometrically (exercise 5.3). The biases are not decayed, as is usual.
 
 **Early stopping.** Let $L_{\text{held}}(e)$ be the held-out loss after epoch $e$, with $e = 0$ the start. Early stopping keeps the parameters of $e^* = \arg\min_e L_{\text{held}}(e)$. It regularises because the parameters move away from the simple start a little each epoch, and stopping limits how far, much as a penalty would. The chosen epoch is itself fitted to the held-out data, so its held-out loss is slightly optimistic; an untouched *test set* ([chapter 4](04-supervised-learning.md#452-the-mathematics-held-out-estimates-cross-validation-and-leakage)) gives an unbiased estimate.
 
@@ -622,7 +622,7 @@ The training step works on a batch, with objective $\frac{1}{m} \sum_{i \in B} \
 
 The held-out loss did *not* pick the released network. By held-out loss the best fits were iterations 5 and 6 (0.62054 and 0.62095); the released iteration 8 is worse, 0.63251, as are nine other iterations. The research record explains why this says little: after iteration 6 the window of three iterations holds the games of stronger champions, which are harder to predict. A loss is comparable only on the same data, and each iteration's held-out games are new. The project chose its model by playing it (section 5.10 and [chapter 6](06-self-play.md#64-the-acceptance-gate-and-the-champion)).
 
-One more thing in the file is worth seeing. The linear weight of *mobility* is exactly 0.0 in all four seal states, and its 64 first-layer weights are all smaller than $10^{-270}$ in size. In the training rows, mobility never varied: at the start of a move it is always 7, except on the empty board, which is not among the rows (exercise 5.8 asks you to prove why). Exercise 5.8 explains, with section 5.7.2, why that leaves the linear weight exactly 0 and the network's weights tiny.
+One more thing in the file is worth seeing. The linear weight of *mobility* is exactly 0.0 in all four seal states, and its 64 first-layer weights are all smaller than $10^{-270}$ in size. In the training rows, mobility never varied: at the start of a move it is always 7, except on the empty board, which is not among the rows ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely) proves why). Exercise 5.3 explains, with section 5.7.2, why that leaves the linear weight exactly 0 and the network's weights tiny.
 
 > [!WARNING]
 > **Pitfall: the loss is not the goal.** The held-out log-loss measures how well a model predicts *its own window's* games, so across iterations a lower loss is not a stronger bot. Measure strength by matches, as [chapter 3](03-measuring-strength.md) teaches.
@@ -805,61 +805,25 @@ What it does not mean: that a network is always worth it, or that 64 units is th
 
 ### Check yourself
 
-**Exercise 5.1.** A colleague proposes a "deep" model: three layers of weighted sums, with no activation function, to capture interactions between features. What does it compute?
+**Exercise 5.1.** Section 5.6.2 says that if every hidden weight and bias started at zero, a ReLU network could learn only a constant. Suppose the 64 hidden units were sigmoids instead, everything else as in the project (the output layer at zero, and now the hidden layer at zero too). Can the network now learn more than a constant, and how many different hidden units does it effectively have?
 
 <details><summary>Answer</summary>
 
-One weighted sum. The composition of affine maps is affine: $\mathbf{W}_3(\mathbf{W}_2(\mathbf{W}_1 \mathbf{x} + \mathbf{b}_1) + \mathbf{b}_2) + \mathbf{b}_3 = (\mathbf{W}_3 \mathbf{W}_2 \mathbf{W}_1)\mathbf{x} + \text{const}$. It can represent no interaction that a single linear model cannot (section 5.2.2).
-
-</details>
-
-**Exercise 5.2.** The project's network starts every fit with its output layer at zero. Why does this not stop the hidden layer from learning?
-
-<details><summary>Answer</summary>
-
-At the first step the hidden weights get no gradient from the loss, since $\delta_{u_j} = \delta_z W^{(2)}_j \mathbf{1}[u_j > 0] = 0$. But the output weights do, $\partial L / \partial W^{(2)}_j = \delta_z h_j$, and these differ from unit to unit because the hidden layer is random. After one step the output weights are non-zero and different, so the hidden units receive different error signals from then on (section 5.6.2).
-
-</details>
-
-**Exercise 5.3.** On the running example, 28 of the 64 hidden units are inactive. If this position were a training row, what gradient would the first-layer weights of those 28 units receive from it?
-
-<details><summary>Answer</summary>
-
-Zero. For an inactive unit $\mathbf{1}[u_j > 0] = 0$, so $\delta_{u_j} = 0$ and every $\partial L / \partial W^{(1)}_{jk} = \delta_{u_j} a_k = 0$ (section 5.4.2). Their output weights also get zero gradient, since $h_j = 0$. Those units learn only from positions where they are active.
-
-</details>
-
-**Exercise 5.4.** By held-out log-loss, iterations 5 and 6 of the from-scratch run were better than iteration 8. Why did the project release iteration 8 anyway?
-
-<details><summary>Answer</summary>
-
-Because each iteration's held-out loss is measured on different games, from a different window of self-play; later windows hold stronger champions' games, which are harder to predict. A loss compares models only on the same data. The project measured strength by matches, and iteration 8 had the best control match of the run's champions and then tied with the other network at the top of the final tournament (sections 5.7.3 and 5.10.3).
-
-</details>
-
-**Exercise 5.5.** Why does the fast Haskell forward pass have to add its numbers in exactly the order of the reference, when the difference would be around $10^{-16}$?
-
-<details><summary>Answer</summary>
-
-Because the search turns the logit into a whole-number leaf score and compares scores to choose moves; a tiny difference can, rarely, change a rounding or a tie, and so a move, and then the whole game. The project's speed work checked that the faster engine plays exactly the same moves as the old one, and that check needs the same bits (section 5.9.3).
+Every $u_j = 0$, so every $h_j = \sigma(0) = \tfrac12 \neq 0$. The output weights get the gradient $\delta_z h_j = \delta_z/2$, the same for every unit, so after the first step they are non-zero and still all equal. From then on $\delta_{u_j} = \delta_z W^{(2)}_j \sigma'(u_j)$ is the same for every unit, so every unit's weights receive the same update and the units stay identical for ever (the symmetry argument of section 5.6.2). The network does learn more than a constant, since the shared unit's weights do move, but it is effectively one hidden unit copied 64 times. It is the random start, not the choice of activation, that breaks the symmetry.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 5.6.** The fallback shape of the network was 19 → 32 → 32 → 1. Count its parameters, with and without the four linear weight sets, and the multiplications of one forward pass, plain and with the one-hot shortcut of section 5.3.2. Compare with the 19 → 64 → 1 network, and with the measured cost per call in section 5.8.3.
+**Exercise 5.2.** Take the tiny network of section 5.4.2 with the same weights ($w_{11} = 0.5$, $w_{12} = 0.25$, $w_{21} = -1$, $w_{22} = 0.25$, $b_1 = b_2 = 0$, $o_1 = o_2 = 0.5$, $c = 0$), but with the input $\mathbf{x} = (0, 4)$ and the label $y = 0$. (a) Run the forward pass. Which units are active? (b) Backpropagate: give $\delta_z$ and every gradient. Which weights get no gradient, and why? Why do the two hidden units get the same gradients although their weights differ? (c) Take one step with $\eta = 0.5$. Run the forward pass again, on this input and on the chapter's input $(1, 2)$. What has happened to the hidden units, and what can they learn from these two examples at the next step? (d) Check $\partial L/\partial w_{12}$ by a central finite difference with step $10^{-3}$, keeping seven decimals in the two losses.
 
-**Exercise 5.7.** Repeat the worked backpropagation step of section 5.4.2 with the label $y = 0$ instead of $y = 1$ (same input and weights, $\eta = 0.5$). Give $\delta_z$, every gradient, the parameters after one step, and the new loss. Which parameters move, and in which direction? Then verify $\partial L / \partial w_{11}$ by a finite difference with step $10^{-3}$ (keep seven decimals in the two losses, or the difference drowns in rounding).
+**Exercise 5.3.** [Section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely) shows that the ball has exactly seven legal passes at the start of every complete move except the first, so the feature *mobility* is 7 in every training row. (a) Using sections 4.4.2 and 4.3.3 (the `live` mask), explain why the released model's linear mobility weight is exactly 0 in all four seal states. (b) The network's trainer replaces a zero spread by 1 when it standardises its inputs. Using section 5.4.2, show that the 64 first-layer mobility weights get no gradient from the data. (c) Their only gradient is the weight decay $10^{-4}\theta$ (section 5.7.2). Plain gradient descent at $\eta = 10^{-3}$ would shrink such a weight by only about 0.13% in the roughly 12 770 steps up to the chosen epoch 26. Explain, with Adam's update (section 5.5.2), why the file's weights are instead below $10^{-270}$ in size, and yet not exactly 0. (You may check with a few lines of Python that apply the update to one weight.)
 
-**Exercise 5.8.** Prove that the feature *mobility* (the number of legal passes from the ball) equals 7 in every position where a complete move starts, except the empty board at the start of the game. Use the rules of [section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely). Then explain, using the formulas of sections 5.4.2 and 5.7.2, why the released model's linear mobility weight is exactly 0 and its first-layer mobility weights are tiny but not zero. (The trainer replaces a zero spread by 1 when it standardises the network's inputs.) What does the exactly-zero weight tell you about the training rows?
-
-**Exercise 5.9.** Write the fold of section 5.6.2 for a whole layer in matrix form: given $\mathbf{u} = \mathbf{W} \mathbf{D}^{-1} (\mathbf{x} - \boldsymbol{\mu}) + \mathbf{b}$, with $\mathbf{D} = \mathrm{diag}(\sigma_1, \dots, \sigma_{15})$, find $\mathbf{W}'$ and $\mathbf{b}'$ with $\mathbf{u} = \mathbf{W}' \mathbf{x} + \mathbf{b}'$, and match them to lines 14–15 of the `export` excerpt. What goes wrong if a feature has $\sigma_k = 0$, and what does the trainer do about it?
-
-**Exercise 5.10.** Show that Adam's first update of a parameter has size $\eta \lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)$, so that it is almost exactly $\eta$ for any gradient much larger than $\epsilon$. Then show that if the gradient is the same, $g$, at every step, every later update has the same size too. What does this mean for parameters whose gradients are tiny?
+**Exercise 5.4.** Show that Adam's first update of a parameter has size $\eta \lvert g_1 \rvert / (\lvert g_1 \rvert + \epsilon)$, so that it is almost exactly $\eta$ for any gradient much larger than $\epsilon$. Then show that if the gradient is the same, $g$, at every step, every later update has the same size too. What does this mean for parameters whose gradients are tiny?
 
 ### With the code
 
-**Exercise 5.11.** Using `learn/mlp.py` (Python 3 with numpy; under a second), compute the released network's logit on the running example in each of the four seal states, keeping the 15 features fixed:
+**Exercise 5.5.** Using `learn/mlp.py` (Python 3 with numpy; under a second), compute the released network's logit on the running example in each of the four seal states, keeping the 15 features fixed:
 
 ```bash
 for s in 0 1 2 3; do
@@ -869,15 +833,9 @@ done
 
 Turn each logit into a probability. Which seal state is the real one, and which of the others are impossible with these feature values? Why must you be careful interpreting the network's output on them?
 
-**Exercise 5.12.** Write a short Python script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` and `mlp.logits` from `learn/mlp.py`, and on the running example (seal state 2, the features above) prints (a) the number of active hidden units, and (b) for each of the 15 features, the change in the logit when that feature alone is raised by 1. Which three features move the logit most? Is the network's response to a change in `k_own` trustworthy here? Then run `python3 learn/test_mlp.py` and say what its first test checks.
+**Exercise 5.6.** Write a short script (numpy only) that loads `learn/runs/mlp-a/models/it08.json` with `mlp.check` from `learn/mlp.py` and works on the running example (seal state 2, the features above). (a) Count the active hidden units. (b) For each of the 15 features compute, by the chain rule of section 5.4.2, the exact derivative of the logit with respect to $x_k$: the linear weight $w_{s,k}$ plus $\sum_j W^{(2)}_j\,\mathbf{1}[u_j > 0]\,W^{(1)}_{jk}$. (c) Compare each with the change of `mlp.logits` when $x_k$ alone is raised by 1. For which features do (b) and (c) differ, and why? Which of these unit steps ask the network about an input that cannot occur?
 
-**Exercise 5.13.** Run the test that compares the Haskell forward pass with numpy (it needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), or [chapter 2](02-evaluation-by-hand.md#222-the-mathematics-ten-features-of-the-running-example)'s build command `cabal build lib:paper-soccer exe:bot-tune`; the first compilation takes about a minute). The option `-p '/forward pass/'` runs only the tests whose name, or whose group's name, contains "forward pass":
-
-```bash
-cabal test --test-options='-p "/forward pass/"'
-```
-
-Read `test/fixtures/mlp-1x64-logits.csv`: what does one row hold? Then, in the GHCi session of section 5.3.3, compare `netOutput` and `netOutputReference` (both exported by `PaperSoccer.Learned`) on the running example for the released network, `let Just net = mdNet Mlp.releaseModel`. Are they equal?
+**Exercise 5.7.** In the GHCi session of section 5.3.3, add `let Just net = mdNet Mlp.releaseModel` and evaluate `netOutput net s xs == netOutputReference net s xs`. Before you run it, predict the answer from section 5.9.3. Then explain why the project's tests may demand bit-for-bit equality between these two Haskell passes, while its test against numpy allows a relative error of $10^{-9}$. (Optionally, run that test: `cabal test --test-options='-p "/forward pass/"'`.)
 
 ## Sources
 
@@ -891,7 +849,7 @@ Read `test/fixtures/mlp-1x64-logits.csv`: what does one row hold? Then, in the G
 | Its seal state, features, logit and leaf | derived: GHCi session of section 5.3.3; `python3 learn/mlp.py logit …` |
 | Every worked number (parameters, forward pass, unit 44 and its mobility weight, XOR, backpropagation, Adam, batches, initialisation, fold, ln 2, leaf-cost ratios, floating point) | derived: `worked.py` examples 5.1–5.12, on `learn/runs/mlp-a/models/it08.json` where needed |
 | Batch 1024: 1/32, about 1/500 of a pass, 0.998, 490; the $2^{53}$ spacing, round half to even | derived: $\sqrt{1024}$, $1024/501\,974$, $(N - m)/(N - 1)$, $N/m$ with $N = 501\,974$; IEEE 754 |
-| Adam's first step; decay at step 1 | derived: solution 5.10; `learn/train_mlp.py:281` |
+| Adam's first step; decay at step 1 | derived: solution 5.4; `learn/train_mlp.py:281` |
 | PyTorch: Adam's defaults, coupled weight decay, `nn.Linear`'s bound $1/\sqrt n$ | derived: PyTorch's documentation; `learn/train_mlp.py:281` sets only the rate and the decay |
 | Fit settings, the trainer's model, loop, L2, optimiser, export, determinism | `learn/train_mlp.py:16-31`, `learn/train_mlp.py:63-64`, `learn/train_mlp.py:80`, `learn/train_mlp.py:152-176`, `learn/train_mlp.py:180-230`, `learn/train_mlp.py:258-259`, `learn/train_mlp.py:281-317`, `learn/train_mlp.py:336-337`, `.ai/specs/2026-12-01-learned-eval-bot.md:261-271` |
 | Held-out games by seed hash; games with rows | `learn/train.py:11-12`, `learn/load.py:30` |
@@ -900,7 +858,7 @@ Read `test/fixtures/mlp-1x64-logits.csv`: what does one row hold? Then, in the G
 | Tests of the trainer, the fixture and the forward passes | `learn/test_train_mlp.py:102`, `learn/test_train_mlp.py:124-146`, `learn/test_train_mlp.py:178`, `learn/test_mlp.py:39`, `test/LearnedSpec.hs:274`, `.ai/specs/2026-12-01-learned-eval-bot.md:247-250` |
 | A 4 s fit; the held-out loss after iteration 6 | `.ai/specs/research/2026-12-learned-eval/README.md:489`, `.ai/specs/research/2026-12-learned-eval/README.md:522` |
 | Mobility's linear weights 0.0 | `src/PaperSoccer/Learned/Mlp.hs:21-46` |
-| Adam decay of a weight without data gradient | derived: simulation of section 5.5.2's update (solution 5.8) |
+| Adam decay of a weight without data gradient | derived: simulation of section 5.5.2's update (solution 5.3) |
 | Leaf cost: bar, method, table, ratios, first version | `.ai/specs/2026-12-01-learned-eval-bot.md:251-253`, `.ai/specs/research/2026-12-learned-eval/README.md:461-478` |
 | The forward passes and the signed-zero argument | `src/PaperSoccer/Learned.hs:185-191`, `src/PaperSoccer/Learned.hs:193-286` |
 | Control matches (+332, +412, +282, +314, +298, +337); about 45 000 games | `.ai/specs/research/2026-12-learned-eval/README.md:513-516`, `.ai/specs/research/2026-12-learned-eval/README.md:558`, `.ai/specs/research/2026-12-learned-eval/README.md:641`, `.ai/specs/research/2026-12-learned-eval/README.md:668` |

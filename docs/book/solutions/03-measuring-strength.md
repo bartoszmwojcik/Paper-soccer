@@ -2,21 +2,7 @@
 
 Solutions to the pen-and-paper and code exercises of [chapter 3](../03-measuring-strength.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's development machine; each command ran in under ten seconds once `bot-tune` was built.
 
-## Exercise 3.7
-
-**(a)** Let $p = E(D) = 1/(1 + 10^{-D/400})$. Then $1 + 10^{-D/400} = 1/p$, so $10^{-D/400} = 1/p - 1 = (1 - p)/p$. Take $\log_{10}$ of both sides: $-D/400 = \log_{10}\frac{1-p}{p}$, so $D = -400 \log_{10}\frac{1-p}{p} = 400 \log_{10}\frac{p}{1-p}$.
-
-**(b)**
-
-- 59%: $400 \log_{10}(0.59/0.41) = 400 \log_{10} 1.4390 = 400 \cdot 0.15807 = 63.2$ Elo.
-- 70%: $400 \log_{10}(0.7/0.3) = 400 \log_{10} 2.3333 = 400 \cdot 0.36798 = 147.2$ Elo, the chapter's bar.
-- 220/376: $p/(1-p) = 220/156 = 1.4103$, $400 \log_{10} 1.4103 = 59.7$ Elo.
-
-Note that the rounded 59% gives +63.2, while the exact score 220/376 = 58.5% gives +59.7: near 60% one percentage point is about 7 Elo, so rounding the score before converting costs several Elo.
-
-**(c)** $E(-D) = \dfrac{1}{1 + 10^{D/400}}$. Multiply numerator and denominator by $10^{-D/400}$: $E(-D) = \dfrac{10^{-D/400}}{10^{-D/400} + 1}$. Adding $E(D) = \dfrac{1}{1 + 10^{-D/400}}$ gives $\dfrac{1 + 10^{-D/400}}{1 + 10^{-D/400}} = 1$.
-
-## Exercise 3.8
+## Exercise 3.3
 
 With strengths $\pi_1, \pi_2$, $k_1$ wins of player 1 and $k_2$ of player 2, the log-likelihood is
 
@@ -30,32 +16,68 @@ Only the ratio $\pi_1/\pi_2$ matters; fix $\pi_2 = 1$ and write $\ln \mathcal{L}
 
 **When $k_2 = 0$.** Then $\ln \mathcal{L}(\pi_1) = k_1 \ln \pi_1 - k_1 \ln(1+\pi_1) = k_1 \ln\frac{\pi_1}{1+\pi_1}$, which increases for every $\pi_1$ and approaches 0 as $\pi_1 \to \infty$: there is no maximum, and the rating would be infinite. Adding half a win each way replaces $k_1, k_2$ by $k_1 + \frac12, \frac12$, so $\pi_1/\pi_2 = 2k_1 + 1$ is finite. For a 20–0 sweep, $400 \log_{10} 41 = 645.1$ Elo, which is what the project's test "a clean sweep stays finite" checks (`test/TournamentEloSpec.hs`, the case with `400 * logBase 10 41`).
 
-## Exercise 3.9
+## Exercise 3.4
 
-**(a)** With $X \sim \text{Binomial}(20, p)$:
+Let $X$ be the number of wins, $X \sim \text{Binomial}(n, p)$ ([Appendix A.9](../appendix-a-mathematics.md#a9-the-bernoulli-and-binomial-distributions)).
 
-- $p = 0.5$: $P(X \ge 14) = \sum_{j=14}^{20}\binom{20}{j}/2^{20} = (38760 + 15504 + 4845 + 1140 + 190 + 20 + 1)/1048576 = 60460/1048576 = 0.0577$.
-- $p = 0.8$: $P(X \le 13) = 1 - P(X \ge 14) = 0.0867$. A level that truly wins 80% fails the test about one time in twelve.
+**(a)** At $n = 20$ and $p = 0.8$ the level fails when $X \le 13$, so $P(\text{fail}) = 1 - P(X \ge 14)$. The seven terms $\binom{20}{j} 0.8^j\, 0.2^{20-j}$ for $j = 14, \dots, 20$ are
 
-**(b)** $\lfloor (7 \cdot 40 + 9)/10 \rfloor = \lfloor 289/10 \rfloor = 28$ wins of 40. For $p = 0.5$, $P(X \ge 28) = 0.0083$ with $X \sim \text{Binomial}(40, 0.5)$. A longer series separates equal levels from clearly different ones much better: the false-pass rate falls from 5.8% to 0.8%.
+| $j$ | $\binom{20}{j}$ | term |
+|---|---|---|
+| 14 | 38 760 | 0.1091 |
+| 15 | 15 504 | 0.1746 |
+| 16 | 4 845 | 0.2182 |
+| 17 | 1 140 | 0.2054 |
+| 18 | 190 | 0.1369 |
+| 19 | 20 | 0.0576 |
+| 20 | 1 | 0.0115 |
 
-**(c)** Because the bots are deterministic at their budgets and the seeds are fixed: each run plays exactly the same 20 games. The probabilities in (a) describe the chance over *choices of openings*, which the test makes once and freezes. A change to a bot can change some of the games and so flip the result; that is why the project re-measures a pair with a longer match before it touches the bar.
+They add up to $P(X \ge 14) = 0.9133$, so $P(\text{fail}) = 0.0867$: a level that truly wins 80% fails the test about one time in twelve.
 
-## Exercise 3.10
+**(b)** At $n = 40$ the count has mean $40p$ and standard deviation $\sqrt{40\,p(1-p)}$. "At least 28" becomes "more than 27.5" (continuity correction).
 
-**(a)** At $p = 0.5$ the slope is $694.9$ Elo per unit of score and $\mathrm{SE}(\hat p) = \sqrt{0.25/100} = 0.05$. The half-width is $1.96 \cdot 694.9 \cdot 0.05 = 68.1$ Elo. (Check: a quarter of the 400 games doubles the 34.0 of the chapter.)
+- $p = 0.5$: mean 20, standard deviation $\sqrt{10} = 3.162$, $z = (27.5 - 20)/3.162 = 2.37$. Interpolating in the table of Appendix A.10 between $\Phi(2.3) = 0.9893$ and $\Phi(2.4) = 0.9918$ gives $\Phi(2.37) \approx 0.9911$, so an equal level passes with probability about $1 - 0.9911 = 0.009$. (The exact binomial value is 0.0083.) At 20 games it was 0.0577 (section 3.1.3).
+- $p = 0.8$: mean 32, standard deviation $\sqrt{6.4} = 2.530$, $z = (27.5 - 32)/2.530 = -1.78$. The level fails when the count is at most 27, with probability $\Phi(-1.78) = 1 - \Phi(1.78) \approx 1 - 0.9624 = 0.038$, interpolating between $\Phi(1.7) = 0.9554$ and $\Phi(1.8) = 0.9641$. (Exact: 0.0432.) At 20 games it was 0.0867, from (a).
 
-**(b)** At $p = 0.75$, $p(1-p) = 0.1875$. The slope is $400/(\ln 10 \cdot 0.1875) = 926.5$. The half-width is $1.96 \cdot 926.5 \cdot \sqrt{0.1875/n}$. Setting it to 35: $\sqrt{0.1875/n} = 35/(1.96 \cdot 926.5) = 0.019274$, so $n = 0.1875 / 0.019274^2 = 504.7$, that is **505 games**.
+Both error rates fall: the false pass by a factor of about six, the false fail by a factor of about two.
 
-**(c)** In Elo, the half-width is $1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}$: it grows as $p(1-p)$ shrinks. At 75% the score's standard error is smaller than at 50% (the factor $\sqrt{p(1-p)}$), but each point of score is worth more Elo (the factor $1/(p(1-p))$), and the second effect wins. Lopsided matches measure Elo differences less precisely, game for game, than even ones.
+**(c)** At $p = 0.7$: mean 28, standard deviation $\sqrt{8.4} = 2.898$, $z = (27.5 - 28)/2.898 = -0.17$. The level passes with probability $P(Z > -0.17) = \Phi(0.17) \approx 0.567$, interpolating between $\Phi(0.1) = 0.5398$ and $\Phi(0.2) = 0.5793$. (Exact: 0.5772.) At 20 games it was 0.608.
 
-## Exercise 3.11
+**What more games buy.** A level that sits exactly at the bar passes about half the time however many games are played: the mean count sits on the bar, and more games only narrow the spread around it. (It is a little above one half because 70% of 40 is a count the level can reach, and "at least 28" includes it.) Doubling the games sharpens the test only for levels away from the bar, as in (b), where the distribution moves away from the bar by more standard deviations. More games cannot make a test decide a question its bar puts on the knife's edge; to separate levels near 70% one must move the bar or ask a different question.
 
-The difference is $D = 242.88 - 181.17 = 61.71$. The expected score: $E = 1/(1 + 10^{-61.71/400}) = 1/(1 + 10^{-0.15428}) = 1/(1 + 0.70100) = 0.5879$. Expected wins: $94 \cdot 0.5879 = 55.26$ (the tournament record's win matrix, and `bot-tune elo`, print it rounded, 55). Standard deviation: $\sqrt{94 \cdot 0.5879 \cdot 0.4121} = 4.77$. Residual: $z = (50 - 55.26)/4.77 = -1.10$.
+## Exercise 3.5
 
-$\lvert z \rvert = 1.10 < 2$, so the pair is not among those beyond 2σ. The goal-access search beat the phase-aware alpha-beta less often than its rating predicts, which the project called an intransitivity, but by a margin chance explains easily. Its squared residual, 1.22, is one of the fifteen terms of $\chi^2 = 18.66$.
+**(a)** The delta method of section 3.6.2 multiplies the score's standard error by the slope of $D(p) = 400 \log_{10}\frac{p}{1-p}$, that is $g'(p) = \frac{400}{\ln 10 \; p(1-p)}$. At $p = 0.75$, $p(1-p) = 0.1875$ and the slope is $400/(2.302585 \cdot 0.1875) = 926.5$ Elo per unit of score. The half-width is $1.96 \cdot 926.5 \cdot \sqrt{0.1875/n}$. Setting it to 35: $\sqrt{0.1875/n} = 35/(1.96 \cdot 926.5) = 0.019274$, so $n = 0.1875/0.019274^2 = 504.7$, that is **505 games**, against about 400 at an even score.
 
-## Exercise 3.12
+**(b)** Multiply the slope by $\mathrm{SE}(\hat p) = \sqrt{p(1-p)/n}$:
+
+$$
+1.96 \cdot \frac{400}{\ln 10 \; p(1-p)} \cdot \sqrt{\frac{p(1-p)}{n}} = 1.96 \cdot \frac{400}{\ln 10} \cdot \frac{\sqrt{p(1-p)}}{p(1-p)\sqrt{n}} = 1.96 \cdot \frac{400}{\ln 10} \cdot \frac{1}{\sqrt{n\,p(1-p)}}.
+$$
+
+The score's standard error carries the factor $\sqrt{p(1-p)}$, which is smaller at 75% than at 50% ($0.433$ against $0.5$). But the slope carries $1/(p(1-p))$: near an even score a point of score is worth about 695 Elo, at 75% about 927, because the curve $D(p)$ steepens towards 0 and 1. The slope's factor is the square of the other one, so it wins, and the product grows like $1/\sqrt{p(1-p)}$. At 400 games the half-width is 34.0 Elo at 50%, 39.3 at 75% and 56.7 at 90%.
+
+**(c)** For a fixed number of games, the Elo difference is measured most precisely by opponents near the candidate's strength, where $p(1-p)$ is largest. A control match against a panel of much weaker (or much stronger) bots wastes games: at a 90% score it needs $0.25/0.09 = 2.8$ times as many games as an even match for the same half-width. A good control panel brackets the candidate closely, or the match must be made longer.
+
+## Exercise 3.6
+
+**(a)** In section 3.3.2, $P(i \text{ beats } j) = \pi_i/(\pi_i + \pi_j)$, so the odds are
+
+$$
+\frac{P(i \text{ beats } j)}{P(j \text{ beats } i)} = \frac{\pi_i/(\pi_i + \pi_j)}{\pi_j/(\pi_i + \pi_j)} = \frac{\pi_i}{\pi_j}.
+$$
+
+Then $\frac{\pi_A}{\pi_C} = \frac{\pi_A}{\pi_B} \cdot \frac{\pi_B}{\pi_C}$ is the chain of the exercise. Taking $400 \log_{10}$ of both sides and using $R_i - R_j = 400 \log_{10}(\pi_i/\pi_j)$ (section 3.3.2) gives $R_A - R_C = (R_A - R_B) + (R_B - R_C)$: Elo differences add. The model has no room for "$A$ beats $B$, $B$ beats $C$, $C$ beats $A$"; that is what one number per player means.
+
+A 64% score is $400 \log_{10}(0.64/0.36) = 400 \log_{10} 1.7778 = 400 \cdot 0.24988 = 99.95$ Elo, so about +100. The two add to $+199.9$, and the predicted score of $A$ against $C$ is $E = 1/(1 + 10^{-199.9/400}) = 1/(1 + 0.31641) = 0.760$. Equivalently, the odds multiply: $1.7778^2 = 3.1605$, and $3.1605/4.1605 = 0.760$. Note that 76% is less than $64\% + 14\%$: scores do not add, odds multiply.
+
+**(b)** The difference is $D = 242.88 - 181.17 = 61.71$. The expected score: $E = 1/(1 + 10^{-61.71/400}) = 1/(1 + 10^{-0.15428}) = 1/(1 + 0.70100) = 0.5879$. Expected wins: $94 \cdot 0.5879 = 55.26$ (the tournament record's win matrix, and `bot-tune elo`, print it rounded, 55). Standard deviation: $\sqrt{94 \cdot 0.5879 \cdot 0.4121} = 4.77$. Residual: $z = (50 - 55.26)/4.77 = -1.10$.
+
+**(c)** No. $\lvert z \rvert = 1.10$, well inside what chance gives: about one pair in four of an exactly transitive tournament deviates this far, and the tournament has fifteen pairs. To lie beyond $-2\sigma$ the count would have to be below $55.26 - 2 \cdot 4.77 = 45.7$, that is **at most 45 wins** ($z = (45 - 55.26)/4.77 = -2.15$; 46 wins gives $-1.94$). Even then one pair beyond 2σ among fifteen is expected about half the time (section 3.7.2). The word "intransitivity" can rest only on evidence across the whole table: its χ² of 18.66, and the split of the scores by game length, which points to a difference of style (section 3.8.3). The single pair, seen alone, is noise.
+
+## Exercise 3.7
+
+**A prediction from section 3.5.2.** The ratings, scores, win matrix and χ² are computed from the data, not from the resamples, so they cannot change. Only the interval ends can. They are the 2.5% and 97.5% points of the resampled ratings, estimated from a finite number of resamples; with 200 resamples each end rests on the few values around the 6th and the 196th of 200, so it may move by several Elo, while at 5000 it rests on the 126th and 4876th of 5000 and should hardly move. The interval's *width* is set by the data, the 47 seeds of the tournament, and not by the number of resamples.
 
 The commands, from the repository root:
 
@@ -66,7 +88,7 @@ cabal run -v0 bot-tune -- elo --boot 200 $T/round1.csv $T/round2.csv
 cabal run -v0 bot-tune -- elo --boot 5000 $T/round1.csv $T/round2.csv
 ```
 
-The first prints the published table exactly. The rating tables of the three runs:
+The first prints the published table exactly (output from the book pin): The rating tables of the three runs:
 
 ```text
 --boot 1000 (the default)
@@ -91,28 +113,9 @@ The first prints the published table exactly. The rating tables of the three run
 | 5 | `ab-trap:4` | +102 | +56 … +152 | 214/470 (46%) |
 ```
 
-The ratings, scores, win matrix and χ² (the other tables the command prints) do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 1 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase.
+The ratings, scores, win matrix and χ² (the other tables the command prints) do not change: they come from the fit on the data, not from the resamples. Only the interval ends change, by up to 8 Elo between 200 and 1000 resamples and by at most 1 between 1000 and 5000. That is the Monte Carlo error of the bootstrap: with few resamples the 2.5% and 97.5% points are estimated from few values (with 200, from the 6th and 196th). More resamples make the interval *stable*, not *narrower*: its width is set by the 47 seeds, which no number of resamples can increase. So 50 000 resamples would give ends within a fraction of an Elo of the 5000-resample ones, and the same width; only playing more seeds narrows the interval.
 
-## Exercise 3.13
-
-```bash
-T=.ai/specs/research/2026-11-30-bot-tournament
-F=.ai/specs/research/2026-12-learned-eval/final
-cabal run -v0 bot-tune -- elo $T/round1.csv
-cabal run -v0 bot-tune -- elo $T/round1.csv $T/round2.csv $F/counts-learned.csv $F/counts-g3.csv
-```
-
-The three fits, for the three close bots:
-
-| bot | round 1 alone (5 bots) | the tournament (6 bots) | with the learned bots (8 bots) |
-|---|---|---|---|
-| alpha-beta, goal access (`ab-access:4`) | +130 | +138 | +124 |
-| the trap-aware search (`strong`) | +103 | +107 | +109 |
-| alpha-beta, trap-aware (`ab-trap:4`) | +99 | +102 | +135 |
-
-Round 1 alone prints `ab-phase:4` +167, `ab-access:4` +130, `strong` +103, `ab-trap:4` +99, the numbers in the record. The games among these bots are *the same games* in all three fits (the later files only add games with new bots), yet the trap-aware alpha-beta bot rises from last of the three to first when the learned bots join. The reason is the blind spot of [section 3.8.3](../03-measuring-strength.md#383-case-study-styles-hidden-behind-one-number): it beat the learned bots far more often than its rating predicted (42 and 45 of 94), and the fit, which must give it one number, raises that number. When the model fits poorly (χ² = 51.7 on 21 here, and already 15.8 on 6 degrees of freedom for round 1 alone), the ratings of bots within a few dozen Elo of each other depend on the panel, and "which of these is stronger" has no panel-free answer.
-
-## Exercise 3.14
+## Exercise 3.8
 
 A solution script, not part of the repository; save it anywhere and run it from the repository root (illustration):
 
@@ -153,7 +156,11 @@ by game: +24.0 to +94.4
 
 The seed-level interval is the published +28 … +98 exactly, because the script draws seeds as the project's tool does (`random.Random(1).choice`, 188 draws per resample, the 26th and 976th of 1000 sorted values). The game-level interval has almost the same width (70.4 against 70.7 Elo) but sits a few Elo lower: its random draws are different, so its Monte Carlo error differs. Resampling seeds instead of games changes little here, because the two games of a seed are close to independent. But [section 3.5.3](../03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) shows that the seed itself is not independent in this match: seeds 56 apart usually share their opening, and resampling the 57 groups of seeds with a common opening gives +13 … +109, much wider. The unit to resample is a question of how the data were produced: it must be the largest group within which games may depend on each other.
 
-## Exercise 3.15
+## Exercise 3.9
+
+**From the table alone.** The goal-access search has +243 (+197 … +292) and the phase-aware alpha-beta +181 (+140 … +226). The two intervals overlap from +197 to +226, so a reader who compares intervals by eye would say "not clearly stronger". The point estimates differ by 62 Elo, and each interval is about ±45 wide, so the table alone cannot settle it.
+
+**The run** (about 6 seconds, re-run for this solution):
 
 ```text
 47 seeds, 1000 resamples

@@ -2,15 +2,17 @@
 
 Solutions to the pen-and-paper and code exercises of [chapter 4](../04-supervised-learning.md). The check-yourself answers are in the chapter, under each question.
 
-## Exercise 4.6
+## Exercise 4.2
 
-**(a)** Write $u = 1 + e^{-z}$, so $\sigma = u^{-1}$ and $du/dz = -e^{-z}$. By the chain rule $\sigma' = -u^{-2} \cdot (-e^{-z}) = e^{-z}/u^2 = \sigma \cdot (e^{-z}/u)$, and $e^{-z}/u = (u - 1)/u = 1 - \sigma$. So $\sigma' = \sigma(1 - \sigma)$.
+**(a)** By section 4.2.2, $\partial \ell/\partial z = p - y$ for either label $y$. The label is a constant, so differentiating once more gives
 
-For the log-loss, $\partial \ell / \partial p = -y/p + (1 - y)/(1 - p) = \dfrac{-y(1 - p) + (1 - y)p}{p(1 - p)} = \dfrac{p - y}{p(1 - p)}$. Multiplying by $dp/dz = p(1 - p)$ gives $\partial \ell / \partial z = p - y$: the factor $p(1 - p)$ cancels, which is why the log-loss gradient never vanishes for a confident mistake.
+$$
+\frac{\partial^2 \ell}{\partial z^2} = \frac{dp}{dz} = \sigma'(z) = \sigma(z)\bigl(1 - \sigma(z)\bigr) = p(1 - p),
+$$
 
-**(b)** $\partial \ell_i / \partial \theta = (p_i - y_i)\tilde{\mathbf{x}}_i$. Differentiating again, only $p_i$ depends on $\theta$, with $\partial p_i / \partial \theta = p_i(1 - p_i)\tilde{\mathbf{x}}_i$, so the Hessian of $\ell_i$ is $p_i(1 - p_i)\tilde{\mathbf{x}}_i\tilde{\mathbf{x}}_i^\top$ and that of $L$ is the average $H = \frac1m\sum_i p_i(1 - p_i)\tilde{\mathbf{x}}_i\tilde{\mathbf{x}}_i^\top$. For any $\mathbf{v}$, $\mathbf{v}^\top H \mathbf{v} = \frac1m \sum_i p_i(1 - p_i)(\mathbf{v}^\top\tilde{\mathbf{x}}_i)^2 \ge 0$, since $0 < p_i < 1$ and a square is not negative.
+using $\sigma' = \sigma(1 - \sigma)$ (section 4.2.2, and the example of [Appendix A.3](../appendix-a-mathematics.md#a3-partial-derivatives-and-gradients)). Since $0 < p < 1$, the second derivative is positive for every $z$, whatever the label: the log-loss is convex in $z$, and the same for $y = 0$, $y = 1$ or $y = \tfrac12$.
 
-**(c)** Take $y = 1$ and $g(z) = (1 - \sigma(z))^2$. Then $g' = -2(1 - \sigma)\sigma(1 - \sigma) = -2\sigma(1 - \sigma)^2$, and
+**(b)** Take $y = 1$ and $g(z) = (1 - \sigma(z))^2$. Then $g' = -2(1 - \sigma)\sigma(1 - \sigma) = -2\sigma(1 - \sigma)^2$, and
 
 $$
 g'' = -2\bigl[\sigma'(1 - \sigma)^2 - 2\sigma(1 - \sigma)\sigma'\bigr] = -2\sigma'(1 - \sigma)(1 - 3\sigma) = -2\sigma(1 - \sigma)^2(1 - 3\sigma).
@@ -18,32 +20,42 @@ $$
 
 For $\sigma < 1/3$, that is $z < -\ln 2$, the last factor is positive and $g'' < 0$: the function is concave there, so not convex. (It also flattens towards a constant as $z \to -\infty$, the vanishing gradient of section 4.2.2.)
 
-## Exercise 4.7
+The two derivatives also say how fast each loss pushes. For a confidently wrong position, $y = 1$ and $z$ far below 0, the squared error's slope is $g' = -2\sigma(1-\sigma)^2 \approx -2\sigma \approx -2e^{z}$, which vanishes as $z \to -\infty$; the log-loss slope is $p - 1 \to -1$. At $z = -5$, for example, $p = 0.0067$: $g' = -0.0132$ against $-0.9933$, a factor of 75.
 
-The weight set `own` of the first linear learned evaluation has bias 4.9422. The non-zero products of weight and feature (`mobility` has weight 0; `k_own` and `d_own` are 0 because the owner's own goal is sealed):
+**(c)** Chapter 2's prediction $p(f) = 1/(1 + 10^{-f/K})$ is $\sigma(z)$ with $z = f \ln 10 / K$, a positive multiple of the score, so (b) applies to it with the axis rescaled. Suppose chapter 2's coordinate descent starts from weights under which some positions are confidently wrong: a won position with a score far below 0, or a lost one far above. On those positions the squared error sits on the flat, concave part of (b): almost $(1 - 0)^2 = 1$, and changing the score by a step barely changes it. So a trial step of a weight is judged almost only by the positions the weights already predict roughly right, and the positions that most need correcting have almost no say. The descent can therefore stop, with every single step rejected, while those positions are still confidently wrong: since the error is not convex in the scores, a point where no step helps need not be the best fit, and there may be several such points, reached from different starts. The log-loss has neither problem: its slope for a confident mistake is close to $\pm 1$, and its convexity (a) makes every point where no direction helps a global minimum (section 4.2.2).
 
-| Feature | Weight | Value | Product |
-|---|---|---|---|
-| centre | −0.1107 | −3 | 0.3320 |
-| reply_best | −0.1963 | 10 | −1.9631 |
-| reply_average | 0.0341 | 31 | 1.0557 |
-| own_goal_density | −0.0076 | 15 | −0.1136 |
-| their_goal_density | 0.0518 | 7 | 0.3627 |
-| k_attacked | 0.3457 | 3 | 1.0370 |
-| d_attacked | −0.4005 | 6 | −2.4033 |
-| space | −0.0005 | 154 | −0.0764 |
+## Exercise 4.3
 
-Sum: $4.9422 + 0.3320 - 1.9631 + 1.0557 - 0.1136 + 0.3627 + 1.0370 - 2.4033 - 0.0764 = 3.1733$ (the products are rounded; the unrounded sum is 3.1732658…, as GHCi prints). So $p = \sigma(3.1733) = 1/(1 + e^{-3.1733}) = 1/(1 + 0.0419) = 0.9598$, and since the owner won, the log-loss is $-\ln 0.9598 = 0.0410$.
+**(a)** With every $y_i = 1$, each row's log-loss is $\ell_i = -\ln p_i = \ln(1 + e^{-z_i})$. Take all standardised weights 0 and the bias $b$: then $z_i = b$, and the summed loss $m \ln(1 + e^{-b})$ falls towards 0 as $b \to \infty$ but never reaches 0, because $e^{-b} > 0$. The loss is positive at every finite point, and points with a loss as close to 0 as we like exist, so no finite point is a minimum.
 
-The bias, 4.9422, dominates: with its own goal sealed the owner cannot lose by a goal. Note the large negative term of `d_attacked`: each pass of distance to the goal it attacks costs the owner 0.4005 of logit, so being 6 passes away costs 2.4033. (In the actual game the owner scored with the next move.)
+**(b)** The trainer fits, for this state, the standardised columns $a_{ij} = (x_{ij} - \mu_j)/s_j$ (section 4.4.2), with $\mu_j$ and $s_j$ the mean and the standard deviation over the state's rows. So $\sum_i a_{ij} = (\sum_i x_{ij} - m \mu_j)/s_j = 0$ for every live feature $j$. The penalised loss is
 
-## Exercise 4.8
+$$
+F(b, \mathbf{w}) = \sum_i \ln\bigl(1 + e^{-z_i}\bigr) + \tfrac{10}{2}\lVert \mathbf{w} \rVert^2 + \tfrac{10^{-6}}{2} b^2, \qquad z_i = b + \sum_j w_j a_{ij},
+$$
 
-**(a)** The derivative of $L$ with respect to the bias is $\frac1m\sum_i (p_i - y_i)$ (section 4.2.2, with $\partial z/\partial w_0 = 1$). At an interior minimum of a differentiable function the gradient is zero, so $\sum_i p_i = \sum_i y_i$, and dividing by $m$, the mean prediction equals the mean label.
+and its gradient, by section 4.2.2 with $y_i = 1$, has the components
 
-**(b)** If every row of a state has $y = 1$, the log-loss keeps falling as the bias grows: $\ln(1 + e^{-z}) \to 0$ as $z \to \infty$, so there is no minimum, and Newton's method would push the bias towards infinity (the model file would get an enormous or infinite number, which the engine refuses). A tiny penalty $\tfrac12 \cdot 10^{-6} w_0^2$ makes the penalised loss grow again for very large $w_0$, so a finite minimum exists; on normal data it moves the bias by a negligible amount. The project's test `test_one_sided_results_stay_finite` checks exactly this case.
+$$
+\frac{\partial F}{\partial w_j} = \sum_i (p_i - 1)\, a_{ij} + 10\, w_j, \qquad \frac{\partial F}{\partial b} = \sum_i (p_i - 1) + 10^{-6} b.
+$$
 
-## Exercise 4.9
+At $\mathbf{w} = 0$ every row has the same logit $b$, so the same $p = \sigma(b)$, and $\partial F/\partial w_j = (p - 1)\sum_i a_{ij} + 0 = 0$. The bias component is zero when $m\,(\sigma(b) - 1) + 10^{-6} b = 0$, that is $m\,(1 - \sigma(b)) = 10^{-6} b$. The left side falls from $m/2$ at $b = 0$ towards 0 and the right side rises from 0, so exactly one $b > 0$ solves it. The log-loss is convex (section 4.2.2) and the penalties are convex, so $F$ is convex, and a point where its gradient is zero is its minimum: the trainer returns $\mathbf{w} = 0$ and this $b$.
+
+**(c)** For large $b$, $1 - \sigma(b) = 1/(1 + e^{b}) \approx e^{-b}$, so the equation becomes $m e^{-b} = 10^{-6} b$, or $b = \ln\bigl(m/(10^{-6} b)\bigr)$. With $m = 1778$, start from the guess $b = 20$:
+
+| guess $b$ | $10^{-6} b$ | next guess $\ln(1778/(10^{-6} b))$ |
+|---|---|---|
+| 20 | $2.0 \times 10^{-5}$ | $\ln(8.89 \times 10^{7}) = 18.303$ |
+| 18.303 | $1.8303 \times 10^{-5}$ | 18.392 |
+| 18.392 | $1.8392 \times 10^{-5}$ | 18.387 |
+| 18.387 | $1.8387 \times 10^{-5}$ | 18.387 |
+
+So $b \approx 18.387$. (The exact equation, without the approximation, gives the same to five digits, 18.3871: at $e^{b} \approx 10^{8}$, the 1 dropped from $1 + e^{b}$ does not matter.) Every position of the state gets $p = \sigma(18.387) = 1 - 1.03 \times 10^{-8}$, and the leaf score is $\mathrm{round}(1000 \cdot 18.387) =$ **18 387**, well below the cap of 100 000. A finite, large score: the search treats these positions as almost won, but still distinguishes them from a goal.
+
+The lesson: in a state with one result only, the data say "more confident is always better", and the tiny penalty $10^{-6}$, not the data, sets how confident the model is. A penalty ten times smaller would add only about $\ln 10 = 2.3$ to $b$: the dependence is logarithmic, which is why so small a number does the job without harming the bias of the normal states.
+
+## Exercise 4.4
 
 **(a)** From $b = 0$, $w = 0.125$ the gradient is $(0.2143, 0.5149)$ (`worked.py` example 4.6). With $\eta = 0.1$: $b = -0.02143$, $w = 0.125 - 0.05149 = 0.07351$. The logits are $-0.02143 + 5 \cdot 0.07351 = 0.3461$ and $-0.02143 + 10 \cdot 0.07351 = 0.7137$, the probabilities $0.5857$ and $0.6712$, and the loss $\tfrac12(-\ln(1 - 0.5857) - \ln 0.6712) = \tfrac12(0.8811 + 0.3987) = 0.6399$, lower than 0.6528.
 
@@ -51,15 +63,29 @@ The bias, 4.9422, dominates: with its own goal sealed the owner cannot lose by a
 
 **(c)** The two positions are *separable*: any $w > 0$ with $b = -7.5 w$ gives the first a logit of $-2.5w$ and the second $+2.5w$. As $w \to \infty$ both predictions go to the correct label and the loss $\ln(1 + e^{-2.5w})$ goes to 0, without ever reaching it. For any $\varepsilon > 0$, $w > \ln(1/(e^{\varepsilon} - 1))/2.5$ gives a loss below $\varepsilon$. So the minimum does not exist, and gradient descent with a small step would grow $w$ for ever, ever more slowly. An L2 penalty $\tfrac{\lambda}{2}w^2$ grows without limit as $w$ grows, so the penalised loss has a finite minimum. With 2 positions and 2 parameters the data can be fitted perfectly; [chapter 2](../02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)'s fit to four games, ten weights reaching the thousands, is the same phenomenon in a softer form: too few rows for the parameters.
 
-## Exercise 4.10
+## Exercise 4.5
 
-The probabilities $\sigma(z)$ are 0.5198, 0.4886, 0.5363, 0.4614, 0.5658, 0.4553 (bot, owner, bot, owner, bot, owner). The positives (the owner's positions, $y = 1$) have 0.4886, 0.4614, 0.4553; the negatives (the bot's, $y = 0$) 0.5198, 0.5363, 0.5658. Every one of the $3 \times 3 = 9$ pairs has the negative above the positive, so $\mathrm{AUC} = 0/9 = 0$: perfectly wrong.
+**(a)** The AUC is the share of win–loss pairs in which the win has the higher prediction, ties counted half (section 4.7.2). For $a > 0$, $\sigma(a z_i) > \sigma(a z_k)$ exactly when $a z_i > a z_k$, exactly when $z_i > z_k$, because $\sigma$ is increasing and multiplying by a positive number keeps the order. Every pair is ordered (or tied) in the same way for every $a > 0$, so every pair counts the same, and the AUC does not depend on $a$. (At $a < 0$ the order would reverse and the AUC become $1 - \mathrm{AUC}$.)
 
-The log-loss: for the bot's positions $-\ln(1 - p)$, for the owner's $-\ln p$: $0.7335, 0.7163, 0.7685, 0.7734, 0.8342, 0.7867$, mean **0.7688**, worse than a coin's 0.6931.
+**(b)** The mean log-loss is $L(a) = \frac1m \sum_i \ell(y_i, \sigma(a z_i))$. By the chain rule, with $u_i = a z_i$, $\partial\ell/\partial u_i = p_i - y_i$ (section 4.2.2) and $du_i/da = z_i$, so
 
-So in the opening the model leaned the wrong way: it slightly favoured the bot, who moved first, while the owner won. The margins are tiny (all six probabilities are within 0.07 of one half), and one game decides nothing: the chapter's AUC of 0.9423 for the whole game comes from the moves after the seal. It illustrates the project's finding ([chapter 8](../08-diagnosing-a-model.md#813-case-study-are-early-positions-decided)) that a static evaluation knows little in the early game.
+$$
+\frac{dL}{da} = \frac1m \sum_i (p_i - y_i)\, z_i, \qquad p_i = \sigma(a z_i).
+$$
 
-## Exercise 4.11
+(The same derivation, applied twice, gives $d^2L/da^2 = \frac1m \sum_i p_i(1 - p_i)\, z_i^2 \ge 0$: $L$ is convex in $a$, so the sign of the slope at $a = 1$ tells on which side of 1 the best $a$ lies.)
+
+**(c)** Sort the terms $(p_i - y_i) z_i$ by the bins of the reliability table of section 4.7.3. In a bin, the sum of $p_i - y_i$ is the number of positions times (mean prediction − share won), and $z$ has the sign of $p - \tfrac12$.
+
+- Top bins: $z > 0$, and the mean prediction exceeds the share won (0.960 against 0.921 in 0.9–1.0, with 4 511 positions; 0.820 against 0.672 in 0.8–0.9; 0.760 against 0.694 in 0.7–0.8). So $p - y > 0$ on average and $(p - y) z > 0$.
+- Bottom bin: $z < 0$ (for $p = 0.044$, $z \approx -3$), and the mean prediction is below the share won (0.044 against 0.082, 4 543 positions). So $p - y < 0$ on average, and again $(p - y)z > 0$.
+- The middle bins, where most positions are, have $z$ close to 0 and predictions within 0.016 of the share won, so they add little. Two smaller bins point the other way, 0.2–0.3 and 0.6–0.7 (the model is not confident enough there), but they hold 2 905 positions with moderate $z$, against the 9 000 confident ones at the ends, where $\lvert z \rvert$ is about 3.
+
+So $dL/da > 0$ at $a = 1$: the loss falls as $a$ decreases, and by the convexity of (b) the best $a$ is below 1. Shrinking every logit towards 0 is exactly the cure for overconfidence at both ends. (On the 43 816 rows, a few lines of NumPy, computed for this solution, give $dL/da = 0.0350$ at $a = 1$ and a best $a$ of 0.770, where the mean log-loss falls from 0.5958 to 0.5914.)
+
+**The search.** The search compares leaf scores $\mathrm{round}(1000\, a z)$ (section 4.2.3). For $a > 0$ these are in the same order as $\mathrm{round}(1000\,z)$, apart from rounding (two scores that differ by less than one point at $a = 1$ may become equal) and the cap of 100 000 (which $a < 1$ reaches less often). Since alpha-beta search only compares scores, and every leaf is scaled by the same $a$, it chooses the same moves, apart from those ties. Recalibration changes the probabilities the model *reports*, which matter to anyone who reads them as chances; it does not change the *ranking* a bot plays by (section 4.8.3: a bot needs to rank).
+
+## Exercise 4.6
 
 The session of section 4.2.3 prints the features, the logits and the ranks given there. For the safe move, add:
 
@@ -89,12 +115,12 @@ in agreement with `worked.py` example 4.3 (z = 2.6576, p = 0.9345). The position
 
 They sum to −0.5157, which is $2.6576 - 3.1733$. The signs are not a player's: in this state the model gives the owner *less* for a ball further forward (`progress`, negative weight) and *less* for a further reachable end point (`reply_best`), and the largest single term in the bot's favour is the parity of the free space. The model's reasons are not a player's reasons: it fitted the averages of the nine tenths of the 20 868 positions it was fitted on with the owner's goal sealed, not this position.
 
-## Exercise 4.12
+## Exercise 4.7
 
 A script (illustration), not from the repository, run from the repository root as `python3 judge.py learn/runs/g3-sanity/models/it02.json learn/runs/linear/models/it24.json learn/runs/linear/models/it00.json`:
 
 ```python
-"""Exercise 4.12: log-loss, AUC and calibration of a linear model on the bot-game rows."""
+"""Exercise 4.7: log-loss, AUC and calibration of a linear model on the bot-game rows."""
 import csv, gzip, json, sys
 import numpy as np
 
@@ -134,6 +160,8 @@ for path in sys.argv[1:]:
         if (k == i).any():
             print(f"  {i / 10:.1f}-{(i + 1) / 10:.1f}: {int((k == i).sum()):6d} rows, predicted {p[k == i].mean():.3f}, won {y[k == i].mean():.3f}")
 ```
+
+The function `auc` is the formula of the exercise: `ranks` are the average ranks, and the last line is $(R_1 - n_1(n_1+1)/2)/(n_1 n_0)$, here with $n_1 = 22\,041$ wins and $n_0 = 21\,775$ losses, about $4.8 \times 10^8$ pairs that the formula never lists.
 
 It prints, in under a second:
 
@@ -175,7 +203,7 @@ learn/runs/linear/models/it00.json: log-loss 0.6404, AUC 0.6243
 
 The numbers agree with section 4.7.3 and `worked.py` example 4.13. The loop's first model (`it00`) is furthest from the diagonal in the 0.7–0.8 bin (0.906 won, 0.753 predicted), and almost as far in the middle bins: of the positions it gives 0.3–0.4, the side to move won 0.508 (predicted 0.372), and of those it gives 0.6–0.7 only 0.499 (predicted 0.626). It has learned the extremes (sealed goals, bins 0.0–0.1 and 0.9–1.0, are close) but its middle-game judgement is close to noise, which its AUC of 0.6243 also shows. It was fitted to the games of a bot whose search used zero weights, which teach little about ordinary positions.
 
-## Exercise 4.13
+## Exercise 4.8
 
 A script (illustration), not from the repository, run from the repository root:
 
@@ -238,7 +266,7 @@ raw features, eta 1e-05: train 0.6226 test 0.6404
 
 **The scaling.** On raw features the learning rate must stay below about 0.0001661 because of `space` (section 4.4.2). At $\eta = 10^{-4}$, 300 steps leave the training loss at 0.6058, well above the 0.5804 that standardised features reach on the same split; at $10^{-5}$, 0.6226. The weights of small-valued features (parity, the path counts) have hardly moved.
 
-## Exercise 4.14
+## Exercise 4.9
 
 ```console
 $ python3 learn/test_loop.py Train
@@ -255,4 +283,4 @@ $$
 \mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + 5.0\, \mathbf{w} \odot \boldsymbol{\sigma} \approx \mathbf{0},
 $$
 
-where $\mathbf{a}$ holds the standardised features, $\mathbf{w}$ the raw weights, $\boldsymbol{\sigma}$ the standard deviations and $\odot$ the element-wise product. The trainer minimises the summed log-loss plus $\tfrac{\lambda}{2}\lVert\mathbf{w}'\rVert^2$ over the *standardised* weights $\mathbf{w}'$ (section 4.3.3). Its gradient with respect to $\mathbf{w}'$ is $\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + \lambda\mathbf{w}'$ (section 4.2.2, summed; plus the penalty's gradient), and at a minimum of a convex differentiable function the gradient is zero. The file stores raw weights, $w_j = w'_j / \sigma_j$ (section 4.4.2), so $\mathbf{w}' = \mathbf{w} \odot \boldsymbol{\sigma}$: that is why the test multiplies by the standard deviations. The bias is not in $\mathbf{a}$ here because its own condition is the one of Exercise 4.8. The test passes when every component is below $10^{-4}$, which shows the returned weights are the minimum, not merely a point with a low loss.
+where $\mathbf{a}$ holds the standardised features, $\mathbf{w}$ the raw weights, $\boldsymbol{\sigma}$ the standard deviations and $\odot$ the element-wise product. The trainer minimises the summed log-loss plus $\tfrac{\lambda}{2}\lVert\mathbf{w}'\rVert^2$ over the *standardised* weights $\mathbf{w}'$ (section 4.3.3). Its gradient with respect to $\mathbf{w}'$ is $\mathbf{a}^\top(\mathbf{p} - \mathbf{y}) + \lambda\mathbf{w}'$ (section 4.2.2, summed; plus the penalty's gradient), and at a minimum of a convex differentiable function the gradient is zero. The file stores raw weights, $w_j = w'_j / \sigma_j$ (section 4.4.2), so $\mathbf{w}' = \mathbf{w} \odot \boldsymbol{\sigma}$: that is why the test multiplies by the standard deviations. The bias is not in $\mathbf{a}$ here because its own condition is the one of Exercise 4.3. The test passes when every component is below $10^{-4}$, which shows the returned weights are the minimum, not merely a point with a low loss.
