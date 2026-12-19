@@ -383,6 +383,127 @@ def fig_steps():
     _svg(os.path.join(FIG, "10-speedup-steps.svg"), w, h, b)
 
 
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/10-speed-is-strength.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/10-speed-is-strength.md"
+
+
+@example("10.2-sol", SOL, "Amdahl after the five steps: the forward pass's share now")
+def _():
+    inv = round(1 / 1.156, 4)
+    rest = round(inv - 0.820, 4)
+    mu = 0.180 / rest
+    t1 = round(1 / 1.158, 4)
+    cut = round(1 - 1 / 1.020, 4)
+    removed = round(t1 * cut, 4)
+    fp = round(0.193 - removed, 3)
+    total = round(1 / 2.056, 4)
+    share = round(fp / total, 3)
+    bound = 1 / (1 - share)
+    t2 = 1 / (1.158 * 1.020)
+    t3 = t2 / 1.175
+    t4 = round(t3 / 1.156, 4)
+    return [
+        ("bound at 13%", f"1/0.87 = $ **{1 / 0.87:.3f}**"),
+        ("1/1.156", f"\\frac{{1}}{{1.156}} = {inv:.4f}"),
+        ("mu", f"\\frac{{0.180}}{{\\mu}} = {rest:.4f}, \\qquad \\mu = \\frac{{0.180}}{{{rest:.4f}}} = {mu:.2f}"),
+        ("time after step 1", f"T_1 = 1/1.158 = {t1:.4f}"),
+        ("removed by step 2", f"= {t1:.4f} \\cdot {cut:.4f} = {removed:.4f}"),
+        ("forward pass left", f"$0.193 - {removed:.4f} = {fp:.3f}$"),
+        ("final total", f"$1/2.056 = {total:.4f}$"),
+        ("share now", f"\\frac{{{fp:.3f}}}{{{total:.4f}}} = {share:.3f}"),
+        ("features left", f"features at about {0.20 - t2 * (1 - 1 / 1.175):.3f}"),
+        ("generator left", f"generator's own work at about {0.13 - t3 * (1 - 1 / 1.156):.3f}"),
+        ("bound now", f"$1/(1 - {share:.3f}) = $ **{bound:.3f}**"),
+        ("Elo", f"$119 \\log_2 {bound:.3f} = 119 \\cdot {math.log2(bound):.3f} = $ **+{119 * math.log2(bound):.0f}**"),
+        ("table removed", f"$T_4 (1 - 1/1.282) = {t4:.4f} \\cdot {1 - 1 / 1.282:.3f} = {t4 * (1 - 1 / 1.282):.3f}$"),
+    ]
+
+
+@example("10.3-sol", SOL, "The difference of two ratings against one anchor, by correlation")
+def _():
+    s1, s2 = 20.2, 20.7
+    out = [
+        ("SE 1", f"$(162 - 83)/2/1.96 = 79/3.92 = $ **{(162 - 83) / 2 / Z95:.1f}**"),
+        ("SE 2", f"$81/3.92 = $ **{81 / 3.92:.1f}**"),
+        ("covariance factor", f"$r \\cdot 20.2 \\cdot 20.7 = {s1 * s2:.2f}\\,r$"),
+        ("variance", f"= {s1 ** 2 + s2 ** 2:.2f} - {2 * s1 * s2:.2f}\\,r$"),
+    ]
+    for r in (0, 0.5, 0.8):
+        v = s1 ** 2 + s2 ** 2 - 2 * r * s1 * s2
+        se = math.sqrt(v)
+        hw = round(Z95 * se, 1)
+        out.append((f"r = {r}", f"| {r} | {v:.2f} | {se:.1f} | ±{hw:.1f} | {2 - hw:+.1f} … {2 + hw:+.1f} |".replace("-", "−").replace("+0.5", "0.5").replace("+0.8", "0.8").replace("| 0 |", "| 0 |")))
+    need = (33 / Z95) ** 2
+    rstar = (s1 ** 2 + s2 ** 2 - round(need, 2)) / (2 * s1 * s2)
+    out.append(("SE needed", f"$\\mathrm{{SE}} < 33/1.96 = {33 / Z95:.2f}$"))
+    out.append(("variance needed", f"$\\operatorname{{Var}}(X - Y) < {need:.2f}$"))
+    out.append(("threshold", f"= {rstar:.2f}."))
+    return out
+
+
+@example("10.5-sol", SOL, "Total, median and mean rate of the 20 positions, before and after doubling the slowest four")
+def _():
+    # (nodes spent, rate) of p001-p020, as printed by `bot-tune bench` (solutions file).
+    rows = [(250000, 451897), (20404, 865415), (250000, 739473), (250000, 269659),
+            (250000, 487852), (250000, 546116), (250000, 640647), (33243, 1321030),
+            (250000, 367783), (250000, 715526), (250000, 208147), (250000, 1258129),
+            (250000, 335738), (250000, 964811), (250000, 595864), (250000, 763969),
+            (250000, 821091), (250000, 972548), (147460, 1382308), (250000, 576996)]
+    ms = [553, 24, 338, 927, 512, 458, 390, 25, 680, 349, 1201, 199, 745, 259, 420, 327, 304, 257, 107, 433]
+    u = sum(n for n, _ in rows)
+    rates = [r for _, r in rows]
+
+    def summaries(rs):
+        t = sum(n / r for (n, _), r in zip(rows, rs))
+        srt = sorted(rs)
+        return t, u / t, (srt[9] + srt[10]) / 2, sum(rs) / len(rs)
+
+    t0, tot0, med0, mean0 = summaries(rates)
+    slow = sorted(range(20), key=lambda i: rates[i])[:4]
+    new = [r * 2 if i in slow else r for i, r in enumerate(rates)]
+    t1, tot1, med1, mean1 = summaries(new)
+    return [
+        ("total from ms", f"$4\\,451\\,107 / 8.508 = {sp(u / (sum(ms) / 1000)).replace(' ', '\\,')}$"),
+        ("time from rates", f"$\\sum_i u_i/\\nu_i = {t0:.4f}$ s"),
+        ("harmonic mean", f"\\frac{{4\\,451\\,107}}{{{t0:.4f}}} = {sp(tot0).replace(' ', '\\,')}"),
+        ("median", f"= {med0:,.1f}$".replace(",", "\\,")),
+        ("time after", f"from {t0:.4f} s to {t1:.4f} s"),
+        ("total row", f"| total rate | {sp(tot0)} | {sp(tot1)} | {100 * (tot1 / tot0 - 1):+.1f}% |"),
+        ("median row", f"| median rate | {sp(math.floor(med0 + 0.5))} | {sp(med1)} | {100 * (med1 / med0 - 1):+.1f}% |"),
+        ("mean row", f"| arithmetic mean of the rates | {sp(mean0)} | {sp(mean1)} | {100 * (mean1 / mean0 - 1):+.1f}% |"),
+    ]
+
+
+@example("10.6-sol", SOL, "Collections and their cost per collection, -N, -A64m, -N1")
+def _():
+    return [
+        ("factor", f"$4\\,315 / 66 = {4315 / 66:.1f}$"),
+        ("-N elapsed", f"$0.855 / 4\\,315 = {1000 * 0.855 / 4315:.3f}$ ms"),
+        ("-N cpu", f"$1.158 / 4\\,315 = {1000 * 1.158 / 4315:.3f}$ ms"),
+        ("-N1 elapsed", f"$0.716 / 4\\,317 = {1000 * 0.716 / 4317:.3f}$ ms"),
+        ("-N1 cpu", f"$0.708 / 4\\,317 = {1000 * 0.708 / 4317:.3f}$ ms"),
+    ]
+
+
+@example("10.7-sol", SOL, "Profiled time per call, and the leaves that skipped the evaluation")
+def _():
+    total = 464.98
+    so = 0.413 * total / 2203254 * 1e6
+    gen = 0.367 * total / 908996 * 1e6
+    skipped = 2422214 - 2203254
+    return [
+        ("soEval", f"$0.413 \\cdot 464.98 / 2\\,203\\,254 = {so:.1f}$ µs"),
+        ("soEval real", f"about **{so / 3.1:.0f}** µs in the real build"),
+        ("genS", f"$0.367 \\cdot 464.98 / 908\\,996 = {gen:.1f}$ µs"),
+        ("genS real", f"about **{gen / 3.1:.0f}** µs."),
+        ("pre-check", f"$47.0 - 41.3 = {47.0 - 41.3:.1f}$"),
+        ("skipped", f"= {sp(skipped).replace(' ', '\\,')}$ more times"),
+        ("fraction", f"**{100 * skipped / 2422214:.1f}%**"),
+    ]
+
+
 if __name__ == "__main__" and sys.argv[1:] == ["figures"]:
     fig_elo_nodes()
     fig_profile()

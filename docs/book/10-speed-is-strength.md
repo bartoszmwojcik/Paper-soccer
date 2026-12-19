@@ -1,7 +1,7 @@
 # Chapter 10. Search versus knowledge: speed is strength
 
 **Prerequisites:** [chapter 1](01-games-as-search.md) (search, nodes, node budgets and clocks, bitboards, transposition tables) and [chapter 3](03-measuring-strength.md) (Elo, confidence intervals, decision rules); [chapter 0](00-preface-and-the-game.md) for the game. From your courses: logarithms, the variance of a sum of independent random variables, and the idea of a hash function.
-**Reading time:** about 1 hour 30 minutes (plus exercises).
+**Reading time:** about 1 hour 30 minutes, plus about 1 hour 30 minutes for the exercises.
 
 ## Learning objectives
 
@@ -650,67 +650,29 @@ The nodes here are those of the iteration *played*, not the nodes spent ([chapte
 
 ### Check yourself
 
-**Exercise 10.1.** Why does a behaviour-preserving speed-up need no match to show that it plays at least as well at a fixed node count?
+**Exercise 10.1.** You run the release benchmark on your laptop. Both builds' total rates come out 40% lower than on the project's development machine, with the same ratio, 2.05. Is the faster build still worth about +123 Elo to level 5 on a one-second clock on your laptop? Argue from the two doubling measurements of section 10.1.3 and the operating point of [section 9.3](09-where-does-the-bot-lose.md#933-case-study-the-clock-probe-and-measurement-1b). Could it be worth *more* than on the project's machine?
 
 <details><summary>Answer</summary>
 
-Because at a fixed node count the search is deterministic and the change, by definition, gives the same move, score, depth and node count in every position checked. It therefore plays the same games as the old code at any node budget (as far as the identity check and the property tests cover the positions). Its only effect is that each node takes less time, which on a clock means more nodes per move.
-
-</details>
-
-**Exercise 10.2.** The benchmark reports a total rate and a median rate per position. Which did the release rule use, and why is it the lower of the two on this corpus?
-
-<details><summary>Answer</summary>
-
-The total rate: all nodes spent over the summed search time. It is a (nearly equally weighted) harmonic mean of the per-position rates, so the positions with low rates, which take most of the time, pull it down; on this corpus, with its long tail of slow positions, it lies well below the median of the per-position rates (for example 245 400 against 333 400 on one core).
-
-</details>
-
-**Exercise 10.3.** The profile gave the network's forward pass 19% of the time, but rewriting it gained only 2%. Give two reasons from the chapter.
-
-<details><summary>Answer</summary>
-
-First, the rewrite removed only part of the forward pass's cost (the lists, the copy and the vectors); the thousand multiply-adds per leaf remained, so $\mu$ was small. Second, the profiling build distorts small functions: cost centres stop inlining, so cheap, frequently called code looks dearer than in the real build, and the profile's share overstated what was there to win.
-
-</details>
-
-**Exercise 10.4.** One capability (`-N1`) was 12.7% faster than the server's setting on the one-search benchmark. Why did the project rule it out?
-
-<details><summary>Answer</summary>
-
-Because the server is one process that may run several games' searches at once. With one capability they all share one core: with two games at once each got about half the rate, 38.8% below the server's setting, which on the one-second clock means a weaker level 5 whenever two people play.
-
-</details>
-
-**Exercise 10.5.** Why does the project run the "before" and "after" benchmarks interleaved rather than all "before" runs first?
-
-<details><summary>Answer</summary>
-
-To protect the comparison from drift: anything that changes with time on the machine (load, temperature, other services) would otherwise affect one build's runs more than the other's and look like an effect of the code. Interleaving spreads such changes over both builds alike.
+The speed-up itself carries across machines (only ratios carry, section 10.2.3), but the Elo it buys depends on where the clock puts the budget. On the project's machine a one-second move was worth about 250 000 nodes before the speed programme and about twice that after it, so the 2.05× moved level 5 from 250 000 to about 500 000 nodes: the step the second doubling measurement priced at +119. On the laptop a one-second move buys 0.6 times the nodes: about 150 000 before and about 300 000 after. That is the second step of the *first* doubling measurement, from 150 000 to 300 000, which it priced at $167 - 22 = +145$. So the same 2.05× may well be worth more on the slower machine, not less. Under the straight-line model the gain would not depend on the budget at all ($\mathcal{B}$ cancels in section 10.1.2); this is exactly where the model fails. The caution: +145 and +119 are each a difference of two ratings with wide intervals, so "more" is a likely reading, not a measurement.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 10.6.** (a) Derive Amdahl's law from $\mathcal{T}' = (1 - \omega)\mathcal{T} + \omega\mathcal{T}/\mu$. (b) Using the profile's shares, give the most that rewriting the whole leaf evaluation (41%) or the whole move generation (37%) could have given. (c) The generator step gave 1.156. Treating the generator's own work as 13% of the time (the profile's figure, before the earlier steps), how many times faster would that part have to have become? Is the answer possible? What does that tell you?
+**Exercise 10.2.** Use the profile's shares (section 10.3.3) and the step ratios of the table in section 10.4.3. (a) The generator step gave 1.156, but the profile gave the generator's own work only 13% of the time. Show that no speed-up of that work, however large, could give 1.156 at a 13% share. Then use the share corrected for the earlier steps (0.180, section 10.4.3) to find how many times faster the generator's own work must have become. (b) Assume that each step removed time only from its own part. How much of the original time did step 2 remove from the forward pass, and what share of the *final* build's time does the forward pass now take? Use the profile's 19.3% for the forward pass; the final build runs in $1/2.056$ of the original time. (c) What is Amdahl's bound now for making the forward pass free? By the rule of thumb of section 10.1, what would that be worth in Elo? (d) The table step removed more time than its own 7.5% share, so the assumption of (b) is false for at least one step. Which way can that bias your answer to (b)?
 
-**Exercise 10.7.** (a) Show that under the model $R(\mathcal{B}) = R_0 + \Delta_2 \log_2 \mathcal{B}$ the Elo gain of the five steps of the speed programme, computed step by step and added, equals the gain of their product. (b) Using $\Delta_2 = 119$ and the step ratios of the table in section 10.4.3, compute the expected gain of each step and their sum. (c) The first doubling measurement gave +22 for 2× and +167 for 4×. What $\Delta_2$ would each imply if the model held? What does the disagreement say about the model?
+**Exercise 10.3.** In the second doubling measurement, the 1 000 000-node bot scored +121 (+81 … +162) and the 500 000-node bot +119 (+83 … +162), both against the same 250 000-node anchor on the same seeds. The note reads the difference, +2, as a sign that the gain is "spent" above 500 000 nodes. (a) Explain why the standard error of the difference is *not* $\sqrt{\mathrm{SE}_1^2 + \mathrm{SE}_2^2}$, and whether the true value is larger or smaller. (b) Recover each standard error from its interval (section 10.6.2). Then compute the standard error and the 95% half-width of the difference if the two estimates had correlation 0, 0.5 and 0.8 ([Appendix A.8](appendix-a-mathematics.md#a8-random-variables-expectation-and-variance)). (c) How strong would the correlation have to be for the data to rule out that the second doubling is worth +35 Elo, the project's bar? What experiment would settle "spent" without assuming a correlation?
 
-**Exercise 10.8.** (a) Using the rule of section 10.6.2, compute the standard error of each of the two Elo estimates of the second doubling measurement (+119, +83 … +162; +121, +81 … +162). (b) The note says the 1M bot's +121 and the 500k bot's +119 suggest the gain is "spent" above 500k. Why can you *not* compute the uncertainty of their difference, +2, with the formula for independent estimates? Would the true standard error of the difference be larger or smaller than that formula gives, and why?
-
-**Exercise 10.9.** (a) Using the rules for signed zeros in section 10.4.2, compute the first-layer unit of the network in this case twice, by the old computation and by the shortcut "sum plus $w_s$": the bias and the feature products sum to $-0$; the seal state is the last of the four, so the one-hot products are, in order, $w_0 \cdot 0$, $w_1 \cdot 0$, $w_2 \cdot 0$ and $w_3 \cdot 1$, with $w_0 = 0.5$, $w_1 = w_2 = 0.25$ and $w_3 = -0$. Do the two agree? (b) Which line of `firstUnit` keeps this case from causing a difference?
-
-**Exercise 10.10.** The release benchmark in the plain `-N` setting gave 218 561, 218 869, 218 650 nodes per second before and 435 973, 436 050, 436 355 after. Compute the ratio of the medians, the worst and best pairings, and each build's spread. Then compute the median of the three ratios of runs paired in the order they ran (run 1 with run 1, and so on). Why might one prefer the ratio of medians?
+**Exercise 10.4.** (a) Using the rules for signed zeros in section 10.4.2, compute the first-layer unit of the network in this case twice, by the old computation and by the shortcut "sum plus $w_s$": the bias and the feature products sum to $-0$; the seal state is the last of the four, so the one-hot products are, in order, $w_0 \cdot 0$, $w_1 \cdot 0$, $w_2 \cdot 0$ and $w_3 \cdot 1$, with $w_0 = 0.5$, $w_1 = w_2 = 0.25$ and $w_3 = -0$. Do the two agree? (b) Which line of `firstUnit` keeps this case from causing a difference?
 
 ### With the code
 
-**Exercise 10.11.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine): `cabal build exe:bot-tune`.) Run the benchmark on the first 20 positions of the corpus, as in the "Run it yourself" box of section 10.2.3, and check the results against the reference. Which of the 20 positions ended early (spent fewer nodes than the budget), and why? (Hint: the score is in each position's result line, in `/tmp/bench20.csv` or the reference; recall [chapter 1's mate scores](01-games-as-search.md#12-minimax-and-negamax).) Then run it again on the same positions with `--with search-access:250000 --out /tmp/bench20a.csv` and compare with `bench/ref-search-access-250000.csv` in the same way.
+**Exercise 10.5.** (Needs the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine): `cabal build exe:bot-tune`.) Run the 20-position benchmark of the "Run it yourself" box in section 10.2.3 and check with `diff` that the 20 result lines match the reference. (a) Three positions spent fewer nodes than the budget of 250 000. Find them, and use their scores in the reference to say why they stopped early (recall [chapter 1's mate scores](01-games-as-search.md#12-minimax-and-negamax)). (b) From the per-position lines (nodes spent and rate), recompute the total rate and the median rate, and check that the total equals the work-weighted harmonic mean of the per-position rates (section 10.2.2). (c) *Before computing*, predict which of the two summaries changes more if the four positions with the lowest rates became twice as fast and nothing else changed. Then compute both and explain the result. Which summary would a clock, where every move gets the same time, care about, and how much would it change?
 
-**Exercise 10.12.** Write a Python script (standard library only) that recomputes the FNV-1a checksum of each of the three committed references, `bench/ref-*-250000.csv`, and compares it with the file's last line. Each file has comment lines starting with `#`, a header line `id,move,score,depth,nodes`, 300 result lines, and a last line `checksum,<16 hex digits>`; hash the result lines only, each followed by a newline, in order. Then change one node count by 1 in a copy of the level-5 reference and recompute. What does the checksum do?
+**Exercise 10.6.** (Needs the build.) Run the 20-position benchmark of exercise 10.5 three times (with the binary `$B`, as in the box of section 10.2.3), with `+RTS -N -s/tmp/gc.txt -RTS`, `+RTS -N -A64m -s/tmp/gc.txt -RTS` and `+RTS -N1 -s/tmp/gc.txt -RTS`. (a) *Before running*, predict from section 10.5.2: which setting makes the fewest nursery collections, and roughly by what factor; which uses the most memory; and whether the checksum changes. (b) Run, and after each run read `Gen  0 … colls`, `GC time`, `Productivity` and `total memory in use`. Compare with your predictions. (c) `-N1` makes about as many collections as `-N`, yet spends less time collecting. Use the two factors of section 10.5.2 (how often the nursery fills, and what each collection costs) to explain why. Did the larger area cut the collections by its size ratio, and can the chapter explain the answer?
 
-**Exercise 10.13.** (Needs the build.) Run the 20-position benchmark of exercise 10.11 three times (with the binary `$B`, as in the box of section 10.2.3), with `+RTS -N -s/tmp/gc.txt -RTS`, `+RTS -N -A64m -s/tmp/gc.txt -RTS` and `+RTS -N1 -s/tmp/gc.txt -RTS`, and read the collector's statistics (`Gen  0 … colls`, `GC time`, `Productivity`, `total memory in use`) after each. How do the number of collections, the GC time and the total rate change with the setting? Does the checksum change?
-
-**Exercise 10.14.** Write a Python script (standard library only) that reads the committed profile `.ai/specs/research/2026-12-15-search-profile/level5-250k.prof`, finds the cost-centre tree (the second table, whose header contains `no.` and `entries`; each of its lines ends with five numbers: the entries, that is the number of calls, then individual %time and %alloc, then inherited %time and %alloc), and (a) sums the *individual* time by module, (b) prints the inherited time and the entries of `leafValue` (a leaf: pre-check and evaluation), `soEval` (the evaluation), `genS` (a move generation), `store` (the table store) and `orderMoves` (move ordering) (where a name appears several times, take the line with the most entries). Compare with the shares of section 10.3.3.
+**Exercise 10.7.** Write a Python script (standard library only) that reads the committed profile `.ai/specs/research/2026-12-15-search-profile/level5-250k.prof`, finds the cost-centre tree (the second table, whose header contains `no.` and `entries`; each of its lines ends with five numbers: the entries, that is the number of calls, then individual %time and %alloc, then inherited %time and %alloc), and prints the inherited %time and the entries of `leafValue` (a leaf: pre-check and evaluation), `soEval` (the evaluation), `genS` (a move generation), `store` (the table store) and `orderMoves` (move ordering); where a name appears several times, take the line with the most entries. (a) Compare with Figure 10.2. (b) From the total of 464.98 s, compute the profiled time *per call* of `soEval` and of `genS`. Using the factor of about 3.1 between the profiled and the real build (worked example 10.5), estimate each in the real build. (c) `leafValue` has more entries than `soEval`. What happened at the other leaves (section 10.3.3), and what fraction of the leaves was it? (d) Which per-call cost is the better target for the next behaviour-preserving rewrite, and why does (b) not settle the question on its own?
 
 ## Sources
 
