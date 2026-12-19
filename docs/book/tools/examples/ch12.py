@@ -104,3 +104,73 @@ def _():
         ("phi(a), 1 - Phi(a)", f"{phi:.4f}, {tail:.4f}"),
         ("mean estimate among the passes", f"+{mean_passing:.1f} Elo"),
     ]
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/12-research-method.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/12-research-method.md"
+
+
+def phi(z):
+    return math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+
+
+def upper_tail(z):
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+@example("12.1-sol", SOL, "Four tests kept at 0.025 together, and what it costs")
+def _():
+    a1 = 1 - 0.975 ** 0.25
+    lo, hi = 0.9918, 0.9938          # Appendix A: Phi(2.4), Phi(2.5)
+    frac = (1 - round(a1, 5) - lo) / (hi - lo)
+    z = 2.4 + 0.1 * frac
+    se = elo_se(0.5, 400)
+    return [
+        ("0.975^(1/4)", f"{0.975 ** 0.25:.6f}"),
+        ("alpha'", f"{a1:.5f}"),
+        ("interpolation", f"2.4 + 0.1 \\times {frac:.3f}"),
+        ("standard errors", f"about {z:.2f} standard errors"),
+        ("power at 1.96", f"{upper_tail(Z95 - 20 / se):.3f}"),
+        ("power at 2.49", f"\\approx {upper_tail(2.4945 - 20 / se):.2f}"),
+    ]
+
+
+@example("12.2-sol", SOL, "The winner's curse at 1 600 games")
+def _():
+    se = elo_se(0.5, 1600)
+    bar = Z95 * se
+    a = (bar - 20) / se
+    tail = upper_tail(a)
+    return [
+        ("sigma", f"{se:.2f}"),
+        ("bar", f"{bar:.2f}"),
+        ("a", f"{a:.3f}"),
+        ("pass", f"{tail:.3f}"),
+        ("mean among passes", f"{20 + se * phi(a) / tail:.1f}"),
+    ]
+
+
+@example("12.3-sol", SOL, "Selection in a chain of two gates at 55%")
+def _():
+    g = 400 * math.log10(0.61 / 0.39)
+    s = elo_se(0.61, 100)
+    chain_se = math.sqrt(2) * s
+    sigma = elo_se(0.5, 100)
+    b = 400 * math.log10(0.55 / 0.45)
+    out = [
+        ("gate", f"+{g:.1f}"),
+        ("gate SE", f"{s:.1f}"),
+        ("chain", f"+{2 * g:.1f}"),
+        ("chain SE", f"{chain_se:.1f}"),
+        ("half-width", f"{Z95 * chain_se:.1f}"),
+        ("sigma", f"{sigma:.2f}"),
+        ("bar", f"{b:.2f}"),
+    ]
+    for true in (0, 40):
+        a = (b - true) / sigma
+        m = true + sigma * phi(a) / upper_tail(a)
+        out += [(f"a at {true}", f"{a:.3f}"),
+                (f"mean among passes at {true}", f"about +{m:.0f}" if true == 0 else f"+{m:.1f}"),
+                (f"chain of two at {true}", f"+{2 * m:.0f}")]
+    return out

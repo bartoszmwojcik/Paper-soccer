@@ -1,7 +1,7 @@
 # Chapter 12. Lessons on research method
 
 **Prerequisites:** chapters [0](00-preface-and-the-game.md), [3](03-measuring-strength.md), [9](09-where-does-the-bot-lose.md) and [11](11-openings-and-limits.md) (the research-method path of the [README](README.md#reading-paths)); chapters [6](06-self-play.md), [7](07-representations.md), [8](08-diagnosing-a-model.md) and [10](10-speed-is-strength.md) are helpful, not required. From your courses: probability (the normal distribution).
-**Reading time:** about 1 hour (plus 1 hour for the exercises).
+**Reading time:** about 1 hour (plus about 1 hour 30 minutes for the exercises).
 
 ## Learning objectives
 
@@ -124,7 +124,7 @@ So a digest written down before an event fixes the file's contents at that time:
 
 deda30403e86aba024397f1a7884268efd505a982ebe33bb36bf70332f338397
 
-that is 256 bits, 64 hexadecimal digits, whose first and last eight digits are the note's. The file the games were played from is the file in the repository, byte for byte. (Exercise 12.11 regenerates the file from its seeds and hashes it again.)
+that is 256 bits, 64 hexadecimal digits, whose first and last eight digits are the note's. The file the games were played from is the file in the repository, byte for byte. (The "Run it yourself" box of [section 12.5.3](#1253-case-study-the-record-of-one-run) regenerates the file from its seeds and hashes it again.)
 
 **A chain of fingerprints.** git names each **commit** (a saved version of the whole repository) by a hash of its content, in this repository SHA-1, 160 bits written as 40 hexadecimal digits and usually abbreviated to the first seven (1f1e3fe is 1f1e3fe51986…). The hash covers the hashes of all its files, the hash of its *parent* commit, the author, a date, and the message. Because a commit contains its parent's hash, and that parent its own parent's, the history is a chain. Changing anything in an old commit changes its hash, and therefore the hash of every commit after it. Three consequences follow.
 
@@ -362,7 +362,7 @@ if the matches are independent (variances of independent terms add). The error g
 2. Each gate's standard error is $\sigma_i = \frac{400}{\ln 10}\cdot\frac{1}{0.57 \cdot 0.43}\sqrt{0.57 \cdot 0.43/100} = 708.7 \times 0.0495 = 35.1$ Elo. The chain of two adds the estimates and the variances, $\sqrt{2} \times 35.1 = 49.6$: the chain's estimate is +97.9 Elo, SE 49.6, 95% half-width 97.3 (the sum is +97.9 rather than 98.0 because the unrounded values are added), an interval of about +0.6 to +195.2.
 3. The fixed panel of five bots, 300 games per champion, put the champion of iteration 8 (the one before the two gates) at +412 (+359 to +467) and the champion of iteration 16 (the last one promoted) at +298 (+257 to +350): −114 Elo.
 
-The chain said "about +98, give or take 97"; the reference said "−114". The chain's interval lies wholly above 0, the panel's two intervals do not even overlap, and the two answers have opposite signs. Two effects push a chain up. The first is selection: only a candidate with a high gate score is promoted, so the promoted gates' estimates are biased upwards (the winner's curse of [section 12.3.2](#1232-the-mathematics-what-a-negative-verdict-rules-out-and-the-winners-curse); Exercise 12.9 measures it), and selection alone could make a chain of no real progress read +98. But selection cannot produce the panel's −114, a measured decline against fixed opponents by champions that each beat their predecessor: that is what non-transitivity looks like in numbers. The project noticed only because it had the panel ([section 6.5.3](06-self-play.md#653-case-study-the-fall-of-the-networks-run) tells the story).
+The chain said "about +98, give or take 97"; the reference said "−114". The chain's interval lies wholly above 0, the panel's two intervals do not even overlap, and the two answers have opposite signs. Two effects push a chain up. The first is selection: only a candidate with a high gate score is promoted, so the promoted gates' estimates are biased upwards (the winner's curse of [section 12.3.2](#1232-the-mathematics-what-a-negative-verdict-rules-out-and-the-winners-curse); Exercise 12.3 measures it), and selection alone could make a chain of no real progress read +98. But selection cannot produce the panel's −114, a measured decline against fixed opponents by champions that each beat their predecessor: that is what non-transitivity looks like in numbers. The project noticed only because it had the panel ([section 6.5.3](06-self-play.md#653-case-study-the-fall-of-the-networks-run) tells the story).
 
 ### 12.6.3 Case study: four references the project kept
 
@@ -487,92 +487,38 @@ Other kinds of error the record shows:
 
 ## Exercises
 
-### Check yourself
-
-**Exercise 12.1.** What is the difference between a decision rule's *validity checks* and its *action regions*? Give one of each from the last opening run.
-
-<details><summary>Answer</summary>
-
-Validity checks decide whether the data can support any verdict at all; if they fail, the rule gives "no verdict" and no action region is applied. The last opening run's checks were (a) at least 25 clusters among the counted seeds and (b) the largest (seat, winner, length) class at most 5% of the games. The action regions map a valid result to an action: $L > 0$ starts the release route, $L \le 0$ ends the programme at "not proven".
-
-</details>
-
-**Exercise 12.2.** A commit's date says 18:20. Does that prove the rule was written before a match that started at 18:27?
-
-<details><summary>Answer</summary>
-
-No. The date inside a commit is set by the author's computer and can be changed by hand. What proves the order is the chain of hashes (the results commit has the rule commit as an ancestor) and the push: the shared server received the rule before the match. Even then, what is proved is that the rule existed before the *results commit*; that the match had not started is the author's statement, supported by the job's own start time in the log.
-
-</details>
-
-**Exercise 12.3.** Why is the confirmation run's interval over seeds (+5 … +79) not a reason to call it a success, although it excludes zero?
-
-<details><summary>Answer</summary>
-
-Because the rule, committed before the games, named the interval over clusters of starts, which was −2 … +86 and does not exclude zero. Games from the same start are not independent, so the interval over seeds is too narrow; and choosing whichever interval looks better after seeing both is a fork in the analysis that raises the false-positive rate.
-
-</details>
-
-**Exercise 12.4.** What is the winner's curse, in one sentence, and why does publishing negative results help against it?
-
-<details><summary>Answer</summary>
-
-When only results that pass a significance bar are reported, the reported estimates are on average larger than the true effect, because passing selects the lucky draws; if the failing results are reported too, a reader can average over all of them, which is unbiased.
-
-</details>
-
-**Exercise 12.5.** Why did the self-play loop need control matches against a fixed panel, when every champion had already won its gate?
-
-<details><summary>Answer</summary>
-
-A gate compares a candidate only with the previous champion. A chain of such comparisons adds up the errors of every match and, because strength in self-play is not transitive, can be biased as well: two gates each won 57 of 100, yet the fixed panel showed the last champion 114 Elo below the one before them. The panel measures every model on one scale.
-
-</details>
-
-**Exercise 12.6.** Name two different ways the project could have caught the "200 different openings" error before the note was merged.
-
-<details><summary>Answer</summary>
-
-Any check of a different kind from reading the note: (1) read the code that chooses the opening passes (the seed modulo the number of legal passes) and ask what it implies; (2) count the distinct openings among the 200 seeds with a short script, as chapters 3, 9 and 11 later did; (3) look at the committed results, where the dropped seeds came in runs 56 apart.
-
-</details>
-
 ### Pen and paper
 
-**Exercise 12.7.** The opening programme tested one idea four times, each with a rule "go ahead if $L > 0$" on a 95% interval. (a) Assuming independent tests and no true effect, compute the probability that at least one passes. (b) What one-sided level $\alpha'$ per test would keep that probability at 0.025 for four tests? (Solve $1 - (1 - \alpha')^4 = 0.025$.) (c) Why did the project not need such a correction?
+**Exercise 12.1.** The opening programme tested one idea four times (rows 16–19 of the table in section 12.3.3), each time with the rule "go ahead if $L > 0$" on a 95% interval. (a) What one-sided level $\alpha'$ per test would keep the chance of at least one false "go" at 0.025 over four independent tests? About how many standard errors above zero would the lower end then have to lie (use the table of $\Phi$ in [Appendix A](appendix-a-mathematics.md#a10-the-normal-distribution-and-a-table-of-φz))? (b) The project made no such correction. Read the last run's rule 1, quoted in section 12.1.2 ("releases nothing by itself: it only starts a timed match with its own committed release rule"), and the confirmation run's rule 3 ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)), and argue whether a correction was needed. Say which false-positive rate matters for the decision to *release*, and what the correction would have cost. (c) Name one way the chain of four tests could still have misled the project that no correction of $\alpha$ would fix.
 
-**Exercise 12.8.** Redo worked example 12.4 for a 1 600-game match. (a) Compute $\sigma$, the bar $b$, $a$ and the probability of passing for a true +20 Elo. (b) Compute the mean estimate among the passes. (c) Compare the overstatement with the 400-game case and explain the difference in one sentence. (A normal table is in [Appendix A](appendix-a-mathematics.md); $\varphi(a) = e^{-a^2/2}/\sqrt{2\pi}$.)
+**Exercise 12.2.** Redo worked example 12.4 for a 1 600-game match. (a) Compute $\sigma$, the bar $b$, $a$ and the probability of passing for a true +20 Elo. (b) Compute the mean estimate among the passes. (c) Compare the overstatement with the 400-game case and explain the difference in one sentence. (A normal table is in [Appendix A](appendix-a-mathematics.md); $\varphi(a) = e^{-a^2/2}/\sqrt{2\pi}$.)
 
-**Exercise 12.9.** A chain of gates. (a) The network's run promoted four champions on its way to the released network: at iterations 0, 1, 6 and 8, with gate scores of 70, 59, 61 and 61 out of 100 (the first against the all-zero start). Compute each gate's Elo estimate and the chain's total, with its standard error under independence. (b) The fixed panel put the champion of iteration 1 at +332 and the champion of iteration 8 at +412. Compare the chain from iteration 1 to 8 (two gates: 61 and 61) with the panel's difference. (c) Compare part (b) with worked example 12.5. Both chains come from *promoted* candidates only, that is, from gate matches selected for a high score. Use section 12.3.2 to say which way that selection biases a chain, and whether part (b) agrees.
+**Exercise 12.3.** The network's run promoted champions through a gate of 100 games at 55% against the previous champion ([section 6.4](06-self-play.md#64-the-acceptance-gate-and-the-champion)). From iteration 1 to iteration 8 it promoted two candidates, each with 61 of 100. The fixed panel put the champion of iteration 1 at +332 and that of iteration 8 at +412. (a) Compute the chain's estimate of the gain from iteration 1 to iteration 8, with its standard error under independence, and compare it with the panel's difference. (b) Suppose a candidate is exactly as strong as its champion. Use the formula of section 12.3.2 with $\sigma$ the standard error of a 100-game match at an even score and the bar $b$ the Elo of a 55% score. What is the expected gate estimate *among the candidates that pass*, and what would a chain of two such promotions read? (c) Redo (b) for a candidate truly +40 Elo better than its champion, and say how much of the gap between the chain and the panel in (a) selection can explain. What does worked example 12.5 show that selection cannot?
 
-**Exercise 12.10.** Write a decision rule, in the style of section 12.1.3, for this experiment: "Does adding the move-distance features to the network's inputs make level 5 stronger at its server budget?" Your rule must have validity checks, a named statistic, at least two action regions that cover every valid result, and a list of what is reported only. Then name one fork in the analysis your rule closes, and one condition of the result (in the sense of section 12.4.2) that it does not cover.
+**Exercise 12.4.** Write a decision rule, in the style of section 12.1.3, for this experiment: "Does adding the move-distance features to the network's inputs make level 5 stronger at its server budget?" Your rule must have validity checks, a named statistic, at least two action regions that cover every valid result, and a list of what is reported only. Then name one fork in the analysis your rule closes, and one condition of the result (in the sense of section 12.4.2) that it does not cover.
 
 ### With the code
 
-**Exercise 12.11.** (Needs the build of [Appendix E](appendix-e-running-the-code.md): `cabal build exe:bot-tune`.) Regenerate the start file of the last opening run and check it against the note's digest:
+**Exercise 12.5.** Audit the pre-registration of the *confirmation run* ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)) from git, as section 12.2.3 audited the last opening run. Its note says the rule was "committed and pushed (fd2d5f0) before any game", and that "the review amended rule 3's follow-up and a few clarifications while the match ran, before any Elo or class count was computed". The study's branch must be in your clone (`git branch -a | grep issue-274`; otherwise `git fetch origin feat/issue-274-opening-confirmation`). Run, from the repository root (84a9a61 is the book pin, see the [README](README.md)):
 
 ```bash
-cabal run -v0 bot-tune -- starts /tmp/starts.csv --random 3 --first 10001 --seeds 200
-sha256sum /tmp/starts.csv .ai/specs/research/2026-12-16-opening-clock4/starts.csv
-grep -n "deda3040" .ai/specs/research/2026-12-16-opening-clock4/README.md
+N=.ai/specs/research/2026-12-16-opening-confirmation/README.md
+git log --format='%h %ad %s' --date=iso origin/feat/issue-274-opening-confirmation -- $N
+git diff --numstat fd2d5f0 af81b35 -- $N
+git diff fd2d5f0 af81b35 -- $N
+git diff af81b35 84a9a61 -- $N | grep '^@@'
 ```
 
-Then change `--first 10001` to `--first 10002` and hash again. What does each result tell you?
+A line starting `@@ -a,b +c,d @@` marks a changed region: $b$ lines from line $a$ of the old file become $d$ lines from line $c$ of the new one, including up to three unchanged lines of context on each side; `--numstat` counts the added and removed lines; in the full diff, lines starting with `-` were removed and lines starting with `+` added. (a) Which parts of the note, and of its decision rule, changed between the rule commit and the amendment, and which did not? (b) Which rule later decided the run? Does that make the amendment more or less serious? (c) Which of the note's claims can the history prove, and which rest on the author's word? (The note's **Results** section gives the job's duration.) Compare with the last opening run of section 12.2.3. (d) Propose one change to the project's procedure that would have made the claim "before any result was read" checkable.
 
-**Exercise 12.12.** Audit the pre-registration of the last opening run from git. The study's branch must be in your clone (`git branch -a | grep issue-278`; a clone of the project's repository fetches it, otherwise `git fetch origin feat/issue-278-opening-clock4`). Run, from the repository root (84a9a61 is the book pin, the commit the book describes; see the [README](README.md)):
+**Exercise 12.6.** (Needs the build of [Appendix E](appendix-e-running-the-code.md).) Write a short Python script (standard library only) that applies the *confirmation run's* committed rule mechanically. The rule ([section 11.3.3](11-openings-and-limits.md#1133-case-study-the-confirmation-run)) has validity checks (a) at least 25 clusters among the counted seeds and (b) the largest (seat, winner, length) class at most 5% of the games; with valid games, rule 1 if $L > 0$, rule 2 if $L \le 0$ and $E < +35$, rule 3 ("not settled") if $L \le 0$ and $E \ge +35$, and rule 2 also whenever $U < 0$. The inputs are the output of
 
 ```bash
-N=.ai/specs/research/2026-12-16-opening-clock4/README.md
-git log --format='%h %ad %s' --date=iso origin/feat/issue-278-opening-clock4 -- $N
-git diff 4c174bd 84a9a61 -- $N | grep '^@@'
-git diff --numstat 4c174bd 84a9a61 -- $N
-git diff --numstat 1f1e3fe 4c174bd -- $N
-git diff 1f1e3fe 4c174bd -- $N
+R=.ai/specs/research/2026-12-16-opening-confirmation
+cabal run -v0 bot-tune -- elo --anchor search-learned-mlp:250000 --boot 1000 --clusters $R/starts.csv $R/oc.csv
 ```
 
-A line starting `@@ -a,b +c,d @@` marks a changed region: $b$ lines from line $a$ of the old file become $d$ lines from line $c$ of the new one, including up to three unchanged lines of context on each side; `--numstat` counts the added and removed lines. The last command prints the changes themselves, lines starting with `-` removed and `+` added. Which part of the note changed after the last commit before the games? Which parts changed between the rule's first commit and that commit, and does the note disclose them?
-
-**Exercise 12.13.** (Needs the build of Appendix E.) Write a short Python script (standard library only) that applies the last opening run's committed rule mechanically. Inputs: (1) the output of the `elo` command of the box in section 12.5.3, which prints two Markdown tables, first the interval over seeds and then the interval over clusters, each with a row for the deep opening (the bot whose name contains `+open:`) whose interval reads like `-5 … +66`; (2) the start file `starts.csv`, whose `cluster` column names each seed's cluster (every seed of this run was counted, so its distinct values are the clusters among the counted seeds); (3) the committed `classes.out`, whose line `largest class: 14 games, 3.5% (…)` gives the largest (seat, winner, length) class. Run `bot-tune elo` once and look at its output before writing the parser. The script prints "no verdict", "rule 1" or "rule 2". Run it on the committed files of `.ai/specs/research/2026-12-16-opening-clock4/`. Then feed it the interval over seeds instead and report whether the verdict changes.
+(two Markdown tables, first the interval over seeds, then over clusters; look at the output once before writing the parser), the start file `$R/starts.csv` (its `cluster` column), and the committed `$R/classes.out` (the line `largest class: …`). The script prints "no verdict", "rule 1", "rule 2" or "rule 3", with the numbers the verdict used. Run it with the interval over clusters, then with the interval over seeds. List every place where your script had to make a choice the rule's wording did not make.
 
 ## Sources
 
@@ -589,9 +535,9 @@ A line starting `@@ -a,b +c,d @@` marks a changed region: $b$ lines from line $a
 | Its start file computed before the rule, 154 starts, 131 clusters, its digest | `.ai/specs/research/2026-12-16-opening-clock4/README.md:53`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:133` |
 | Its known limits (level 5 itself, node budgets, random first moves, ±35) | `.ai/specs/research/2026-12-16-opening-clock4/README.md:89-102` |
 | The correction of the server's budget from about 250 000 to about 500 000 | `.ai/specs/research/2026-12-16-opening-clock4/README.md:42-47` |
-| The commits 1f1e3fe, 4c174bd, 3612fe5, 6f4f1ea, their times; one changed region after 4c174bd, 65 lines added | derived: `git log` and `git diff --numstat` on branch `feat/issue-278-opening-clock4` (exercise 12.12) |
-| The start file regenerated, digest deda3040…2f338397, 256 bits; 153 starts and 130 clusters from seed 10002 | derived: `worked.py` example 12.2 and `bot-tune starts` (exercise 12.11) |
-| The recomputed interval +30, −5 … +66, and −2 … +65 over seeds | derived: `bot-tune elo` on the committed `oc.csv` (section 12.5.3 box; exercise 12.13) |
+| The commits 1f1e3fe, 4c174bd, 3612fe5, 6f4f1ea, their times; one changed region after 4c174bd, 65 lines added | derived: `git log` and `git diff --numstat` on branch `feat/issue-278-opening-clock4` |
+| The start file regenerated, digest deda3040…2f338397, 256 bits | derived: `worked.py` example 12.2 and `bot-tune starts` (section 12.5.3 box) |
+| The recomputed interval +30, −5 … +66, and −2 … +65 over seeds | derived: `bot-tune elo` on the committed `oc.csv` (section 12.5.3 box) |
 | The ceiling note's amendment "while the match ran" | `.ai/specs/research/2026-12-15-opening-ceiling/README.md:5` |
 | The confirmation note: "the only results seen by then were the progress lines" | `.ai/specs/research/2026-12-16-opening-confirmation/README.md:5` |
 | The confirmation run: +44, −2 … +86 over clusters, +5 … +79 over seeds, not settled | `.ai/specs/research/2026-12-16-opening-confirmation/README.md:45-63`, `.ai/specs/research/2026-12-16-opening-confirmation/README.md:97-130` |
