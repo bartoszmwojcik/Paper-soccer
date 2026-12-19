@@ -1,0 +1,5 @@
+offload: job 'e49s01-shard1': cpu 3, mem 2.0G, est 2.0h (--est)
+offload: decision: forced by --where hp-g6 (free cpu 7.0, mem 4.4G)
+offload: uploaded 26M in 3s, starting 20261219-200526-e49s01-shard1 on hp-g6
+offload: 1 new/changed files back in 0s, in /home/claude-admin/e49/s01/s20001
+offload: finished on hp-g6 in 82m, exit 0; results in /home/claude-admin/e49/s01/s20001

@@ -27,7 +27,7 @@ Both have the node budget jittered within ±15% per move, drawn from a seed per 
 
 **Node budgets, not the clock.** At a fixed node budget the move is a function of the position, the budget and the seeds, not of the host's speed, so any joined host can play and shards on different hosts play the same games one host would.
 
-**Starts file.** `bot-tune starts starts.csv --random 3 --first 20001 --seeds 200` involves no search, so it was computed before the rule was committed: **161 distinct starts in 134 clusters**, the largest cluster 5 seeds (10 games), sha256 `fab884a1…7f58c1431c` (`fab884a1f919a3991ef5614f38a151180661b8d483216fb03fa71f9581c1431c`). `starts.csv` and `starts.out` are in this directory.
+**Starts file.** `bot-tune starts starts.csv --random 3 --first 20001 --seeds 200` involves no search, so it was computed before the rule was committed: **161 distinct starts in 134 clusters**, the largest cluster 5 seeds (10 games), sha256 `fab884a1…9581c1431c` (`fab884a1f919a3991ef5614f38a151180661b8d483216fb03fa71f9581c1431c`). `starts.csv` and `starts.out` are in this directory.
 
 **Elo.** `bot-tune elo m-*.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters starts.csv`. It gives 1M's Bradley-Terry Elo against 500k with two 95% intervals, 1 000 resamples each:
 - over seeds (reported, not used by the rule);
@@ -100,4 +100,40 @@ A smoke run on prodesk1 (budgets 10k/5k, two shards of 2 and 1 seeds, then the E
 
 ## Results
 
-Pending: added after the run.
+### Run (2026-12-19)
+
+Four `offload` jobs, launched at 20:05Z after the pre-registration commit 50b6192 (pushed, draft PR #294), all with exit 0:
+
+| shard | seeds | host | wall time | `m-FIRST.csv` sha256 |
+|---|---|---|---|---|
+| 1 | 20001–20050 | hp-g6 (`--no-fallback`) | 82 min | `4a758d24…9f063e6c8` |
+| 2 | 20051–20100 | hp-g6 (`--no-fallback`) | 82 min | `3f9e291b…bfe3defbf` |
+| 3 | 20101–20150 | prodesk2 | 40 min | `98c5365f…1bbb04be` |
+| 4 | 20151–20200 | prodesk3 | 40 min | `93f10977…0ad40fb4c` |
+
+Each job's `offload:` lines are in `offload-FIRST.out`. hp-g6 ran two shards at once and took twice as long as the new desktops. The whole match took 82 min of wall clock instead of about 4 h on one host. No pod was used, and nothing heavy ran on prodesk1. All 400 games were played on 200 seeds, with no degenerate seed and no game cut off (`elo.out`). Output: `elo.out`, `classes.out`, and the four CSVs. After the run, the abbreviated starts hash in Method was corrected to end in `…9581c1431c`; the full hash beside it was always right.
+
+**Validity: both checks hold.**
+- (a) 134 clusters (at least 25).
+- (b) The largest class holds 19 games (4.8%), at most 5% (`classes.out`).
+
+| bot | Elo vs 500k | 95% CI, clusters (rule) | 95% CI, seeds | score |
+|---|---|---|---|---|
+| `search-learned-mlp:1000000` | **+74** | **+37 … +113** | +37 … +115 | 242/400 (60.5%) |
+| `search-learned-mlp:500000` | 0 | — | — | 158/400 (39.5%) |
+
+**Verdict by the committed rule: rule 2, E49 continues.** Rule 1 does not hold: U = +113 is not below +35. Rule 2 holds: L = +37 > 0. 1M nodes per move measurably beats 500k head to head, and the whole interval lies above 0. Even its lower end is just above the +35 bar. Next is a brief for parallel search and class-2 changes, with the owner's decision on cores per game. Nothing is built by this story.
+
+Read alongside the rule (none of this changes the verdict):
+- **By seat.** 1M scores 120/200 when it moves first and 122/200 when 500k moves first. The gain does not depend on the seat.
+- **By game length** (complete moves < 30 / 30–44 / 45+): 11/14 (79%), 54/80 (68%), 177/306 (58%). It wins in the long games too, unlike E50-S01d's opening-only extra depth, which was even there. The extra depth pays in the middle game and endgame, not only in the opening.
+- **Classes counted once:** 58 of 103 won (0.563), about +44 Elo. This is the most conservative reading, and it is still above the bar.
+- **Against measurement 1b.** 1b had 500k and 1M about equal against 250k (+119 and +121). Head to head, 1M is +74 above 500k. The two do not contradict each other: each 1b interval is about ±40 wide, and the comparison against a common weaker opponent compresses the gap. Only the head-to-head match answers E49's question.
+- **Time per move** (ms, avg / median / p95, three games at once per job, mixed hosts): 1M 2 877 / 2 420 / 7 115; 500k 1 511 / 1 247 / 3 765. These are reported only as cost.
+
+### What this means for the owner (not part of the rule)
+
+- **Speed still buys strength at level 5's budget.** Doubling the nodes per move from about the server's 1 s (500k) to 1M is worth about +74 Elo (+37 … +113). A 2× speedup, or 2 cores searching in parallel at a good efficiency, would reach that point.
+- **The decision rule 2 asks for:** how many cores per game the server may give level 5. That sets whether parallel search is worth building, ahead of class-2 single-thread changes. E48-S02's −16% node rate per game at 4 games at once is the cost to weigh.
+- **Cheaper alternative, noted only:** simply giving level 5 about 2 s per move would buy the same Elo with no code, at the cost of response time. Whether that is acceptable is a product choice.
+- **`offload` with the new machines:** prodesk2 and prodesk3 each played 100 games in 40 min on 3 cores. That is about 2× hp-g6's pace with two jobs on it. A four-shard split brought a ~4 h match down to 82 min. E50-S04 (#280) would automate the split and merge that this run did by hand with `shard.sh`.
