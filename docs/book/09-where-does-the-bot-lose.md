@@ -1,7 +1,7 @@
 # Chapter 9. Experimental design: where does the bot lose?
 
 **Prerequisites:** chapters [0](00-preface-and-the-game.md) and [3](03-measuring-strength.md); chapters [1](01-games-as-search.md), [2](02-evaluation-by-hand.md), [5](05-neural-networks.md) and [6](06-self-play.md) help but are not needed (each idea from them is recalled in a sentence where it is used). From your courses: conditional probability and expectation, variance.
-**Reading time:** about 1 hour 15 minutes, plus 1 hour for the exercises.
+**Reading time:** about 1 hour 15 minutes, plus 1 hour 15 minutes for the exercises.
 
 ## Learning objectives
 
@@ -198,7 +198,7 @@ As $\mathcal{B}$ grows, "shallower" falls and "deeper" rises. A natural **equiva
 
 **The question.** What node budget does level 5 really search on its one-second clock, on the project's development machine?
 
-**The method.** A small probe program (`probe/ClockNodes.hs` in the note's folder) played level 5 against itself with the server's timed search, one game per core, on 30 seeds (8002–8031) from the four-pass opening, and logged every completed iteration of every move (depth, cumulative nodes, milliseconds). It played the move the one-second clock would play, but let the search run on up to 3 seconds, so that the log also shows the deeper iterations that larger budgets would reach. A Python script (`probe/analyse.py`) then computed, for a list of budgets, the shares of moves where the node search would be shallower, the same or deeper than the clock. The logs and the script's output are committed, so you can rerun the analysis in a second (Exercise 9.11).
+**The method.** A small probe program (`probe/ClockNodes.hs` in the note's folder) played level 5 against itself with the server's timed search, one game per core, on 30 seeds (8002–8031) from the four-pass opening, and logged every completed iteration of every move (depth, cumulative nodes, milliseconds). It played the move the one-second clock would play, but let the search run on up to 3 seconds, so that the log also shows the deeper iterations that larger budgets would reach. A Python script (`probe/analyse.py`) then computed, for a list of budgets, the shares of moves where the node search would be shallower, the same or deeper than the clock. The logs and the script's output are committed, so you can rerun the analysis in a second (Exercise 9.7).
 
 **The result.** Of 1 334 moves in 30 games, 1 269 needed a real search (more than one iteration; a move with a single iteration has one legal move or an immediate win). The played iteration had a median depth of 4 (10th percentile 2, 90th 6) and a median of 100 808 cumulative nodes; the node rate had a median of 258 000 per second. The shares (shallower / same / deeper):
 
@@ -351,9 +351,9 @@ playOnJittered j a b seed k i = go k
 9. If there is no move, stop; otherwise play the move's passes one by one on the position (here `m` is the move, a list of passes; `foldl (flip B.passUnchecked) p m` applies each pass of `m` in order with the engine's pass function; `flip f x y` is `f y x`) and loop with the counter one higher.
 10. `done` reports the winner as "did the winning side sit in `a`'s seat": `winner` gives the side that won an ending, and `(== aSeat) . winner` compares it with `a`'s seat (an operator section composed with a function, [Appendix B.5](appendix-b-reading-haskell.md#b5-applying-functions-operators-and-precedence)); `fmap` reaches inside the `Maybe`, so a game with no ending gives `Nothing`. It also returns the moves played since `k`.
 
-**The result.** The tool was merged with its tests before measurement 2b ran, and it is what produced the profile of section 9.5.3; run on a small match, it gives the behaviour the design asks for (the box below, and Exercise 9.12).
+**The result.** The tool was merged with its tests before measurement 2b ran, and it is what produced the profile of section 9.5.3; run on a small match, it gives the behaviour the design asks for (the box below, and Exercise 9.8).
 
-**What it means.** Two parts of the method carry the experimental design. Item 7 of the second reading (the line `lvl = …`) is the controlled variation: only the budgets vary, each within a known band, from a known seed. Step 2 of the method (the replay check) is a strong check that the positions are the real positions of the real lost games: if the engine had changed since the match, the replays would almost surely give another winner or length, and the tool would stop (it compares only those two, so a change that kept both would pass). And because everything is seeded, the measurement is determined by the match file, the flags and the binary: anyone with them can repeat it game for game (the rows may come out in another order, since points are appended as they finish). Exercise 9.12 runs the tool on a match you play yourself in a few seconds.
+**What it means.** Two parts of the method carry the experimental design. Item 7 of the second reading (the line `lvl = …`) is the controlled variation: only the budgets vary, each within a known band, from a known seed. Step 2 of the method (the replay check) is a strong check that the positions are the real positions of the real lost games: if the engine had changed since the match, the replays would almost surely give another winner or length, and the tool would stop (it compares only those two, so a change that kept both would pass). And because everything is seeded, the measurement is determined by the match file, the flags and the binary: anyone with them can repeat it game for game (the rows may come out in another order, since points are appended as they finish). Exercise 9.8 runs the tool on a match you play yourself in about a minute.
 
 > [!NOTE]
 > **Run it yourself.** Build `bot-tune` as in [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) (`cabal build exe:bot-tune` in the repository root). Then a match of the trap-aware search at 5 000 and at 20 000 nodes per move (`search:N` is that search at N nodes) on 10 seeds takes about 15 seconds on 2 cores, and the lost games of the 20 000-node side can then be replayed from their positions after 10 complete moves:
@@ -537,88 +537,44 @@ The expectation, from matches that placed the retreat bot about 300 Elo below th
 
 ### Check yourself
 
-**Exercise 9.1.** In the server's records, level 5's lost games against the phase-aware bot took a median of 60 complete moves and its wins 28. Does this show that long games cause level 5 to lose?
+**Exercise 9.1.** Level 5's timed search falls back to an emergency path when its first iteration runs out of time (the hard cap of [section 1.7.3](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)). Suppose that, over many server games, the games in which level 5 used the emergency path at least once were lost more often than the others, and a colleague concludes that the emergency path costs level 5 games. Using the decomposition of section 9.1.2, name the term that can make this comparison misleading and say which way you expect it to push. Then describe an experiment that measures the effect of the emergency path itself.
 
 <details><summary>Answer</summary>
 
-No. It is an association. A third variable, such as how balanced or blocked the position is, can make a game both long and more likely to be lost, and the records were not produced by assigning game lengths. The data also do not say *when* the lost games went wrong: a long game may have been decided early and finished late.
+The observed difference is the effect on the treated plus the selection bias $E[Y(0) \mid T = 1] - E[Y(0) \mid T = 0]$, with $T = 1$ for a game that used the emergency path. The path fires where a first iteration is expensive: wide, tactical, crowded positions. Level 5 would also do worse in those games *without* the fallback, so the selection bias is negative: it makes the fallback look more harmful than it is. The confounder is the kind of position. To measure the fallback itself, intervene on the same units: take the positions where it fired and play on from each twice, once with the fallback and once with the first iteration allowed to finish (seeded, or with jittered replays as in section 9.4), and compare: each position is played both ways, as in section 9.1.2.
 
 </details>
 
-**Exercise 9.2.** Why could measurement 1 compare 75 000, 150 000 and 300 000 nodes without any selection bias, while comparing level 5's deep and shallow searches on the server would have one?
+**Exercise 9.2.** An ablation starts from a full system with two parts, $A$ and $B$. Removing $A$ alone changes the score by +0.01, removing $B$ alone by −0.02, both well within the noise. Can you conclude that neither part matters? Which cell of the 2 × 2 design would you play, and what result would show that you were wrong?
 
 <details><summary>Answer</summary>
 
-In measurement 1 the experimenter set the budget ($\mathrm{do}(T = t)$) on the same openings, both seats, so the budget is independent of everything about the games. On the server, the depth a search reaches on the clock depends on the position: simple positions are searched deeper. Comparing results by observed depth would mix the effect of depth with the effect of the kind of position.
-
-</details>
-
-**Exercise 9.3.** A replay of a lost game by node count, with jitter 0, is played 16 times from the position after 10 moves. What win rate does it show, and why is that useless for a cause profile?
-
-<details><summary>Answer</summary>
-
-0 of 16: the bots are deterministic, so each replay is the original game's own continuation, which was lost. Every point of every lost game would show 0, and the "cause" would always be move 0. Jitter supplies the variation that gives a position a win chance between 0 and 1.
-
-</details>
-
-**Exercise 9.4.** Measurement 2b's profile at $k = 0$ is 0.298, below the baseline 0.335, even though no move has been played by the bots. Is this a sign of a mistake by level 5?
-
-<details><summary>Answer</summary>
-
-No. The $k = 0$ position comes after four random opening passes, so positions differ from game to game, and the lost games were selected by their result: on average they started from slightly worse positions. Section 9.5.2 shows the gap at $k$ equals $\mathrm{Var}(\mu_k)/(1 - p_0)$; at $k = 0$ it measures the spread the random opening creates. From the empty board it would be 0.
-
-</details>
-
-**Exercise 9.5.** The 1 000 000- and 500 000-node budgets scored +121 and +119 against 250 000. Why can the project not conclude from these two numbers alone, with their intervals, that 1 000 000 nodes are no stronger than 500 000?
-
-<details><summary>Answer</summary>
-
-The two bots never played each other: each rating is a difference against the same anchor. Their difference, +2, needs its own interval, computed from the same bootstrap resamples so that the noise they share through the anchor cancels (section 3.5.3); the note did not compute it, and the two separate intervals (+81 … +162 and +83 … +162) do not show it. A head-to-head match would measure it directly. "The gain looks spent" is an observation beyond the rules, a hypothesis for a later match.
-
-</details>
-
-**Exercise 9.6.** Why did the project add the retreat bot as a control opponent rather than simply play the released network against a stronger version of itself?
-
-<details><summary>Answer</summary>
-
-A stronger version of the same network shares its evaluation and so its blind spots; its wins show what more search finds. The retreat bot plays a plan (fill your own half early, win late) that no bot of the control panel plays, so it can reveal a weakness of the evaluation that the panel's Elo would hide.
+No. An ablation measures each part's effect with the other part *on* (section 9.2.2), and says nothing about the cell with both parts off. If $A$ and $B$ do the same job, each covers for the other: removing one costs nothing, removing both costs a lot. That is a large interaction $I = \mu_{11} - \mu_{10} - \mu_{01} + \mu_{00}$, with $\mu_{00}$ far below the other three cells. Play the both-off cell. A score far below the full system's, beyond the interaction's noise (about $\sqrt 2$ times a single effect's), shows that they matter together.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 9.7.** (a) Derive, step by step, the identity $E[\mu_k \mid Y = 0] = p_0 - \mathrm{Var}(\mu_k)/(1 - p_0)$ of section 9.5.2, stating where you use the law of total probability and where you condition on the position. (b) Derive the analogous formula for the *won* games, $E[\mu_k \mid Y = 1]$. (c) Using measurement 2b's gap at $k = 20$, compute $\mathrm{Var}(\mu_{20})$ and the expected profile of the *won* games at $k = 20$ under the same assumption. (d) Which assumption of the derivation is most doubtful for measurement 2b, and in which direction would its failure move the profile?
+**Exercise 9.3.** Section 9.5.2 derived the expected profile of the *lost* games, $E[\mu_k \mid Y = 0] = p_0 - \mathrm{Var}(\mu_k)/(1 - p_0)$. (a) Derive in the same way the expected profile of the *won* games, $E[\mu_k \mid Y = 1]$, and check that the two profiles, weighted by how often a game is won and lost, average to the baseline $p_0$. (b) From measurement 2b's gap at $k = 20$ (0.133, with a baseline of 0.335), compute $\mathrm{Var}(\mu_{20})$ and the expected profile of the won games at $k = 20$ under the same assumption. Why is the won profile further from the baseline than the lost one? (c) Which assumption of the derivation is most doubtful for measurement 2b, and in which direction would its failure most likely move the measured profile?
 
-**Exercise 9.8.** The control opponent's rule called $3 \le B \le 18$ of 60 games "roughly 150 to 470 Elo below" the network. (a) Compute the Elo differences that 18 of 60 and 3 of 60 correspond to. Which end of the note's range is accurate, and which is not? (b) With the reference $B = 8$, a later champion is flagged at 14 or more. If a new champion is exactly as strong against the retreat bot as the released network ($p = 8/60$), what is the probability of a flag, by the normal approximation? (c) Two of the 8 wins were one-move games after the random opening. Recompute the Elo difference without the two seeds that gave them (4 games). Does the verdict change?
+**Exercise 9.4.** The control opponent's rule called $3 \le B \le 18$ of 60 games "roughly 150 to 470 Elo below" the network. (a) Compute the Elo differences that 18 of 60 and 3 of 60 correspond to. Which end of the note's range is accurate, and which is not? (b) With the reference $B = 8$, a later champion is flagged at 14 or more. If a new champion is exactly as strong against the retreat bot as the released network ($p = 8/60$), what is the probability of a flag, by the normal approximation? (c) Two of the 8 wins were one-move games after the random opening. Recompute the Elo difference without the two seeds that gave them (4 games). Does the verdict change?
 
-**Exercise 9.9.** For the retreat ablation of section 9.2.2: (a) Compute the guard's effect averaged over the two evaluations (its "main effect"), and explain why this number describes no real bot. (b) Suppose the cell "progress without the guard" had been played on 20 games instead of assumed, and gave 10 of 20. Recompute the interaction's standard error. (c) How many games per cell (the same for all four) would make the standard error of an interaction of this size 0.10?
+**Exercise 9.5.** For the retreat ablation of section 9.2.2: (a) Compute the guard's effect averaged over the two evaluations (its "main effect"), and explain why this number describes no real bot. (b) Suppose the cell "progress without the guard" had been played on 20 games instead of assumed, and gave 10 of 20. Recompute the interaction's standard error. (c) How many games per cell (the same for all four) would make the standard error of an interaction of this size 0.10?
 
-**Exercise 9.10.** Measurement 1's note expected "an Elo interval of roughly ±45 near an even score" for 400 games per pair. (a) Using the delta method of [section 3.6](03-measuring-strength.md#36-sample-size-and-the-resolution-of-a-match), compute the half-width for 380 independent games at a score of 0.5316. (b) Compare it with the measured interval of the 150 000-node bot, −16 … +61. (c) Give two reasons why a bootstrap over seeds can be wider or narrower than the formula for independent games.
+**Exercise 9.6.** Section 9.6.2 priced knowledge in doublings of search: on a clock, a new evaluation that gains $D_K$ Elo at a fixed node budget and makes each node $\rho$ times as expensive is expected to gain $D_K - \Delta_2 \log_2 \rho$. (a) A proposed evaluation gains +40 Elo at a fixed node budget but costs 1.35 times as much per node. With $\Delta_2 = 119$, is it worth having on the clock? What is the largest cost ratio $\rho$ at which it would break even? (b) Section 9.3.3 reports that the gain per doubling "looks spent" above about 500 000 nodes, and after the speed programme level 5 plays at about 500 000. Suppose the local exchange rate there is only $\Delta_2 = 20$. Redo (a). (c) What does the comparison say about when a project should turn from speed to knowledge? Which assumption of the formula would you test first, and with which design from section 9.2?
 
 ### With the code
 
-**Exercise 9.11.** The clock probe's logs and script are committed. (a) Run
+**Exercise 9.7.** The clock probe's logs (`.ai/specs/research/2026-12-14-where-it08-loses/probe/clock/*.csv`) record, for every move, every completed iteration as `depth:nodes:ms` (its depth, cumulative nodes and cumulative milliseconds), and the committed script `probe/analyse.py` finds the node budget whose depth balances that of the one-second clock (about 250 000, section 9.3.3). (a) Before running anything, predict the equivalent budget of a 0.5 s clock and of a 2 s clock. (b) Copy the script and change it so that the clock's depth on a move is the deepest logged iteration whose milliseconds are at most $t_c$ (the first iteration if none is), instead of the played depth. Check that $t_c = 1000$ gives the played depth on every move. Then, with budgets from 100 000 to 700 000 in steps of 25 000, find the balance point for $t_c$ = 500, 1 000 and 2 000 ms. (c) Compare with your prediction and with the later estimate (section 9.3.3, "Correction") that after a twice faster engine a one-second move spends about 500 000 nodes. What does this say about re-measuring an operating point? Give one reason why the 2 s figure from these logs is less trustworthy than the 1 s one. (Runs in a second; no build needed.)
+
+**Exercise 9.8.** Build `bot-tune` as in [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), set `BT` in the repository root as in the "Run it yourself" box of section 9.4.3, and in an empty directory run
 
 ```bash
-python3 .ai/specs/research/2026-12-14-where-it08-loses/probe/analyse.py .ai/specs/research/2026-12-14-where-it08-loses/probe/clock/*.csv
-```
-
-and check that it prints the note's table (`probe/analyse.out`). (b) Copy the script, change its list of budgets (the tuple in the line `for N in (75_000, …):` near its end) to `(200_000, 225_000, 250_000, 275_000, 300_000, 450_000, 600_000, 1_200_000)`, and run it again. At which budget do "shallower" and "deeper" balance? (c) Explain in two sentences why the median of the played iteration's nodes (100 808) is not the equivalent budget. (Runs in under a second; no build needed.)
-
-**Exercise 9.12.** Build `bot-tune` as in [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine) (`cabal build exe:bot-tune` in the repository root). Set `BT` in the repository root, then, in an empty directory, play a small match of the trap-aware search at 5 000 and 20 000 nodes and replay its lost games, as in the "Run it yourself" box of section 9.4.3:
-
-```bash
-BT=$(cabal list-bin exe:bot-tune)     # in the repository root
-mkdir -p /tmp/ch9 && cd /tmp/ch9
 $BT tournament t.csv --first 9 --seeds 10 search:5000 search:20000 +RTS -N2 -RTS
-$BT elo t.csv --anchor search:5000 --boot 200
-$BT from-positions fp0.csv t.csv --loser search:20000 --losses 2 --ks 10 --games 4 --jitter 0 +RTS -N2 -RTS
 $BT from-positions fp.csv t.csv --loser search:20000 --losses 4 --ks 0,10,20,30 --games 8 --jitter 0.15 +RTS -N2 -RTS
 ```
 
-(a) What does `fp0.csv` show, and why? (b) From `fp.csv`, compute the profile (the mean result by $k$) and the baseline of `search:20000` in `t.csv`. (c) Why is this profile, unlike measurement 2b's, nearly useless for finding a cause point? (About 1 minute on 2 cores.)
-
-**Exercise 9.13.** The retreat-bot probe's match file is committed: `.ai/specs/research/2026-12-13-ab-retreat-probe/it08-probes.csv` (columns `a,b,seed,first,winner,moves,…`; `winner` holds the winning bot's id, and the retreat bot's id in the file is `ab-retreat:4`). Write a short Python script (standard library only) that prints (a) the number of games and the mean game length, (b) the lengths of the games the retreat bot won, sorted, and (c) the network's score and the Elo difference it implies. Compare with the note's "mean game length of 25" and "six real wins … 50 to 58 moves".
+(a) From `t.csv` compute the baseline of `search:20000`, and from `fp.csv` its profile, the mean result at each $k$ (the `result` column is the loser's). (b) Write a few lines of Python that bootstrap the profile *over the lost games*, as the committed rule of section 9.5.2 does: a lost game is a pair (`a`, `seed`); draw the 4 games with replacement, keep each drawn game's rows at all its $k$, and repeat 2 000 times. Report the 95% interval at each $k$, and apply the cause-point rule. (c) Explain why the intervals are so wide although there are 32 replays per point, and what the rule's answer means here. From the spread of the per-game win rates at $k = 10$, estimate how many lost games you would need for a half-width of 0.05. (About a minute on 2 cores.)
 
 ## Sources
 

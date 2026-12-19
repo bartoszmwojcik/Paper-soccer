@@ -1,74 +1,70 @@
 # Solutions to chapter 10
 
-Solutions to the pen-and-paper and code exercises of [chapter 10](../10-speed-is-strength.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's 4-core development machine; your node rates and times will differ, your result lines and checksums must not.
+Solutions to the pen-and-paper and code exercises of [chapter 10](../10-speed-is-strength.md). The check-yourself answers are in the chapter, under each question. The code outputs below were produced at the book pin on the project's 4-core development machine, and re-run there on 2026-12-19 where noted; your node rates and times will differ, your result lines and checksums must not.
 
-## Exercise 10.6
+## Exercise 10.2
 
-**(a)** Split the time $\mathcal{T}$ into the part that changes, $\omega\mathcal{T}$, and the rest, $(1 - \omega)\mathcal{T}$. Making the part $\mu$ times faster divides its time by $\mu$ and leaves the rest alone:
-
-$$
-\mathcal{T}' = (1 - \omega)\mathcal{T} + \frac{\omega\mathcal{T}}{\mu}.
-$$
-
-The speed-up is the ratio of the times; $\mathcal{T}$ cancels:
+**(a)** Removing the part entirely gives at most $1/(1 - 0.13) = 1/0.87 = $ **1.149**, below the measured 1.156. Solving $1/1.156 = 0.87 + 0.13/\mu$ would need $0.13/\mu = 0.8651 - 0.87 = -0.0049$, a negative $\mu$: impossible. With the share corrected for steps 1–3, 0.180, the rest of the time is 0.820 and
 
 $$
-q = \frac{\mathcal{T}}{\mathcal{T}'} = \frac{\mathcal{T}}{\mathcal{T}\left((1 - \omega) + \omega/\mu\right)} = \frac{1}{(1 - \omega) + \omega/\mu}.
+\frac{1}{1.156} = 0.8651 = 0.820 + \frac{0.180}{\mu}, \qquad \frac{0.180}{\mu} = 0.0451, \qquad \mu = \frac{0.180}{0.0451} = 3.99:
 $$
 
-**(b)** Removing a part entirely is the limit $\mu \to \infty$, $q \to 1/(1 - \omega)$. The whole leaf evaluation: $1/(1 - 0.41) = 1/0.59 = 1.69$. The whole move generation: $1/(1 - 0.37) = 1/0.63 = 1.59$. Neither alone could have given the 2.05 the programme reached; it took work on both, plus the table.
+the generator's own work became about four times faster, which is possible.
 
-**(c)** Solve $1.156 = 1/((1 - 0.13) + 0.13/\mu)$: $(1 - 0.13) + 0.13/\mu = 1/1.156 = 0.8651$, so $0.13/\mu = 0.8651 - 0.87 = -0.0049$. That would need $\mu < 0$: impossible. With the profile's share, no speed-up of the generator's own work, however large, can give 1.156; the bound is $1/0.87 = 1.149$. The resolution is in [section 10.4.3](../10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity): the share was measured before steps 1–3, which made everything else faster. If they left the generator's own work alone, its share before step 4 was $0.13 \cdot 1.158 \cdot 1.020 \cdot 1.175 = 0.180$. Then $0.82 + 0.18/\mu = 0.8651$, $0.18/\mu = 0.045$, $\mu \approx 4.0$: the generator's own work would have become about four times faster, which is possible. The lesson: an Amdahl calculation needs the share *at the time of the change*, not a share measured before other changes (and even then the profile's shares are approximate, as the table step showed).
-
-## Exercise 10.7
-
-**(a)** With $q = q_1 q_2 \cdots q_5$, the gain is $\Delta_2 \log_2 q = \Delta_2 \log_2 (q_1 q_2 \cdots q_5) = \Delta_2 (\log_2 q_1 + \cdots + \log_2 q_5) = \sum_i \Delta_2 \log_2 q_i$, because the logarithm of a product is the sum of the logarithms. Computing step by step and adding gives the same number as computing once for the product.
-
-**(b)** With $\Delta_2 = 119$:
-
-| step | $q_i$ | $\log_2 q_i$ | $119 \log_2 q_i$ |
-|---|---|---|---|
-| legal mask | 1.158 | 0.2116 | 25.2 |
-| forward pass | 1.020 | 0.0286 | 3.4 |
-| features | 1.175 | 0.2327 | 27.7 |
-| generator | 1.156 | 0.2091 | 24.9 |
-| table | 1.282 | 0.3584 | 42.6 |
-| **sum** | | 1.0404 | **123.8** |
-
-The sum, about +124 Elo, equals $119 \cdot 1.040 = 123.8$ for the product 2.056, and is close to the +123.3 for the release benchmark's 2.051 (the small difference is the difference between 2.056 and 2.051).
-
-**(c)** If the model held, the first doubling measurement's +22 for 2× would mean $\Delta_2 = 22$, and its +167 for 4× (two doublings) would mean $\Delta_2 = 167/2 = 83.5$. One model cannot give both: the gain from 75 000 nodes was small for the first doubling and large for the second. The model is at best a local description; its slope depends on where you measure it, and the gain comes in steps rather than smoothly.
-
-## Exercise 10.8
-
-**(a)** +119 (+83 … +162): $\mathrm{SE} \approx (162 - 83)/2/1.96 = 79/3.92 = 20.2$. +121 (+81 … +162): $\mathrm{SE} \approx (162 - 81)/2/1.96 = 81/3.92 = 20.7$.
-
-**(b)** The formula $\mathrm{SE}(X - Y) = \sqrt{\mathrm{SE}(X)^2 + \mathrm{SE}(Y)^2}$ needs independent estimates. These two are not: both are ratings against the *same* anchor bot (250 000 nodes, deterministic at its budget), on the *same* seeds (188 counted in each pair), so the same openings. Each seed is played with colours swapped, so an opening's favour to one *seat* cancels within the seed; but an opening in which extra search happens to help a lot (or little) helps both bigger budgets alike against the same anchor, and the bootstrap resamples the same seeds for both. Their errors are therefore positively correlated, and
+**(b)** Measure times in units of the original time $\mathcal{T}$. Step 1 left $T_1 = 1/1.158 = 0.8636$. Step 2 divided that by 1.020, so it removed
 
 $$
-\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y)
+T_1 \left(1 - \frac{1}{1.020}\right) = 0.8636 \cdot 0.0196 = 0.0169
 $$
 
-is then *smaller* than the independent formula's $20.2^2 + 20.7^2$, that is, smaller than a standard error of about 28.9. The right tool is the one of [section 3.5.3](../03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5): in each bootstrap resample of the seeds, compute both ratings and their difference, and take percentiles of the differences. (Even so, "+2" compares two bots that never played each other; a direct match of 1M against 500k would answer the question best.)
+of the original time. If all of it came from the forward pass, the forward pass keeps $0.193 - 0.0169 = 0.176$, and no later step touched it. The final build takes $1/2.056 = 0.4864$, so the forward pass's share is now
 
-## Exercise 10.9
+$$
+\frac{0.176}{0.4864} = 0.362,
+$$
+
+almost double the profile's 19.3%. The same bookkeeping leaves the features at about 0.074 and the generator's own work at about 0.033 of the original time, so under this assumption the forward pass is now the largest single item the profile named.
+
+**(c)** Making it free would give at most $1/(1 - 0.362) = $ **1.567**, worth by the rule of thumb $119 \log_2 1.567 = 119 \cdot 0.648 = $ **+77** Elo. The item that gave 2% has become the largest target, which is why the parked later phase planned a lower-precision network (section 10.6.3). Two cautions: making a forward pass free is not possible, only cheaper; and at the budgets level 5 now plays, about 500 000 nodes, section 10.1.3 found the gain per doubling "spent", so 119 per doubling probably overstates the Elo.
+
+**(d)** Under the assumption, the table's work would have been $0.075$ of the original time, but step 5 removed $T_4 (1 - 1/1.282) = 0.6233 \cdot 0.220 = 0.137$, more than there was: some of the table step's gain came from other parts (or the profile charged the table's cost elsewhere, section 10.4.3). Steps do not make other parts slower, so the only way the assumption can fail for the forward pass is that some other step *also* shortened it. Its remaining time is then at most 0.176, while the final total, 0.4864, is measured. So 0.362 is an *upper* estimate of the share, and 1.567 and +77 are upper estimates too. With the profiling build's distortion of small functions (section 10.3.2) on top, the right next step is a new profile of the final build before acting.
+
+## Exercise 10.3
+
+**(a)** The formula $\sqrt{\mathrm{SE}_1^2 + \mathrm{SE}_2^2}$ is the standard error of a difference of *independent* estimates. These two are not independent. Both are ratings against the *same* anchor bot (250 000 nodes, deterministic at its budget), on the *same* seeds (188 counted in each pair), so on the same openings, and the bootstrap resamples the same seeds for both. An opening in which extra search happens to help a lot (or little) helps both larger budgets alike against the same anchor. So the two estimates' errors move together: their covariance is positive. Writing $X - Y = X + (-Y)$ in the rule of [Appendix A.8](../appendix-a-mathematics.md#a8-random-variables-expectation-and-variance), with $\operatorname{Var}(-Y) = \operatorname{Var}(Y)$ and $\operatorname{Cov}(X, -Y) = -\operatorname{Cov}(X, Y)$,
+
+$$
+\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y),
+$$
+
+which is *smaller* than the independent formula when the covariance is positive. The difference is known more precisely than the two ratings are.
+
+**(b)** By section 10.6.2, $\mathrm{SE} \approx$ half the interval's width over 1.96: for +119 (+83 … +162), $(162 - 83)/2/1.96 = 79/3.92 = $ **20.2**; for +121 (+81 … +162), $81/3.92 = $ **20.7**. With correlation $r$ the covariance is $r \cdot 20.2 \cdot 20.7 = 418.14\,r$, and $\operatorname{Var}(X - Y) = 20.2^2 + 20.7^2 - 2 \cdot 418.14\,r = 836.53 - 836.28\,r$:
+
+| correlation $r$ | $\operatorname{Var}(X - Y)$ | SE | 95% half-width | interval for +2 |
+|---|---|---|---|---|
+| 0 | 836.53 | 28.9 | ±56.7 | −54.7 … +58.7 |
+| 0.5 | 418.39 | 20.5 | ±40.1 | −38.1 … +42.1 |
+| 0.8 | 167.51 | 12.9 | ±25.4 | −23.4 … +27.4 |
+
+**(c)** To rule out +35 the upper end must lie below it: $2 + 1.96\,\mathrm{SE} < 35$, so $\mathrm{SE} < 33/1.96 = 16.84$ and $\operatorname{Var}(X - Y) < 283.48$. That needs $836.53 - 836.28\,r < 283.48$, that is
+
+$$
+r > \frac{836.53 - 283.48}{836.28} = 0.66.
+$$
+
+At correlation 0.8 the data would rule out +35 (the upper end is +27.4); at 0.5 they would not. The verdict therefore rests on a number nobody measured. And the intervals themselves are probably too narrow, since the 188 seeds share only 60 openings (section 10.1.3), which would raise the threshold further. So "spent" is a hypothesis, which is how the note worded it ("looks spent"). Two ways to settle it without assuming a correlation: compute the difference inside each bootstrap resample of the seeds, as the paired interval of [section 3.5.3](../03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) does, and take percentiles of the differences; or, better, play the 1 000 000-node bot directly against the 500 000-node one, with a decision rule committed first ([section 3.7](../03-measuring-strength.md#37-decision-rules-committed-before-the-results)).
+
+## Exercise 10.4
 
 **(a)** We compute the unit both ways. The old computation adds, to the running sum $-0$, the four one-hot products in order. $w_0 \cdot 0 = 0.5 \cdot 0 = +0$, and $(-0) + (+0) = +0$. Then $w_1 \cdot 0 = +0$: $(+0) + (+0) = +0$; likewise $w_2 \cdot 0$: $+0$. Finally $w_3 \cdot 1 = -0$: $(+0) + (-0) = +0$. The old result is $+0$.
 
-The shortcut "sum plus $w_s$" would give $(-0) + (-0) = -0$. The two differ in the sign of the zero. They compare equal, but they are different bit patterns, and later operations can tell them apart (for example $1/(+0) = +\infty$ and $1/(-0) = -\infty$; and, as the code's comment on `relu` notes, `max 0 v` for zeros of opposite sign depends on the argument order). A checksum over scores computed from them could differ.
+The shortcut "sum plus $w_s$" would give $(-0) + (-0) = -0$. The two differ in the sign of the zero. They compare equal, but they are different bit patterns, and later operations can tell them apart: as the code's comment on `relu` notes, `max 0 v` for zeros of opposite sign depends on the argument order. (An aside, beyond what the book teaches: floating-point division also tells them apart, $1/(+0) = +\infty$ and $1/(-0) = -\infty$.) A checksum over scores computed from them could differ.
 
 **(b)** Line 3 of the excerpt, the guard `ws /= 0`. Since $-0 = 0$ as numbers, `ws /= 0` is false for $w_s = -0$, and line 4 computes the unit the old way, `old i`. The shortcut is used only when $w_s$ is not a zero, which is exactly when the argument of [section 10.4.3](../10-speed-is-strength.md#1043-case-study-five-rewrites-each-checked-for-identity) shows it exact.
 
-## Exercise 10.10
-
-1. Medians: before 218 650, after 436 050; the ratio of medians is $436\,050 / 218\,650 = 1.994$.
-2. Worst pairing: $435\,973 / 218\,869 = 1.992$; best: $436\,355 / 218\,561 = 1.996$. This matches the note's "1.992 … 1.996×".
-3. Spreads: before $(218\,869 - 218\,561)/218\,650 = 0.14\%$; after $(436\,355 - 435\,973)/436\,050 = 0.09\%$.
-4. Paired by run: $435\,973 / 218\,561 = 1.9947$, $436\,050 / 218\,869 = 1.9923$, $436\,355 / 218\,650 = 1.9957$; their median is 1.9947, about 1.995.
-
-The two summaries agree to a tenth of a percent here, because the noise is tiny. In general the ratio of medians lets each build discard its own worst run, whatever round it fell in; pairing assumes that the runs of one round shared conditions, which interleaving makes likely but does not guarantee. Above all, the release rule *fixed* the ratio of medians before the runs, which is what matters ([section 3.7](../03-measuring-strength.md#37-decision-rules-committed-before-the-results)): choosing the summary after seeing both would be a small case of peeking.
-
-## Exercise 10.11
+## Exercise 10.5
 
 After `cabal build exe:bot-tune`:
 
@@ -112,7 +108,7 @@ wrote /tmp/bench20.csv
 identical
 ```
 
-Three positions ended early, spending fewer nodes than the budget: p002, p008 and p019. Their result lines in the reference give the reason:
+**(a)** Three positions ended early, spending fewer nodes than the budget: p002, p008 and p019. Their result lines in the reference give the reason:
 
 ```text
 p002,E E NE W NE W NW,999997,2,20404
@@ -124,72 +120,37 @@ Their scores are mate scores ([chapter 1](../01-games-as-search.md#12-minimax-an
 
 The checksum printed, `a099023dab56f56b`, is the checksum of these 20 lines only, so it is not the reference's `b91caeb2cb8e9026` of all 300; that is why the exercise compares lines with `diff`.
 
-At level 4's search:
+**(b)** Add up the 20 lines. The nodes spent sum to $4\,451\,107$ and the printed times to $8\,508$ ms, so the total rate is $4\,451\,107 / 8.508 = 523\,167$ nodes per second, against the printed **523 133**: the printed milliseconds are rounded, and the tool divides by the unrounded time. The rates are exact enough to recover that time: $\sum_i u_i/\nu_i = 8.5086$ s, and
 
-```bash
-$B bench /tmp/corpus20.csv --with search-access:250000 \
-    --out /tmp/bench20a.csv +RTS -N -A64m -RTS
-diff <(grep -E '^p0([01][0-9]|20),' /tmp/bench20a.csv) \
-     <(grep -E '^p0([01][0-9]|20),' bench/ref-search-access-250000.csv) && echo identical
-```
+$$
+\nu_{\text{total}} = \frac{\sum_i u_i}{\sum_i u_i / \nu_i} = \frac{4\,451\,107}{8.5086} = 523\,133,
+$$
 
-ends with
+the work-weighted harmonic mean of the per-position rates, as section 10.2.2 says it must be (the identity is algebra: the time of position $i$ is $u_i/\nu_i$). For the median, sort the 20 rates; the 10th and 11th are 640 647 (p007) and 715 526 (p010), so the median is $(640\,647 + 715\,526)/2 = 678\,086.5$, printed as **678 087**.
 
-```console
-positions 20, nodes spent 4482020, total time 9.5 s
-nodes/s: median per position 535407, total 470290
-checksum b31b38d4974a56c5
-wrote /tmp/bench20a.csv
-identical
-```
+**(c)** *The prediction.* The total rate is pulled towards the slow positions, which take most of the time, so doubling the four slowest should move it a lot. The median looks only at the middle of the sorted rates, so changing values below the middle should move it little, unless one of them jumps past the middle.
 
-The goal-access search is slower per node than level 5 on these positions (470 290 against 523 133 nodes per second in total), and its results, too, are identical to its reference.
+*The computation.* The four lowest rates are p011 (208 147, 1 201 ms), p004 (269 659, 927 ms), p013 (335 738, 745 ms) and p009 (367 783, 680 ms). Doubling their rates halves their times, so the total time falls from 8.5086 s to 6.7323 s, and
 
-## Exercise 10.12
+| summary | before | after | change |
+|---|---|---|---|
+| total rate | 523 133 | 661 159 | +26.4% |
+| median rate | 678 087 | 725 546 | +7.0% |
+| arithmetic mean of the rates | 714 250 | 773 316 | +8.3% |
 
-A solution (illustration):
+The total rate moves most, as predicted: the four positions held 3.55 s of the 8.51 s. The median moves at all only because p009, doubled to 735 566, jumps past the old middle; the new middle pair is 715 526 and 735 566. Had the four doubled rates stayed below 678 087, the median would not have moved.
 
-```python
-import sys
+*The clock.* On a clock every move gets the same time $t$, so position $i$ gets $\nu_i t$ nodes and the nodes per move follow the *arithmetic* mean of the rates (section 10.2.2), which is neither summary. Here it rises by 8.3%, far closer to the median's 7.0% than to the total's 26.4%: speeding up only the slowest positions shortens the benchmark a great deal and buys a clock player little. The total rate is the right yardstick for "how long does this workload take", and the release rule's choice of it was fixed in advance, but it is not "how many more nodes per move on the clock".
 
-def fnv1a64(data):
-    h = 0xcbf29ce484222325
-    for b in data:
-        h = ((h ^ b) * 0x100000001b3) % 2**64
-    return h
+(Re-run on 2026-12-19 on the same machine: the 20 result lines are again identical to the reference and the checksum is again `a099023dab56f56b`; the rates differ a little, `median per position 668698, total 520928`, as section 10.2.3 says they will.)
 
-for path in sys.argv[1:]:
-    lines = open(path, encoding="ascii").read().splitlines()
-    rows = [l for l in lines if l and not l.startswith(("#", "id,", "checksum,"))]
-    stated = [l.split(",")[1] for l in lines if l.startswith("checksum,")][0]
-    got = "%016x" % fnv1a64("".join(r + "\n" for r in rows).encode("ascii"))
-    print(path, len(rows), "rows", got, "stated", stated, "OK" if got == stated else "DIFFERENT")
-```
+## Exercise 10.6
 
-Saved as `/tmp/fnv.py`, `python3 /tmp/fnv.py bench/ref-*.csv` prints:
+With the same `/tmp/corpus20.csv` as in exercise 10.5 and the built binary (`B=$(cabal list-bin bot-tune)`), three runs.
 
-```console
-bench/ref-search-access-250000.csv 300 rows ae3b6f51132c9d18 stated ae3b6f51132c9d18 OK
-bench/ref-search-learned-g3-250000.csv 300 rows 669223ac8b4225ea stated 669223ac8b4225ea OK
-bench/ref-search-learned-mlp-250000.csv 300 rows b91caeb2cb8e9026 stated b91caeb2cb8e9026 OK
-```
+**(a) The prediction.** By section 10.5.2 the nursery fills about $\mathcal{A}/\mathcal{N}$ times. The program allocates the same amount in every setting (the same search), and `-A64m` makes the area 16 times the default 4 MiB, so it should make about 16 times fewer collections than `-N`, and hold the most memory, since four capabilities each get 64 MiB. `-N1` has the default area, so about as many collections as `-N`. The checksum should not change: the runtime settings change the speed and nothing else.
 
-Changing the node count of p001 from 73461 to 73462 in a copy (and keeping the old checksum line):
-
-```bash
-sed 's/^p001,NE W N,-81,4,73461$/p001,NE W N,-81,4,73462/' bench/ref-search-learned-mlp-250000.csv > /tmp/changed.csv
-python3 /tmp/fnv.py /tmp/changed.csv
-```
-
-```console
-/tmp/changed.csv 300 rows 7b92ca7ec6f95ba5 stated b91caeb2cb8e9026 DIFFERENT
-```
-
-A change of one node in one position gives an entirely different checksum, with no visible relation to the old one. That is what makes a 16-digit checksum a useful fingerprint: any difference anywhere shows.
-
-## Exercise 10.13
-
-With the same `/tmp/corpus20.csv` and the built binary (`B=$(cabal list-bin bot-tune)`), three runs:
+**(b) The runs.**
 
 ```bash
 for a in "-N" "-N -A64m" "-N1"; do
@@ -231,49 +192,57 @@ checksum a099023dab56f56b
   Productivity  92.0% of total user, 91.9% of total elapsed
 ```
 
-The pattern of [section 10.5.3](../10-speed-is-strength.md#1053-case-study-the-runtime-sweep) reappears on 20 positions. In the plain `-N` setting the nursery is collected 4 315 times, every collection in parallel (`par`), and the collector takes about 9% of the elapsed time. `-A64m` cuts the collections to 66 (a factor of about 65) and the collector's time to almost nothing, and is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster); it also uses the most memory (274 MiB). `-N1` keeps the number of collections but runs them on one thread (`0 par`), and lands in between. The checksum is the same in all three: the runtime settings change only the speed. (A run of 20 positions is short and noisy; the note's 300-position runs, three of each, are the measurement.)
+Against the predictions: the checksum is the same in all three, as predicted, and `-A64m` holds the most memory (274 MiB, against 32 and 17). The number of collections falls from 4 315 to 66, a factor of $4\,315 / 66 = 65.4$, four times more than the 16 the area grew by. `-A64m` is the fastest setting (518 393 nodes per second in total against 456 112, about 14% faster), and its collector time is almost nothing (0.024 s elapsed, productivity 99.7%). `-N1` makes 4 317 collections, about the same as `-N`, and lands in between.
 
-## Exercise 10.14
+**(c)** Time collecting is the number of collections times the cost of each. The number is set by how often the nursery fills, $\mathcal{A}/\mathcal{N}$: the same allocation and the same 4 MiB area give the same count with one capability or four, 4 315 against 4 317. The cost of each differs. In the `-N` setting every collection is parallel (`4315 par`): it stops and wakes all 4 capabilities to collect a nursery that one thread filled. Per collection that is $0.855 / 4\,315 = 0.198$ ms of elapsed time and $1.158 / 4\,315 = 0.268$ ms of processor time, against $0.716 / 4\,317 = 0.166$ ms and $0.708 / 4\,317 = 0.164$ ms for `-N1`, whose collections run on its one thread (`0 par`). The same number of collections, each dearer, is the whole difference in collection time: about 0.14 s of elapsed time on a 9 s run here; on the full corpus, the server's setting spent 11.1% of its time collecting (section 10.5.3).
+
+The factor of 65 is not explained by section 10.5.2, whose model predicts 16, nor anywhere in the repository: the runtime sweep found the same excess on the full corpus (61.6 times fewer collections, worked example 10.9) and left it open. The honest answer is to say so rather than invent a mechanism; a further run with `-A16m` and `-A32m` would show whether the count falls in proportion to the area above some size, and would be the next experiment. (A run of 20 positions is short and noisy; the note's 300-position runs, three of each, are the measurement.)
+
+(Re-run on 2026-12-19 on the same machine: 4 318, 66 and 4 317 collections, 33, 274 and 17 MiB in use, the same checksum `a099023dab56f56b` in all three, and productivity again 91.2%, 99.7% and 91.9% of the elapsed time.)
+
+## Exercise 10.7
 
 A solution (illustration):
 
 ```python
 import sys
-from collections import defaultdict
 
+NAMES = ("leafValue", "soEval", "genS", "store", "orderMoves")
 lines = open(sys.argv[1]).read().splitlines()
-start = next(i for i, l in enumerate(lines) if l.strip().startswith("COST CENTRE") and "no." in l)
-individual = defaultdict(float)
-inherited = {}
+start = next(i for i, l in enumerate(lines)
+             if l.strip().startswith("COST CENTRE") and "no." in l and "entries" in l)
+best = {}
 for l in lines[start + 1:]:
     f = l.split()
-    if len(f) < 9:
+    if len(f) < 9 or f[0] not in NAMES:
         continue
-    name, module = f[0], f[1]
-    entries, ind_time, inh_time = int(f[-5]), float(f[-4]), float(f[-2])
-    individual[module] += ind_time
-    if name in ("leafValue", "soEval", "genS", "store", "orderMoves") and entries > 0:
-        inherited.setdefault(name, []).append((entries, inh_time))
-for module, t in sorted(individual.items(), key=lambda kv: -kv[1])[:6]:
-    print(f"{module:28s} {t:5.1f}%")
-for name, xs in inherited.items():
-    print(name, max(xs))
+    entries, inh_time = int(f[-5]), float(f[-2])
+    if entries > best.get(f[0], (0, 0.0))[0]:
+        best[f[0]] = (entries, inh_time)
+for name in NAMES:
+    entries, inh = best[name]
+    print(f"{name:10s} inherited {inh:5.1f}%  entries {entries:8d}")
 ```
 
-Each line of the tree ends with `entries %time %alloc %time %alloc` (individual, then inherited), so the script reads the last five fields from the right; the source location in the middle may contain spaces in other profiles, but not in this one. `python3 prof.py .ai/specs/research/2026-12-15-search-profile/level5-250k.prof` prints:
+Each line of the tree ends with `entries %time %alloc %time %alloc` (individual, then inherited), so the script reads the fields from the right; the source location in the middle may contain spaces in other profiles, but not in this one. Saved as `prof.py`, `python3 prof.py .ai/specs/research/2026-12-15-search-profile/level5-250k.prof` prints, in a fraction of a second:
 
 ```console
-PaperSoccer.Bitboard          44.0%
-PaperSoccer.Search            25.2%
-PaperSoccer.Learned           21.0%
-PaperSoccer.Board              4.0%
-PaperSoccer.Eval               2.9%
-PaperSoccer.Features           0.7%
-leafValue (2422214, 47.0)
-soEval (2203254, 41.3)
-genS (908996, 36.7)
-store (689504, 7.5)
-orderMoves (630094, 5.5)
+leafValue  inherited  47.0%  entries  2422214
+soEval     inherited  41.3%  entries  2203254
+genS       inherited  36.7%  entries   908996
+store      inherited   7.5%  entries   689504
+orderMoves inherited   5.5%  entries   630094
 ```
 
-By module, the bitboard engine's own code is the largest (44%): it serves both the move generator and the features. The inherited times reproduce the chapter's groups: the leaf (`leafValue`, 47.0%) is the evaluation (`soEval`, 41.3%) plus the pre-check (about 5%); move generation (`genS`) 36.7%, the table store 7.5%, ordering 5.5%. The entries say how often each ran: 2.4 million leaves, 2.2 million evaluations, 0.9 million generations, 0.7 million stores. The leaves that never reached the evaluation were settled by the threat check (a scoring move, or no move that avoids losing at once) or cut off when the budget ran out. The two views answer different questions: by module, *whose* code is dear; by inherited time, *which work* is dear.
+**(a)** These are Figure 10.2's groups: the leaf evaluation (`soEval`) 41%, move generation (`genS`) 37%, the table store 7.5%, ordering 5.5%, and the pre-check as the difference between the whole leaf (`leafValue`, 47.0%) and the evaluation, $47.0 - 41.3 = 5.7$, the figure's "about 5%".
+
+**(b)** A share of the 464.98 s divided by the calls:
+
+- `soEval`: $0.413 \cdot 464.98 / 2\,203\,254 = 87.2$ µs per call in the profiled build; divided by 3.1, about **28** µs in the real build.
+- `genS`: $0.367 \cdot 464.98 / 908\,996 = 187.7$ µs per call; divided by 3.1, about **61** µs.
+
+(Worked example 10.5 found 40.1 µs for the forward pass alone, about half of `soEval`'s 87 µs; the features are most of the rest.)
+
+**(c)** `leafValue` ran $2\,422\,214 - 2\,203\,254 = 218\,960$ more times than `soEval`, that is $218\,960 / 2\,422\,214 = $ **9.0%** of the leaves never reached the evaluation. Section 10.3.3 says what settled them: the quick pre-check and the threat check (a scoring move, or no move that avoids losing at once), or the budget running out at the leaf.
+
+**(d)** `genS` costs about twice as much per call, but it is called less than half as often, and what matters for Amdahl's law is the share, per-call cost times calls: 36.7% against 41.3%, nearly equal. So (b) alone does not rank them. Three more things weaken it. A call is not a unit of work: one `genS` call generates all the moves of a node, one `soEval` call evaluates one leaf, so "per call" compares different things. Dividing by 3.1 assumes that profiling slows every function alike, and section 10.3.2 says the opposite: small, frequently called functions lose their inlining and look dearest. And the profile predates the rewrites: steps 3 and 4 of section 10.4.3 rewrote the features and the generator, so the shares *now* are what matter, and only a new profile and the unprofiled benchmark can give them (the pitfall of section 10.3.3). Exercise 10.2 does this estimate for the forward pass.

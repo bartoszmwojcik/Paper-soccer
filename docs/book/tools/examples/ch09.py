@@ -269,3 +269,89 @@ if __name__ == "__main__" and sys.argv[1:] == ["figures"]:
     fig_profile()
     fig_ablation()
     print("wrote docs/book/figures/09-*.svg")
+
+
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/09-where-does-the-bot-lose.md (ids "N.k-sol", k the exercise).
+SOL = "solutions/09-where-does-the-bot-lose.md"
+
+
+@example("9.3-sol", SOL, "The won games' profile at k = 20 of measurement 2b")
+def _():
+    p0, gap = 0.335, 0.133          # chapter 9.5.3 (the briefs' rounded baseline and gap)
+    v = gap * (1 - p0)
+    return [
+        ("variance", f"0.133 \\times 0.665 = {v:.4f}"),
+        ("won profile", f"0.335 + 0.0884/0.335 = 0.335 + {v / p0:.3f} = {p0 + v / p0:.3f}"),
+        ("ratio of the distances", f"0.665/0.335 = {(1 - p0) / p0:.2f}"),
+    ]
+
+
+@example("9.4-sol", SOL, "The control opponent's Elo range, flag rate and the gifts removed")
+def _():
+    sd = math.sqrt(60 * (8 / 60) * (52 / 60))
+    p = 8 / 60
+    exact = sum(math.comb(60, k) * p ** k * (1 - p) ** (60 - k) for k in range(14, 61))
+    z, zc = (14 - 8) / sd, (13.5 - 8) / sd
+    phi = lambda x: 0.5 * (1 + math.erf(x / math.sqrt(2)))
+    return [
+        ("B = 18", f"400 \\times {math.log10(0.7 / 0.3):.4f} = {elo_from_score(42 / 60):.1f}"),
+        ("B = 3", f"400 \\times {math.log10(19):.4f} = {elo_from_score(57 / 60):.1f}"),
+        ("470 Elo in points", f"60/(1 + 10^{{470/400}}) = {60 / (1 + 10 ** (470 / 400)):.2f}"),
+        ("sd", f"\\sqrt{{6.933}} = {sd:.3f}"),
+        ("normal", f"= {z:.2f}$, probability about **{1 - phi(z):.3f}**"),
+        ("continuity", f"= {zc:.2f}$, about {1 - phi(zc):.3f}"),
+        ("exact tail", f"is **{exact:.3f}**"),
+        ("once in", f"about once in {1 / exact:.0f} control matches"),
+        ("without the gifts", f"400 \\log_{{10}}(50/6) = {elo_from_score(50 / 56):.1f}"),
+    ]
+
+
+@example("9.5-sol", SOL, "The retreat ablation with the fourth cell played")
+def _():
+    v3 = 0.6 * 0.4 / 20 + 0.25 * 0.75 / 20 * 2
+    v4 = v3 + 0.5 * 0.5 / 20
+    se = math.sqrt(v4)
+    s = 0.25 + 0.24 + 0.1875 + 0.1875
+    return [
+        ("variance", f"0.03075 + 0.0125 = {v4:.5f}"),
+        ("se", f"\\sqrt{{0.04325}} = {se:.3f}"),
+        ("z", f"0.40/0.208 = {0.40 / round(se, 3):.2f}"),
+        ("sum", f"= {s:.3f}/n"),
+        ("games", f"n = {s / 0.01:.1f}"),
+    ]
+
+
+@example("9.6-sol", SOL, "Knowledge on the clock at two exchange rates")
+def _():
+    l2 = math.log2(1.35)
+    return [
+        ("cost at 119", f"119 \\log_2 1.35 = 119 \\times {l2:.3f} = {119 * l2:.1f}"),
+        ("net at 119", f"40 - 51.5 = {40 - 51.5:.1f}"),
+        ("break-even at 119", f"2^{{40/119}} = {2 ** (40 / 119):.2f}"),
+        ("cost at 20", f"20 \\times 0.433 = {20 * l2:.1f}"),
+        ("net at 20", f"40 - 8.7 = +{40 - 8.7:.1f}"),
+        ("break-even at 20", f"2^{{40/20}} = {2 ** (40 / 20):.0f}"),
+    ]
+
+
+@example("9.7-sol", SOL, "The balance points of the simulated clocks")
+def _():
+    # shares printed by the solution's script on probe/clock/*.csv
+    x = 100_000 + 25_000 * (18.4 - 7.3) / ((18.4 - 7.3) - (10.6 - 12.8))
+    return [
+        ("0.5 s balance", f"100\\,000 + 25\\,000 \\times 11.1/13.3$"),
+        ("interpolated", f"about {round(x, -4):,.0f}".replace(",", " ")),
+        ("time at the 10th-percentile rate", f"take about {500_000 / 117_322:.1f} s"),
+    ]
+
+
+@example("9.8-sol", SOL, "Lost games needed for a profile's half-width")
+def _():
+    s = 0.312
+    return [
+        ("n", f"(1.96 \\times 0.312/0.05)^2 = {(1.96 * s / 0.05) ** 2:.0f}"),
+        ("30 losses", f"1.96 \\times 0.312/\\sqrt{{30}} = {1.96 * s / math.sqrt(30):.2f}"),
+        ("three copies", f"$13/256 = {13 / 256:.3f}$"),
+        ("four copies", f"$1/256 = {1 / 256:.3f}$"),
+    ]

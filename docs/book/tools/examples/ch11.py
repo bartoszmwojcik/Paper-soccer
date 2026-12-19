@@ -231,6 +231,113 @@ def _():
 
 
 # ------------------------------------------------------------------ figures
+# ------------------------------------------------- solutions of the exercises
+# Checked against solutions/11-openings-and-limits.md (ids "N.k-sol", k the exercise);
+# 11.1 is a check-yourself question, answered in the chapter.
+SOL = "solutions/11-openings-and-limits.md"
+
+
+@example("11.1-sol", CH, "Mirror clusters against one cluster per start (confirmation run)")
+def _():
+    rows = read(os.path.join(S01B, "oc.csv"))
+    starts = {int(r["seed"]): r for r in read(os.path.join(S01B, "starts.csv"))}
+    deep = deep_id(rows)
+    n = len(rows)
+    p = sum(r["winner"] == deep for r in rows) / n
+    res = {}
+    for key in ("cluster", "moves"):
+        tot = defaultdict(lambda: [0, 0])
+        for r in rows:
+            t = tot[starts[int(r["seed"])][key]]
+            t[0] += r["winner"] == deep
+            t[1] += 1
+        res[key] = {g: y - p * m for g, (y, m) in tot.items()}
+    pairs = defaultdict(list)
+    for mv, e in res["moves"].items():
+        pairs[next(s["cluster"] for s in starts.values() if s["moves"] == mv)].append(e)
+    full = [e for e in pairs.values() if len(e) == 2]
+    opposite = sum(a * b < 0 for a, b in full)
+
+    def half(key):
+        G = len(res[key])
+        ss = sum(e * e for e in res[key].values())
+        return ss, Z95 * elo_slope(p) * math.sqrt(G / (G - 1) * ss / n ** 2)
+
+    ss_s, h_s = half("moves")
+    ss_c, h_c = half("cluster")
+    return [
+        ("pairs", f"{opposite} of the {len(full)} pairs"),
+        ("sum of squares", f"falls from {ss_s:.1f} over {len(res['moves'])} starts to {ss_c:.1f} over {len(res['cluster'])} clusters"),
+        ("half-widths", f"±{h_s:.1f} against ±{h_c:.1f}"),
+    ]
+
+
+@example("11.2-sol", SOL, "Three designs for the confirmation run's follow-up")
+def _():
+    p, mt, rho, slope = 0.5625, 15.62, 0.0384, 705.9
+    out = []
+    for name, n, m in (("as played", 400, mt), ("same clusters", 800, 2 * mt), ("new clusters", 800, mt)):
+        deff = 1 + rho * (m - 1)
+        se = math.sqrt(p * (1 - p) / n * deff)
+        out.append((name, f"| {n} | {m:.2f} | {deff:.3f} | {se:.5f} | ±{Z95 * slope * se:.1f} |"))
+    out.append(("rho of a seed", f"\\rho = {0.97 - 1:.2f}"))
+    out.append(("effective games", f"{400 / 0.97:.0f}"))
+    return out
+
+
+@example("11.3-sol", SOL, "Planning a run to settle +20 Elo")
+def _():
+    se_floor = 0.0181 * 705.9
+    z = 20 / se_floor - Z95
+    n80 = round(((Z95 + Z80) * SIGMA1 / 20) ** 2)  # 2369, worked example 11.7
+    n3 = n80 * 1.06
+    neq = (Z95 * 347.4 / 20) ** 2 * 1.06
+    z90 = 1.2816
+    neq80 = ((Z95 + z90) * 347.4 / 20) ** 2 * 1.06
+    return [
+        ("floor in Elo", f"0.0181 \\cdot 705.9 = {se_floor:.2f}"),
+        ("power ceiling", f"\\Phi({20 / se_floor:.3f} - 1.96) = \\Phi({z:.2f}) = {phi(z):.2f}"),
+        ("SE for 80%", f"{20 / (Z95 + Z80):.2f}"),
+        ("games", f"{n80} \\cdot 1.06 = {n3:.0f}"),
+        ("hours", f"{n3:.0f} / 400 \\cdot 3.5 = {n3 / 400 * 3.5:.1f}"),
+        ("equivalence, least", f"= {neq:.1f}"),
+        ("equivalence, 80%", f"\\big(3.2416 \\cdot 347.4 / 20\\big)^2 \\cdot 1.06 = {neq80:.0f}"),
+        ("equivalence hours", f"{neq80 / 400 * 3.5:.0f} hours"),
+    ]
+
+
+@example("11.4-sol", SOL, "A bad multiplier, a good generator, and Kish for the release match")
+def _():
+    N = 8 * 7 * 7 * 7
+    miss = (1 - 1 / N) ** 200
+    exp = N * (1 - miss)
+    sq = 32 * 16 + 24 * 9  # 200 consecutive seeds: 32 residues mod 56 hold 4 seeds, 24 hold 3
+    return [
+        ("openings", f"{N}"),
+        ("miss", f"({N - 1}/{N})^{{200}} = {miss:.4f}"),
+        ("expected distinct", f"{N} \\cdot (1 - {miss:.4f}) = {exp:.1f}"),
+        ("Kish, residues mod 56", f"200^2 / {sq} = {200 ** 2 / sq:.1f}"),
+    ]
+
+
+@example("11.5-sol", SOL, "The endgame's naive ceiling")
+def _():
+    base, g40 = 0.335, 0.301
+    return [("share", f"\\frac{{{base} - {g40}}}{{{base}}} = {(base - g40) / base:.3f}")]
+
+
+@example("11.6-sol", SOL, "Predicted distinct starts for 1, 2 and 3 random moves on 200 seeds")
+def _():
+    def e(N, n=200):
+        return N * (1 - (1 - 1 / N) ** n)
+    return [
+        ("one move", f"8\\,(1 - (7/8)^{{200}}) = {e(8):.2f}"),
+        ("two moves", f"56\\,(1 - (55/56)^{{200}}) = {e(56):.2f}"),
+        ("three moves", f"512\\,(1 - (511/512)^{{200}}) = {e(512):.1f}"),
+        ("mean of the two ranges", f"(175 + 154)/2 = {(175 + 154) / 2:.1f}"),
+    ]
+
+
 def _svg(path, w, h, body):
     with open(path, "w", encoding="utf-8") as f:
         f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
