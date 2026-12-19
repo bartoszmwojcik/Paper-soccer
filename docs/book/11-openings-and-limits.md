@@ -1,7 +1,7 @@
 # Chapter 11. Openings and the limits of measurement
 
 **Prerequisites:** [chapter 3](03-measuring-strength.md) (win rates, Elo, the bootstrap, the resolution of a match, decision rules), [chapter 0](00-preface-and-the-game.md) (positions, complete moves, seeds), and [chapter 1, section 1.7](01-games-as-search.md#17-node-budgets-clocks-and-nodes-per-second) (node budgets and the clock). From your courses: the normal distribution, variance and covariance of sums, and a little counting. [Chapter 9](09-where-does-the-bot-lose.md#94-replaying-from-positions-jittered-budgets-as-controlled-variation) (replays from positions, jittered budgets) helps but is not needed.
-**Reading time:** about 1 h 15 min, plus about 1 h for the exercises.
+**Reading time:** about 1 h 15 min, plus about 1 h 30 min for the exercises.
 
 ## Learning objectives
 
@@ -302,7 +302,7 @@ The note did not override its rule. It reported the verdict as the rule gave it 
 > classes counted once: deep side wins 18 of 38 (0.474), about -18 Elo
 > ```
 >
-> Exercise 11.14 asks you to compare this with the later runs.
+> Exercise 11.7 asks you to compare this with the later runs.
 
 
 ## 11.3 Random starts and clusters of games
@@ -660,7 +660,7 @@ The note also listed what pooling does: it "mixes two populations of openings", 
 The note's last section brought in a new fact that the next run had to face: the server's real budget.
 
 > [!NOTE]
-> **How this was produced.** Each run was one job on the household laptop, three cores: the confirmation run 5.9 hours (match 4.0, diagnostic 1.9), the follow-up 1.6 hours. No rented machine. The game and start files are committed; the pooled start file is not (exercise 11.13 rebuilds it).
+> **How this was produced.** Each run was one job on the household laptop, three cores: the confirmation run 5.9 hours (match 4.0, diagnostic 1.9), the follow-up 1.6 hours. No rented machine. The game and start files are committed; the pooled start file is not (it is the confirmation run's `starts.csv` followed by the follow-up's `starts3.csv` without its header line).
 
 ## 11.5 The verdict "not proven"
 
@@ -760,69 +760,27 @@ The recommendation: close the book (no build), the opening clock (no change to t
 
 ### Check yourself
 
-**Exercise 11.1.** Why could the project measure the value of an opening book without building one?
+**Exercise 11.1.** The confirmation run's interval over its 29 mirror clusters was −2 … +86. With each of the 54 starts as its own cluster, the note's sensitivity check gave −16 … +104, *wider*, although fewer, larger clusters are supposed to be the cautious choice. Using the cluster-robust variance of section 11.3.2, explain how splitting a cluster can widen the interval, what that says about the mirror pairs here, and why the rule was still right to fix the mirror clusters in advance.
 
 <details><summary>Answer</summary>
 
-Because a book only stores the moves a deep search chooses. With deterministic bots, a bot that runs the deep search live plays exactly the moves an ideal book would contain, so it has the book's best-case Elo, its ceiling. The price is time per move, not construction.
-
-</details>
-
-**Exercise 11.2.** The ceiling match's interval, +37 … +92, lay far above zero, and the rule said "build the book". Why did the project not build it?
-
-<details><summary>Answer</summary>
-
-Because the games barely varied: from the empty board, with only a ±15% jitter of the node budget, they followed a few lines (40 distinct positions in 1 200; the largest class held 123 games). The bootstrap over seeds treated near-copies as independent, so its interval was far too narrow. The note kept the verdict but recommended confirming it with games that differ first; the owner agreed.
-
-</details>
-
-**Exercise 11.3.** The confirmation run had 29 clusters. Why would 400 more games with two random moves have helped little?
-
-<details><summary>Answer</summary>
-
-Because two random moves give only 56 starts (29 clusters), and 200 seeds had already reached 54 of them. More games would fall into the same clusters. The variance of a clustered score has a part that shrinks with games per cluster and a part, $\rho\sigma^2/n_{\text{cl}}$, that shrinks only with more clusters (section 11.3.2). New clusters needed a new kind of start: three random moves.
-
-</details>
-
-**Exercise 11.4.** The last run's 95% interval was −5 … +66. Is that evidence that a longer opening clock does not help?
-
-<details><summary>Answer</summary>
-
-No. It is consistent with no gain, and equally with any gain up to about +66. It shows neither a gain (the lower end is not above 0) nor the absence of an important gain (the interval does not fit inside a small margin such as ±20). The verdict is "not proven". Its power for a true +30, a gain the data call plausible, was only about 0.38.
-
-</details>
-
-**Exercise 11.5.** What is the power of a match, and why should it be computed before the match rather than after?
-
-<details><summary>Answer</summary>
-
-The probability that the match's rule reports a gain when a gain of a given size is really there. Before the match it tells you whether the design can answer the question at the size that matters, so you can add games or clusters, or say in the rule that a null result means "not proven". Computed at the observed estimate afterwards, it adds nothing to the interval.
-
-</details>
-
-**Exercise 11.6.** Why does the project put a start and its mirror image in the same cluster?
-
-<details><summary>Answer</summary>
-
-Because the board and both goals are symmetric about the middle column. A start and its mirror image are the same opening seen in a mirror, so their games are likely to be alike and their results are not independent pieces of evidence. Counting them as separate clusters would make the interval too narrow.
+The estimate sums $(Y_j - \hat p\, m_j)^2$ over clusters. If a start and its mirror have residuals $e_a$ and $e_b$, merging them replaces $e_a^2 + e_b^2$ by $(e_a + e_b)^2$, a change of $2e_ae_b$. So splitting a pair *widens* the interval when the residuals have opposite signs: one start went better for the deep side than average, its mirror worse. Here that happened more often than not: 15 of the 25 pairs with both starts played, and the sum of squares falls from 275.0 over 54 starts to 148.4 over 29 clusters (formula half-widths ±57.9 against ±42.9). With 25 pairs that may well be noise. The rule was right because its reason was fixed before the data: mirror games should be alike, which widens the interval *in expectation*. Picking the clustering after seeing both intervals would be a decision made after the data ([section 3.7](03-measuring-strength.md#37-decision-rules-committed-before-the-results)). Merging is cautious on average, not in every sample.
 
 </details>
 
 ### Pen and paper
 
-**Exercise 11.7.** (a) Derive $\mathrm{Var}(\hat p) = \frac{\sigma^2}{n}[1 + \rho(\tilde m - 1)]$ for clusters of unequal sizes, showing how many covariance terms each kind of pair contributes. (b) A match has 200 seeds, each its own cluster of 2 games played with colours swapped, and the two games of a seed have correlation $\rho = -0.1$. Compute the design effect and the effective number of games. (c) The last run's design effect with seeds as clusters was 0.97 (worked example 11.6). What $\rho$ does that imply for the two games of a seed?
+**Exercise 11.2.** The confirmation run (worked example 11.5) had 400 games in 29 clusters, a score of 0.5625, $\tilde m = 15.62$ and an estimated $\rho = 0.0384$. (a) Compute the clustered 95% half-width in Elo (slope 705.9) for the run as played, for 800 games in the same 29 clusters ($\tilde m$ doubles), and for 800 games in 58 clusters of the same average size. Which design does the floor of section 11.3.2 favour, and why could the third not use two random moves? (b) With seeds rather than clusters as the unit, the last run's design effect was 0.97 (worked example 11.6). What $\rho$ does that imply for a seed's two games, what is the effective number of games, and why can it be below 1 here?
 
-**Exercise 11.8.** (a) With **one** random move from the empty board, how many starts and how many mirror clusters are there? (b) With $n = 200$ seeds, what is the expected number of distinct starts, and an upper bound on the probability that some start is never reached? (The probability that at least one of several events happens is at most the sum of their probabilities.) (c) Explain why the 2-move count is $8 \cdot 7$ and not $8 \cdot 8$, and why the count of clusters is not simply $56/2$.
+**Exercise 11.3.** The owner will add an opening clock only if it gains at least +20 Elo, and asks you to plan a run that settles it. Use $\sigma_1 = 347.4$ Elo per game. (a) With two random moves the clusters are fixed at 29. Using the floor of worked example 11.5 (a standard error of about 0.0181 in score, however many games are played), what is the highest power any two-move design can have for a true +20? (b) With three random moves the design effect is about 1.06 (worked example 11.6). How many games give 80% power for +20, and how long would they take at the last run's 3.5 hours per 400 games? (c) Suppose the true gain is 0 and the owner would rather show "no gain of 20 or more" (equivalence with $\delta_{\text{eq}} = 20$, section 11.5.2). How many three-move games does a 95% interval centred on 0 need to fit inside ±20? Why is that the *least* the run needs? (d) In two sentences, recommend a design, or not running it.
 
-**Exercise 11.9.** (a) Compute the power of a match of 800 independent games for a true gain of +17 Elo, and for +30. (b) How many independent games give 90% power for +30? ($\Phi(1.2816) = 0.90$.) (c) The follow-up's pooled design had a design effect of 1.29 (worked example 11.6). Redo (a) for +17 with this design effect.
+**Exercise 11.4.** The four seeded opening passes of section 11.2.2, with the step $\mathit{sd} \mapsto 31\,\mathit{sd} + 7$, take only 60 values. (a) Suppose the step were $\mathit{sd} \mapsto 28\,\mathit{sd} + 7$. How many openings could the moduli 8, 7, 7, 7 then produce, and why? State the general lesson about a multiplier and a modulus. (b) If a good generator made all four-pass openings (about $8 \cdot 7 \cdot 7 \cdot 7$) equally likely, how many distinct openings would the release match's 200 seeds be expected to reach (section 11.3.2), against the 60 they had? (c) If all seeds of an opening had played identical games, what would Kish's effective number of seeds be? Why is the truth above that?
 
-**Exercise 11.10.** (a) Show that with $\mathit{sd}' = 31\,\mathit{sd} + 7$ and $\mathit{sd}'' = 31\,\mathit{sd}' + 7$, both $\mathit{sd}' \bmod 7$ and $\mathit{sd}'' \bmod 7$ depend only on $\mathit{sd} \bmod 7$. (b) Deduce that when the four moduli are 8, 7, 7, 7 the opening depends only on $\mathit{sd} \bmod 56$. (c) Suppose the generator were changed to $\mathit{sd}' = 28\,\mathit{sd} + 7$. How many distinct openings would the moduli 8, 7, 7, 7 then allow, and why?
-
-**Exercise 11.11.** Classify each interval with the four outcomes of section 11.5.2, for a margin $\delta_{\text{eq}} = 35$ fixed in advance: (a) +63 (+37 … +92); (b) +44 (−2 … +86); (c) +17 (−10 … +44); (d) −2 (−21 … +15); (e) +30 (−5 … +66). For which would a margin of 50, chosen instead, change the verdict, and what does that say about when the margin must be fixed?
+**Exercise 11.5.** *A ceiling that is not a ceiling.* Worked example 11.1 bounded an opening book with the gap decomposition: the gap was 0.093 after 10 complete moves and 0.301 after 40, against a baseline of 0.335. (a) An *endgame* table would play perfectly from move 40 on. By the same decomposition, read naively, it could recover at most the part of the final gap that builds up after move 40. Compute that share, taking the final gap as 0.335 (a lost game ends at win rate 0). (b) Check this "ceiling" against the three properties of section 11.1.1. The 0.034 after move 40 was measured with level 5 itself playing on. Does the bound only flatter the endgame idea, or could a perfect endgame player beat it? (c) Design a cheap experiment for the endgame's real ceiling. What plays "the deep search played live", and what is held fixed?
 
 ### With the code
 
-**Exercise 11.12.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); in short, `cabal build exe:bot-tune` in the repository root, with GHC 9.10 and `cabal` installed; the build does not count towards the ten minutes). Count the starts of 1, 2, 3 and 4 random moves on 200 seeds and on 10 000 seeds:
+**Exercise 11.6.** Before running anything, predict from section 11.3.2 how many distinct starts 200 seeds reach with one random move (8 starts) and with two (56). Then build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine); the build does not count towards the ten minutes) and count the starts of 1, 2, 3 and 4 random moves on 200 seeds, and of 2 and 3 random moves on 10 000 seeds:
 
 ```bash
 for r in 1 2 3 4; do
@@ -832,21 +790,9 @@ cabal run -v0 bot-tune -- starts /tmp/s.csv --random 2 --first 1 --seeds 10000 |
 cabal run -v0 bot-tune -- starts /tmp/s.csv --random 3 --first 1 --seeds 10000 | head -1
 ```
 
-Check the 1- and 2-move counts against section 11.3.2 and exercise 11.8. What do the 3- and 4-move counts say about how many seeds a match needs before its clusters stop growing?
+(a) Check your one- and two-move predictions. (b) Take the 10 000-seed count of three-move starts as $N_s$, predict the 200-seed count, and compare it with the tool's and with the last run's 154 on seeds 10001–10200 (section 11.5.3). Are the starts not equally likely, or is it noise? (Hint: equally likely starts give the *largest* expected count.) (c) The last command leaves the 10 000 three-move starts in `/tmp/s.csv` (columns `seed,moves,cluster`). In a few lines of Python, count the distinct starts in each block of 200 consecutive seeds; report the mean, standard deviation and range. Does that settle (b)? (d) When do a match's clusters stop growing with three or four moves?
 
-**Exercise 11.13.** Rebuild the follow-up's pooled start file and reproduce its rule's interval:
-
-```bash
-B=.ai/specs/research/2026-12-16-opening-confirmation
-C=.ai/specs/research/2026-12-16-opening-random3
-{ cat $B/starts.csv; tail -n +2 $C/starts3.csv; } > /tmp/starts-pooled.csv
-cabal run -v0 bot-tune -- elo --anchor search-learned-mlp:250000 --boot 1000 \
-    --clusters /tmp/starts-pooled.csv $B/oc.csv $C/oc3.csv
-```
-
-Then run the new games alone (`$C/oc3.csv` with `--clusters $C/starts3.csv`). Compare the two intervals over seeds and over clusters in each case, and explain, with the design effects of worked example 11.6, why they differ so little for the new games and more for the pooled ones.
-
-**Exercise 11.14.** Write a short Python script (standard library only) that reads a match file (one row per game; columns include `seed`, `first`, `winner` and `moves`) and its start file and prints the deep side's score, the binomial standard error, the cluster-robust standard error of section 11.3.2 (clusters from the start file's `cluster` column), the design effect, the effective number of games, and the clustered 95% half-width in Elo. Run it on the last run (`.ai/specs/research/2026-12-16-opening-clock4/oc.csv` and `starts.csv`) and compare the half-width with the bootstrap interval −5 … +66. Then run `classes.py` (section 11.2.2) on the four match files and tabulate the number of classes, the largest class, and Kish's effective number $n^2/\sum m^2$ from the class sizes. For which run is Kish's number a fair estimate of the distinct games, and why not for the others?
+**Exercise 11.7.** Write a short Python script (standard library only) that reads a match file (one row per game; columns include `seed`, `first`, `winner` and `moves`) and its start file and prints the deep side's score, the binomial standard error, the cluster-robust standard error of section 11.3.2 (clusters from the start file's `cluster` column), the design effect, the effective number of games, and the clustered 95% half-width in Elo. Run it on the last run (`.ai/specs/research/2026-12-16-opening-clock4/oc.csv` and `starts.csv`) and compare the half-width with the bootstrap interval −5 … +66. Then run `classes.py` (section 11.2.2) on the four match files and tabulate the number of classes, the largest class, and Kish's effective number $n^2/\sum m^2$ from the class sizes. For which run is Kish's number a fair estimate of the distinct games, and why not for the others?
 
 ## Sources
 
@@ -897,4 +843,5 @@ Then run the new games alone (`$C/oc3.csv` with `--clusters $C/starts3.csv`). Co
 | Calibration: 110 229, 202 921, 234 376, 4.43, 180 139, 234 308, 4.29; 500k close to 1 s | `.ai/specs/research/2026-12-16-opening-clock4/README.md:162-173` |
 | 500k, not 250k (the correction) | `.ai/specs/research/2026-12-16-opening-clock4/README.md:42`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:191` |
 | Last run's diversity and diagnostic | `.ai/specs/research/2026-12-16-opening-clock4/README.md:175-185` |
+| Exercise 11.1's answer: 15 of 25 pairs, 275.0 and 148.4, ±57.9 and ±42.9 | derived: `worked.py` example 11.1-sol from `.ai/specs/research/2026-12-16-opening-confirmation/oc.csv` and `starts.csv` |
 | Figures 11.1, 11.2 | derived: `python3 docs/book/tools/examples/ch11.py figures` |
