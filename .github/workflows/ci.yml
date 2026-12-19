@@ -1,7 +1,8 @@
 # CI for Paper-soccer. Three routes, chosen per change by classify-changes.sh:
 #
 #   docs  — documentation only (Markdown, docs/, .ai/specs, screenshots):
-#           the light `docs` job only (links, conflict markers, whitespace).
+#           the light `docs` job only (links, conflict markers, whitespace,
+#           the textbook's checker).
 #   learn — documentation plus training tools at the top of learn/ (*.py,
 #           *.sh, runpod-hours.csv): `docs` plus `learn` (the learn/ Python
 #           tests, numpy only; torch tests skip). No Haskell build.
@@ -70,6 +71,11 @@ jobs:
           node-version: "22"
       - name: relative links and conflict markers
         run: node .github/scripts/check-docs.mjs
+      - name: the textbook (docs/book/STYLE.md rules, worked examples)
+        run: |
+          node .github/scripts/check-book.test.mjs
+          node .github/scripts/check-book.mjs
+          python3 docs/book/tools/worked.py --check
       - name: whitespace errors in the change
         if: github.event_name == 'pull_request'
         env:

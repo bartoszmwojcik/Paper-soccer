@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="420" viewBox="0 0 680 420" font-family="sans-serif" font-size="13">
+<rect width="680" height="420" fill="white"/>
+<line x1="60" y1="370" x2="510" y2="370" stroke="black"/>
+<line x1="60" y1="20" x2="60" y2="370" stroke="black"/>
+<line x1="60.0" y1="370" x2="60.0" y2="375" stroke="black"/>
+<text x="60.0" y="390" text-anchor="middle">0</text>
+<line x1="150.0" y1="370" x2="150.0" y2="375" stroke="black"/>
+<text x="150.0" y="390" text-anchor="middle">5</text>
+<line x1="240.0" y1="370" x2="240.0" y2="375" stroke="black"/>
+<text x="240.0" y="390" text-anchor="middle">10</text>
+<line x1="330.0" y1="370" x2="330.0" y2="375" stroke="black"/>
+<text x="330.0" y="390" text-anchor="middle">15</text>
+<line x1="420.0" y1="370" x2="420.0" y2="375" stroke="black"/>
+<text x="420.0" y="390" text-anchor="middle">20</text>
+<line x1="510.0" y1="370" x2="510.0" y2="375" stroke="black"/>
+<text x="510.0" y="390" text-anchor="middle">25</text>
+<line x1="55" y1="370.0" x2="60" y2="370.0" stroke="black"/>
+<text x="52" y="374.0" text-anchor="end">+100</text>
+<line x1="60" y1="370.0" x2="510" y2="370.0" stroke="#ddd"/>
+<line x1="55" y1="326.2" x2="60" y2="326.2" stroke="black"/>
+<text x="52" y="330.2" text-anchor="end">+150</text>
+<line x1="60" y1="326.2" x2="510" y2="326.2" stroke="#ddd"/>
+<line x1="55" y1="282.5" x2="60" y2="282.5" stroke="black"/>
+<text x="52" y="286.5" text-anchor="end">+200</text>
+<line x1="60" y1="282.5" x2="510" y2="282.5" stroke="#ddd"/>
+<line x1="55" y1="238.8" x2="60" y2="238.8" stroke="black"/>
+<text x="52" y="242.8" text-anchor="end">+250</text>
+<line x1="60" y1="238.8" x2="510" y2="238.8" stroke="#ddd"/>
+<line x1="55" y1="195.0" x2="60" y2="195.0" stroke="black"/>
+<text x="52" y="199.0" text-anchor="end">+300</text>
+<line x1="60" y1="195.0" x2="510" y2="195.0" stroke="#ddd"/>
+<line x1="55" y1="151.2" x2="60" y2="151.2" stroke="black"/>
+<text x="52" y="155.2" text-anchor="end">+350</text>
+<line x1="60" y1="151.2" x2="510" y2="151.2" stroke="#ddd"/>
+<line x1="55" y1="107.5" x2="60" y2="107.5" stroke="black"/>
+<text x="52" y="111.5" text-anchor="end">+400</text>
+<line x1="60" y1="107.5" x2="510" y2="107.5" stroke="#ddd"/>
+<line x1="55" y1="63.8" x2="60" y2="63.8" stroke="black"/>
+<text x="52" y="67.8" text-anchor="end">+450</text>
+<line x1="60" y1="63.8" x2="510" y2="63.8" stroke="#ddd"/>
+<line x1="55" y1="20.0" x2="60" y2="20.0" stroke="black"/>
+<text x="52" y="24.0" text-anchor="end">+500</text>
+<line x1="60" y1="20.0" x2="510" y2="20.0" stroke="#ddd"/>
+<text x="285.0" y="410" text-anchor="middle">iteration of the champion</text>
+<text x="15" y="195.0" transform="rotate(-90 15 195.0)" text-anchor="middle">control Elo (guard-only bot = 0)</text>
+<line x1="60" y1="250.1" x2="510" y2="250.1" stroke="#888" stroke-dasharray="6 4"/>
+<text x="515" y="254.1" fill="#555">goal-access search</text>
+<line x1="60" y1="335.9" x2="510" y2="335.9" stroke="#888" stroke-dasharray="6 4"/>
+<text x="515" y="339.9" fill="#555">trap-aware search</text>
+<line x1="147.3" y1="259.8" x2="147.3" y2="147.8" stroke="#1f77b4" stroke-width="2"/>
+<circle cx="147.3" cy="210.8" r="4" fill="#1f77b4"/>
+<line x1="255.3" y1="270.2" x2="255.3" y2="173.1" stroke="#1f77b4" stroke-width="2"/>
+<circle cx="255.3" cy="224.8" r="4" fill="#1f77b4"/>
+<line x1="273.3" y1="301.8" x2="273.3" y2="196.8" stroke="#1f77b4" stroke-width="2"/>
+<circle cx="273.3" cy="251.0" r="4" fill="#1f77b4"/>
+<line x1="489.3" y1="267.6" x2="489.3" y2="165.2" stroke="#1f77b4" stroke-width="2"/>
+<circle cx="489.3" cy="219.5" r="4" fill="#1f77b4"/>
+<polyline fill="none" stroke="#1f77b4" stroke-dasharray="4 3" points="147.3,210.8 255.3,224.8 273.3,251.0 489.3,219.5"/>
+<circle cx="525" cy="36" r="4" fill="#1f77b4"/>
+<text x="535" y="40">linear model</text>
+<line x1="78.0" y1="223.0" x2="78.0" y2="110.1" stroke="#d62728" stroke-width="2"/>
+<circle cx="78.0" cy="167.0" r="4" fill="#d62728"/>
+<line x1="204.0" y1="143.4" x2="204.0" y2="48.9" stroke="#d62728" stroke-width="2"/>
+<circle cx="204.0" cy="97.0" r="4" fill="#d62728"/>
+<line x1="348.0" y1="232.6" x2="348.0" y2="151.2" stroke="#d62728" stroke-width="2"/>
+<circle cx="348.0" cy="196.8" r="4" fill="#d62728"/>
+<polyline fill="none" stroke="#d62728" stroke-dasharray="4 3" points="78.0,167.0 204.0,97.0 348.0,196.8"/>
+<circle cx="525" cy="58" r="4" fill="#d62728"/>
+<text x="535" y="62">network, 100-game gate</text>
+<line x1="116.7" y1="192.4" x2="116.7" y2="76.0" stroke="#2ca02c" stroke-width="2"/>
+<circle cx="116.7" cy="139.0" r="4" fill="#2ca02c"/>
+<line x1="152.7" y1="199.4" x2="152.7" y2="87.4" stroke="#2ca02c" stroke-width="2"/>
+<circle cx="152.7" cy="146.9" r="4" fill="#2ca02c"/>
+<polyline fill="none" stroke="#2ca02c" stroke-dasharray="4 3" points="116.7,139.0 152.7,146.9"/>
+<circle cx="525" cy="80" r="4" fill="#2ca02c"/>
+<text x="535" y="84">network, stricter gate</text>
+</svg>
