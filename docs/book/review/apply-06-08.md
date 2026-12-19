@@ -95,7 +95,7 @@ $R_{12}$, $R_{20}$, $R_{21}$ (exercise 6.4) are chapter 3's ratings with a subsc
 
 ### Appendix A (`appendix-a-mathematics.md`)
 
-- **`:184`**: the A.10 example ends "(exercise 6.7)". Drop it, or cite [example 6.3](06-self-play.md#642-the-mathematics-the-gate-as-a-statistical-test): the new 6.2 no longer reproduces this computation (it checks one entry of example 6.4's table at $p = 0.55$ instead).
+- **`:184`**: the A.10 example ends "(exercise 6.7)". Drop it, or cite [example 6.3](../06-self-play.md#642-the-mathematics-the-gate-as-a-statistical-test): the new 6.2 no longer reproduces this computation (it checks one entry of example 6.4's table at $p = 0.55$ instead).
 - **`:210`, `:212`**: Φ-table rows 0.9 and 1.55 labelled "exercise 6.7 (a)/(b)". Relabel them "the A.10 example" (they are still used there) or drop them.
 - **`:218`** ("Used in" of A.10): "the gate's false promotions (exercise 6.7)" becomes "the gate's false promotions and its design (exercise 6.2)".
 - **Φ values the rewrites use.** 6.2 uses 1.645 and 0.8416 (already rows) and $\Phi(0.45)$, which it interpolates from the 0.4 and 0.5 rows of the main table (0.673; exact 0.6736). A row for 0.45 is optional. 6.4 quotes a one-sided p-value of about 0.006 for $z = 2.5$, which the main table gives as $1 - 0.9938$.
