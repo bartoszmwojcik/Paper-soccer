@@ -245,6 +245,18 @@ btStrengths k w0 n = go (0 :: Int) (replicate k 1)
 
 Turning strengths into ratings is then the formula $R_i = 400 \log_{10}(\pi_i/\pi_a)$ of section 3.3.2, one line per player (`eloFrom`, a few lines below in the same file).
 
+### Degrees of freedom of the χ² check
+
+[Section 3.8.2](../03-measuring-strength.md#382-the-mathematics-residuals-and-the-χ²-statistic), step 4, counts the degrees of freedom for three players. Here is the count for $m$ players, every two of whom played.
+
+**The constraints.** Order the $\binom{m}{2}$ pairs and collect the residuals $r_{ij} = w_{ij} - n_{ij} e_{ij}$, one per pair with $`i < j`$, into a vector $\mathbf{r}$. Player $k$'s constraint, $\sum_{j \ne k} r_{kj} = 0$, is a linear equation $\mathbf{a}_k \cdot \mathbf{r} = 0$: the vector $\mathbf{a}_k$ has $+1$ on the pairs $(k, j)$ with $`k < j`$, $-1$ on the pairs $(i, k)$ with $`i < k`$ (because $r_{ki} = -r_{ik}$), and 0 elsewhere.
+
+**Exactly $m - 1$ of them are independent.** Suppose $\sum_k c_k \mathbf{a}_k = \mathbf{0}$ for some numbers $c_k$. Only $\mathbf{a}_i$ and $\mathbf{a}_j$ touch pair $(i, j)$, with $+1$ and $-1$, so that pair's entry of the sum is $c_i - c_j = 0$. Every pair played, so all the $c_k$ are equal. The only dependency among the constraints is therefore "add all of them", which gives $0 = 0$, and the $m$ vectors span a space of dimension $m - 1$. (The same argument works whenever every two players are linked by a chain of pairs that played.)
+
+**What is left.** The residual vector lies in the set of vectors orthogonal to all the $\mathbf{a}_k$: a subspace of dimension $\binom{m}{2} - (m - 1)$, the dof of step 4. For three players it is spanned by one vector, the cycle $r_{AB} = r_{BC} = r_{CA}$. In general it is spanned by cycles too. Think of the players as the corners of a polygon with every diagonal drawn, a pair as an edge, and a residual as a flow along that edge. The constraints say that at every corner the flow in equals the flow out, and the flows with that property are exactly the sums of flows around closed loops. A complete graph on $m$ corners has $\binom{m}{2}$ edges and $\binom{m}{2} - m + 1$ independent loops, the same number. So every disagreement that the ratings cannot absorb is built from cycles, "$A$ over $B$ over $C$ over $A$": the non-transitivity of section 3.8.1.
+
+**Why χ² averages dof.** The χ² sums the *standardised* residuals, which weight each pair by its noise, so the constraints hold for a weighted version of $\mathbf{r}$; the count of free directions is the same. If the model is right and the games are many, the standardised residuals behave like a vector of independent standard normal noise projected onto this dof-dimensional subspace, and the squared length of such a projection is χ² with dof degrees of freedom: each free direction adds a squared standard normal, of mean 1, and the $m - 1$ directions removed by the fit add nothing. The full proof (Pearson's χ² with estimated parameters) is beyond this book; it is the same mechanism as the divisor $n - 1$ of a sample variance, where the one direction "all equal" is removed by subtracting the mean.
+
 ### The χ² check in the project's code
 
 The χ² computation in `bot-tune elo`, the steps of [section 3.8.2](../03-measuring-strength.md#382-the-mathematics-residuals-and-the-χ²-statistic) in code:

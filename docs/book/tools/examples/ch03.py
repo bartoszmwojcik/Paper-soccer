@@ -322,6 +322,24 @@ def _():
             chi2 += (w[a][b] - ea * Nab) ** 2 / (Nab * ea * (1 - ea))
     pairs = len(bots) * (len(bots) - 1) // 2
     dof = pairs - (len(bots) - 1)
+
+    def cell(a, b):
+        ia, ib = bots.index(a), bots.index(b)
+        ea = score_from_elo(elo[a] - elo[b])
+        Nab = n[ia][ib]
+        return w[ia][ib], ea * Nab, (w[ia][ib] - ea * Nab) / math.sqrt(Nab * ea * (1 - ea))
+
+    # Step 4's constraint: each bot's residuals in wins add up to about 0.
+    sums = [sum(w[a][b] - score_from_elo(elo[bots[a]] - elo[bots[b]]) * n[a][b]
+                for b in range(len(bots)) if b != a) for a in range(len(bots))]
+    # Step 5: the 5% point of the chi-squared distribution with dof degrees of freedom.
+    lo, hi = 0.0, 100.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if chi2_sf_even(mid, dof) > 0.05 else (lo, mid)
+    # The cycle of the three alpha-beta bots around the largest residual.
+    w_pt, e_pt, z_pt = cell("ab-phase:4", "ab-trap:4")
+    w_at, e_at, z_at = cell("ab-access:4", "ab-trap:4")
     return [
         ("Elo difference", f"{elo['ab-access:4'] - elo['ab-phase:4']:.2f}"),
         ("expected score of the goal-access bot", f"{e:.4f}"),
@@ -331,6 +349,18 @@ def _():
         ("chi-squared", f"{chi2:.2f}"),
         ("degrees of freedom", f"{pairs} - {len(bots) - 1} = {dof}"),
         ("p-value", f"{chi2_sf_even(chi2, dof):.3f}"),
+        ("smallest and largest residual sum of a bot, in wins", f"{min(sums):.2f}, {max(sums):+.2f}"),
+        ("standard deviation of chi-squared", f"{math.sqrt(2 * dof):.2f}"),
+        ("5% point", f"{(lo + hi) / 2:.2f}"),
+        ("largest pair's share of chi-squared", f"{z * z:.2f}"),
+        ("chi-squared of the other pairs", f"{chi2 - z * z:.2f}"),
+        ("phase-aware against trap-aware: wins", f"{w_pt:.0f} of 94"),
+        ("phase-aware against trap-aware: expected wins", f"{e_pt:.2f}"),
+        ("phase-aware against trap-aware: z", f"{z_pt:.2f}"),
+        ("goal-access against trap-aware: wins", f"{w_at:.0f} of 94"),
+        ("goal-access against trap-aware: expected wins", f"{e_at:.2f}"),
+        ("goal-access against trap-aware: z", f"{z_at:+.2f}"),
+        ("the cycle's three pairs", f"{z * z + z_pt * z_pt + z_at * z_at:.2f}"),
     ]
 
 

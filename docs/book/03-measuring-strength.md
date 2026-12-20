@@ -641,31 +641,60 @@ $$
 
 Why this sum: if $z_1, \dots, z_k$ are independent standard normals, the distribution of $\sum z_l^2$ is known exactly. It is the **χ² distribution with $k$ degrees of freedom**, with mean $k$ (each $z_l^2$ has mean $\mathrm{Var}(z_l) = 1$) and variance $2k$ (each $z_l^2$ has variance $\mathbb{E}[z_l^4] - 1 = 3 - 1 = 2$).
 
-**Step 4: correcting for the fit.** Our residuals are not independent, because the ratings were fitted to the same table. The fit makes them small in a precise way. Section 3.3.2 showed that at the maximum-likelihood fit each player's wins equal its expected wins: for each player $i$ the unstandardised residuals $w_{ij} - n_{ij} e_{ij}$ of its pairs add up to zero. With $m$ players these are $m$ linear constraints, of which one follows from the others (they all add up to "total wins equal total games"), so $m - 1$ constraints remain. The residuals of the $\binom{m}{2}$ pairs therefore move freely in only
+**Step 4: correcting for the fit (degrees of freedom).** Step 3 needs independent $z$'s, and ours are not: the ratings were fitted to the very table we are checking. The fit has already spent part of the table's noise on setting the ratings, and that part can no longer show up as disagreement. The **degrees of freedom** (dof) count what is left: the number of independent ways in which the table can still disagree with the ratings.
+
+*What the fit forces.* Write $r_{ij} = w_{ij} - n_{ij} e_{ij}$ for a pair's disagreement in wins: how many more games $i$ won against $j$ than predicted. What one side wins above its prediction the other wins below it, so $r_{ji} = -r_{ij}$. Section 3.3.2 showed that at the maximum-likelihood fit each player's wins equal its expected wins, that is, for every player $i$, $\sum_{j \ne i} r_{ij} = 0$. If a player had won more than predicted against the field as a whole, the fit would have raised its rating until it no longer did. (In the tournament of the worked example these sums lie between **-1.02, +0.92** wins, not exactly 0 because of the half win added each way.)
+
+*Three players.* Take $A$, $B$ and $C$: three pairs, three residuals. With $r_{ji} = -r_{ij}$ the players' constraints read
 
 $$
-\text{dof} = \binom{m}{2} - (m - 1)
+A:\ r_{AB} - r_{CA} = 0, \qquad B:\ r_{BC} - r_{AB} = 0, \qquad C:\ r_{CA} - r_{BC} = 0 .
 $$
 
-dimensions, and the statistic is compared with a χ² distribution on that many degrees of freedom. A check of the extreme case: with $m = 2$ players there is one pair and one free rating; the fit matches the pair's result exactly, every residual is 0, and $\text{dof} = 1 - 1 = 0$. (That each linear constraint removes exactly one degree of freedom is the standard result for a χ² statistic whose expectations come from parameters fitted to the same data; we use it without proof. The half win added each way makes the constraints hold only approximately.)
+The three add up to $0 = 0$, so the third follows from the first two, and together they say $r_{AB} = r_{BC} = r_{CA}$. The three residuals are one number $r$ in disguise. The table can disagree with the ratings in only one way: $A$ beats $B$ by $r$ games more than predicted, $B$ beats $C$ by $r$ more, and $C$ beats $A$ by $r$ more. That is a cycle, rock–paper–scissors, the trapper story of section 3.8.1. Any other pattern, say $A$ doing better than predicted against both others, does not survive the fit: raising $A$'s rating removes it. Three cells, one degree of freedom.
 
-**Step 5: comparing with chance.** If the ratings explain the table, χ² should be about dof, give or take a couple of $`\sqrt{2\,\text{dof}}`$. The **p-value**, $P(\chi^2_{\text{dof}} \ge \text{observed})$, is the probability of a misfit at least this large if the model were right; a small p-value (say below 0.05) means the one-number model is hard to believe. For even dof it is $e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$ (integrate the χ² density by parts), which `worked.py` uses.
+*Any number of players.* The same count works in general ([the solutions file](solutions/03-measuring-strength.md#degrees-of-freedom-of-the-χ²-check) carries it out): the table holds $\binom{m}{2}$ results, the model fits $m - 1$ free ratings (the anchor fixes the last), and each fitted number uses up one degree of freedom:
+
+$$
+\text{dof} = \binom{m}{2} - (m - 1).
+$$
+
+| players $m$ | pairs | fitted ratings | dof | what is left to disagree |
+|---|---|---|---|---|
+| 2 | 1 | 1 | 0 | nothing: the rating difference reproduces the one result exactly |
+| 3 | 3 | 2 | 1 | one cycle |
+| 6 | 15 | 5 | 10 | the tournament of the worked example |
+| 8 | 28 | 7 | 21 | the larger panel of section 3.8.3 |
+
+*Why χ² averages dof.* If the model is right, each of the dof free directions carries noise of variance about 1, so adds about 1 to χ² on average; the $m - 1$ directions the ratings absorbed add nothing. It is the correction that makes a sample variance divide by $n - 1$: the mean was estimated from the same numbers. That the whole distribution, not only its mean, is then χ² with dof degrees of freedom is a standard result we use without proof.
+
+**Step 5: comparing with chance.** So if one number per bot is the truth, χ² has mean dof and standard deviation $`\sqrt{2\,\text{dof}}`$ (step 3 with $k = \text{dof}$). For 10 degrees of freedom that is 10 with a standard deviation of **4.47**: from about 6 to 14 is ordinary, 20 is unusual, 30 is hard to explain by noise. That is what "χ² should be about dof" means.
+
+Only *large* values count against the ratings. Where styles make a pair's true score differ from the prediction by a fixed fraction of the games, that cell's disagreement grows with its games $n_{ij}$ while its noise grows only like $\sqrt{n_{ij}}$, so its $z^2$ grows like $n_{ij}$. A misfit pushes χ² up, and more games push harder.
+
+The **p-value**, $P(\chi^2_{\text{dof}} \ge x)$ for the observed value $x$, is the probability that a table whose ratings are exactly right would, by noise alone, disagree with them at least this much. A small p-value (say below 0.05) means the one-number model is hard to believe; for 10 degrees of freedom that is any χ² above **18.31**. For even dof, $p = e^{-x/2}\sum_{k=0}^{\text{dof}/2 - 1}\frac{(x/2)^k}{k!}$ (integrate the χ² density by parts), which `worked.py` uses.
 
 The same caveats as before apply: games of one seed are correlated, so the binomial standard deviation of step 2 is only approximately right. Read χ² as a diagnostic, not a precise test.
 
-**Worked example: the largest residual of the tournament (`worked.py` example 3.13).** In the tournament of 2026-11-30, the goal-access alpha-beta bot won 29 of its 94 games against the phase-aware alpha-beta bot.
+**Worked example: the χ² check of the tournament (`worked.py` example 3.13).** In the tournament of 2026-11-30 six bots played each other 94 times. We compute the cell with the largest residual by hand, then the table. In that cell the goal-access alpha-beta bot won 29 of its 94 games against the phase-aware alpha-beta bot.
 
 1. The ratings are +137.51 and +181.17, a difference of $D =$ **-43.66**.
 2. The expected score: $E(-43.66) = 1/(1 + 10^{43.66/400}) =$ **0.4375**.
 3. The expected wins: $94 \cdot 0.4375 =$ **41.13**.
 4. The standard deviation: $\sqrt{94 \cdot 0.4375 \cdot 0.5625} =$ **4.81**.
 5. The residual: $(29 - 41.13)/4.81 =$ **-2.52**.
+6. The table: the squared residuals of all 15 pairs add up to $\chi^2 =$ **18.66**, on **15 - 5 = 10** degrees of freedom, $(18.66 - 10)/4.47 = 1.9$ standard deviations above the mean and just past 18.31: a p-value of **0.045**.
 
-Summing the squared residuals over all 15 pairs gives $\chi^2 =$ **18.66**, on **15 - 5 = 10** degrees of freedom, with a p-value of **0.045**.
+**What the example shows.** Four habits for reading any χ² check.
+
+1. **See which cells carry the total.** This one pair contributes $z^2 =$ **6.36** of the 18.66; the other fourteen together give **12.30**, ordinary for 10 degrees of freedom. The borderline p-value is mostly one pair, which the total alone does not tell you.
+2. **Read the sign.** The goal-access bot won 12 games fewer than predicted: against this opponent it is weaker than its one number says.
+3. **Find the partners.** By step 4, those 12 wins must be made up elsewhere in the goal-access bot's row, and given back elsewhere in the phase-aware bot's. The next two largest residuals do much of it, and both involve the trap-aware alpha-beta bot: the phase-aware bot won 50 of 94 against it where **57.56** were expected ($z =$ **-1.60**), and the goal-access bot 59 of 94 where **51.82** were expected ($z =$ **+1.49**). So phase-aware does better than predicted against goal-access, trap-aware against phase-aware, and goal-access against trap-aware: the cycle of the three-player case, the one shape ratings cannot absorb. These three pairs carry **11.13** of the 18.66: three bots with the same search and different evaluations (chapter 2) play a small rock–paper–scissors.
+4. **Weigh it.** A p-value of 0.045 is a hint, not a verdict, and the cycle was spotted after seeing the data, the choice-after-seeing of section 3.7.2: it is a hypothesis for new games. Section 3.8.3 follows the hint by splitting the games by length.
 
 ### 3.8.3 Case study: styles hidden behind one number
 
-**The tournament of 2026-11-30.** The project's report: "χ² = 18.7 on 10 degrees of freedom: close to transitive", where about $10 \pm 4$ is expected. One pair deviated by more than two standard deviations, the one computed above. By the arithmetic of section 3.7.2, one pair in fifteen beyond 2σ is about what chance alone gives, and a p-value of 0.045 for the whole table is borderline. The ratings are a fair summary, with a hint of style.
+**The tournament of 2026-11-30.** The project's report: "χ² = 18.7 on 10 degrees of freedom: close to transitive", where about $10 \pm 4$ is expected. One pair deviated by more than two standard deviations, the one computed above; by the arithmetic of section 3.7.2, one in fifteen is about what chance alone gives. The ratings are a fair summary, with a hint of style.
 
 The hint becomes clear when the games are split by length, counted in complete moves after the opening (four of the six bots shown; the record has all six):
 
