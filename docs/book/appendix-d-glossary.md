@@ -226,12 +226,12 @@ The research notes, file names and commands use the project's own names. The tex
 | Project term | Descriptive name in the text | Where it is explained |
 |---|---|---|
 | E06, E43, … (epics); S01, … (stories); #123 (issues) | the work's subject, for example "the study of move ranking" | chapter 0 (how the project was organised) |
-| level 1 … level 5 | the five bot levels of the app, weakest first | chapter 0 |
-| `ab2`, `ab4` | level 1 and level 2: alpha-beta at depth 2 and depth 4 | chapters 0, 1 |
-| `ab-retreat4`, `ab-retreat:D` | level 3: the retreat bot (`ab-retreat:D` is its offline twin, by depth) | chapters 0, 2 |
-| `search-access` | level 4: the goal-access search | chapters 0, 2 |
-| `search-learned-mlp` | level 5: the learned search | chapters 0, 5 |
-| `mcts` | the Monte Carlo tree search bot (level 3 at first; the running example's opponent) | chapters 0, 1 |
+| level 1 … level 5 | the five seats of the app's menu, weakest first; in this book always the bot in the seat at the book pin, never an earlier occupant | chapter 0 |
+| `ab2`, `ab4` | the progress alpha-beta bots (levels 1 and 2): alpha-beta at depth 2 and depth 4 | chapters 0, 1 |
+| `ab-retreat4`, `ab-retreat:D` | the retreat bot, level 3 (`ab-retreat:D` is its offline twin, by depth) | chapters 0, 2 |
+| `search-access` | the goal-access search, level 4 | chapters 0, 2 |
+| `search-learned-mlp` | the learned search, level 5 | chapters 0, 5 |
+| `mcts` | the Monte Carlo tree search bot (the running example's opponent; the app's third seat at the time) | chapters 0, 1 |
 | `strong` | the trap-aware search | chapters 1, 2 |
 | `search:N` | the trap-aware search at N nodes (`strong` is `search:200000`) | chapter 1 |
 | `search-old:N` | the search with the progress evaluation | chapter 1 |

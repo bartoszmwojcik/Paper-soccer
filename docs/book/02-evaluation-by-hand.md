@@ -185,6 +185,25 @@ The fitted evaluation prefers the safe move by 781 points. Over all 185 moves th
 
 Figure 2.1 shows the touched points of the lower middle that the fill bounces through, which is why the owner's best-end feature is 10, the largest possible.
 
+**Where the ten features come from, and what can be claimed for them.** They were not derived; they were designed from a diagnosis. The owner beat the early bots mostly by trapping them, and the specification of the trap-aware search listed what the progress evaluation could not see. Each feature answers one item of that list:
+
+| What the progress evaluation could not see | Features |
+|---|---|
+| (kept from section 2.1.3) where the ball stands | progress, centre |
+| how many ways out the ball has | mobility |
+| where the next move can end, and whether every end is near one's own goal | best end, average end, all own half |
+| how close the mover is to being stuck | few ends |
+| crowded lines near a goal, which give bounces and so chains | the two densities |
+| whose turn it is | tempo |
+
+Three questions can be asked of such a list, and they have answers of different kinds.
+
+*Is it complete?* Not in any useful sense. The only exact evaluation is the true value $V(s)$ of section 1.1.2, and computing it is the search we cannot afford. Ten numbers compress a position of 99 points and a few hundred segments, so many positions share one feature vector, and nothing forces them to share a value: two positions that differ only in segments beyond the reach of the flood fill and away from both goal areas have the same ten features.
+
+*Does each feature help?* For the fit of section 2.6, adding a feature can never make the best achievable error worse: the old weights, with weight 0 on the new feature, are still available, so the minimum over the larger set is at most the old one. But a lower fitting error is not a stronger bot (section 2.6.3), and for playing strength there is no theorem. That a feature helps is an empirical claim, settled only by an *ablation*: remove it, refit, play a match (section 2.3.3 runs one). The project never ablated these ten one by one; it measured the set as a whole against the progress evaluation (section 2.2.3). [Chapter 3](03-measuring-strength.md#362-the-mathematics-from-score-noise-to-elo-noise) shows the price: resolving a feature worth 20 Elo takes about 1 160 games, so ten such tests would take over 11 000.
+
+*Do the weights say which features matter?* Not one at a time. Features that move together, such as the best and the average end, can trade weight with little change in the score, which is why section 2.6.3 warns against reading single weights. [Chapter 7](07-representations.md#78-what-helped-what-did-not-and-why-offline-is-not-enough) returns to which features were worth having.
+
 > [!NOTE]
 > **Run it yourself.** All the numbers of this section, in GHCi over the library at the book pin ([Appendix E](appendix-e-running-the-code.md#e8-ghci-sessions) describes the set-up; in short: install GHC 9.10 and `cabal`, then run `cabal build lib:paper-soccer exe:bot-tune` once in the repository; a session then starts in a few seconds). Run `cabal repl -v0 lib:paper-soccer` in the repository and type the lines below. After two warnings about optimisation flags (and one about an incomplete pattern in `let Just …`, harmless here) it prints the features, the pair `(424,-475)` (hand-picked, fitted), the 13 end points, `185`, and the three best moves by the fitted score, `[(-1222,[SE,S,S,E,NE,E,NW]),(-1319,[SE,S,W,NW]),(-1440,[SE,S,S,E,NE,NE])]`. Replace `Bot.trapAware` by `Bot.evaluate`, `Bot.retreat` or `Bot.accessEval Bot.defaultAccess` to rank by the other evaluations of this chapter; that is how every rank in the chapter was computed.
 
@@ -376,7 +395,7 @@ and retreat with the guard beat progress with the guard 14 of 20.
 
 On the running example, retreat alone ranks `N SW` 120th of 185 and the safe moves 3rd to 25th, but its two favourite moves park the ball on $(4, 10)$, the middle of its own goal line, in front of the owner's shot. Without the guard, retreat walks into the very danger it means to exploit.
 
-The retreat bot was promoted (re-measured: 26 of 40 against the Monte Carlo bot; the trap-aware search beat it only 23 of 40) and is today **level 3**, with a 2 s bound on the server, after which it plays the move its depth-2 search found.
+Re-measured, the retreat bot won 26 of 40 against the Monte Carlo bot, and the trap-aware search beat it only 23 of 40. It is **level 3** of the app, with a 2 s bound on the server, after which it plays the move its depth-2 search found.
 
 > [!WARNING]
 > **Pitfall: crediting the wrong ingredient.** The retreat bot changed two things at once. Its 15 of 20 looks like a victory for retreating; the ablation shows the guard did most of the work. Measure the parts of a change apart before you explain it. (The ablation's matches are small and their seeds were not recorded: a strong hint, not a proof.)
@@ -616,7 +635,7 @@ C was accepted: 48 of 60 is 80%, well above the rule's 55%, though measured over
 
 A *sensitivity test* tried $`S \in \{10\,000, 20\,000\}`$, $`G \in \{1\,000, 2\,000, 4\,000\}`$ and target 2 or 3, 40 games each against the retreat bot: every variant won 32 of 40, and at each target every $S$ and $G$ played *the same games*, move for move. Section 2.1.2 explains why. Within a tier all positions score the same, so what matters is the order of the tiers: $`S > S/2 > G > 0 \ge \text{opening} > -G > -S/2 > -S`$. Every $S$ and $G$ tried keeps the outer links (the smallest $S/2$, 5 000, is above the largest $G$, 4 000). The opening term, $-100 \cdot \lvert\delta - \text{target}\rvert$, stays above $-G$ only while the distance to the own goal is under about 12 passes at the smallest $G$; the project notes it is at most a few hundred in practice, and in these games it was, since they were identical. Same order, same choices; but this is an observation about these games, not a guarantee.
 
-**From candidate to level 4.** C was weak in short games, where the trap-aware search was strong, so the project put the goal-access evaluation at the leaves of that search, with its root trap filter (which drops root moves that let the opponent score or leave us stuck, [chapter 1](01-games-as-search.md#18-threats-beyond-the-horizon-the-threat-check-and-the-root-trap-filter)): *the goal-access search* (`search-access`). In the round-robin tournament of 2026-11-30 (every bot against every other, 1410 games) it came first, at +243 Elo above the guard-only bot ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30) explains this number), and it became a public level, first in place of the search with the endgame solver at the top and, since the owner's decision of 2026-12-05, as **level 4** below the learned level 5. The tournament's wins by game length show what each kind of knowledge is good for:
+**From candidate to the goal-access search.** C was weak in short games, where the trap-aware search was strong, so the goal-access evaluation went to the leaves of that search, with its root trap filter (which drops root moves that let the opponent score or leave us stuck, [chapter 1](01-games-as-search.md#18-threats-beyond-the-horizon-the-threat-check-and-the-root-trap-filter)): *the goal-access search* (`search-access`). In the round-robin tournament of 2026-11-30 (every bot against every other, 1410 games) it came first, at +243 Elo above the guard-only bot ([chapter 3](03-measuring-strength.md#333-case-study-the-tournament-of-2026-11-30) explains this number); it is **level 4** of the app. The tournament's wins by game length show what each kind of knowledge is good for:
 
 | Bot | Games under 30 moves | 30–44 moves | 45 moves or more |
 |---|---|---|---|
@@ -840,6 +859,7 @@ cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt ab:2 ab-retreat:2 ab
 
 | Claim | Source |
 |---|---|
+| The ten features designed from a diagnosis of the early bots' losses (traps); the specification's list | `.ai/specs/2026-11-28-stronger-bot-level.md:7`, `.ai/specs/2026-11-28-stronger-bot-level.md:13`, `.ai/specs/2026-11-28-stronger-bot-level.md:40-46` |
 | Depth in complete moves; the public levels and their evaluations | `docs/engine.md:43-53` |
 | `evaluate`: 100 a row, 8 a column, ± one million | `src/PaperSoccer/Bot.hs:403-421` |
 | Classic alpha-beta: root player's view, guard before the 12-move beam, leaf threat check | `src/PaperSoccer/Bot.hs:526-577`, `docs/engine.md:178` |
@@ -881,7 +901,7 @@ cabal run -v0 bot-tune -- tactics test/fixtures/tactics.txt ab:2 ab-retreat:2 ab
 | C's battle test, mechanism check, matches against A and B | `docs/engine.md:374-379`, `docs/engine.md:386-403`, `docs/engine.md:428-433` |
 | Sensitivity test; the opening term at most a few hundred | `docs/engine.md:405-424` |
 | Tournament of 2026-11-30: 1410 games, +243, wins by game length | `docs/engine.md:443-467` |
-| The goal-access search: public level 5 in place of the solver search, then level 4 since 2026-12-05 | `docs/engine.md:52`, `docs/engine.md:55`, `docs/engine.md:61` |
+| The goal-access search: level 4 (before 2026-12-05 the app's top seat, in place of the solver search) | `docs/engine.md:52`, `docs/engine.md:55`, `docs/engine.md:61` |
 | Fresh-point parity: 30 of 30, 20 of 30; a draft | `.ai/specs/2026-12-09-sealed-goal-scores.md:5`, `.ai/specs/2026-12-09-sealed-goal-scores.md:41-66` |
 | The fit: rows, labels, the logistic, squared error, coordinate descent | `src/PaperSoccer/Ladder.hs:458-502` |
 | The `fit` command and its scale grid | `tune/Main.hs:483-495` |
