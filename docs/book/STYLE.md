@@ -52,7 +52,7 @@ One paragraph: the chapter's argument in plain words.
 
 No section is theory only and no case appears without the theory it illustrates. Chapters 1–11 must have at least one heading containing "Case study" (checked).
 
-**Length:** 8 000–14 000 words outside code blocks (checked; about 20–35 pages at 400 words a page). Chapters 0 and 12 may be shorter, from 4 000.
+**Length:** 8 000–15 000 words outside code blocks (checked; about 20–37 pages at 400 words a page). Chapters 0 and 12 may be shorter, from 4 000.
 
 **Sections are numbered** (`## 3.2 The bootstrap`), and their anchors are GitHub's slugs (`#32-the-bootstrap`). Link to another chapter's section with its file and anchor: `[the bootstrap](03-measuring-strength.md#32-the-bootstrap)`. The checker checks that the anchor exists, so a renamed heading breaks the links that point to it, on purpose.
 

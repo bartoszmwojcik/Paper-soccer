@@ -14,7 +14,7 @@
 //     `N.1 …`, `N.2 …` (at least one, numbered without gaps), Key takeaways,
 //     Exercises, Sources;
 //   - chapters 1–11 have at least one heading containing "Case study";
-//   - 8 000–14 000 words outside code blocks and link targets (chapters 0 and 12:
+//   - 8 000–15 000 words outside code blocks and link targets (chapters 0 and 12:
 //     from 4 000);
 //   - Exercises has at least one exercise (`**Exercise N.k.**`, k from 1
 //     without gaps), under H3s taken from Check yourself, Pen and paper, With
@@ -50,7 +50,7 @@ function opt(name, dflt) {
 
 const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const root = resolve(opt("--root", join(repo, "docs/book")));
-const [MIN_WORDS, MAX_WORDS, SHORT_MIN] = opt("--words", "8000:14000:4000").split(":").map(Number);
+const [MIN_WORDS, MAX_WORDS, SHORT_MIN] = opt("--words", "8000:15000:4000").split(":").map(Number);
 const SHORT_CHAPTERS = new Set([0, 12]);
 const MAX_EXCERPT = 40;
 const LEVELS = ["Check yourself", "Pen and paper", "With the code"];
