@@ -240,8 +240,7 @@ btStrengths k w0 n = go (0 :: Int) (replicate k 1)
 1. Line 4: `btStrengths` takes the number of players `k`, the win table `w0` and the table of games played `n` (arrays indexed by a pair of players; `w0 ! (i, j)` reads row `i`, column `j`) and returns the strengths. Line 5 starts the loop `go` at round 0 with every strength 1.
 2. Line 7: `w i j` is $w_{ij}$ plus half a win if the two played at all.
 3. Lines 9–12: stop after 2000 rounds, or when `done`; otherwise go round again with the new strengths `p'` (guards: [Appendix B, section B.4](../appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
-4. Lines 14–18: the MM update of section 3.3.2 for each player `i` with current strength `pi'` (just a name): `d` is $\sum_{j 
-e i} n_{ij} / (\pi_i + \pi_j)$, and the new strength is $W_i / d$. `neumaierSum` is a compensated sum, chosen so the result matches the original Python script bit for bit.
+4. Lines 14–18: the MM update of section 3.3.2 for each player `i` with current strength `pi'` (just a name): `d` is $\sum_{j \ne i} n_{ij} / (\pi_i + \pi_j)$, and the new strength is $W_i / d$. `neumaierSum` is a compensated sum, chosen so the result matches the original Python script bit for bit.
 5. Lines 19–21: divide by the geometric mean `g`; `done` when no $\lvert \ln(\pi^{\text{new}}_i / \pi_i) \rvert$ reaches $10^{-10}$.
 
 Turning strengths into ratings is then the formula $R_i = 400 \log_{10}(\pi_i/\pi_a)$ of section 3.3.2, one line per player (`eloFrom`, a few lines below in the same file).
