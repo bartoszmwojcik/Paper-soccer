@@ -228,7 +228,7 @@ levelTests =
         -- search-access is level 4 (E26, P1, Q2; 2026-12-05): 1 s and the
         -- test budget with the goal-access evaluation at the leaves
         fmap levelAlgorithm (levelById "search-access")
-          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = AccessEval defaultAccess})
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = AccessEval defaultAccess, scReductions = True, scLeafOrder = False})
         -- search-learned-mlp is level 5 since D38 (2026-12-07): the same search
         -- with the MLP of E34 variant a, the count twin search-learned-mlp:200000;
         -- G3 left the public list and stays in the classic group

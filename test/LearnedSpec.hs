@@ -329,9 +329,9 @@ mlpTests =
         readModel "learn/runs/mlp-a/models/it08.json" >>= (@?= Right Mlp.releaseModel)
         readModel "learn/runs/mlp-b/models/it02.json" >>= (@?= Right MlpG3.releaseModel)
         fmap levelAlgorithm (parseLevel "search-learned-mlp:200000")
-          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval Mlp.releaseModel})
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval Mlp.releaseModel, scReductions = True, scLeafOrder = False})
         fmap levelAlgorithm (catalogueLevel "search-learned-mlp-g3:200000")
-          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval MlpG3.releaseModel})
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval MlpG3.releaseModel, scReductions = True, scLeafOrder = False})
         forM_ ["", "0", "x", "2000@model.json"] $ \n -> parseLevel ("search-learned-mlp:" <> n) @?= Nothing
     , testCase "search-learned:N@FILE with an MLP: the same legal complete move twice at a fixed budget (I4)" $ do
         Right l <- resolveLevel "search-learned:3000@test/fixtures/mlp-1x64.json"
@@ -372,7 +372,7 @@ levelTests =
           writeModel f sample
           Right l <- resolveLevel ("search-learned:3000@" <> f)
           levelId l @?= "search-learned:3000@" <> f
-          levelAlgorithm l @?= Search SearchConfig {scTimeMs = 1000, scNodes = 3000, scSolver = False, scEval = LearnedEval sample}
+          levelAlgorithm l @?= Search SearchConfig {scTimeMs = 1000, scNodes = 3000, scSolver = False, scEval = LearnedEval sample, scReductions = True, scLeafOrder = False}
           fmap levelId <$> resolveLevel "search-access:2000" >>= (@?= Right "search-access:2000")
     , testCase "a missing or mismatched model file stops the level (negative)" $
         withTemp "reject" $ \dir -> do
@@ -411,7 +411,7 @@ levelTests =
         G3.releaseFeatures @?= featureNames
         readModel "learn/runs/g3-sanity/models/it02.json" >>= (@?= Right G3.releaseModel)
         fmap levelAlgorithm (catalogueLevel "search-learned-g3:200000")
-          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval G3.releaseModel})
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval G3.releaseModel, scReductions = True, scLeafOrder = False})
         forM_ ["", "0", "x", "2000@model.json"] $ \n -> parseLevel ("search-learned-g3:" <> n) @?= Nothing
         case parseLevel "search-learned-g3:3000" of
           Nothing -> assertFailure "no level"
@@ -419,7 +419,7 @@ levelTests =
             let p = bb s ds in assertBool "not a complete move" (maybe False (`elem` map fst (completeMoves p)) (chooseMove l 1 p))
     , testCase "the catalogue lists search-learned at 200000 nodes only, with the release model (I3, E33)" $ do
         fmap levelAlgorithm (catalogueLevel "search-learned:200000")
-          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval releaseModel})
+          @?= Just (Search SearchConfig {scTimeMs = 1000, scNodes = 200000, scSolver = False, scEval = LearnedEval releaseModel, scReductions = True, scLeafOrder = False})
         forM_ ["search-learned:3000", "search-learned", "search-learned:200000@model.json"] $ \i -> catalogueLevel i @?= Nothing
     , testCase "parseLevel refuses the @FILE form, N = 0 and junk (negative)" $ do
         forM_ ["2000@model.json", "2000@", "@model.json", "0", "-5", "", "x", " 2000", "2000 ", "2000x", "(2000)", "0x10", "1e3", "2000:1"] $ \n ->

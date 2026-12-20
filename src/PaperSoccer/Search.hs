@@ -32,6 +32,8 @@ module PaperSoccer.Search
   , minimaxValue
   , winScore
   , Evaluator
+  , staticOrder
+  , reducedFrom
     -- * Endgame solver
   , Proof (..)
   , Solved (..)
@@ -427,7 +429,7 @@ negamax o pl depth ply alpha0 beta p
         if i == 0
           then child (depth - 1) alpha beta q
           else do
-            let r = if soReductions o && i >= 3 && depth >= 3 then 1 else 0
+            let r = if soReductions o && i >= reducedFrom && depth >= 3 then 1 else 0
             v1 <- child (depth - 1 - r) alpha (alpha + 1) q
             v2 <- if v1 > alpha && r > 0 then child (depth - 1) alpha (alpha + 1) q else pure v1
             if v2 > alpha && v2 < beta then child (depth - 1) alpha beta q else pure v2
@@ -439,6 +441,17 @@ negamax o pl depth ply alpha0 beta p
           modifyS (\s -> s {stKillers = IM.insert ply (take 2 (qk : filter (/= qk) killers)) (stKillers s)})
           pure (best', bestKey')
         else loop key killers rest (i + 1) alpha' best' bestKey'
+
+-- | The first index (from 0) in a node's move order whose move gets the
+-- late-move reduction, at a remaining depth of at least 3 (the root has none).
+reducedFrom :: Int
+reducedFrom = 3
+
+-- | A node's move order without the table move and the killers: the static
+-- score 'soOrder' alone, best first, ties in the generator's order. The
+-- order an interior node uses when neither applies (E49-S02's diagnostic).
+staticOrder :: SearchOptions -> Player -> [(Move, B.Position)] -> [(Move, B.Position)]
+staticOrder o pl = orderMoves o pl 0 []
 
 -- | Table move first, then killers, then the static score (best first).
 orderMoves :: SearchOptions -> Player -> Int -> [Int] -> [(Move, B.Position)] -> [(Move, B.Position)]

@@ -137,6 +137,13 @@ data SearchConfig = SearchConfig
   , scSolver :: Bool
   -- ^ try the exact endgame proof first (E09)
   , scEval :: SearchEval
+  , scReductions :: Bool
+  -- ^ late-move reductions ('S.soReductions'); every level has them. Off
+  -- only in @bot-tune@'s @+lmr:off@ (E49-S02, research)
+  , scLeafOrder :: Bool
+  -- ^ order moves inside the search by the leaf evaluation instead of the
+  -- old 'evaluate' ('S.soOrder'); off for every level. On only in
+  -- @bot-tune@'s @+order:leaf@ (E49-S02, research)
   }
   deriving (Eq, Show)
 
@@ -195,8 +202,8 @@ levels =
   [ Level "ab2" 1 (AlphaBeta 2)
   , Level "ab4" 2 (AlphaBeta 4)
   , Level "ab-retreat4" 3 (AlphaBetaRetreat 4)
-  , Level "search-access" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess}))
-  , Level "search-learned-mlp" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval Mlp.releaseModel}))
+  , Level "search-access" 4 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = AccessEval defaultAccess, scReductions = True, scLeafOrder = False}))
+  , Level "search-learned-mlp" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval Mlp.releaseModel, scReductions = True, scLeafOrder = False}))
   ]
 
 -- | The former public level @strong@ (the search with the trap-aware
@@ -204,7 +211,7 @@ levels =
 -- only since the owner's decision of 2026-12-05. Its rank is 0, as for every
 -- level outside the public list; creator mode plays it by its counts.
 strongLevel :: Level
-strongLevel = Level "strong" 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights}))
+strongLevel = Level "strong" 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = TrapAware E.fittedWeights, scReductions = True, scLeafOrder = False}))
 
 -- | The former public level @mcts@ (3000 iterations), now in the catalogue
 -- only. Its rank is 0, as for every level outside the public list.
@@ -216,7 +223,7 @@ mctsLevel = Level "mcts" 0 (Mcts 3000)
 -- since E26 (spec @.ai/specs/2026-11-30-tournament-and-search-access.md@,
 -- P1). Its rank is 0, as for every level outside the public list.
 masterLevel :: Level
-masterLevel = Level "master" 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights}))
+masterLevel = Level "master" 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = masterTestNodes, scSolver = True, scEval = TrapAware E.fittedWeights, scReductions = True, scLeafOrder = False}))
 
 -- | Where a catalogue entry belongs.
 -- (spec @.ai/specs/2026-11-30-tournament-and-search-access.md@, C1, D4,
@@ -342,7 +349,7 @@ levelById i = lookup i [(levelId l, l) | l <- levels]
 -- lists them. @search-learned-g3@ was level 5 until D38 (2026-12-07).
 deprecatedLevels :: [Level]
 deprecatedLevels =
-  [ Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel}))
+  [ Level "search-learned-g3" 5 (Search (SearchConfig {scTimeMs = 1000, scNodes = strongTestNodes, scSolver = False, scEval = LearnedEval G3.releaseModel, scReductions = True, scLeafOrder = False}))
   ]
 
 -- | The level of a NewGame body without creator mode: a public level, or a
@@ -742,15 +749,17 @@ firstIterationFactor = 20
 
 -- | The search options a level uses at a node budget.
 searchOptions :: SearchConfig -> Int -> S.SearchOptions
-searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = evaluate, S.soFirst = first}
+searchOptions c n = (S.defaultOptions atLeaves n) {S.soOrder = order, S.soFirst = first, S.soReductions = scReductions c}
   where
+    -- every level orders by the old score; @+order:leaf@ (E49-S02) by the leaves'
+    order = if scLeafOrder c then atLeaves else evaluate
     -- The learned bots play many games at small budgets, where one such move
     -- can take minutes. The other levels keep the search they were measured
     -- with (E32).
     first = case scEval c of
       LearnedEval _ -> firstIterationFactor * n
       _ -> maxBound
-    -- moves are ordered by the cheap old score; the leaves get the chosen one
+    -- moves are ordered by the cheap old score (see 'order'); the leaves get the chosen one
     atLeaves = case scEval c of
       OldEval -> evaluate
       TrapAware w -> E.evaluateWith w

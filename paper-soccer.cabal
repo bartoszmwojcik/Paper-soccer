@@ -47,6 +47,7 @@ library
     PaperSoccer.TournamentElo
     PaperSoccer.FromPositions
     PaperSoccer.OpeningMatch
+    PaperSoccer.BlindSpots
     PaperSoccer.Bench
     PaperSoccer.Creator
     PaperSoccer.History
@@ -118,6 +119,7 @@ test-suite paper-soccer-test
     TournamentEloSpec
     FromPositionsSpec
     OpeningMatchSpec
+    MoveOrderSpec
     BenchSpec
     LegalMaskSpec
     NetOutputSpec

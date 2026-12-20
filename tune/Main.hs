@@ -11,6 +11,7 @@
 -- > bot-tune trace A B [--size 10x8] [--seeds N]
 -- > bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] [--empty] [--jitter J] LEVEL ...
 -- > bot-tune agree OUT.csv FILE.csv --who ID --deep LEVEL --kmax K [--first S] [--seeds N] [--empty] [--jitter J] [--random R] [--size 10x8]
+-- > bot-tune blindspots OUT.csv FILE.csv --who ID --deep LEVEL --last K [--first S] [--seeds N] [--empty] [--jitter J] [--random R] [--size 10x8]
 -- > bot-tune elo FILE.csv ... [--anchor ID] [--boot N] [--clusters FILE]
 -- > bot-tune starts OUT.csv --random R [--first S] [--seeds N] [--size 10x8]
 -- > bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R] [--size 10x8]
@@ -181,6 +182,18 @@
 -- so that games differ from the start (E50-S01b); @starts@ lists those starts
 -- and their clusters (a start and its mirror image), and @elo --clusters@
 -- adds the bootstrap over clusters of seeds.
+-- Any search level may end in @+lmr:off@ (no late-move reductions) and
+-- @+order:leaf@ (moves inside the search ordered by the level's leaf
+-- evaluation instead of the old one), E49-S02 ('PaperSoccer.SelfPlay.searchModifiers'):
+-- @search-learned-mlp:500000+lmr:off@. @blindspots@ (E49-S02, research
+-- note @.ai/specs/research/2026-12-20-move-order-lmr/@) replays the games
+-- ID lost in a tournament file and probes ID's last K moves of each
+-- ("PaperSoccer.BlindSpots"): the search again at the budget it had, its
+-- depth and whether its first iteration dropped the leaf threat check, the
+-- deeper LEVEL's move, and where they differ, LEVEL's value and best reply
+-- after ID's move, the ranks of that reply and of LEVEL's move in the old
+-- score's move order, and ID's move with each modifier. OUT is written
+-- whole at the end, through a temporary file.
 module Main (main) where
 
 import Control.Exception qualified as X
@@ -213,7 +226,8 @@ import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReportClustered)
 import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
-import PaperSoccer.OpeningMatch (Budget (..), Start (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playJittered, randomStart, renderMove, resolveBudget, startCluster, uniquePositions)
+import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playJittered, randomStart, renderMove, resolveBudget, startCluster, uniquePositions)
+import PaperSoccer.BlindSpots (lastOwnSteps, probe, probeHeader, renderProbe)
 import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, jobOrder, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -288,6 +302,8 @@ data Opts = Opts
   -- ^ @agree --deep LEVEL@: the deeper search compared with ID's
   , oClusters :: Maybe FilePath
   -- ^ @elo --clusters FILE@: a cluster label per seed (a file of @starts@), for a second interval over clusters (E50-S01b)
+  , oLast :: Maybe Int
+  -- ^ @blindspots --last K@: the loser's last K moves of each lost game (E49-S02)
   , oRest :: [String]
   }
 
@@ -296,7 +312,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -342,6 +358,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--who" : v : r) = go o {oWho = Just v} r
     go o ("--deep" : v : r) = go o {oDeep = Just v} r
     go o ("--clusters" : v : r) = go o {oClusters = Just v} r
+    go o ("--last" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oLast = Just n} r
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -360,6 +377,7 @@ usage =
     , "       bot-tune tournament OUT.csv [--size 10x8] [--first S] [--seeds N] [--with ID] [--timed] [--random R] LEVEL ...   (resumable round robin, CSV; --random R complete moves after the seeded opening, default 0 for tournaments)"
     , "       bot-tune tournament OUT.csv ... --empty [--random R] [--jitter J] LEVEL ...   (E50-S01: games from the empty board, no opening passes; with --random R (E50-S01b) the first R complete moves are uniformly random, drawn from the seed, the same for both games of a seed; --jitter J: each move's node budget within +-J of the nominal, drawn from a seed per game and move, so a rerun gives the same games; the file does not record these flags, so resume a file only with the flags it was started with)"
     , "       bot-tune agree OUT.csv FILE.csv --who ID --deep LEVEL --kmax K [--first S] [--seeds N] [--empty] [--jitter J] [--random R]   (replays ID's games of a tournament file on seeds S .. S+N-1 with the file's --empty/--jitter/--random; each distinct position where ID moves before complete move K searched by ID (nominal budget) and by LEVEL: k,hash,count,plain,deep,same, and the share that differ by k)"
+    , "       bot-tune blindspots OUT.csv FILE.csv --who ID --deep LEVEL --last K [--first S] [--seeds N] [--empty] [--jitter J] [--random R]   (E49-S02: replays the games ID lost in a tournament file on seeds S .. S+N-1 with the file's --empty/--jitter/--random; ID's last K moves of each searched again at the budget it had, by LEVEL, and, where LEVEL's move differs, LEVEL after ID's move and ID with +lmr:off and +order:leaf: one row per position, see PaperSoccer.BlindSpots)"
     , "       bot-tune elo FILE.csv ... [--anchor ID] [--boot N] [--clusters FILE]   (Elo from tournament files, bootstrap over seeds; with --clusters, a file of starts, also the bootstrap over clusters of seeds)"
     , "       bot-tune starts OUT.csv --random R [--first S] [--seeds N]   (E50-S01b: each seed's R random complete moves from the empty board, as tournament --empty --random R plays them, and its cluster (the start or its mirror image): seed,moves,cluster)"
     , "       bot-tune selfplay OUT.csv.gz --model FILE --nodes N [--first S] [--seeds K] [--random R]   (resumable self-play rows, gzip CSV)"
@@ -376,6 +394,7 @@ usage =
     , "       bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]   (the bench corpus: G games of a tournament file (default 100) drawn with seed S (default 20261215) and replayed; N positions (default 300) of them up to K complete moves (default 55) where the search searches, drawn uniformly; each as its passes from the empty board)"
     , "       bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]   (searches every corpus position at LEVEL's node budget, one at a time: node rate per position and overall; id,move,score,depth,nodes and their checksum to FILE; --check fails on any difference from REF; --jobs P: P threads search the corpus at once, each from its own start, as P games in one server process: each job's node rate, the throughput, and every job's checksum)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
+    , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
     ]
 
@@ -620,6 +639,50 @@ run "agree" o = case (oRest o, oWho o, oDeep o, oKmax o) of
     forceMove mm = case mm of
       Nothing -> Nothing
       Just m -> length m `seq` Just m
+run "blindspots" o = case (oRest o, oWho o, oDeep o, oLast o) of
+  ([out, file], Just who, Just deepId, Just lastK) -> do
+    rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
+    let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+        lost = [r | r <- rows, rowSeed r `elem` seeds, who `elem` [rowA r, rowB r], rowA r /= rowB r, rowWinner r `notElem` [who, "none"]]
+        ids = Set.toList (Set.fromList (concat [[rowA r, rowB r] | r <- lost]))
+    when (null lost) $ die' (file <> ": no game lost by " <> who <> " on seeds " <> show (oFirst o) <> " to " <> show (last seeds))
+    bs <- Map.fromList <$> mapM (\i -> resolveBudget i >>= either die' (\b -> pure (i, b))) ids
+    deep <- resolveLevel deepId >>= either die' pure
+    deepC <- case levelAlgorithm deep of
+      Search c -> pure c
+      _ -> die' ("--deep needs a search level, not " <> deepId)
+    let pl i = Map.findWithDefault (error i) i bs
+        j = fromMaybe 0 (oJitter o)
+        start = startOf o
+    printf "%d games lost by %s on seeds %d to %d, replayed from %s with node budgets within +-%.0f%%; its last %d moves of each searched again, and by %s\n" (length lost) who (oFirst o) (last seeds) (startName start) (j * 100) lastK deepId
+    hFlush stdout
+    calls <- fmap concat . parForIO lost $ \r -> do
+      let tr@(steps, _, _) = jitteredTrace j start (pl (rowA r)) (pl (rowB r)) (oSize o) (rowSeed r) (gameIndex (rowA r) (rowB r))
+      either (X.throwIO . userError) pure (checkTrace r tr)
+      X.evaluate (length steps `seq` [(r, st) | st <- lastOwnSteps (rowA r == who) lastK steps])
+    printf "%d positions; searching them on %d cores\n" (length calls) =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    done <- newMVar (0 :: Int)
+    results <- parForIO calls $ \(r, st) -> do
+      plainC <- case (levelAlgorithm (stLevel st), stMove st) of
+        (Search c, Just _) -> pure c
+        _ -> X.throwIO (userError (who <> " is not a search level"))
+      let p = stPosition st
+          played = fromMaybe [] (stMove st)
+      line <- X.evaluate (forceLine (maybe "" (renderProbe p (rowSeed r) (rowA r) (rowB r) (stK st)) (probe plainC deepC p played)))
+      n <- modifyMVar done (\x -> pure (x + 1, x + 1))
+      t <- getMonotonicTime
+      when (n `mod` 10 == 0) $ printf "[%.0fs] %d/%d positions\n" (t - t0) n (length calls) >> hFlush stdout
+      pure line
+    let kept = filter (not . null) results
+        tmp = out <> ".tmp"
+    writeFile tmp (unlines (probeHeader : kept))
+    renameFile tmp out
+    printf "%d rows (%d positions without a move left out); wrote %s\n" (length kept) (length results - length kept) out
+  _ -> die' ("blindspots needs OUT.csv, a tournament file, --who ID, --deep LEVEL and --last K\n" <> usage)
+  where
+    forceLine l = length l `seq` l
 run "endings" o = case oRest o of
   [out, file] -> do
     rows <- readFile file >>= either (\e -> die' (file <> ": " <> e)) pure . parseRows
@@ -1023,7 +1086,7 @@ leafCost s seeds nodes evals = do
   printf "%d positions (every 8th complete move of %d games of search:2000, %s); search at %d nodes, one core\n" (length ps) seeds (sizeName s) nodes
   hFlush stdout
   forM_ evals $ \(name, ev) -> do
-    let cfg = SearchConfig {scTimeMs = 1000, scNodes = nodes, scSolver = False, scEval = ev}
+    let cfg = SearchConfig {scTimeMs = 1000, scNodes = nodes, scSolver = False, scEval = ev, scReductions = True, scLeafOrder = False}
         leaf = S.soEval (searchOptions cfg nodes)
     t0 <- getMonotonicTime
     ns <- mapM (\p -> X.evaluate (maybe 0 (\it -> length (S.itMove it) `seq` S.itNodes it) (S.bestAtBudget (searchOptions cfg nodes) p))) ps
