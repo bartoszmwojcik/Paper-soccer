@@ -139,7 +139,7 @@ That is the "about 1 400 parameters" of the project's README. A forward pass cos
 
 ### 5.2.3 Case study: the shape of the project's network
 
-**The question.** Once the linear models had stopped improving, the project's specification asked whether more *capacity* on the same inputs would help.
+**The question.** The linear models reached a ceiling that more and more varied data did not lift ([section 4.6.3](04-supervised-learning.md#463-case-study-variance-in-the-endgame-bias-in-the-middle-game)). Does more *capacity* on the same inputs help?
 
 **The method.** The specification fixes four things.
 
@@ -235,7 +235,7 @@ Here the features are columns 1 to 15 and the seal inputs columns 16 to 19, and 
 
 **The question.** What is the released network's logit for the running example, and how does it arise?
 
-**The method.** The features come from the engine's own function `featureVector`, run in a GHCi session over the library at the book pin; the forward pass from the committed model file `learn/runs/mlp-a/models/it08.json`, the file from which the engine's compiled-in level 5 model (`src/PaperSoccer/Learned/Mlp.hs`) was generated. Both are deterministic, so you can repeat them (box below).
+**The method.** The features come from the engine's own function `featureVector`, run in a GHCi session over the library at the book pin; the forward pass from the committed model file `learn/runs/mlp-a/models/it08.json`, the file from which the model compiled into the learned search (level 5; `src/PaperSoccer/Learned/Mlp.hs`) was generated. Both are deterministic, so you can repeat them (box below).
 
 **Step 1: the inputs.** The seal state is **attacked**: the goal the bot attacks, the top one, is sealed, so the bot can no longer score; it can only win if the owner scores an own goal or gets stuck. The 15 features are:
 
@@ -517,7 +517,7 @@ Excerpt: `learn/train_mlp.py@84a9a61:297-317`
 | 16–20 | After each epoch, the held-out log-loss; if it is the best so far (or there are no held-out labels, `len(hy) == 0`), keep the epoch and a copy of all parameters. |
 | 21 | At the end, restore the parameters of the best epoch. |
 
-**The result.** The released network's fit used the rows of three iterations of self-play, 13 816 games and 557 749 positions, of which about 10% of the games were held out. (The log counts only games that gave rows; the held-out games are picked by a fixed hash of each game's seed, the *seed hash*, so the same games are always held out.) That leaves about 501 974 training rows, so about 491 batches per epoch and about 14 730 Adam steps in 30 epochs (`worked.py` example 5.7; approximate, because the held-out share depends on which games the seed hash picked). The best held-out loss came at epoch 26. In the project's first test of the tools, on 500-game iterations, a fit took about 4 seconds. A network this small needs no graphics card; [chapter 6](06-self-play.md#67-the-compute-budget-of-training) accounts for the compute.
+**The result.** The released network's fit used the rows of three iterations of self-play, 13 816 games and 557 749 positions, of which about 10% of the games were held out. (The log counts only games that gave rows; the held-out games are picked by a fixed hash of each game's seed, the *seed hash*, so the same games are always held out.) That leaves about 501 974 training rows, so about 491 batches per epoch and about 14 730 Adam steps in 30 epochs (`worked.py` example 5.7; approximate, because the held-out share depends on which games the seed hash picked). The best held-out loss came at epoch 26. On iterations of 500 games a fit takes about 4 seconds. A network this small needs no graphics card; [chapter 6](06-self-play.md#67-the-compute-budget-of-training) accounts for the compute.
 
 **What it means.** Default Adam trained the model without trouble; the hard parts, what data to train on and how to tell a better model from a worse one, are [chapter 6](06-self-play.md)'s.
 
@@ -620,7 +620,7 @@ The training step works on a batch, with objective $\frac{1}{m} \sum_{i \in B} \
 
 **The result.** Over the run's 23 iterations (0–22) the chosen epoch was between 24 and 30 of 30, and 26 for the released network. The training and held-out losses stay close: for the released network 0.62789 on the training rows and 0.63251 on the held-out games. With 1409 parameters and half a million rows there is little room to memorise. The log keeps only the chosen epoch, not the whole curve, so it does not show how much early stopping changed.
 
-The held-out loss did *not* pick the released network. By held-out loss the best fits were iterations 5 and 6 (0.62054 and 0.62095); the released iteration 8 is worse, 0.63251, as are nine other iterations. The research record explains why this says little: after iteration 6 the window of three iterations holds the games of stronger champions, which are harder to predict. A loss is comparable only on the same data, and each iteration's held-out games are new. The project chose its model by playing it (section 5.10 and [chapter 6](06-self-play.md#64-the-acceptance-gate-and-the-champion)).
+The held-out loss did *not* pick the released network. By held-out loss the best fits were iterations 5 and 6 (0.62054 and 0.62095); the released iteration 8 is worse, 0.63251, as are nine other iterations. This says little about strength: after iteration 6 the window of three iterations holds the games of stronger champions, which are harder to predict. A loss is comparable only on the same data, and each iteration's held-out games are new. The project chose its model by playing it (section 5.10 and [chapter 6](06-self-play.md#64-the-acceptance-gate-and-the-champion)).
 
 One more thing in the file is worth seeing. The linear weight of *mobility* is exactly 0.0 in all four seal states, and its 64 first-layer weights are all smaller than $10^{-270}$ in size. In the training rows, mobility never varied: at the start of a move it is always 7, except on the empty board, which is not among the rows ([section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely) proves why). Exercise 5.3 explains, with section 5.7.2, why that leaves the linear weight exactly 0 and the network's weights tiny.
 
@@ -654,9 +654,9 @@ What matters to the search is the cost per *node*: a search on the clock examine
 | MLP 19 → 64 → 1 | 17.5 | 13.26 | 75 000 |
 | MLP 19 → 32 → 32 → 1 (the fallback) | 18.3 | 10.66 | 94 000 |
 
-A call with the network costs $17.5 / 13.7 = 1.28$ times a linear call: the network adds 3.8 µs (`worked.py` example 5.11). (A node costs less than a call because not every node calls the evaluation.) Per node, the network's search costs $13.26 / 11.72 = 1.13$ times that of its twin, the same linear weights without a network (the random network also changes the tree somewhat): the "about 13% dearer" of the project's README. Against the linear loop's last champion, whose weights lead to a different tree, it is 1.43 times (the record's ratio of the seconds per 200 000 nodes, 2.65 against 1.85). At 13.26 µs per node the search examines $10^6 / 13.26 = 75 415$ nodes per second, the table's 75 000. All are below the bar of 1.5, so training went ahead. These start models were measured on 2026-12-05, before the speed work of [chapter 10](10-speed-is-strength.md); the released network costs the same multiplications, and today's engine is faster ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)).
+A call with the network costs $17.5 / 13.7 = 1.28$ times a linear call: the network adds 3.8 µs (`worked.py` example 5.11). (A node costs less than a call because not every node calls the evaluation.) Per node, the network's search costs $13.26 / 11.72 = 1.13$ times that of its twin, the same linear weights without a network (the random network also changes the tree somewhat): the "about 13% dearer" of the project's README. Against the linear loop's last champion, whose weights lead to a different tree, it is 1.43 times (the record's ratio of the seconds per 200 000 nodes, 2.65 against 1.85). At 13.26 µs per node the search examines $10^6 / 13.26 = 75 415$ nodes per second, the table's 75 000. All are below the bar of 1.5, so training went ahead. These costs are those of the engine before the speed work of [chapter 10](10-speed-is-strength.md); the released network costs the same multiplications, and the engine at the book pin is faster ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)).
 
-The first version was too slow: a forward pass over Haskell's ordinary linked lists cost 23 µs per call. Rewritten with strict loops over *unboxed vectors* (arrays of raw machine numbers) and compiled with full optimisation, the network's part fell to about 4 µs.
+The data layout matters as much as the count of multiplications: a forward pass over Haskell's ordinary linked lists costs 23 µs per call, while strict loops over *unboxed vectors* (arrays of raw machine numbers), compiled with full optimisation, bring the network's part to about 4 µs.
 
 **The code.** The engine keeps two forward passes: a plain reference, and a fast version that must give the same numbers bit for bit. The reference is the clearest:
 
@@ -742,7 +742,7 @@ Excerpt: `learn/train_mlp.py@84a9a61:258-259`
 1. One thread, so every sum is done in one fixed order.
 2. Ask PyTorch to refuse any operation that has no deterministic implementation, rather than silently use one.
 
-Beyond these lines, the linear-algebra libraries are limited to one thread before they load; the hidden layer's start and the shuffles come from generators seeded with the iteration; the rows are sorted by their game's seed, so the order in which files were read does not matter; all arithmetic is 64-bit; and the exported numbers are rounded to ten significant digits. A test (`test_two_runs_give_the_same_bytes`) trains twice, once on the rows split over files in another order, and compares the files byte for byte. The README states the result: "the same data gives the same model, byte for byte".
+Beyond these lines, the linear-algebra libraries are limited to one thread before they load; the hidden layer's start and the shuffles come from generators seeded with the iteration; the rows are sorted by their game's seed, so the order in which files were read does not matter; all arithmetic is 64-bit; and the exported numbers are rounded to ten significant digits. A test (`test_two_runs_give_the_same_bytes`) trains twice, once on the rows split over files in another order, and compares the files byte for byte: the same data gives the same model, byte for byte.
 
 **In the engine.** The fast forward pass had to give exactly the reference's bits, because the project's speed work checked that a faster engine plays exactly the same moves ([chapter 10](10-speed-is-strength.md#104-optimisation-that-keeps-behaviour)). The comment above `netOutput` gives the argument. Every sum keeps the reference's order. The shortcut that adds the seal weight $w_s$ instead of four one-hot products $w_k \times 0$ and $w_s \times 1$ is exact: each $w_k \times 0$ is a signed zero, and adding a zero to a non-zero sum leaves it unchanged, while $w_s \times 1 = w_s$ exactly. (The comment also covers the corner cases: a zero sum before $w_s$ is absorbed when $w_s \neq 0$, and a sum that cancels to zero at $w_s$ is $+0$, which later zeros keep.) Only when $w_s$ is itself zero could the sign of a zero differ, so such a unit takes the reference path. Even the ReLU is written `max 0 v`, with its arguments in the reference's order, because for zeros of opposite sign the result of `max` depends on the order.
 
@@ -765,9 +765,9 @@ The model class of section 5.2.3 contains the linear model: a network whose weig
 
 **The question.** Does a network on the same 15 features beat the linear models, and by how much?
 
-**The method.** The from-scratch run (`mlp-a`) trained by the self-play of section 5.1.3, with 5 000 games per iteration at 10 000 nodes per move; a new model became champion only if it won at least 55% of a 100-game match. A second run (`mlp-b`) started from the first linear learned evaluation's weights. The released network is the champion of iteration 8 of the from-scratch run (counted from 0), after about 45 000 games. In a *control match* against a fixed panel of five bots (60 games each, rated on the scale of the project's reference tournament, on which the guard-only bot is 0) it rated +412 (95% interval +359 to +467), the best of the run's champions measured (iteration 1 had +332, iteration 16 +298), against +282 for the best champion of the linear loop and +314 for the first linear learned evaluation (these two measured against three of the five panel bots).
+**The method.** The from-scratch run (`mlp-a`) trained by the self-play of section 5.1.3, with 5 000 games per iteration at 10 000 nodes per move; a new model became champion only if it won at least 55% of a 100-game match. A second run (`mlp-b`) started from the first linear learned evaluation's weights. The released network is the champion of iteration 8 of the from-scratch run (counted from 0), after about 45 000 games. In a *control match* against a fixed panel of five bots (the goal-access search, the trap-aware search, the guard-only bot, the first linear learned evaluation and the trap-aware alpha-beta bot; 60 games each, rated on the scale of the project's reference tournament, on which the guard-only bot is 0) it rated +412 (95% interval +359 to +467), the best of the run's champions measured (iteration 1 had +332, iteration 16 +298), against +282 for the best champion of the linear loop and +314 for the first linear learned evaluation (these two measured against three of the five panel bots).
 
-The verdict came from a final tournament: ten bots in 16 740 games by node count (200 000 nodes per move) on 186 openings, and six of them in 2 850 counted games on the one-second clock, rated by Elo with bootstrap intervals over the openings' seeds ([chapter 3](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)).
+The verdict came from a final tournament: ten bots in 16 740 games by node count (200 000 nodes per move) on 186 openings, the eight of [chapter 4's final tournament](04-supervised-learning.md#483-case-study-the-linear-learned-evaluation-from-the-first-fit-to-the-final-tournament) and the two networks; and six of them in 2 850 counted games on the one-second clock (the two networks, the two linear learned bots, the goal-access search and the trap-aware search), rated by Elo with bootstrap intervals over the openings' seeds ([chapter 3](03-measuring-strength.md#35-confidence-intervals-and-the-bootstrap)).
 
 **The result.**
 
@@ -776,7 +776,7 @@ The verdict came from a final tournament: ten bots in 16 740 games by node count
 | the released network (from scratch) | +403 (+384 to +422) | +283 (+251 to +321) |
 | the first linear learned evaluation | +297 (+280 to +315) | +167 (+137 to +198) |
 | the linear loop's last champion | +274 (+255 to +294) | +166 (+138 to +198) |
-| level 4, the goal-access search | +219 (+204 to +237) | |
+| the goal-access search | +219 (+204 to +237) | |
 
 The two columns have different zero points (the guard-only bot by node count, the trap-aware search on the clock), so compare within a column. The difference that answers the question:
 
@@ -785,7 +785,7 @@ The two columns have different zero points (the guard-only bot by node count, th
 | released network − first linear learned evaluation | **+106** (+88 to +123) | **+116** (+84 to +151) |
 | released network − network from the linear weights | −2 (−21 to +15) | +11 (−14 to +36) |
 
-**What it means.** The network gained about 110 Elo over the best linear model, with intervals far from zero, by node count and on the clock. The clock column includes the dearer leaf (section 5.8.3), which "cost it nothing measurable". The research record concludes: "The linear models' plateau was a limit of the linear form, not of the features." The two networks cannot be told apart. On 2026-12-07 the released network became level 5.
+**What it means.** The network gained about 110 Elo over the best linear model, with intervals far from zero, by node count and on the clock. The clock column includes the dearer leaf (section 5.8.3), which "cost it nothing measurable". The research record concludes: "The linear models' plateau was a limit of the linear form, not of the features." The two networks cannot be told apart. The from-scratch network is the one the engine uses: inside the full search it makes the learned search, level 5 of the app.
 
 What it does not mean: that a network is always worth it, or that 64 units is the right width (one shape, one game); nor that training longer helps: the from-scratch run went on to iteration 22, and its later champions measured, iterations 10 and 16 (+337 and +298), were weaker. [Chapter 6](06-self-play.md#653-case-study-the-fall-of-the-networks-run) tells why a self-play loop can go backwards.
 
@@ -859,8 +859,8 @@ Turn each logit into a probability. Which seal state is the real one, and which 
 | A 4 s fit; the held-out loss after iteration 6 | `.ai/specs/research/2026-12-learned-eval/README.md:489`, `.ai/specs/research/2026-12-learned-eval/README.md:522` |
 | Mobility's linear weights 0.0 | `src/PaperSoccer/Learned/Mlp.hs:21-46` |
 | Adam decay of a weight without data gradient | derived: simulation of section 5.5.2's update (solution 5.3) |
-| Leaf cost: bar, method, table, ratios, first version | `.ai/specs/2026-12-01-learned-eval-bot.md:251-253`, `.ai/specs/research/2026-12-learned-eval/README.md:461-478` |
+| Leaf cost: bar, method, table, ratios, linked lists against unboxed vectors; measured 2026-12-05, before the speed work | `.ai/specs/2026-12-01-learned-eval-bot.md:251-253`, `.ai/specs/research/2026-12-learned-eval/README.md:461-478` |
 | The forward passes and the signed-zero argument | `src/PaperSoccer/Learned.hs:185-191`, `src/PaperSoccer/Learned.hs:193-286` |
-| Control matches (+332, +412, +282, +314, +298, +337); about 45 000 games | `.ai/specs/research/2026-12-learned-eval/README.md:513-516`, `.ai/specs/research/2026-12-learned-eval/README.md:558`, `.ai/specs/research/2026-12-learned-eval/README.md:641`, `.ai/specs/research/2026-12-learned-eval/README.md:668` |
-| Final tournament, panels, ratings, differences, conclusions; level 5 on 2026-12-07 | `.ai/specs/research/2026-12-learned-eval/README.md:572-641`, `.ai/specs/research/2026-12-learned-eval/e34/final/counts-elo.md:3-5`, `docs/engine.md:55` |
+| Control matches: the five-bot panel (+332, +412, +282, +314, +298, +337); about 45 000 games | `.ai/specs/research/2026-12-learned-eval/README.md:509-516`, `.ai/specs/research/2026-12-learned-eval/README.md:558`, `.ai/specs/research/2026-12-learned-eval/README.md:641`, `.ai/specs/research/2026-12-learned-eval/README.md:668` |
+| Final tournament, its ten and six bots, ratings, differences, conclusions; the released network in level 5 from 2026-12-07 | `.ai/specs/research/2026-12-learned-eval/README.md:572-641`, `.ai/specs/research/2026-12-learned-eval/e34/final/counts-elo.md:3-5`, `docs/engine.md:55` |
 | Later champions weaker | `.ai/specs/research/2026-12-learned-eval/README.md:560`, `README.md:105` |

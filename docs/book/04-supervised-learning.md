@@ -52,7 +52,7 @@ $$
 
 ### 4.1.3 Case study: the rows of the learned evaluation
 
-**The question.** In December 2026 the project asked whether a bot could learn its own evaluation from its own games and play as well as the bots with hand-written evaluations of [chapter 2](02-evaluation-by-hand.md). Before any learning, it had to decide what an example is.
+**The question.** Can a bot learn its own evaluation from its own games and play as well as the bots with hand-written evaluations of [chapter 2](02-evaluation-by-hand.md)? Before any learning, we must decide what an example is.
 
 **The method.** An example is one position from a game the bot played against itself, taken at the start of a complete move (where a player begins their turn). [Chapter 6](06-self-play.md#63-self-play-and-the-generation-loop) tells how those games are generated; here they are simply our data. The self-play tool writes one **row** per such position:
 
@@ -88,7 +88,7 @@ featureVector p = (state, e08 <> access <> [space, space `mod` 2])
 4. `e08` takes the first nine hand-written features, dropping tempo, which was always 1: the model's bias takes its role (section 4.2).
 5. `dist` turns a `Maybe` distance into a number: `maybe 0 f m` is 0 for `Nothing` and `f x` for `Just x`; here `f` is `min distanceCap`, `min` with its first argument given (a partial application, [Appendix B.2](appendix-b-reading-haskell.md#b2-types-and-type-signatures)), so the distance is capped at 20. `space` is capped at 255 the same way.
 
-**The result.** The first data set of this kind, made to test the pipeline, held 15 000 games of the hand-written evaluation (with the fitted weights of [section 2.6](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)) playing itself at 10 000 positions searched per move. 14 616 of them gave rows, **642 008 rows** in all, about 44 per game.
+**The result.** The first data set of this kind held 15 000 games of the trap-aware search against itself, at 10 000 positions searched per move (its evaluation is the hand-written one with the fitted weights of [section 2.6](02-evaluation-by-hand.md#263-case-study-the-fitted-weights-of-the-trap-aware-evaluation)). 14 616 of them gave rows, **642 008 rows** in all, about 44 per game.
 
 **What it means.** Three properties of these rows matter for everything that follows.
 
@@ -97,7 +97,7 @@ featureVector p = (state, e08 <> access <> [space, space `mod` 2])
 3. **One feature carries nothing.** `mobility`, the number of free directions at the ball, is constant in the rows (7 at the start of every move; only the empty board, not a row, has 8: [section 0.2.2](00-preface-and-the-game.md#022-the-rules-precisely)), so no model can learn a weight for it (section 4.4).
 
 > [!NOTE]
-> **How this was produced.** The 15 000 games were played on a rented cloud machine with 32 virtual CPUs, in 24 minutes of a block of 0.442 hours. The rows are not in the repository; the fitted model, its training log and its checks are (`learn/runs/g3-sanity/`). The exercises use another committed file with the same 15 features: 43 816 positions of 940 games among five hand-written bots, round 1 of the project's tournament of 2026-11-30 (`mobility` varies in a few of its rows) (`.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, section 4.7).
+> **How this was produced.** The 15 000 games were played on 2026-12-02 on a rented cloud machine with 32 virtual CPUs, in 24 minutes of a block of 0.442 hours. The rows are not in the repository; the fitted model, its training log and its checks are (`learn/runs/g3-sanity/`). The exercises use another committed file with the same 15 features: 43 816 positions of 940 games among five hand-written bots (the trap-aware search; the trap-aware, phase-aware and goal-access alpha-beta bots; the guard-only bot), round 1 of the project's tournament of 2026-11-30 (`mobility` varies in a few of its rows) (`.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, section 4.7).
 
 ## 4.2 Logistic regression and the log-loss
 
@@ -751,13 +751,13 @@ and the penalty splits the same way. The $k$-th inner sum depends only on $(b_k,
 
 ### 4.8.3 Case study: the linear learned evaluation, from the first fit to the final tournament
 
-**The question.** With the learned evaluation inside the same search, could a bot play at least as well as the trap-aware search (`strong`) and, as a stretch, better than level 4, the goal-access search (`search-access`), the best bot before the study?
+**The question.** With the learned evaluation inside the same search, can a bot play at least as well as the trap-aware search (`strong`) and, as a stretch, better than the goal-access search (`search-access`), the strongest bot with a hand-written evaluation?
 
 **The method.**
 
 1. **The first linear learned evaluation.** Fit once to the rows of section 4.1.3, check the known signs (section 4.7.3), then play a **control match** at 200 000 positions per move, 60 games against each of three reference bots, on seeds never used for training.
 2. **The linear loop.** Start from zero weights and repeat: play 5 000 games of the current model against itself, fit a new model to the last three iterations' games, and keep it if it beats the current one in a 100-game match ([chapter 6](06-self-play.md#63-self-play-and-the-generation-loop) explains this loop, [its acceptance gate and its champions](06-self-play.md#64-the-acceptance-gate-and-the-champion)). Control matches against fixed reference bots measure progress; stop after three in a row without a gain. 25 iterations were run; we call the last champion (`it24`) the linear loop's last champion.
-3. **The final tournament.** Both learned bots against the six hand-written ones, on 47 openings, both colours, by node count and on a 1-second clock.
+3. **The final tournament.** Both learned bots against six hand-written ones (the goal-access search, the trap-aware search, the phase-aware, trap-aware and goal-access alpha-beta bots, and the guard-only bot), on 47 openings, both colours, by node count and on a 1-second clock.
 
 Strength is in **Elo** ([chapter 3](03-measuring-strength.md#32-elo-and-the-expected-score)): higher is stronger, and an interval of a difference that contains 0 does not separate two bots.
 
@@ -766,17 +766,17 @@ Strength is in **Elo** ([chapter 3](03-measuring-strength.md#32-elo-and-the-expe
 - **The fit and the checks.** Held-out log-loss 0.639; the known signs were learned, and the path counts got the expected signs although the hand-written weights the games came from ignored goal access.
 - **The control match.** The first linear learned evaluation won 131 of 180 games: 35 of 60 against the goal-access search, 44 of 60 against the trap-aware search, 52 of 60 against the guard-only bot (`ab-guard:4`), which anchors the scale at 0. That is +314 Elo (+250 to +384).
 - **The loop from zero** rose to about the level of the goal-access search within six iterations and stayed there. Its control results, +236 to +282 Elo, overlap widely: the curve is flat.
-- **The final tournament, by node count:** the first linear learned evaluation was the strongest of all eight bots, at +285 (+245 to +331), and the loop's champion second, at +242 (+206 to +279), against +229 for the goal-access search. The champion was +133 Elo above the trap-aware search (+99 to +169): the primary goal was met. Its lead over the goal-access search, +13 (−24 to +54), was within the noise. It was 44 Elo above the champion (+3 to +89 by the record's summary), and 57 above the goal-access search (+15 to +99).
+- **The final tournament, by node count:** the first linear learned evaluation was the strongest of all eight bots, at +285 (+245 to +331), and the loop's champion second, at +242 (+206 to +279), against +229 for the goal-access search. The champion was +133 Elo above the trap-aware search (+99 to +169): the primary goal was met. Its lead over the goal-access search, +13 (−24 to +54), was within the noise. The first linear learned evaluation was 44 Elo above the champion (+3 to +89 by the record's summary), and 57 above the goal-access search (+15 to +99).
 - **On the 1-second clock** the two learned bots could not be told apart.
 
 **What it means.**
 
 - **A loss is not a strength.** The champion's held-out log-loss was lower than the first linear learned evaluation's (0.62337 against 0.639), yet it played 44 Elo weaker by node count. The losses were measured on different games, and on the same games (section 4.7.3) they differ by less than a thousandth. A bot needs to rank the positions its search compares, so the project judged models by play.
 - **The data, not only the model, made the difference.** The first linear learned evaluation and the champion have the same 15 features and the same 64-parameter form. Only their training games differed. [Chapter 8](08-diagnosing-a-model.md#85-learning-curves-does-more-data-help) returns to the question of which data teach a model most.
-- **What it took.** In the record's words: "Fifteen hand-made features, 64 linear weights and six iterations of about 5 000 games." The project then asked whether a non-linear model on the same features could pass the linear ceiling: [chapter 5](05-neural-networks.md)'s network.
+- **What it took.** In the record's words: "Fifteen hand-made features, 64 linear weights and six iterations of about 5 000 games." Whether a non-linear model on the same features can pass this linear ceiling is the question of [chapter 5](05-neural-networks.md)'s network.
 
 > [!NOTE]
-> **How this was produced.** The loop's self-play ran on a rented cloud machine in blocks of 1.83, 4.60 and 1.16 hours (after a discarded first attempt of 1.78),; the final tournament ran on the project's 4-core development machine. Every model, training log, control and tournament file is committed (`learn/runs/`, `.ai/specs/research/2026-12-learned-eval/`); the self-play rows are not. Replaying the tournament takes about 6 hours; its Elo is recomputed from the committed games in seconds ([chapter 3](03-measuring-strength.md#33-many-players-at-once-the-bradleyterry-model)).
+> **How this was produced.** The loop's self-play ran on a rented cloud machine in blocks of 1.83, 4.60 and 1.16 hours (after a discarded first attempt of 1.78), on 2026-12-03 and 2026-12-04; the final tournament ran on the project's 4-core development machine. Every model, training log, control and tournament file is committed (`learn/runs/`, `.ai/specs/research/2026-12-learned-eval/`); the self-play rows are not. Replaying the tournament takes about 6 hours; its Elo is recomputed from the committed games in seconds ([chapter 3](03-measuring-strength.md#33-many-players-at-once-the-bradleyterry-model)).
 
 ## Key takeaways
 
@@ -833,7 +833,7 @@ Run the script on the three models of section 4.7.3 (`learn/runs/g3-sanity/model
 | The features, the seal state; the logit, leaf score and cap | `src/PaperSoccer/Features.hs:71-121`, `src/PaperSoccer/Learned.hs:145-191`, `.ai/specs/2026-12-01-learned-eval-bot.md:56-57` |
 | Rows at the start of a move, labels 1, 0, 0.5; seed ranges | `.ai/specs/2026-12-01-learned-eval-bot.md:63-73` |
 | The trainer: Newton's method, L2 = 10, bias 1e-6, held-out hash, seed range, one thread; its tests | `learn/train.py:1-101`, `learn/test_loop.py:174-200` |
-| Block R1: 15 000 games, 0.442 h; 14 616 games, 642 008 rows; held-out 0.639; coin 0.693; `mobility` 0; 1 778 rows (0.28%); −0.40, +0.25 | `.ai/specs/research/2026-12-learned-eval/README.md:208-234` |
+| Block R1: 15 000 games of the trap-aware search (`search:10000`), 2026-12-02, 0.442 h; 14 616 games, 642 008 rows; held-out 0.639; coin 0.693; `mobility` 0; 1 778 rows (0.28%); −0.40, +0.25 | `.ai/specs/research/2026-12-learned-eval/README.md:208-234` |
 | Rows per state and weight norms (1.97505, 0.65085) | `learn/runs/g3-sanity/log.csv:2` |
 | The sealed-state check: 2 212, 2 294; 0.970/0.977, 0.039/0.034 | `learn/runs/g3-sanity/signs.txt:1-6` |
 | The weights of the three linear models | `learn/runs/g3-sanity/models/it02.json`, `learn/runs/linear/models/it24.json`, `learn/runs/linear/models/it00.json` |
@@ -841,8 +841,8 @@ Run the script on the three models of section 4.7.3 (`learn/runs/g3-sanity/model
 | Control match: 131 of 180, 35/44/52, +314 (+250 to +384) | `.ai/specs/research/2026-12-learned-eval/README.md:236-252` |
 | The loop: +236 to +282, flat; 5 000 games, 100-game gate; held-out 0.62–0.65; repeated games 65%, 39%, 94–96%; block hours; the linear ceiling | `.ai/specs/research/2026-12-learned-eval/README.md:259-335` |
 | Training and held-out losses per iteration (0.65219, 0.62987, 0.62337) | `learn/runs/linear/log.csv:1-26` |
-| Final tournament: openings, +285, +242, +229, differences; weights learned (−0.46, +0.17; −0.68 and +0.67); answer to Q1; 6 hours to replay | `.ai/specs/research/2026-12-learned-eval/README.md:342-457` |
-| The bot-game rows: 940 games, 43 816 positions; epochs chosen by validation; `result` "kept for reference only" | `.ai/specs/research/2026-12-13-a-more/README.md:206-230`, `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, `src/PaperSoccer/SelfPlay.hs:724-732` |
+| Final tournament: the eight bots, openings, +285, +242, +229, differences; weights learned (−0.46, +0.17; −0.68 and +0.67); answer to Q1; 6 hours to replay | `.ai/specs/research/2026-12-learned-eval/README.md:342-457` |
+| The bot-game rows: the five bots of round 1, 940 games, 43 816 positions; epochs chosen by validation; `result` "kept for reference only" | `.ai/specs/research/2026-12-13-a-more/README.md:206-230`, `.ai/specs/research/2026-12-13-a-more/s02/bots.csv.gz`, `.ai/specs/research/2026-11-30-bot-tournament/README.md:12`, `src/PaperSoccer/SelfPlay.hs:724-732` |
 | The running example: 148 passes, 185 moves, 15 safe moves | `test/fixtures/owner-trap-1.txt`, `test/fixtures/tactics.txt:3` |
 | Features, logits and move ranks of the running example; logits of every move start | derived: the GHCi session of section 4.2.3 at the pin |
 | Every hand computation and the bot-game measures | derived: `worked.py` examples 4.1–4.14 |
