@@ -206,3 +206,67 @@ In a round robin where every pair played the same number $n$ of games, the condi
 - the remaining terms are $i$'s against $k$ and $k$'s against $i$: $`\frac{\pi_i}{\pi_i + \pi_k} < \frac12 < \frac{\pi_k}{\pi_k + \pi_i}`$.
 
 So $`W_i < W_k`$: the fitted strengths are in the same order as the total wins. A 1–1 result added to every pair adds the same number, $m - 1$ for $m$ players, to every $W_i$, and keeps every pair's number of games equal, so the order of the totals, and with it the order of the ratings, does not change. With an uneven schedule this argument fails, and so can the order.
+
+### The Bradley–Terry fit in the project's code
+
+The core of `bot-tune elo`'s fit, the MM iteration of [section 3.3.2](../03-measuring-strength.md#332-the-mathematics-the-likelihood-and-its-maximum), as used in the case study of section 3.3.3:
+
+Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:115-135`
+
+```haskell
+-- | Bradley-Terry strengths by minorization-maximization, half a win added each
+-- way to every pair that played, normalised to a geometric mean of 1, until no
+-- strength moves by more than a factor e^1e-10 (at most 2000 rounds).
+btStrengths :: Int -> Wins -> UArray (Int, Int) Int -> [Double]
+btStrengths k w0 n = go (0 :: Int) (replicate k 1)
+  where
+    w i j = w0 ! (i, j) + (if n ! (i, j) > 0 then 0.5 else 0)
+    is = [0 .. k - 1]
+    go r p
+      | r == 2000 = p
+      | done = p'
+      | otherwise = go (r + 1) p'
+      where
+        new =
+          [ let d = neumaierSum [(w i j + w j i) / (pi' + pj) | (j, pj) <- zip is p, j /= i]
+             in if d /= 0 then neumaierSum [w i j | j <- is, j /= i] / d else pi'
+          | (i, pi') <- zip is p
+          ]
+        g = exp (neumaierSum (map log new) / fromIntegral k)
+        p' = map (/ g) new
+        done = maximum (zipWith (\a b -> abs (log (a / b))) p' p) < 1e-10
+```
+
+1. Line 4: `btStrengths` takes the number of players `k`, the win table `w0` and the table of games played `n` (arrays indexed by a pair of players; `w0 ! (i, j)` reads row `i`, column `j`) and returns the strengths. Line 5 starts the loop `go` at round 0 with every strength 1.
+2. Line 7: `w i j` is $w_{ij}$ plus half a win if the two played at all.
+3. Lines 9–12: stop after 2000 rounds, or when `done`; otherwise go round again with the new strengths `p'` (guards: [Appendix B, section B.4](../appendix-b-reading-haskell.md#b4-pattern-matching-case-and-guards)).
+4. Lines 14–18: the MM update of section 3.3.2 for each player `i` with current strength `pi'` (just a name): `d` is $\sum_{j 
+e i} n_{ij} / (\pi_i + \pi_j)$, and the new strength is $W_i / d$. `neumaierSum` is a compensated sum, chosen so the result matches the original Python script bit for bit.
+5. Lines 19–21: divide by the geometric mean `g`; `done` when no $\lvert \ln(\pi^{\text{new}}_i / \pi_i) \rvert$ reaches $10^{-10}$.
+
+Turning strengths into ratings is then the formula $R_i = 400 \log_{10}(\pi_i/\pi_a)$ of section 3.3.2, one line per player (`eloFrom`, a few lines below in the same file).
+
+### The χ² check in the project's code
+
+The χ² computation in `bot-tune elo`, the steps of [section 3.8.2](../03-measuring-strength.md#382-the-mathematics-residuals-and-the-χ²-statistic) in code:
+
+Excerpt: `src/PaperSoccer/TournamentElo.hs@84a9a61:259-272`
+
+```haskell
+      resid =
+        [ (abs z, i, j, wi, n, e * fromIntegral n)
+        | i <- order
+        , j <- order
+        , i < j
+        , let g = pairGames i j
+              n = length g
+              wi = neumaierSum (map (score i) g)
+              e = expect i j
+              z = (wi - e * fromIntegral n) / sqrt (fromIntegral n * e * (1 - e))
+        , n > 0
+        ]
+      chi2 = neumaierSum [z * z | (z, _, _, _, _, _) <- resid]
+      dof = length resid - (length bots - 1)
+```
+
+`resid` holds, for each pair `i < j` that played (`n > 0`), the residual `z` of step 2 with the pair's games `n`, `i`'s points `wi` (a game cut off at 300 moves counts a half) and the expected score `e` from the fitted ratings; `chi2` sums the squares, and `dof` is the number of pairs minus the free ratings, as in step 4.
