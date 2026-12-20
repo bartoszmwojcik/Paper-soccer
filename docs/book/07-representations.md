@@ -126,10 +126,10 @@ featureCount = length featureNames
 
 Three facts recur in this chapter. It is **very coarse**: hundreds of drawn segments become 15 small integers. It is **oriented to the side to move**: every feature is computed from the view of the player about to move, so one model serves both colours. And it is **symmetric under the left–right mirror**: `centre` is $-\lvert x_b - 4\rvert$ and no feature tells left from right (section 7.4).
 
-**What it means.** The released network gained about 110 Elo over the linear model on the same 15 numbers ([section 5.10.3](05-neural-networks.md#5103-case-study-the-final-tournament-of-the-networks)), so the linear form was the first limit. Had the 15 numbers become the next? The owner thought all but the four goal-access features mostly noise and proposed the raw board instead; sections 7.3 to 7.6 test that idea and its successors.
+**What it means.** The released network gained about 110 Elo over the linear model on the same 15 numbers ([section 5.10.3](05-neural-networks.md#5103-case-study-the-final-tournament-of-the-networks)), so the linear form was the first limit. Had the 15 numbers become the next? One hypothesis says that all but the four goal-access features are mostly noise, and that a raw picture of the board would serve as well; sections 7.3 to 7.6 test it and the features it led to.
 
 > [!WARNING]
-> **Pitfall: documentation that drifts from the code.** The project's cheat sheet of the features (`docs/learned-features.md`) gives the pitch as "L is the pitch length (8 on 10×8), W its width (10)". The board is 10 long and 8 wide ([chapter 0](00-preface-and-the-game.md#022-the-rules-precisely)), and the code computes `centre` from the width 8: $-\lvert x_b - 8/2 \rvert$. A reader who trusted the sheet would think `centre` runs from $-5$ to $0$; it runs from $-4$ to $0$. When a description of a representation and the code that computes it disagree, the code is what the model saw.
+> **Pitfall: reading a feature's range from its description.** The board is 10 long and 8 wide ([chapter 0](00-preface-and-the-game.md#022-the-rules-precisely)), and the code computes `centre` from the width 8: $-\lvert x_b - 8/2 \rvert$, so it runs from $-4$ to $0$. A description in words that swaps length and width gives $-5$ to $0$ instead, and a model's inputs then look different from what they are. The range of a feature is a fact about the code that computes it: the code is what the model saw.
 
 ## 7.2 Designed features against raw input
 
@@ -161,7 +161,7 @@ The project's models also have a linear part, one bias and one weight per linear
 
 ### 7.2.3 Case study: what the owner proposed, and what the project tested
 
-**The question.** The brief records the owner's view that all features but the goal-access ones "are mostly noise", and the wish to replace them with the node matrix. Could a cheap test show whether a network on the matrix "predicts game results at least as well as the current features", and whether "that test can measure anything at all"?
+**The question.** The hypothesis under test: all features but the goal-access ones "are mostly noise", and the node matrix could replace them. Could a cheap test show whether a network on the matrix "predicts game results at least as well as the current features", and whether "that test can measure anything at all"?
 
 **The method.** The brief fixed four things before any work (`.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md`):
 
@@ -170,7 +170,7 @@ The project's models also have a linear part, one bias and one weight per linear
 3. **Same rows, same split, same fitting settings** for every model, and hidden sizes 64 and 128 for all, "so a win is not just 'the bigger network wins'".
 4. **A decision rule written into the research note before any result.**
 
-It also recorded a warning, not adopted by the owner: the matrix "cannot recover" `few_replies` and the other reply features, "because they depend on which segments are drawn."
+It also stated a prediction against the hypothesis: the matrix "cannot recover" `few_replies` and the other reply features, "because they depend on which segments are drawn."
 
 **What it means.** The design separates *is the instrument sensitive enough?* (the calibration) from *does the new input pass?* (the rule).
 
@@ -224,7 +224,7 @@ Positions with the same matrix can therefore have different legal moves, end poi
 
 ### 7.3.3 Case study: the offline comparison of 2026-12-11
 
-**The question.** Does a network on the node matrix plus the goal-access counts predict game results at least as well as today's 15 features? And can held-out log-loss tell such models apart at all? (`.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md`)
+**The question.** Does a network on the node matrix plus the goal-access counts predict game results at least as well as the 15 features? And can held-out log-loss tell such models apart at all? (`.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md`)
 
 **The data.** The 15 000 self-play games that trained the released network: three data iterations of the from-scratch network run ([chapter 6](06-self-play.md#633-case-study-learnlooppy-and-the-linear-loop-from-zero)), played at 10 000 nodes per move after a short random opening (four random passes). A tool replayed each game exactly and wrote, next to each saved row, the node matrix after it.
 
@@ -236,8 +236,8 @@ Positions with the same matrix can therefore have different legal moves, end poi
 
 | Model | Linear part (per seal state) | Network input |
 |---|---|---|
-| A, the baseline (A64, A128 at 64 and 128 units; likewise B64, …) | the 15 features | the 15 features and the seal state (today's network) |
-| B, the owner's | `k_own`, `k_attacked` | the 99 matrix values, 99 bounce flags (value under 8), the ball as 99 numbers all 0 but one (*one-hot*), `k_own`, `k_attacked`, the seal state |
+| A, the baseline (A64, A128 at 64 and 128 units; likewise B64, …) | the 15 features | the 15 features and the seal state (the released network's input) |
+| B, the matrix | `k_own`, `k_attacked` | the 99 matrix values, 99 bounce flags (value under 8), the ball as 99 numbers all 0 but one (*one-hot*), `k_own`, `k_attacked`, the seal state |
 | C | `k` and `d` of both goals | as B, with `d_own` and `d_attacked` |
 
 Every model was fitted the same way: Adam ([section 5.5](05-neural-networks.md#55-stochastic-and-mini-batch-gradient-descent-and-adam)), learning rate $10^{-3}$, batches of 1 024, weight decay $10^{-4}$, L2 strength 10 on the linear part, 30 epochs, keeping the epoch with the lowest **validation** loss (not test loss: the test set must not choose anything). Every training row also entered mirrored left to right (section 7.4).
@@ -364,7 +364,7 @@ def mirror(m: np.ndarray, ball: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 **The result.** For A the mirror "only doubles the rows and the rule changes nothing", since its features are invariant; for B and C it doubles the data and makes the predictions exactly invariant, so the matrix models were not handicapped by an asymmetry the 15 features avoid by construction.
 
-The second lesson came a day later (section 7.5). That experiment removed identical games by its own columns (the saved rows with the new move columns, without the matrix), and the check dropped **644** games, not the 85 of section 7.3: the note's explanation: "the six features cannot tell apart games that [the comparison's] matrix columns could (mirror images, for one)." That mirror pairs were among the 644 is the note's reading, not a check, but an invariant row cannot separate them. The project noticed before any fit finished and kept exactly the 13 731 games of the earlier comparison (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
+The second lesson concerns duplicates. On the same games, a check for identical games by the columns of section 7.5's experiment (the saved rows with the move features, without the matrix) flags **644** games, not the 85 of section 7.3: "the six features cannot tell apart games that [the comparison's] matrix columns could (mirror images, for one)." That mirror pairs are among the 644 is a reading, not a check, but an invariant row cannot separate them. So the experiment of section 7.5 uses the 13 731 games of section 7.3, whose duplicates were found with the matrix in the columns (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
 
 **What it means.** A decision about symmetry has consequences far from the model: here, in the step that removes duplicate games before a split.
 
@@ -377,7 +377,7 @@ The second lesson came a day later (section 7.5). That experiment removed identi
 
 A journey by train is long or short in two senses: in kilometres, and in the number of times you must change trains. A trip of 600 km with no change can be easier than one of 60 km with three. In paper soccer the same holds. The pass distance $\delta$ of [chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow) counts passes to a goal, like kilometres. But a pass that lands on an occupied point bounces and the same player goes on: it costs no turn. Only a pass that lands on a free point ends the move and hands the ball to the opponent. So what matters to the player who wants to score, or to the one who fears a goal, is how many *moves* the ball needs: how many free points a path must stop on before it reaches the goal.
 
-After the owner's node matrix failed, the owner proposed exactly that: count the distance to each goal "not … as number of sections, but as number of still not occupied and unblocked nodes" (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
+That is the feature section 7.5.3 tests: the distance to each goal counted "not … as number of sections, but as number of still not occupied and unblocked nodes" (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
 
 ### 7.5.2 The mathematics: a shortest path with costs 0 and 1
 
@@ -415,7 +415,7 @@ This is the lower bound at work: after each safe move, $\mu = 1$ proves the owne
 
 ### 7.5.3 Case study: six features in place of fifteen (2026-12-12)
 
-**The question.** The owner proposed six features: per goal, $\kappa$ capped at 5 (`k5_own`, `k5_attacked`), $\mu$ (`m_own`, `m_attacked`, capped at 20) and $r = \mu/\delta$ (`r_own`, `r_attacked`); with the seal state, as before. Call this set the *move features* (the project's `N`). Three questions: (1) does a search with hand-chosen weights on the six play as well as level 4, the goal-access search (`search-access`)? (2) Offline, do the six predict results as well as the 15, linear and network, and do they add to the 15 (the 21 together, `AN`)? (3) Does a search on a linear model of the six, fitted on the same games, play as well as the first linear learned evaluation?
+**The question.** The candidate set has six features: per goal, $\kappa$ capped at 5 (`k5_own`, `k5_attacked`), $\mu$ (`m_own`, `m_attacked`, capped at 20) and $r = \mu/\delta$ (`r_own`, `r_attacked`); with the seal state, as before. Call this set the *move features* (the project's `N`). Three questions: (1) does a search with hand-chosen weights on the six play as well as the goal-access search (`search-access`, level 4)? (2) Offline, do the six predict results as well as the 15, linear and network, and do they add to the 15 (the 21 together, `AN`)? (3) Does a search on a linear model of the six, fitted on the same games, play as well as the first linear learned evaluation?
 
 **The data.** The games, split and test set of section 7.3, replayed again with the new columns (every row matched), and the same fitting code, so the calibration reproduced exactly: $\Delta = 0.00283$.
 
@@ -426,7 +426,7 @@ This is the lower bound at work: after each safe move, $\mu = 1$ proves the owne
 1. *The six hold (network)* when the upper end of the interval of $\mathrm{LL}(N) - \mathrm{LL}(A)$ is at most $\Delta$.
 2. *The six hold (linear)*, the same for the linear models.
 3. *The six add* when the whole interval of $\mathrm{LL}(AN) - \mathrm{LL}(A)$ lies below zero.
-4. and 5. *Matches:* an Elo difference is "better" when its 95% interval lies above zero, "worse" when below, "level" otherwise: the direct bot against level 4, the fitted bot against the first linear learned evaluation.
+4. and 5. *Matches:* an Elo difference is "better" when its 95% interval lies above zero, "worse" when below, "level" otherwise: the direct bot against the goal-access search, the fitted bot against the first linear learned evaluation.
 
 "The idea makes a promise" when 1, 2 or 3 holds, or the fitted bot is level or better (5); the direct bot (4) does not decide this, since "hand-made weights can fail where the features are good."
 
@@ -439,19 +439,19 @@ This is the lower bound at work: after each safe move, $\mu = 1$ proves the owne
 | 3. six add: AN128 − A128 | **−0.00419** | −0.00538 to −0.00304 | **yes** |
 
 - **Alone, the six come close but miss the bar narrowly.** Their point estimate is a twelfth of the gap; the upper end exceeds the margin by 0.0002 (network) and 0.0003 (linear). By the rule they do not hold; "read with care, they are not shown worse either."
-- **Added to the 15, they reliably help.** AN128 − A128 = −0.00419, with the whole interval below zero: 0.49 of the linear-to-network gap, by the note's rough exchange rate about 54 Elo (`worked.py` example 7.10; the note says "about 50 Elo"). The linear models gain the same amount (−0.00428), so "it is not the network: the six carry information the 15 do not."
+- **Added to the 15, they reliably help.** AN128 − A128 = −0.00419, with the whole interval below zero: 0.49 of the linear-to-network gap, by the rough exchange rate of section 7.3.3 about 54 Elo (`worked.py` example 7.10). The linear models gain the same amount (−0.00428), so "it is not the network: the six carry information the 15 do not."
 - The hand weights predict badly (test log-loss 0.68653, near a coin): "their scale is off, not that their order is". A search needs only the order of positions ([section 2.1.2](02-evaluation-by-hand.md#212-the-mathematics-features-weights-and-zero-sum-scores)).
 
 **Where the gain is.** Split by the move's place in the game (reported only, without intervals), every model scores near the coin's 0.6931 over the first 20 searched moves (moves after the random opening, counted from 0); at searched moves 0–4, the networks with the six features score a little lower (0.6842 and 0.6832 against 0.6913), "a hint, not a finding". From searched move 45 on, the six alone are worse (0.2968 against 0.2744): the 15 have the reply features, which matter near a goal. [Chapter 8](08-diagnosing-a-model.md#813-case-study-are-early-positions-decided) asks why every model is near a coin early.
 
-**The result in play.** Each bot played 376 counted games by node count (200 000 nodes per move) against a panel of four (level 4, the trap-aware search, the first linear learned evaluation and the released network), on the 47 usable openings of the project's tournament of 2026-11-30, both colours; Elo by `bot-tune elo` with intervals from a bootstrap over seeds ([chapter 3](03-measuring-strength.md#33-many-players-at-once-the-bradleyterry-model)), anchored as in that tournament (this pool's Elo values differ somewhat from other chapters' tournaments).
+**The result in play.** Each bot played 376 counted games by node count (200 000 nodes per move) against a panel of four (the goal-access search, the trap-aware search, the first linear learned evaluation and the released network), on the 47 usable openings of the project's tournament of 2026-11-30, both colours; Elo by `bot-tune elo` with intervals from a bootstrap over seeds ([chapter 3](03-measuring-strength.md#33-many-players-at-once-the-bradleyterry-model)), anchored as in that tournament (this pool's Elo values differ somewhat from other chapters' tournaments).
 
 | Bot | Elo | Difference that decides | 95% interval | Verdict |
 |---|---|---|---|---|
-| hand weights on the six (`search-moves:200000`) | +166 | against level 4: −44 | −92 to +9 | 4: level |
+| hand weights on the six (`search-moves:200000`) | +166 | against the goal-access search: −44 | −92 to +9 | 4: level |
 | fitted linear model on the six (`search-moves:200000@linear-N`) | +197 | against the first linear learned evaluation: −95 | −140 to −51 | 5: worse |
 
-Six features with weights guessed in advance play about as well as level 4 (the hand-weighted bot sits between the trap-aware search, +131, and level 4, +210). The fitted linear bot is *worse* than the first linear learned evaluation, by about 95 Elo, although offline the linear model on the six was within 0.0008 of the linear model on the 15 refitted on the same games. The note's two readings, neither tested: the two fits used different bots' games; and "a search leans on the order of close alternatives. A feature set can predict results nearly as well and still order moves worse."
+Six features with weights guessed in advance play about as well as the goal-access search (the hand-weighted bot sits between the trap-aware search, +131, and the goal-access search, +210). The fitted linear bot is *worse* than the first linear learned evaluation, by about 95 Elo, although offline the linear model on the six was within 0.0008 of the linear model on the 15 refitted on the same games. The note's two readings, neither tested: the two fits used different bots' games; and "a search leans on the order of close alternatives. A feature set can predict results nearly as well and still order moves worse."
 
 **The fitted weights.** One sign differed from the guess: $r_{\text{own}}$ came out $-0.23$ (hand $+1.0$), the opposite of the hand-made reasoning. On the running example the fitted model behaves sensibly. After `N SW` the owner (to move, its own goal sealed) has $\kappa_{\text{att}} = 5$, $\mu_{\text{att}} = 0$, $r_{\text{att}} = 0$; after the safe move `SE S S E NE E NW`, $\kappa_{\text{att}} = 4$, $\mu_{\text{att}} = 1$, $\delta_{\text{att}} = 6$, $r_{\text{att}} = 1/6$. With the weight set of that seal state, bias 4.4568, k5_attacked 0.0948, m_attacked -0.6370, r_attacked -1.5179 (`worked.py` example 7.7):
 
@@ -462,7 +462,7 @@ a difference of 0.9848 in the owner's logit, so the bot, minimising the owner's 
 
 **The follow-up: the ball's place.** The six have no coordinate of the ball. A follow-up, its rule committed first, added `progress` and `centre` (8 features, the project's `NB`). They held against the 15, narrowly: network +0.00037 (−0.00193 to +0.00274), linear +0.00046 (−0.00187 to +0.00263), both upper ends under 0.00283.
 
-**The verdict**, by the rule: the idea "makes a promise, through one door of the three" (the doors: the six hold, the six add, the fitted bot; here, adding). Replacing the 15 by the six: "not supported"; "the six features are real information". The next step would be a network on all 21 trained from zero by self-play, about 5–6 hours of a rented machine, about \$2.50–3.00.
+**The verdict**, by the rule: the idea "makes a promise, through one door of the three" (the doors: the six hold, the six add, the fitted bot; here, adding). Replacing the 15 by the six: "not supported"; "the six features are real information". The test that would decide it is a network on all 21 trained from zero by self-play, estimated at about 5–6 hours of a rented machine, about \$2.50–3.00.
 
 **What it means.** A feature that encodes a real piece of the game's logic (bounces are free, stops are not) added information the 15 lacked, equally in the linear and the network models. But "nearly as good offline" became "95 Elo worse in play" for the linear model (section 7.8).
 
@@ -517,7 +517,7 @@ Every value of type `BB` is a set of points stored as a bitboard ([section 1.5](
 
 ### 7.6.1 Intuition: room left, or time left?
 
-The day after the move-feature results, the owner corrected one feature: the relative distance was meant as moves to the goal divided by the free points left on the field. Five moves to my goal is far on an empty board and near when ten free points remain. But the free points fall by one at every move, like a clock, so such a feature may tell the model *what time it is* as much as how much room there is.
+A second reading of the relative distance divides the moves to the goal by the free points left on the field. Five moves to my goal is far on an empty board and near when ten free points remain. But the free points fall by one at every move, like a clock, so such a feature may tell the model *what time it is* as much as how much room there is.
 
 ### 7.6.2 The mathematics: a count that is a clock, and a product a linear model cannot form
 
@@ -590,7 +590,7 @@ Before any fit the note stated the clock and its consequence: "So 'NQ predicts a
 
 The results fit the prediction of section 7.6.2. In the linear model, $\mu/N_{\text{free}}$ beat $\mu/\delta$ with the whole interval below zero, and the linear model on these eight features was the first on 8 features to beat the linear model on the 15 on the point estimate. In the network the two readings are level. The note's reading: "`q = m / n` gives the linear model a product of distance and game phase it cannot form itself. In the network the gain is gone." The reachable count gave the same as the whole-field count (+0.00004), and with the 15 present $q$ added no more than $r$ ($\mathrm{LL}(AQ128) - \mathrm{LL}(AN128) = -0.00004$, −0.00049 to +0.00043). The fitted signs, `q_own` +4.09 and `q_attacked` −4.16, had the signs of the hand-made guesses (+3 and −3).
 
-**In play.** The hand-weighted bot was *worse* than level 4 (−66, −115 to −17); the fitted linear bot was worse than the first linear learned evaluation (−78, −118 to −41) and level with the fitted bot of section 7.5 (+10, −36 to +54).
+**In play.** The hand-weighted bot was *worse* than the goal-access search (−66, −115 to −17); the fitted linear bot was worse than the first linear learned evaluation (−78, −118 to −41) and level with the fitted bot of section 7.5 (+10, −36 to +54).
 
 **The verdict.** "Which reading of the relative distance is better. Neither, where it matters." The idea is "sound but not new information". Of the two 8-feature candidates the note calls the one with $\mu/\delta$ "the safer of the two", since $q$ "leans on `n` being a clock."
 
@@ -615,8 +615,8 @@ A hiker with a detailed map walks more slowly than one with a sketch, because th
 
 | Computation | µs |
 |---|---|
-| today's 15 features (`featureVector`) | 13.90 |
-| today's whole leaf: the 15 features and the 19 → 64 → 1 network | 17.55 |
+| the released leaf's 15 features (`featureVector`) | 13.90 |
+| the released leaf: the 15 features and the 19 → 64 → 1 network | 17.55 |
 | the two flood fills B and C drop | 4.87 |
 | the two goal-access searches | 5.09 |
 | the node matrix and the ball | 12.62 |
@@ -626,20 +626,20 @@ A hiker with a detailed map walks more slowly than one with a sketch, because th
 
 From these (`worked.py` example 7.11):
 
-- the network's part of today's leaf: 17.55 - 13.90 = 3.65 us for the network;
+- the network's part of the released leaf: 17.55 - 13.90 = 3.65 us for the network;
 - what is left of the 15 features without the two goal-access searches and the two flood fills: 13.90 - 4.87 - 5.09 = 3.94 us (the hand-written features' arithmetic and bookkeeping);
-- leaf B at 64 units: 59.64 / 17.55 = 3.40 times today's leaf, so a search on the clock would reach about 29% of the leaves in the same time; leaf C at 128 units, 101.36 / 17.55 = 5.78;
-- the matrix inputs alone, 19.44 us against 17.55, cost more than today's whole leaf.
+- leaf B at 64 units: 59.64 / 17.55 = 3.40 times the released leaf, so a search on the clock would reach about 29% of the leaves in the same time; leaf C at 128 units, 101.36 / 17.55 = 5.78;
+- the matrix inputs alone, 19.44 us against 17.55, cost more than the whole released leaf.
 
 Figure 7.4 shows the comparison.
 
-![Leaf cost per call of today's leaf and the matrix leaves](figures/07-leaf-cost.svg)
+![Leaf cost per call of the released leaf and the matrix leaves](figures/07-leaf-cost.svg)
 
-*Figure 7.4.* The cost of one leaf evaluation, in microseconds per call on one core: today's leaf (the 15 features and the released network's shape) against the leaves of the node-matrix models B and C at 64 and 128 hidden units. Data: `matrixcost.txt` of the comparison note; made with `python3 docs/book/figures/07-figures.py`.
+*Figure 7.4.* The cost of one leaf evaluation, in microseconds per call on one core: the released leaf (the 15 features and the released network's shape) against the leaves of the node-matrix models B and C at 64 and 128 hidden units. Data: `matrixcost.txt` of the comparison note; made with `python3 docs/book/figures/07-figures.py`.
 
 **Why the matrix leaf is dear.** A dense first layer costs about $d h$ multiplications: $`303 \times 64 = 19\,392`$ for B64, against $`19 \times 64 = 1\,216`$ for the network as measured then. Faster designs exist (most inputs are 0 or 1, and a pass changes only two matrix entries, so the first layer could be updated instead of recomputed); none was built, "because the accuracy test already fails".
 
-**What speed is worth.** How many Elo a factor of speed is worth is the subject of [chapter 10](10-speed-is-strength.md#101-what-speed-is-worth); the release match of [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5), where doubling the speed of level 5 (2.05 times the nodes in the same time, the same moves at a given node count) was worth +60 Elo, with interval +28 to +98 (`.ai/specs/research/2026-12-16-faster-l5-release/README.md`). A leaf 3.4 times dearer is a loss of the same kind, in the other direction; the project did not measure its size, and the rate of one release match should not be stretched to other factors.
+**What speed is worth.** How many Elo a factor of speed is worth is the subject of [chapter 10](10-speed-is-strength.md#101-what-speed-is-worth); the release match of [section 3.5.3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5), where doubling the speed of the learned search (2.05 times the nodes in the same time, the same moves at a given node count) was worth +60 Elo, with interval +28 to +98 (`.ai/specs/research/2026-12-16-faster-l5-release/README.md`). A leaf 3.4 times dearer is a loss of the same kind, in the other direction; the project did not measure its size, and the rate of one release match should not be stretched to other factors.
 
 ### 7.7.3 Case study: measuring the cost before deciding
 
@@ -650,7 +650,7 @@ Figure 7.4 shows the comparison.
 1. **The hand-written features (2026-11-28).** Ordering the search's moves by the new score, not only scoring the leaves with it, "made the search about four times slower per node" (`docs/engine.md`); so only the leaves use it. A feature can be worth its cost at the leaves and not in the move ordering.
 2. **The network (2026-12-05).** A bar fixed before training (at most 1.5 times the linear leaf per 200 000 nodes); it cost 1.13 times its linear twin, and training went ahead ([section 5.8.3](05-neural-networks.md#583-case-study-the-leaf-cost-and-the-forward-pass-in-haskell)).
 3. **The node matrix (2026-12-11).** Measured beside the accuracy test (the table above): even an equally accurate matrix model would have started 3.4 to 5.8 times slower per leaf.
-4. **The move features (2026-12-12).** The six alone were "not more expensive at the leaf": 641 ms per move against 696 for level 4 and 668 for the first linear learned evaluation, though from three series run in parallel on one machine, so a rough reading. The cost of the 21 was "not measured", to be checked before any rented machine.
+4. **The move features (2026-12-12).** The six alone were "not more expensive at the leaf": 641 ms per move against 696 for the goal-access search and 668 for the first linear learned evaluation, though from three series run in parallel on one machine, so a rough reading. The cost of the 21 was "not measured", to be checked before any rented machine.
 5. **The relative distance (2026-12-13).** Times were *not* reported: "the six series ran side by side on one machine, so they say nothing about the leaf."
 
 **What it means.** A representation is chosen for a search, not for a table of log-losses: put the cost next to the accuracy, before the expensive step, with a bar fixed in advance.
@@ -683,13 +683,13 @@ So a new representation climbs a ladder of evidence, each rung dearer: offline l
 | Experiment | Representation | Offline verdict (rule fixed in advance) | In play | Decision |
 |---|---|---|---|---|
 | node matrix (2026-12-11) | raw board, 303 or 305 inputs | reliably worse: B +0.00864, C +0.00713, intervals above 0 | not played | stop |
-| move features (2026-12-12) | six designed features | alone: not shown equal (narrowly); added to the 15: better (−0.00419) | hand: level with level 4; fitted: 95 Elo below the first linear learned evaluation | "promising" through the gain of the 21 |
+| move features (2026-12-12) | six designed features | alone: not shown equal (narrowly); added to the 15: better (−0.00419) | hand: level with the goal-access search; fitted: 95 Elo below the first linear learned evaluation | "promising" through the gain of the 21 |
 | move features with the ball (2026-12-13) | eight features | hold against the 15 (network and linear) | not played | a candidate for self-play |
-| relative distance $\mu/N_{\text{free}}$ (2026-12-13) | eight features, $q$ for $r$ | linear holds, network misses narrowly; readings level in the network | hand: 66 below level 4; fitted: 78 below the first linear learned evaluation | "sound but not new information" |
+| relative distance $\mu/N_{\text{free}}$ (2026-12-13) | eight features, $q$ for $r$ | linear holds, network misses narrowly; readings level in the network | hand: 66 below the goal-access search; fitted: 78 below the first linear learned evaluation | "sound but not new information" |
 
 **What it means.** Richer raw input was reliably worse for this game and this data. A designed feature that computes something real about the game (distance in moves) added information even to the 15. Offline gains did not turn into play for the linear models. Every verdict came from a rule written in advance, and the "no"s were recorded as results.
 
-**What is not known.** The step the notes pointed to, a network on the 21 features trained from zero by self-play and measured against the released network, **was not run by the book pin**. The project turned next to its labels ([chapter 8](08-diagnosing-a-model.md#83-playouts-as-ground-truth-teacher-and-student)) and to speed ([chapter 10](10-speed-is-strength.md)). Whether the move features make a stronger level 5 is open; the released network still sees the 15 features.
+**What is not known.** The step the notes pointed to, a network on the 21 features trained from zero by self-play and measured against the released network, **has not been run at the book pin**. Whether the move features make a stronger learned search is open; the released network sees the 15 features. [Chapter 8](08-diagnosing-a-model.md#83-playouts-as-ground-truth-teacher-and-student) asks instead whether better labels would help, and [chapter 10](10-speed-is-strength.md) what more search is worth.
 
 > [!NOTE]
 > **How this was produced.** The three offline experiments replayed 15 000 self-play games each (3 h 17 min and 3 h 31 min on 3 cores of the project's 4-core development machine, and 2 h 45 min on 6 cores of a home machine for the third) and fitted the networks with PyTorch on one thread; the matches ran on the same machines. No rented machine was used. The replayed rows (about 555 000 per experiment) and the predictions are not in the repository; the notes, the per-model results (`report.json`), the validation curves, the fitted linear weights, the match files and the scripts are. The Python tools are `learn/matrix_compare.py` and `learn/move_features.py`; the fits need PyTorch, which the rest of the book's code does not.
@@ -743,8 +743,8 @@ Under rule 3, no: the upper end, 0.01200, is above 0.00283. Under the other rule
 | Claim | Source |
 |---|---|
 | The 15 features, their order, the seal state, the caps | `src/PaperSoccer/Features.hs:62-121` |
-| The cheat sheet's L and W; mobility constant; space capped; costs | `docs/learned-features.md:11-34`, `docs/learned-features.md:101-114` |
-| The brief: the owner's view, the design, the limits | `.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md:9-55`, `.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md:79-83` |
+| `centre` from the width 8 (the feature sheet swaps L and W); mobility constant; space capped; costs | `docs/learned-features.md:11-34`, `docs/learned-features.md:101-114` |
+| The brief: the hypothesis, the design, the limits | `.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md:9-55`, `.ai/specs/briefs/2026-12-11-node-matrix-offline-comparison.md:79-83` |
 | The node matrix, its properties, the counts of drawings | `.ai/specs/research/2026-12-11-node-degree-matrix/README.md:5-74` |
 | `nodeMatrix` | `src/PaperSoccer/Bitboard.hs:763-780` |
 | Inputs of models B and C (303, 305) | `src/PaperSoccer/NodeMatrix.hs:33-61` |
@@ -758,7 +758,7 @@ Under rule 3, no: the upper end, 0.01200, is above 0.00283. Under the other rule
 | The move features: design and rule | `.ai/specs/research/2026-12-12-move-distance-features/README.md:1-114` |
 | The 644 duplicates and the kept 13 731 games | `.ai/specs/research/2026-12-12-move-distance-features/README.md:133-138` |
 | The move features: results and verdict | `.ai/specs/research/2026-12-12-move-distance-features/README.md:140-261`, `.ai/specs/research/2026-12-12-move-distance-features/out/phases.csv` |
-| The follow-up with the ball's place; the owner's correction | `.ai/specs/research/2026-12-12-move-distance-features/README.md:263-305` |
+| The follow-up with the ball's place; the second reading of the relative distance | `.ai/specs/research/2026-12-12-move-distance-features/README.md:263-305` |
 | The fitted weights of the six (example 7.7) | `.ai/specs/research/2026-12-12-move-distance-features/out/linear-N.txt` |
 | `goalMoves` | `src/PaperSoccer/Bitboard.hs:784-824` |
 | `freeFieldPoints` (65 on the empty board, one fewer per move) | `src/PaperSoccer/Bitboard.hs:847-865` |
@@ -767,7 +767,7 @@ Under rule 3, no: the upper end, 0.01200, is above 0.00283. Under the other rule
 | Its fitted weights (example 7.8) and results | `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/linear-NQ.txt`, `.ai/specs/research/2026-12-13-relative-distance-m-over-n/out/report.json` |
 | Ordering by the trap-aware score was four times slower per node | `docs/engine.md:109` |
 | +60 Elo (+28 to +98) for 2.05 times the speed | `.ai/specs/research/2026-12-16-faster-l5-release/README.md:90`, `.ai/specs/research/2026-12-16-faster-l5-release/README.md:119-120` |
-| The project next turned to search-score labels | `.ai/specs/research/2026-12-13-search-score-step0/README.md:1-11` |
+| Chapter 8's question about labels (search-score labels) | `.ai/specs/research/2026-12-13-search-score-step0/README.md:1-11` |
 | The research-only modules; no public level reads them | `docs/engine.md:18-20` |
 | The running example: 148 passes, 52 moves, 185 moves, 51/119/15 | `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, `test/fixtures/owner-trap-1.txt`, `test/fixtures/tactics.txt` |
 | The running example's node matrix, move-feature row `[5,0,0,0,6,0,14,14]`, empty board `[5,5,4,4,6,6,65,65]`, the owner's $\mu$ and $\delta$ after each of the 134 moves | derived: the `cabal repl` session of Exercise 7.6 (`docs/book/solutions/07-representations.md`) |

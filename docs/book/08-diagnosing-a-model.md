@@ -22,7 +22,7 @@ A learned model can fall short because its labels are too noisy, its inputs miss
 
 ## 8.1 Label noise and the noise ceiling
 
-The project's network predicts, for a position, the probability that the side to move wins ([section 6.1](06-self-play.md#61-reinforcement-learning-learning-from-consequences)). By mid-December 2026 it was the strongest bot the project had ([chapter 5](05-neural-networks.md#510-what-the-network-bought)), and the project wanted more. Figure 8.1 shows the order in which it asked what to fix; the sections of this chapter follow it.
+The project's network predicts, for a position, the probability that the side to move wins ([section 6.1](06-self-play.md#61-reinforcement-learning-learning-from-consequences)). Inside the engine's search it makes the learned search (level 5), the strongest of the book's bots ([chapter 5](05-neural-networks.md#510-what-the-network-bought)). Could it be better, and what would have to change? Figure 8.1 shows the chain of questions that diagnoses it; the sections of this chapter follow it.
 
 ```mermaid
 flowchart TD
@@ -35,7 +35,7 @@ flowchart TD
   Q4 --> N
 ```
 
-*Figure 8.1.* The diagnosis of the released network, 12–14 December 2026, as a chain of questions. Each box is a research note with its own decision rule; [chapter 9](09-where-does-the-bot-lose.md) takes up the last arrow.
+*Figure 8.1.* The diagnosis of the released network as a chain of questions. Each box is a research note with its own decision rule; [chapter 9](09-where-does-the-bot-lose.md) takes up the last arrow.
 
 ### 8.1.1 Intuition: grading a forecaster by single days
 
@@ -156,7 +156,7 @@ def tau(w: np.ndarray, n: int) -> float:
 2. **Line 4.** `np.var(w, ddof=1)` is the sample variance with the divisor $m - 1$ for $m$ positions (the unbiased one); from it the code subtracts the mean of $\bar y(1-\bar y)$ over $n - 1$, our estimate of the binomial part.
 3. **Line 5.** A negative difference (possible when the true spread is near 0) is set to 0 before the square root.
 
-**The result.** On 2026-12-12, 150 positions × 2 arms × 24 playouts, 7 200 games, about 70 minutes on 3 cores of the development machine:
+**The result.** 150 positions × 2 arms × 24 playouts, 7 200 games:
 
 | | early ($k$ 0–19) | late ($k$ 30–44, control) |
 |---|---|---|
@@ -326,7 +326,7 @@ By the derivation of [section 6.2.2](06-self-play.md#622-the-mathematics-the-tar
 
 ### 8.3.3 Case study: step 0, is the teacher sharper early?
 
-**The question.** The project's brief of 2026-12-13 proposed **search-score labels**: the released network searching each training position deeply (200 000 or 1 000 000 nodes) as the teacher of a student of the same shape, at up to about three days of CPU for 100 000–150 000 positions. A cheap *step 0* asked: on the 150 positions of section 8.1, is the teacher sharper than the student-like models already are?
+**The question.** A candidate cure for the timid early predictions is **search-score labels**: the released network searching each training position deeply (200 000 or 1 000 000 nodes) as the teacher of a student of the same shape, at up to about three days of CPU for 100 000–150 000 positions. A cheap *step 0* asks first: on the 150 positions of section 8.1, is the teacher sharper than the student-like models already are?
 
 **The rule, committed before the runs.** A search depth **passes** if, on the **early** group, both its correlation with the playout win rate is above the wider refitted network's (0.4622) and its mean distance from 50% is above that network's (0.0200), by point estimates. Positions the search proves won or lost (*forced*) count as scored (1 or 0). If a depth passes, bulk labelling uses the cheapest passing depth; if neither passes, the labelling stops there.
 
@@ -366,7 +366,7 @@ playoutFrom lvl eps me first seed = go (mkSMGen (fromIntegral seed)) first 1
 
 Every playout can be repeated exactly from its seed ([section 0.3.4](00-preface-and-the-game.md#034-determinism-and-seeds)).
 
-**The result.** Run on 2026-12-13 on a home machine through the project's job runner, 3 cores, 12 minutes in all (61 s of scoring at 200 000 nodes, 231 s at 1 000 000):
+**The result.**
 
 | | early: correlation | early: mean distance from 50% | late: correlation | late: mean distance | passes |
 |---|---|---|---|---|---|
@@ -374,11 +374,11 @@ Every playout can be repeated exactly from its seed ([section 0.3.4](00-preface-
 | released network, 200 000 nodes | **0.649** (0.44 to 0.77) | **0.0465** (0.023 to 0.072) | 0.857 | 0.275 | **yes** |
 | released network, 1 000 000 nodes | **0.652** (0.44 to 0.77) | **0.046** (0.024 to 0.072) | 0.858 | 0.278 | **yes** |
 
-(`worked.py` example 8.6 recomputes the 200 000-node row from the committed files: early 0.6494 and 0.0465, late 0.8571 and 0.2754. The note's table rounds the early mean distance to 0.047; its report file has 0.04648.)
+(`worked.py` example 8.6 recomputes the 200 000-node row from the committed files: early 0.6494 and 0.0465, late 0.8571 and 0.2754.)
 
 **The verdict by the rule: pass; bulk labelling would use 200 000 nodes, the cheapest passing depth.** A million nodes added nothing over 200 000.
 
-**Reported only: where the margin comes from.** The search proved a forced result in **7 of the 100 early positions** (16 of the 50 late), the same ones at both depths. Six of the seven are at $k = 0$: the four random opening moves had handed the side to move a forced win. The playouts agree (win rate 1.00 for six, 0.83 for the seventh); the wider refitted network gave them 0.49 to 0.68 (as the note rounds them). Without them (`worked.py` example 8.6 recomputes the 200 000-node row: early 0.0839 and 0.0123, late 0.6650 and 0.1697):
+**Reported only: where the margin comes from.** The search proved a forced result in **7 of the 100 early positions** (16 of the 50 late), the same ones at both depths. Six of the seven are at $k = 0$: the four random opening moves had handed the side to move a forced win. The playouts agree (win rate 1.00 for six, 0.83 for the seventh); the wider refitted network gave them 0.49 to 0.68. Without them (`worked.py` example 8.6 recomputes the 200 000-node row: early 0.0839 and 0.0123, late 0.6650 and 0.1697):
 
 | | early, 93 open positions: correlation | mean distance | late, 34 open: correlation | mean distance |
 |---|---|---|---|---|
@@ -390,7 +390,7 @@ Every playout can be repeated exactly from its seed ([section 0.3.4](00-preface-
 
 - **The rule passed, and the pass was hollow.** Both early correlations (0.46 and 0.65) came almost entirely from seven forced wins: the trap of section 8.3.2. On the 93 open early positions both are about a coin.
 - **The teacher's edge is tactical**: forced wins, and open late positions (0.665 against 0.535), not open early ones (mean distance 0.012 against 0.014).
-- **So search-score labels were unlikely to fix the early predictions.** The bulk labelling was not run at the book pin. The note proposed four cheap next steps instead; sections 8.4–8.6 are three of them (the fourth, training on the search's chosen moves, waited on section 8.4).
+- **So search-score labels are unlikely to fix the early predictions**, and the bulk labelling is not worth its three days (it has not been run at the book pin). Cheaper questions remain: sections 8.4–8.6 ask three of them; a fourth, training on the search's chosen moves, depends on the answer of section 8.4.
 
 > [!WARNING]
 > **Pitfall: a rule that measures the wrong thing passes for the wrong reason.** Step 0's correlation over all early positions was carried by seven forced wins, which were not the problem; only the measures reported without them showed it. When you write a rule, ask which cases could carry the measure.
@@ -420,14 +420,14 @@ So: from an early position, does the network order its children (the positions a
 
 ### 8.4.3 Case study: the move-ranking study
 
-**The question.** From an open early position, does the released network order the children the way their playouts do, how close is that to the ceiling, and does its search at level 5's budget do better? If only the search orders them well, its chosen move would be a good training target (the fourth step of section 8.3.3).
+**The question.** From an open early position, does the released network order the children the way their playouts do, how close is that to the ceiling, and does its search at the learned search's budget do better? If only the search orders them well, its chosen move would be a good training target (the fourth step of section 8.3.3).
 
 **The method.**
 
 - **Positions.** The first 50 early positions of section 8.1's sample that the 200 000-node search did *not* prove forced ($k$ 0 to 19).
 - **Children.** Six per position: after the bot's own move, and after five distinct random moves that do not lose at once, each from a fixed seed.
 - **Truth.** 48 playouts per child, with the policy of section 8.1 (the playing champion at 10 000 nodes against itself, $\varepsilon = 0.1$): $`50 \times 6 \times 48 = 14\,400`$ games.
-- **Scorers.** The released network's static evaluation of each child (no search), its search at 10 000 nodes, and its search at 200 000 nodes, the budget of level 5 in the project's tests (in play, level 5 has one second, about 75 000 nodes). A child that ends the game is forced: plus or minus the win score.
+- **Scorers.** The released network's static evaluation of each child (no search), its search at 10 000 nodes, and its search at 200 000 nodes, the budget the project's tests give the learned search (in play, level 5 has one second, which this study took to be about 75 000 nodes; [section 9.3](09-where-does-the-bot-lose.md#93-the-operating-point) measures it). A child that ends the game is forced: plus or minus the win score.
 - **Measure.** Per position, $\tau_b$ of each scorer against one half of the playouts, averaged over 200 random splits, then over positions; the ceiling $\bar\tau^\ast$ from the same 200 splits; 95% intervals by a bootstrap over positions, reported only.
 
 **The rule, committed before the runs.** With point estimates $\bar\tau^\ast$ and $\bar\tau(x)$ for scorer $x$:
@@ -466,7 +466,7 @@ def kendall_tau_b(x, y) -> float:
 
 The ceiling (lines 337–345 of the same file): for each of 200 splits, each child's playouts are shuffled, the two halves give two win rates per child, and their tau-b is one sample of the ceiling; each scorer's tau-b against each half, averaged, is its like-with-like measure.
 
-**The result.** Run on 2026-12-13 on a home machine, 3 cores: about 2 hours 3 minutes for the 14 400 playouts and a few minutes for the scores. All 50 positions counted.
+**The result.** All 50 positions counted.
 
 | | mean tau-b against one half | ratio to the ceiling | against all 48 playouts |
 |---|---|---|---|
@@ -543,7 +543,7 @@ which cancels the noise that both share (a hard row is hard for both). Its inter
 
 A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 0–19): *improves* if its interval lies below 0, *worse* if above, *no change* otherwise.
 
-**The result, part 1.** Run on 2026-12-13/14 on a home machine, 3 cores, 1.9 hours for part 1.
+**The result, part 1.**
 
 | model | train rows | epoch kept | validation | test | early test ($k$ 0–19) |
 |---|---|---|---|---|---|
@@ -556,16 +556,16 @@ A second verdict applies the same $D_{\text{more}}$ to the early test rows ($k$ 
 | **more3-22, all test rows** | **−0.00101** | **−0.00182 to −0.00022** |
 | more3-22, early rows | −0.00013 | −0.00062 to +0.00038 |
 
-**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $`0.00101 / 0.00849 \times 110 =`$ 13.1 Elo (the note says "very roughly 10–15"). Control matches were not proposed on this alone.
+**The verdict by the rule: better, small; early: no change.** The interval lies below 0, so the gain is real; but $D_{\text{more}} = -0.00101$ is 0.36 of the margin (`worked.py` example 8.8), and by the rough exchange rate worth about $`0.00101 / 0.00849 \times 110 =`$ 13.1 Elo. By the rule this alone does not call for control matches.
 
 **Reported only: where the gain is.** By searched move $k$, almost all the gain is after move 20 (at $k$ 20–29, 0.6735 for base against 0.6729; at 30–44, 0.5808 against 0.5785; at 0–4, 0.6915 against 0.6926). On the playout positions of section 8.1, the early correlation with the win rate *fell*, from 0.51 for base to 0.12 for more3-22, while the late one stayed at 0.58; on the move-ranking children of section 8.4, no fit ordered early children better than chance (more3-22: tau −0.022, −0.098 to 0.056). The note's untested reading: the extra games were played by other champions, under whose play early positions are worth other amounts, diluting the early signal.
 
-**The method and result, part 2: other bots' positions.** Round 1 of the tournament of 2026-11-30 (chapter 3), 1 000 games among five hand-written bots up to 181 Elo apart, was replayed exactly from its seeds, giving 43 816 positions that self-play never reaches. Their results say more about who played than about the position, so each was labelled by a teacher, the released network searching 10 000 nodes, as in section 8.3. Their 39 152 training positions (the rest held out), added to A-more's train set (1.1% more rows), changed the test log-loss by **+0.00004 (−0.00036 to +0.00045)**: **no effect** by the same kind of rule. The fit did learn them (its loss on held-out bot positions fell by 0.00158, −0.00220 to −0.00100), but that did not transfer to the self-play test.
+**The method and result, part 2: other bots' positions.** Round 1 of the tournament of chapter 3, 1 000 games among five bots with hand-made evaluations (the trap-aware search; the phase-aware, goal-access and trap-aware alpha-beta bots; the guard-only bot), up to 181 Elo apart, was replayed exactly from its seeds, giving 43 816 positions that self-play never reaches. Their results say more about who played than about the position, so each was labelled by a teacher, the released network searching 10 000 nodes, as in section 8.3. Their 39 152 training positions (the rest held out), added to A-more's train set (1.1% more rows), changed the test log-loss by **+0.00004 (−0.00036 to +0.00045)**: **no effect** by the same kind of rule. The fit did learn them (its loss on held-out bot positions fell by 0.00158, −0.00220 to −0.00100), but that did not transfer to the self-play test.
 
 **What it means.** More of the same self-play is a real but small lever, about a third of the bar, all of it after the opening, not where the weakness is. In the terms of section 8.5.2: late, the curve was still rising; early, it is flat at a coin, and the limit there is not the number of 0-or-1 labels.
 
 > [!WARNING]
-> **Pitfall: duplicates across the split.** Deterministic bots repeat games ([section 6.6](06-self-play.md#66-exploration-through-random-openings)). A test game that reappears in training under another seed makes the test measure memory, not prediction. The project dropped repeated games *before* splitting, and found that "identical" needs care: a check on the saved columns alone would have dropped 723 games, though only 85 were true repeats; the rest agreed in every saved column but differed in their moves.
+> **Pitfall: duplicates across the split.** Deterministic bots repeat games ([section 6.6](06-self-play.md#66-exploration-through-random-openings)). A test game that reappears in training under another seed makes the test measure memory, not prediction. Drop repeated games *before* splitting, and decide "identical" on the moves: in this data a check on the saved columns alone flags 723 games, though only 85 are true repeats; the rest agree in every saved column but differ in their moves.
 
 ## 8.6 Auxiliary (extra) training targets
 
@@ -655,7 +655,7 @@ def extra_losses(out: torch.Tensor, cls: torch.Tensor, left: torch.Tensor) -> to
 3. **hurt** if the lower end of the interval is above 0;
 4. **no measurable effect** otherwise.
 
-**The result.** Run on 2026-12-13 on the development machine, 3 cores, 11 minutes in all:
+**The result.**
 
 | model | epoch | validation | test | $D_{\text{aux}}$ = test − A (95%) |
 |---|---|---|---|---|
@@ -682,11 +682,11 @@ At $\omega = 0.1$ the head halves the uncertainty about one's own goal access tw
 **What it means.**
 
 - **A head that learns is not a head that helps.** The shared layer learned to foresee goal access, yet that did not improve the prediction of the result, and the capacity it took cost a little, mostly in the endgame.
-- **A likely reading** (the note's inference, not tested): future access is largely predictable from today's features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, untested: $`\mathbf{g}_v^\top \mathbf{g}_x < 0`$ on average.)
+- **A likely reading** (the note's inference, not tested): future access is largely predictable from the current features (the current paths and distances say most of what they will be two moves later), so learning it adds little the value could not already read, and the 64 units are split between two jobs. (In the terms of section 8.6.2, untested: $`\mathbf{g}_v^\top \mathbf{g}_x < 0`$ on average.)
 - **What it does not test.** The targets shaped a representation; they did not change what the search optimises. A bot that used future access *in its search* would be a different experiment.
 
 > [!NOTE]
-> **How this was produced.** Every run used the project's own machines, from 11 minutes to about 2 hours each. **Not** in the repository: the self-play rows the fits read (about 106 000 games, 65 MB) and the fitted models of section 8.6. Committed: the notes, reports, scripts, the models of section 8.5 (`.ai/specs/research/2026-12-13-a-more/s01/`) and the playout and score files of sections 8.1, 8.3 and 8.4. The exercises recompute statistics; they never replay games.
+> **How this was produced.** Every run used the project's own machines, 3 cores each, between 12 and 14 December 2026: the playouts of section 8.1 on 2026-12-12 (7 200 games, about 70 minutes on the development machine); step 0 on 2026-12-13 (a home machine through the project's job runner, 12 minutes in all: 61 s of scoring at 200 000 nodes, 231 s at 1 000 000); the move-ranking study on 2026-12-13 (a home machine, about 2 hours 3 minutes for the 14 400 playouts and a few minutes for the scores); more data on 2026-12-13/14 (a home machine, 1.9 hours for part 1); the extra targets on 2026-12-13 (the development machine, 11 minutes). **Not** in the repository: the self-play rows the fits read (about 106 000 games, 65 MB) and the fitted models of section 8.6. Committed: the notes, reports, scripts, the models of section 8.5 (`.ai/specs/research/2026-12-13-a-more/s01/`) and the playout and score files of sections 8.1, 8.3 and 8.4. The exercises recompute statistics; they never replay games.
 
 ## Key takeaways
 
@@ -739,7 +739,7 @@ and note the early correlation with and without the forced positions at 200 000 
 
 | Claim | Source |
 |---|---|
-| The diagnosis followed the node-matrix comparison; its questions and order; the next step asked where level 5 loses | `.ai/specs/research/2026-12-13-search-score-step0/README.md:96-232`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:3` |
+| The diagnosis's questions and their order; the next question, where level 5 loses | `.ai/specs/research/2026-12-13-search-score-step0/README.md:96-232`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:3` |
 | Test log-loss by searched move $k$ for the linear model, the wider refitted network and the richer input; no model better than a coin for the first 20 moves; the two possible causes | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:224-253`, `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:108` |
 | The playout test: positions, it06 at 10 000 nodes, 24 playouts, noise 0.1, two arms, the measures | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:255-266` |
 | The playout rule (control, balanced/decided, first move) | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:268-279` |
@@ -756,12 +756,12 @@ and note the early correlation with and without the forced positions at 200 000 
 | The first linear learned evaluation's ranks of the safe moves (1, then 49th to 133rd) | derived: chapter 4, section 4.2.3, and the GHCi session of section 8.2.3 with `learn/runs/g3-sanity/models/it02.json` |
 | The search-score brief: teacher, cost, the label scale, the 0.0028 margin, the known limits | `.ai/specs/briefs/2026-12-13-search-score-labels.md:9-55`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:79`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:95-100` |
 | Step 0: question, method, rule, limits | `.ai/specs/research/2026-12-13-search-score-step0/README.md:7-43` |
-| Step 0 results: 12 minutes, 61 s and 231 s; the table; the verdict; the forced positions and the measures without them; what it means | `.ai/specs/research/2026-12-13-search-score-step0/README.md:45-80`, `.ai/specs/research/2026-12-13-search-score-step0/step0.log`, `.ai/specs/research/2026-12-13-search-score-step0/report.json` |
+| Step 0 results: 12 minutes, 61 s and 231 s; the table (its early mean distance, 0.04648 in the report file, rounded to 0.047 in the note); the verdict; the forced positions and the measures without them; what it means | `.ai/specs/research/2026-12-13-search-score-step0/README.md:45-80`, `.ai/specs/research/2026-12-13-search-score-step0/step0.log`, `.ai/specs/research/2026-12-13-search-score-step0/report.json` |
 | Step 0 recomputed: early 0.6494 and 0.0465, late 0.8571 and 0.2754; without forced 0.0839 and 0.0123 | derived: `worked.py` example 8.6 from `score-200k.csv` and the playouts |
 | The playout function | `src/PaperSoccer/SelfPlay.hs:565-583` |
 | The cap of 300 complete moves (`moveCap`) | `src/PaperSoccer/SelfPlay.hs:171-172` |
 | ±0.072 at 48 playouts | derived: $\sqrt{0.25/48}$ |
-| The released network as the strongest bot; level 5 at 1 s, about 75 000 nodes in play | `docs/engine.md:55`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:79` |
+| The released network as the strongest bot; level 5 at 1 s, taken as about 75 000 nodes in play | `docs/engine.md:55`, `.ai/specs/briefs/2026-12-13-search-score-labels.md:79` |
 | The bulk labelling was not run at the book pin | `.ai/specs/research/2026-12-13-search-score-step0/README.md:80`, `.ai/specs/research/2026-12-14-where-it08-loses/README.md:3`, `.ai/specs/backlog.md:92-110` (only the later steps are filed); no research note of it at the pin |
 | The four cheap next steps; the search uses only the order of leaf scores | `.ai/specs/research/2026-12-13-search-score-step0/README.md:96-232` |
 | The move-ranking study: question, method, rule, limits | `.ai/specs/research/2026-12-13-move-ranking/README.md:5-46` |
@@ -773,7 +773,7 @@ and note the early correlation with and without the forced positions at 200 000 
 | The linear-to-network gap 0.00849 (0.00582 to 0.01112), about 110 Elo; the margin 0.00283, about 35 Elo | `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:110-118`, `.ai/specs/research/2026-12-11-node-matrix-offline-comparison/README.md:184-200` |
 | More data: question, data, fits, rule | `.ai/specs/research/2026-12-13-a-more/README.md:5-54` |
 | More data, part 1: rows, check, tables, verdict, phases, playout correlations, ranking taus, the reading | `.ai/specs/research/2026-12-13-a-more/README.md:119-212` |
-| Part 2: round 1 replayed, 43 816 positions, labels by the teacher, +0.00004, the held-out bot rows | `.ai/specs/research/2026-12-13-a-more/README.md:56-91`, `.ai/specs/research/2026-12-13-a-more/README.md:214-266` |
+| Part 2: round 1 replayed (its five bots), 43 816 positions, labels by the teacher, +0.00004, the held-out bot rows | `.ai/specs/research/2026-12-13-a-more/README.md:56-91`, `.ai/specs/research/2026-12-13-a-more/README.md:214-266` |
 | 0.36 of the margin; 13.1 Elo; 6.7 and 7.9 times the rows; 2.81 | derived: `worked.py` example 8.8 |
 | Duplicates: 723 games by the saved columns, 85 true repeats; dropped before the split | `.ai/specs/research/2026-12-13-a-more/README.md:19-20`, `.ai/specs/research/2026-12-13-extra-targets/README.md:16`, `.ai/specs/research/2026-12-13-extra-targets/README.md:93` |
 | Extra targets: question, data, models, measures, rule, limits | `.ai/specs/research/2026-12-13-extra-targets/README.md:7-62` |
