@@ -17,7 +17,7 @@ After this chapter you can:
 
 ## Summary
 
-Some ideas can be measured before they are built. A book of opening moves stores what a deep search would play, so a match in which the deep search plays live measures the best the book could ever do: the idea's **ceiling**. The project ran that match and got +63 Elo, with an interval far from zero. Then it found that its 400 games were near-copies of a few lines, because deterministic bots from the same empty board play the same game unless something makes them differ. This chapter teaches how that was mended and measured: random starts, counting distinct starts, **clusters** of games and the bootstrap that resamples them, the **design effect**, and **statistical power**. Three further runs, each with a rule written before its first game, measured +44, then +17 pooled, then +30 at the server's real budget; no interval over clusters (the intervals the rules used) excluded zero, and the programme ended "**not proven**": not "no effect", but a gain too small for the games the project could afford, and capped by the ceiling.
+Some ideas can be measured before they are built. A book of opening moves stores what a deep search would play, so a match in which the deep search plays live measures the best the book could ever do: the idea's **ceiling**. The project ran that match and got +63 Elo, with an interval far from zero. But its 400 games were near-copies of a few lines, because deterministic bots from the same empty board play the same game unless something makes them differ. This chapter teaches how that was mended and measured: random starts, counting distinct starts, **clusters** of games and the bootstrap that resamples them, the **design effect**, and **statistical power**. Three further runs, each with a rule written before its first game, measured +44, then +17 pooled, then +30 at the server's real budget; no interval over clusters (the intervals the rules used) excluded zero, and the programme ended "**not proven**": not "no effect", but a gain too small for the games the project could afford, and capped by the ceiling.
 
 ## 11.1 Ceilings: measure the best case first
 
@@ -31,7 +31,7 @@ A ceiling experiment has three properties:
 2. **Everything else is held fixed.**
 3. **It can only flatter the idea.** If the ideal version fails, the real one fails too; a ceiling that passes says only that building is *worth trying*.
 
-The project faced this situation in mid-December. An earlier study had found that level 5, its strongest bot, did some of the damage in its lost games early. One remedy is an **opening book**: a table, computed in advance, of the moves a much deeper search would play in the first moves. A book contains nothing the deep search does not know, so a bot that simply *runs* the deep search for its first moves plays the book's moves, and a match between it and the plain bot measures the book's value without building it.
+This chapter's case is of that kind. Level 5, the learned search, does some of the damage in its lost games early ([chapter 9](09-where-does-the-bot-lose.md#953-case-study-measurement-2b-where-level-5s-losses-begin)). One remedy is an **opening book**: a table, computed in advance, of the moves a much deeper search would play in the first moves. A book contains nothing the deep search does not know, so a bot that simply *runs* the deep search for its first moves plays the book's moves, and a match between it and the plain bot measures the book's value without building it.
 
 ### 11.1.2 The mathematics: upper bounds on what an idea can give
 
@@ -62,13 +62,13 @@ $$
 
 of the final gap, where $k_{\text{end}}$ is a point late in the game. This assumes that the opening's improvement leaves the later play as it was, and it measures both gaps against the same baseline: the bot's score over all games. (Taking $k_{\text{end}}$ at the very end of a lost game, where the win rate is 0, would give a slightly smaller share; the study measured up to move 40.)
 
-**Worked example (`worked.py` example 11.1).** An earlier study of where level 5 loses ([chapter 9](09-where-does-the-bot-lose.md#953-case-study-measurement-2b-where-level-5s-losses-begin) tells it) took 30 games that level 5 at 250 000 nodes had lost against level 5 at 500 000 nodes, replayed each 16 times from given points with small random variations of the node budget, and measured the weaker side's win rate from each point. Its baseline, its score over all games of that pairing, was 0.335; from the lost games' positions after 10 complete moves the win rate was 0.242, and after 40 it was 0.034.
+**Worked example (`worked.py` example 11.1).** The study of where level 5 loses ([chapter 9](09-where-does-the-bot-lose.md#953-case-study-measurement-2b-where-level-5s-losses-begin)) took 30 games that level 5 at 250 000 nodes had lost against level 5 at 500 000 nodes, replayed each 16 times from given points with small random variations of the node budget, and measured the weaker side's win rate from each point. Its baseline, its score over all games of that pairing, was 0.335; from the lost games' positions after 10 complete moves the win rate was 0.242, and after 40 it was 0.034.
 
 1. The gap at move 10: $0.335 - 0.242 =$ 0.093.
 2. The gap at move 40: $0.335 - 0.034 =$ 0.301.
 3. The share present by move 10: $0.093 / 0.301 =$ 0.309.
 
-A perfect opening of ten moves could recover at most about a third of what level 5 loses in these games. The project's brief said so before any opening experiment. The rest is lost in the middle game, where no opening book reaches.
+A perfect opening of ten moves could recover at most about a third of what level 5 loses in these games; this bound was computed before any opening experiment, from games already played. The rest is lost in the middle game, where no opening book reaches.
 
 > [!TIP]
 > **Key idea.** Before building an expensive remedy, measure the best any version of it could do. If the best case fails, the build fails; if it passes, the build is worth trying, and the ceiling tells you how much there is to gain.
@@ -82,7 +82,7 @@ A perfect opening of ten moves could recover at most about a third of what level
 
 Two more facts framed it: every earlier measurement had started from four seeded random opening passes ([chapter 3, section 3.4](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)), never from the empty board; and twice the nodes had been measured at +119 Elo against the same search at 250 000 nodes, four times the nodes at +121, so ("500k" is 500 000 nodes, the notes' shorthand) "more search pays, and the gain looks spent by about 500k".
 
-**The players.** Level 5 is the learned search: the engine's full search ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)) with the released network as its evaluation ([chapter 5](05-neural-networks.md)). Searching by a node budget ([chapter 1, section 1.7](01-games-as-search.md#17-node-budgets-clocks-and-nodes-per-second)) makes its games reproducible. The project chose 250 000 nodes per move as "about its 1 s clock on this hardware" (section 11.5.3 tells how that figure was later corrected). The two players were:
+**The players.** Level 5 is the learned search: the engine's full search ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)) with the released network as its evaluation ([chapter 5](05-neural-networks.md)). Searching by a node budget ([chapter 1, section 1.7](01-games-as-search.md#17-node-budgets-clocks-and-nodes-per-second)) makes its games reproducible. The base budget here is 250 000 nodes per move; section 11.5.3 measures that a one-second move on the server is worth about twice that, so this match and the two after it speak for a level 5 with about half a second per move. The two players were:
 
 - **the deep opening** (`search-learned-mlp:250000+open:10:1000000`): 1 000 000 nodes, four times the budget, for its own first 10 moves of a game, then 250 000;
 - **plain level 5** (`search-learned-mlp:250000`): 250 000 nodes for every move.
@@ -111,9 +111,9 @@ budgetLevel b j = case (buOpening b, levelAlgorithm l) of
 
 **The games.** Every game started from the empty board, with no random opening passes. Each move's node budget was the mover's nominal budget for that move, *jittered* by a random amount within ±15%, drawn from a seed per game and move. The jitter stands in for the clock's variation, reproducibly ([chapter 9](09-where-does-the-bot-lose.md#94-replaying-from-positions-jittered-budgets-as-controlled-variation) uses the same device). Fresh seeds 9001–9200, both seats per seed, made 400 games.
 
-**The cost.** The brief had asked for eight times the budget. Two calibration games settled it: at 2 000 000 nodes the deep side's first move from the empty board took 198 s, and 400 games would take about 10 hours on three cores; at 1 000 000, 76 s and about 4.5 hours. The note chose four times.
+**The cost.** The more flattering ceiling would be eight times the budget. Two calibration games priced it: at 2 000 000 nodes the deep side's first move from the empty board took 198 s, and 400 games would take about 10 hours on three cores; at 1 000 000, 76 s and about 4.5 hours. Four times was chosen, and rule 2 below says what that leaves open.
 
-**The rule**, committed to the repository before any game (a review amended rule 2 and the cost while the match ran, before any result was read):
+**The rule**, committed to the repository before any game:
 
 1. **Build the book** if $`\theta_- > 0`$.
 2. **No book at 4×** if $\theta_- \le 0$: "A search four times deeper in level 5's first 10 moves does not measurably win games from the empty board at this resolution (400 games resolve about ±35 Elo)." The 8× point would then be run before the book was dropped.
@@ -133,7 +133,7 @@ A **diagnostic** was run alongside, reported only: on positions from the plain s
 **What it means.** By the rule, the ceiling had passed with room to spare. The project did not build the book, because the same note had a second section: "Read before acting on the verdict: the games are few distinct lines". Section 11.2 explains it.
 
 > [!NOTE]
-> **How this was produced.** One job on a laptop in the owner's household, three cores, 8.2 hours: the match 6.3 hours and the diagnostic 1.9 hours. The match file is committed (`.ai/specs/research/2026-12-15-opening-ceiling/oc.csv`, one row per game), so every analysis that does not search reruns from it in seconds.
+> **How this was produced.** One job on a laptop in the owner's household, three cores, 8.2 hours: the match 6.3 hours and the diagnostic 1.9 hours, on 2026-12-15. A review amended rule 2 and the cost estimate while the match ran, before any result was read; rule 1 was unchanged ([section 12.2.3](12-research-method.md#1223-case-study-auditing-the-last-opening-run) discusses what such an amendment does to the evidence). The match file is committed (`.ai/specs/research/2026-12-15-opening-ceiling/oc.csv`, one row per game), so every analysis that does not search reruns from it in seconds.
 
 ## 11.2 Games that do not vary
 
@@ -273,13 +273,13 @@ So the four seeded passes have **only 60 values for all seeds**; the book's auth
 **The result.**
 
 - The plain side's 1 200 positions before move 20 were only **40 distinct positions**. "From the empty board, ±15% jitter seldom changes a move, so most games of a seat follow the same few lines."
-- With the seat as the file's column order, the 400 games fell into 59 classes; "the two largest, each a deep-opening win in 61 moves (one per seat), hold 123 games, 31% of the match". Counted by who actually moved first (`classes.py`, the definition later notes use), 38 classes, the largest 123 games.
-- Counting each class once, "the deep opening wins 27 of 59: share 0.46, about −30 Elo (bootstrap −129 … +66). No evidence either way."
+- Counted by who moved first (`classes.py`), the 400 games fall into 38 classes; the largest, a deep-opening win in 61 moves, holds 123 games, 31% of the match (worked example 11.2).
+- Counting each class once, the deep opening wins 18 of 38, about −18 Elo. With a coarser notion of seat (the file's column order) there are 59 classes, of which "the deep opening wins 27 of 59: share 0.46, about −30 Elo (bootstrap −129 … +66). No evidence either way."
 - The diagnostic also showed *where* the two searches differ. On the empty board itself they open differently (250 000 nodes plays `NW`, 1 000 000 plays `N`); from move 1 to move 8 they agree on every position the plain side reached; later they disagree on about a quarter to a half of the few positions there were. "A few deep moves (the first move and a handful around k = 9 and 15) carry the whole difference."
 
 **What it means.** The +63 is true of one narrow thing: "level 5 against itself from the empty board on node counts with this jitter: the deeper first moves steer into lines where it wins." The bootstrap over seeds had treated each seed as independent, but "seeds are draws from a handful of lines, so the interval above is much narrower than the evidence: it measures how often the jitter sends play down each line, not how many different openings were tested." The note had anticipated correlated games among its limits, but "not this degree".
 
-The note did not override its rule. It reported the verdict as the rule gave it and added a recommendation to the owner, marked as not part of the rule: "before investing in the book builder (step 2), confirm with games that actually differ". The owner agreed: the confirmation run of section 11.3 made the games differ.
+The class count does not override the rule. The verdict stands as the rule gave it; what changes is the next step, which the rule does not govern: "before investing in the book builder (step 2), confirm with games that actually differ". The confirmation run of section 11.3 makes the games differ.
 
 > [!NOTE]
 > **Run it yourself.** No build needed. From the repository root:
@@ -502,7 +502,7 @@ bootstrapClustered boot anchor clusters an = map sort (transposeN k (go (max 0 b
 4. Lines 14–22, one resample: `draws nUnits g` picks `nUnits` cluster numbers, each uniform below `nUnits` (`pyRandBelow`), passing the generator's state from draw to draw; their tables are added (a cluster drawn twice counts twice); [chapter 3's Bradley–Terry fit](03-measuring-strength.md#332-the-mathematics-the-likelihood-and-its-maximum) (`btStrengths`) and conversion to Elo (`eloFrom`) give one rating per bot; then the next resample.
 5. Lines 23–24: `addAll` adds tables entry by entry: `elems` lists a table's entries, `zipWith (+)` adds two lists, and `foldr` does that for each table in turn, starting from zeros. Its type says it works for tables of any number type `e` (wins are halves, `Double`; game counts are `Int`).
 
-**The rule**, committed before any game (a review amended rule 3's follow-up while the match ran, before any Elo or class count was computed), with two new **validity checks** that test whether the games now differ:
+**The rule**, committed before any game, with two new **validity checks** that test whether the games now differ:
 
 - (a) at least 25 clusters among the counted seeds;
 - (b) the largest (seat, winner, length) class holds at most 5% of the games (20 of 400).
@@ -538,7 +538,7 @@ And on those 811 distinct positions, the 1 000 000-node search chose a different
 **What it means.** Three readings, none of which changed the verdict.
 
 - **The seed interval was too optimistic.** Over seeds the interval was +5 … +79, which excludes zero; over clusters, −2 … +86, which does not. The design effect is 1.56 with clusters as the unit against 1.14 with seeds (worked example 11.6): many seeds share few clusters.
-- **The gain had shrunk.** +44 against the ceiling match's +63. Part of the +63 may have come from the few lines of the empty board, or from the empty board's first move, which random starts no longer measure; the follow-up's verdict later attributed it to too few distinct openings.
+- **The gain had shrunk.** +44 against the ceiling match's +63. Part of the +63 may have come from the few lines of the empty board, or from the empty board's first move, which random starts no longer measure; the follow-up of section 11.4.3 favours the first reading.
 - **A clock looked better than a book.** If the deep search disagrees on half of all positions, a book would have to store them position by position, while "a clock searches deeper in whatever position arises".
 
 The note also reported a sensitivity check, not committed in advance: with each of the 54 starts as its own cluster (no mirroring), the interval was −16 … +104. The choice of cluster is a modelling decision, and it moves the interval; that is why the rule fixed it beforehand.
@@ -631,9 +631,9 @@ Figure 11.1 draws the power against the true gain for 400, 800 and 1 600 indepen
 
 ### 11.4.3 Case study: the follow-up with three random moves
 
-**The question.** The confirmation run had stopped at rule 3, "not settled". Its rule had named the follow-up: does the gain hold when the evidence comes from many more clusters?
+**The question.** The confirmation run stopped at rule 3, "not settled", and its rule named the follow-up: does the gain hold when the evidence comes from many more clusters?
 
-**The method.** As committed in the confirmation run's rule 3, with fresh seeds 9601–9800 (the seeds 9401–9600 the rule had named were taken in the meantime by the release match of [chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5)): 400 new games with three random moves, the same players. Before any game, `bot-tune starts` counted the new starts: **163 distinct starts in 127 clusters**, the largest cluster 4 seeds. The new games and the confirmation run's 400 were analysed together, **800 games in 156 clusters**, the 2-move and 3-move clusters kept apart.
+**The method.** As committed in the confirmation run's rule 3, on fresh seeds 9601–9800: 400 new games with three random moves, the same players. Before any game, `bot-tune starts` counted the new starts: **163 distinct starts in 127 clusters**, the largest cluster 4 seeds. The new games and the confirmation run's 400 were analysed together, **800 games in 156 clusters**, the 2-move and 3-move clusters kept apart.
 
 The new rule kept rules 1, 2 and 4 and the validity checks (now on 800 games: the largest class at most 40). It replaced rule 3: if the result were again not settled, "no further run at this point (250k against 1M for 10 moves) is recommended", because "with 156 clusters the interval is limited by the games per cluster, not by the openings, so it would take more than 800 more games of this kind to resolve". No affordable number of games would resolve a small gain. The rule had become a statement about power.
 
@@ -657,10 +657,10 @@ The note also listed what pooling does: it "mixes two populations of openings", 
 - **What the halves say.** Perhaps the deep opening helps most in the very first moves, which a three-move start pushes one move later; perhaps the +44 was partly luck on 29 clusters. These data cannot tell the two apart, and the note did not try.
 - **The ceiling, revisited.** By the follow-up, the best case of the book idea at 4× the budget measured about +17 Elo, with an interval reaching zero. The ceiling had come down from +63 to that once the evidence was counted by clusters.
 
-The note's last section brought in a new fact that the next run had to face: the server's real budget.
+One condition of all three runs remains: they played at 250 000 nodes per move, about half the server's level 5. Section 11.5.3 measures at the server's budget.
 
 > [!NOTE]
-> **How this was produced.** Each run was one job on the household laptop, three cores: the confirmation run 5.9 hours (match 4.0, diagnostic 1.9), the follow-up 1.6 hours. No rented machine. The game and start files are committed; the pooled start file is not (it is the confirmation run's `starts.csv` followed by the follow-up's `starts3.csv` without its header line).
+> **How this was produced.** Each run was one job on the household laptop, three cores, on 2026-12-16: the confirmation run 5.9 hours (match 4.0, diagnostic 1.9), the follow-up 1.6 hours. No rented machine. A review amended the confirmation run's rule 3 (the design of its follow-up) while its match ran, before any Elo or class count was computed (exercise 12.5 of [chapter 12](12-research-method.md#122-pre-registration-committing-the-rule-before-the-results) audits it). The follow-up's rule had named seeds 9401–9600, which the release match of [chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) used first, hence 9601–9800. The game and start files are committed; the pooled start file is not (it is the confirmation run's `starts.csv` followed by the follow-up's `starts3.csv` without its header line).
 
 ## 11.5 The verdict "not proven"
 
@@ -698,17 +698,18 @@ which is 0.0731 (`worked.py` example 11.8), three times the rate of one run. Wit
 
 ### 11.5.3 Case study: four seconds at the server's budget
 
-**The question.** The owner had accepted, as a product choice, giving level 5 more time for its first moves instead of a book, and asked to "try the remaining idea with 4s per move". On the server level 5 thinks for one second per move. Does a level 5 with four seconds for each of its first 10 moves beat the ordinary one, at the budget the server actually has?
+**The question.** The form of the idea that needs no book is an **opening clock**: level 5 gets more time for its first moves. On the server level 5 thinks for one second per move. Does a level 5 with four seconds for each of its first 10 moves beat the ordinary one, at the budget the server actually has?
 
-**First, the budget.** What node budget is "one second on the server"? Three notes gave two answers, the third correcting the second: a lesson in comparing like with like.
+**First, the budget.** What node budget is "one second on the server"? Two natural ways of counting give answers a factor of two apart, and the difference is a lesson in comparing like with like.
 
-- The confirmation run's last section: after the speed work level 5 searches about 519 000 nodes per second on the server's machine, so "about 500k nodes per move".
-- The follow-up "corrected" this to about 250 000: a timed match had recorded a median of 180 139 and a mean of 234 308 "nodes per move", which it compared with the 250 000 budget.
-- The last note corrected the correction. Those are the nodes of the **iteration that was played**; on the clock the search also spends nodes on a next iteration that it abandons when time runs out ([chapter 1, section 1.7.2](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)). Measured the same way on the 300 positions of the speed benchmark, a budget of 250 000 plays iterations of only 110 229 nodes (median), and a budget of 500 000 plays a median of 202 921 and a mean of 234 376, at a mean depth of 4.43, against the clock's 180 139, 234 308 and 4.29. "By the like-for-like measure, a 500k budget is close to, and slightly richer than, level 5 on the server's 1 s clock."
+- *From the rate.* The faster level 5 of [chapter 10](10-speed-is-strength.md#1063-case-study-the-release-of-the-faster-level-5) searches about 519 000 nodes per second on the server's machine, which suggests about 500 000 nodes per one-second move.
+- *From the games.* A timed match recorded a median of 180 139 and a mean of 234 308 nodes per move, which, set beside a budget of 250 000, suggests about 250 000.
 
-So the server's level 5 searches about 500 000 nodes per move, not 250 000; the book uses the corrected figure. The earlier runs' plain side was therefore about half the server's level 5, and their 1 000 000 nodes about two seconds' worth. Their verdicts stand, because they measured exactly what they said; what changes is how far they speak for the server.
+The two counts measure different things. The match's counts are the nodes of the **iteration that was played**; on the clock the search also spends nodes on a next iteration that it abandons when time runs out ([chapter 1, section 1.7.2](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate)), and a node budget counts those too. To compare like with like, measure the played iteration under a node budget as well. On the 300 positions of the speed benchmark, a budget of 250 000 plays iterations of only 110 229 nodes (median), and a budget of 500 000 plays a median of 202 921 and a mean of 234 376, at a mean depth of 4.43, against the clock's 180 139, 234 308 and 4.29. "By the like-for-like measure, a 500k budget is close to, and slightly richer than, level 5 on the server's 1 s clock."
 
-**The method.** The deep opening at 2 000 000 nodes for its first 10 own moves, then 500 000 (`search-learned-mlp:500000+open:10:2000000`), against plain level 5 at 500 000: "The ratio of 4 is exactly the clock ratio the owner asked about, whatever the rate." Three random moves, fresh seeds 10001–10200, both seats: 400 games; known before any game, 154 starts in 131 clusters.
+So the server's level 5 searches about 500 000 nodes per move. The earlier runs' plain side was therefore about half the server's level 5, and their 1 000 000 nodes about two seconds' worth. Their verdicts stand, because they measured exactly what they said; what changes is how far they speak for the server.
+
+**The method.** The deep opening at 2 000 000 nodes for its first 10 own moves, then 500 000 (`search-learned-mlp:500000+open:10:2000000`), against plain level 5 at 500 000. The ratio of 4 is the clock ratio of four seconds to one, whatever the node rate. Three random moves, fresh seeds 10001–10200, both seats: 400 games; known before any game, 154 starts in 131 clusters.
 
 **The rule**, committed before any game, analysed alone (not pooled with runs "which measured another budget"): validity as before; **rule 1**, the release route goes ahead, if $`\theta_- > 0`$, and even then it "releases nothing by itself: it only starts a timed match with its own committed release rule"; **rule 2**, no opening clock, if $\theta_- \le 0$: "The opening program stops at 'not proven'." The rule also counted its tests: this was the third test of the opening idea in games that differ, each with its own 95% rule.
 
@@ -730,11 +731,11 @@ Figure 11.2 puts the whole programme on one axis.
 **What it means.** The note read its result in four steps, which are this chapter in miniature.
 
 1. **What is consistent with the data.** The confirmation run gave +44 and this run +30, the follow-up's three-move games alone −9, and the pooled earlier runs +17: "A real gain of about +20 to +30 Elo is plausible."
-2. **Why the match could not see it.** "400 games cannot resolve a gain this small, as the Known limits anticipated: it would take about 1 600 games in all at this point to separate +30 from 0." Worked example 11.8 checks the claim. The interval −5 … +66 has half-width 35.5, so $\mathrm{SE} = 71/(2 \cdot 1.96) =$ 18.11; the power of the 400 games for a true +30 (a gain the data call plausible) was $\Phi(30/18.11 - 1.96) =$ 0.381. Four times the games halve the standard error to 9.06, and the power for +30 becomes $\Phi(30/9.06 - 1.96) =$ 0.912.
+2. **Why the match could not see it.** 400 games cannot resolve a gain this small, as the note's known limits said in advance: "it would take about 1 600 games in all at this point to separate +30 from 0." Worked example 11.8 checks the claim. The interval −5 … +66 has half-width 35.5, so $\mathrm{SE} = 71/(2 \cdot 1.96) =$ 18.11; the power of the 400 games for a true +30 (a gain the data call plausible) was $\Phi(30/18.11 - 1.96) =$ 0.381. Four times the games halve the standard error to 9.06, and the power for +30 becomes $\Phi(30/9.06 - 1.96) =$ 0.912.
 3. **What it would cost.** About 1 200 more games at this point, about 11 hours on the same laptop, or a timed match on the server itself.
 4. **Whether it is worth it.** The note did not recommend it, because a perfect opening would recover at most about a third of the gap level 5's lost games show by move 40 (worked example 11.1). The ceiling of section 11.1, the first thing the programme measured, is the reason to stop.
 
-The recommendation: close the book (no build), the opening clock (no change to the server) and the programme as answered, "unless the owner wants more games at this point". At the book pin, that is where the programme ends; later work may add to it.
+The recommendation: no book, no change to the server's clock, and the question treated as answered at the resolution the project could afford.
 
 **What "not proven" did and did not say.** It did not say that more opening search is useless: +20 to +30 is plausible. Nor was it equivalence: no interval came near fitting inside a margin of ±20. It said that no gain had been shown at the resolution the project could afford. The decision to stop was economic, made with the statistics in view: the remaining question was small, expensive and capped by the ceiling.
 
@@ -742,7 +743,7 @@ The recommendation: close the book (no build), the opening clock (no change to t
 > **Pitfall: moving the goalposts after a near miss.** "Nearly significant" and "trending positive" are new rules written after seeing the data. The project's notes avoided them: they reported the estimates, the plausible range and the cost of resolving it, and left the decision about more games to the owner, without changing the verdict.
 
 > [!NOTE]
-> **How this was produced.** One job on the household laptop, three cores, 4.1 hours: the match about 3.5 hours, the node calibration 16 minutes and the move-agreement diagnostic 20 minutes. No rented machine. The match file, the start file and the calibration's per-position results are committed in `.ai/specs/research/2026-12-16-opening-clock4/`.
+> **How this was produced.** The run answered the owner's request to "try the remaining idea with 4s per move", after the owner had accepted an opening clock, rather than a book, as a product choice. One job on the household laptop, three cores, 2026-12-16, 4.1 hours: the match about 3.5 hours, the node calibration 16 minutes and the move-agreement diagnostic 20 minutes. No rented machine. The match file, the start file and the calibration's per-position results are committed in `.ai/specs/research/2026-12-16-opening-clock4/`.
 
 ## Key takeaways
 
