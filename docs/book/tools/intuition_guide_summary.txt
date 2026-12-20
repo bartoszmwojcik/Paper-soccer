@@ -1,0 +1,61 @@
+## Does the path cover the book?
+
+*This section is the guide's own assessment, written against the chapters as they stand.*
+
+**In short: yes for the topics, mostly yes inside the chapters, not yet between them.** Every topical section of chapters 1–12 opens with an intuition, so no topic of the book is missing from the path. Read one after another, the {intuitions} intuitions ({words} words, about 8% of the chapters' text) tell the book's story in the book's order. They do not yet tell it on their own: the guide needed {bridges} connecting points ({bridge_words} words), and where they cluster shows what the intuition layer lacks.
+
+### Where the path needed help
+
+| Chapter | Intuitions | Joins inside the chapter needing a connecting point | Join into the chapter needing one |
+|---|---|---|---|
+| 0 The game | 2 | 0 of 1 | (the start) |
+| 1 Search | 10 | 5 of 9 | yes: chapter 0's foundations |
+| 2 Evaluation | 6 | 2 of 5 | yes |
+| 3 Measuring | 8 | 3 of 7 | yes |
+| 4 Supervised learning | 8 | 2 of 7 | yes |
+| 5 Neural networks | 10 | 3 of 9 | no: 5.1.1 reaches back itself |
+| 6 Self-play | 9 | 1 of 8 | yes |
+| 7 Representations | 8 | 3 of 7 | yes |
+| 8 Diagnosis | 6 | 4 of 5 | yes |
+| 9 Where the bot loses | 6 | 0 of 5 | yes |
+| 10 Speed | 6 | 0 of 5 | yes |
+| 11 Openings | 5 | 0 of 4 | yes |
+| 12 Method | 8 | 1 of 7 | yes |
+| **All** | **{intuitions}** | **24 of 79** | **11 of 12** |
+
+**1. Inside the chapters the path is mostly natural.** Chapters 9, 10 and 11 need no help at all: each intuition ends on the question the next one answers (when was the match lost → change one thing at a time → at the right speed → a film that always ends the same → rewind the tape → a better map or a longer look). Chapters 3, 6 and 12 are nearly as good. Chapter 1 needs the most small joins, because its intuitions are short technical paraphrases (1.3.1, 1.4.1, 1.5.1, 1.6.1) that state an idea without saying why it comes next. Chapter 8 needs four of five, because its sections are separate diagnostic tests whose order is given in the chapter's Figure 8.1, not in their intuitions.
+
+**2. Between the chapters the path breaks.** Eleven of the twelve chapter openings start a new scene (a chess master, a bent coin, a past paper, a child on a bicycle) without saying why the book turns there. The reason for each turn lives in the chapters' summaries and in the case studies' closing paragraphs ("Putting the chapter together" in 9.6.3, "What is not known" in 7.8.3), which the intuition layer does not see. A reader of the intuitions alone learns *what* each chapter is about but not *why now*.
+
+**3. Chapter 0 leaves its foundations without an intuition.** Determinism and seeds (0.3.4) has no intuition, yet the intuitions 1.7.1, 3.1.1, 6.6.1, 9.4.1, 11.2.1 and 11.3.1 rest on it; it is the single most used idea without a picture. The habit of keeping a slow, correct copy (0.2.3) returns in 10.4.1 and 12.6.1. The cast of bots and seats (0.4.1) is assumed by 2.2.1 ("the trap-aware search"), 3.5.1 ("the goal-access search"), 9.4.1 and 11.1.1 ("level 5"). The running example (0.5) is assumed by 5.3.1 and 5.4.1. The guide's longest connecting point, before 1.1.1, supplies all four.
+
+**4. Some intuitions lean on the case study before them.** 3.5.1 quotes "+243 Elo" and "47 openings" from the tournament of 3.3.3; 5.4.1 says "to which the network gave 7%", a number found only in 5.3.3; 7.5.1 uses the pass distance $\delta$ of section 2.5.2's mathematics; 7.6.1 says "a second reading of the relative distance", which is defined in 7.5.3; 9.4.1 begins "Measurement 2 asks", defined in 9.1.3; 11.2.1 speaks of "the ceiling match" and its "±15% jitter" from 11.1.3; 11.3.1 of "the confirmation run" and its 54 starts. In book order this is natural, since the case study has just been read; on the path of intuitions these are names without referents.
+
+**5. A few intuitions are not quite intuitions by the book's own rule** (plain words, an everyday picture, no formulas: [STYLE.md](STYLE.md) and section 0.1.4):
+
+- 3.3.1 shows the Bradley–Terry formula as a display. The lottery of tickets that follows it carries the idea alone.
+- 5.3.1 is a question about the running example with no picture; it is the set-up of a case study.
+- 5.5.1 repeats the title and the picture of 4.3.1, "walking downhill in fog". The new idea (a glance at the nearby ground instead of a survey of the hill) deserves its own title.
+- 10.5.1 opens with a paragraph of GHC's vocabulary (nursery, `Gen  0`, mutator, productivity) and only then gives the kitchen bin; every other intuition puts the picture first.
+- 1.3.1 to 1.6.1 have no everyday picture at all; for a computer-science reader they work, but they are thinner than the intuitions of chapters 3 to 12.
+
+**6. What the path does not reach, and whether it should.** Most of what no intuition mentions is properly left to the mathematics: negamax and mate scores, leaf parity, the delta method, the minorization–maximization algorithm, Newton's method and the line search, Menger's theorem, the handshake lemma, the 0-1 breadth-first search, the softmax, the Kullback–Leibler divergence, TD($\lambda$), PUCT, hash chains. A few ideas, though, are used by later intuitions or carry a lesson of their own and have no picture yet:
+
+- the **multi-armed bandit** (home 1.9): 1.9.1 hints at it ("it did well" against "we know little about it"), and 6.6.1 later refers back to it as met;
+- **move ordering and the beam** (1.3): the progress alpha-beta bots (levels 1 and 2) keep only their 12 best moves, and the difference between cutting and pruning is never pictured;
+- **value and policy** (6.1): 6.1.1 pictures delayed feedback and self-made data, but 6.9.1 then uses "policy" and "value" as known words;
+- **cross-validation and splits by game** (4.5): 4.5.1 ends on "near copies" without the remedy;
+- **calibrating an offline measure on a known difference, and off-policy data** (7.8): the reason offline gains did not turn into play has no picture;
+- the **split-half noise ceiling** (8.4): 8.4.1 asks "how well could any scorer do?" but does not picture the answer.
+
+The appendices (mathematics, Haskell, notation, glossary, running the code, solutions, bibliography) are reference material and are rightly outside the path.
+
+### What would make the intuitions a sound short book on their own
+
+1. Give section 0.3.4 an intuition (for example, a film that always ends the same way, until each showing starts from a different scene), and one sentence of 0.4.1's cast in the first intuition that names a bot.
+2. Open the first intuition of each chapter with one sentence that says why the book turns there; the connecting points of this guide can serve as drafts.
+3. Keep the case-study names and numbers out of 3.5.1, 5.4.1, 7.6.1, 9.4.1, 11.2.1 and 11.3.1, or define them in the intuition.
+4. Fix the five intuitions of point 5: drop the display from 3.3.1, give 5.3.1 a picture, retitle 5.5.1, put the bin first in 10.5.1, and add pictures to 1.3.1–1.6.1.
+5. Add a sentence of picture for the bandit, the beam, value and policy, and splits by game.
+
+With these, most of the connecting points above would become unnecessary, and this guide would reduce to the intuitions alone.
