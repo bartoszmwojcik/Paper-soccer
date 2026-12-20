@@ -145,6 +145,13 @@ centre s = (sizeWidth s `div` 2, sizeLength s `div` 2)
 
 ## 6. Project names and the descriptive names the text uses
 
+**Bots have names; levels are seats** (review #295). A level is a seat in the app's menu, and different bots held a seat at different dates; a bot is a fixed program at a fixed setting. Two rules follow, and [chapter 0, section 0.4.1](00-preface-and-the-game.md#041-the-five-levels-of-the-app) states them to the reader with the table of the book's bots:
+
+- Call a bot by its descriptive name from the table below, always the same one. Never use a level number as the name of a bot.
+- "Level $N$" means only the bot in seat $N$ at the book pin (level 1 and 2: the progress alpha-beta bots; 3: the retreat bot; 4: the goal-access search; 5: the learned search). Never write "level $N$" for an earlier occupant of the seat, and never "was level 4, about to become level 5, level 4 today". If the history of a seat matters to the argument, say it once in words ("the Monte Carlo bot, which then sat in the app's third seat"); usually it does not matter, and the date and the seat belong in the sources.
+
+**A case study is about the case, not the calendar** (review #295). Its four parts (the question, the method, the result, what it means) speak about the bots, the data and the method. Keep out of the running text: which bot held which seat on which day, the project's sequence of events, and corrections of its own documents ("the note says …, the code says otherwise"). The date and provenance go to the *How this was produced* box and the Sources table. A flaw the project found in its own measurement stays in the text only when it teaches a method, and then it is taught as the method (for example, games that share an opening are not independent, so resample openings), in the theory section where the method lives, with the project's numbers as its example.
+
 The project's shorthand is opaque to a student. The text uses descriptive names; the shorthand appears only in source references, in commands, and in [Appendix D](appendix-d-glossary.md#index-of-project-terms), which maps each to its descriptive name. A bot id may be given once in parentheses where a chapter introduces it, so the reader can find it in a command or a table (for example "the goal-access search (`search-access`)").
 
 | Shorthand | The name the text uses |
@@ -153,10 +160,10 @@ The project's shorthand is opaque to a student. The text uses descriptive names;
 | D01 … D38 (owner's decisions) | the owner's decisions (decision D04, …) |
 | R17 (with D23) | the success bar (named once, glossed as the specification's requirement) |
 | S01, S01b, S01c, S01d of the opening programme (inside quotations) | the ceiling match, the confirmation run, the follow-up with three random moves, the last run |
-| `ab2`, `ab4` | level 1, level 2: alpha-beta at depth 2, at depth 4 |
-| `ab-retreat4`, `ab-retreat:D` (its offline twin) | level 3: the retreat bot |
-| `search-access` | level 4: the goal-access search |
-| `search-learned-mlp` | level 5: the learned search (the released network inside the engine's search) |
+| `ab2`, `ab4`, `ab:D` | the progress alpha-beta bots (levels 1, 2): alpha-beta at depth 2, at depth 4, at depth D |
+| `ab-retreat4`, `ab-retreat:D` (its offline twin) | the retreat bot (level 3) |
+| `search-access` | the goal-access search (level 4) |
+| `search-learned-mlp` | the learned search (level 5; the released network inside the engine's search) |
 | `strong` | the trap-aware search |
 | `search:N` | the trap-aware search at N nodes (`strong` is `search:200000`) |
 | `search-hand:N` | the trap-aware search with the hand-picked weights |

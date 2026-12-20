@@ -203,9 +203,24 @@ At the book pin, the app offers five bot levels, weakest first:
 | 4 | `search-access` | the engine's full search ([chapter 1](01-games-as-search.md#143-case-study-the-engines-search)) with the goal-access evaluation, up to 1 s per move | 2 |
 | 5 | `search-learned-mlp` | the same search with the learned evaluation (the released network), up to 1 s per move | 5 |
 
-The Monte Carlo tree search bot (`mcts`), level 3 when the running example was played, was later replaced by the retreat bot.
-
 A test in the repository checks that each level beats the one below it in a seeded series of games, so the order is measured, not assumed.
+
+**Bots have names; levels are seats.** A *level* is a seat in the app's menu, and over the three weeks different bots sat in it: the Monte Carlo bot, for example, was level 3 when the running example was played and was later replaced by the retreat bot. A *bot* is a fixed program with a fixed setting. So the book follows one rule: **a bot is always called by its name, which says what it is and never changes; "level $N$" always means the bot in seat $N$ at the book pin, as in the table above.** When the book says "level 5" it means the learned search, even when it talks about a time before the learned search held that seat. When it matters that some other bot once sat in a seat, the text says so in words, but it never uses a level number as the name of a bot.
+
+The bots the book meets, weakest families first (each chapter adds one sentence on any bot it uses):
+
+| Name in the text | Its id | What it is | Home |
+|---|---|---|---|
+| the progress alpha-beta bots (levels 1, 2) | `ab2`, `ab4`, `ab:D` | alpha-beta $D$ complete moves deep, the simplest evaluation (*progress*), the 12 best moves per position | 1, 2 |
+| the Monte Carlo bot | `mcts` | Monte Carlo tree search, 3000 iterations | 1 |
+| the guard-only bot | `ab-guard:4` | alpha-beta 4 deep with no evaluation, only a rule against conceding a goal at once (the *guard*) | 2 |
+| the retreat bot (level 3) | `ab-retreat4` | alpha-beta 4 deep, the guard, an evaluation that keeps the ball near its own goal | 2 |
+| the trap-aware, phase-aware and goal-access alpha-beta bots | `ab-trap:4`, `ab-phase:4`, `ab-access:4` | the retreat bot's search and guard, each with another evaluation of chapter 2 | 2 |
+| the trap-aware search | `strong` | the engine's full search with the ten-feature evaluation | 1, 2 |
+| the goal-access search (level 4) | `search-access` | the same search with the goal-access evaluation | 2 |
+| the search with the endgame solver | `master` | the engine's full search plus an exact prover for crowded boards | 1 |
+| the search with a linear learned evaluation | `search-learned`, `search-learned-g3` | the full search with a learned linear model (chapter 4 names the two models) | 4, 6 |
+| the learned search (level 5) | `search-learned-mlp` | the full search with the released network | 5, 6 |
 
 ## 0.5 The running example
 
