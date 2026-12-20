@@ -17,7 +17,7 @@ After this chapter you can:
 
 ## Summary
 
-A game-playing program can get stronger in two ways: it can know more (a better evaluation, the subject of chapters [2](02-evaluation-by-hand.md) and [4](04-supervised-learning.md) to [8](08-diagnosing-a-model.md)) or it can look further (more search in the same time). This chapter is about the second. It first asks what speed is worth: the project measured that twice the nodes per move was worth about +119 Elo to its strongest bot, and turned that into a rule of thumb, 119 Elo per doubling. It then teaches the tools of performance work: a **benchmark**, a fixed workload measured the same way every time; a **profile**, a breakdown of where the time goes, read with **Amdahl's law**; an **identity checksum**, a fingerprint of the search's results that must not change when the code gets faster; and the **runtime settings** of the garbage collector, which alone gave 17%. The case is the project's speed programme of 15–16 December 2026: five rewrites, each checked to leave every result of the search unchanged, made level 5 2.051 times faster, and a timed match then measured +60 Elo (95% interval +28 to +98), less than the +123 the rule of thumb predicted. We look at what that gap does and does not mean.
+A game-playing program can get stronger in two ways: it can know more (a better evaluation, the subject of chapters [2](02-evaluation-by-hand.md) and [4](04-supervised-learning.md) to [8](08-diagnosing-a-model.md)) or it can look further (more search in the same time). This chapter is about the second. It first asks what speed is worth: the project measured that twice the nodes per move was worth about +119 Elo to its strongest bot, and turned that into a rule of thumb, 119 Elo per doubling. It then teaches the tools of performance work: a **benchmark**, a fixed workload measured the same way every time; a **profile**, a breakdown of where the time goes, read with **Amdahl's law**; an **identity checksum**, a fingerprint of the search's results that must not change when the code gets faster; and the **runtime settings** of the garbage collector, which alone gave 17%. The case is the project's speed programme: five rewrites, each checked to leave every result of the search unchanged, made the search of level 5, the learned search, 2.051 times faster, and a timed match then measured +60 Elo (95% interval +28 to +98), less than the +123 the rule of thumb predicted. We look at what that gap does and does not mean.
 
 ## 10.1 What speed is worth
 
@@ -71,12 +71,12 @@ For example, $\log_2 1.25 = \ln 1.25 / \ln 2 = 0.22314 / 0.69315 = 0.3219$, and 
 
 ### 10.1.3 Case study: what twice the nodes is worth
 
-**The question.** By mid-December several studies had tried to improve level 5's evaluation with better data, labels and targets; none gained more than +35 Elo (chapters [7](07-representations.md#78-what-helped-what-did-not-and-why-offline-is-not-enough) and [8](08-diagnosing-a-model.md)). A study of where level 5 loses its games ([chapter 9](09-where-does-the-bot-lose.md#933-case-study-the-clock-probe-and-measurement-1b)) first asked the opposite question: how much would *more search* be worth? If a lot, a faster engine would be a cheaper route to a stronger level 5 than more training.
+**The question.** Better data, labels and targets for level 5's evaluation gained at most +35 Elo (chapters [7](07-representations.md#78-what-helped-what-did-not-and-why-offline-is-not-enough) and [8](08-diagnosing-a-model.md)). The opposite question is how much *more search* is worth, with the evaluation unchanged ([chapter 9](09-where-does-the-bot-lose.md#933-case-study-the-clock-probe-and-measurement-1b) asks it as part of the study of where level 5 loses). If a lot, a faster engine is a cheaper route to a stronger level 5 than more training.
 
 **The method.** Level 5 is the learned search (`search-learned-mlp`): the engine's search of [chapter 1](01-games-as-search.md#143-case-study-the-engines-search) with the released network as its evaluation. Played by node budget, it is deterministic, so a match between two node budgets of the *same* bot measures what the extra nodes are worth, and nothing else. The project played two such experiments, each with a decision rule written down before the games:
 
-1. **The first doubling measurement** (the project's "measurement 1"): level 5 at 75 000 nodes per move, then believed to be its budget on the server's one-second clock, against itself at 150 000 and 300 000; 400 games per pair on fresh seeds, each played twice with colours swapped ([section 3.4](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)).
-2. **The second** ("measurement 1b"): the same from 250 000, against 500 000 and 1 000 000, both pairs on the same 200 seeds, after a probe found that level 5's one-second clock on the project's 4-core development machine reached the depth of a 250 000-node search.
+1. **The first doubling measurement** (the project's "measurement 1"): level 5 at 75 000 nodes per move against itself at 150 000 and 300 000; 400 games per pair on fresh seeds, each played twice with colours swapped ([section 3.4](03-measuring-strength.md#34-designing-a-match-round-robins-seeds-and-paired-openings)).
+2. **The second** ("measurement 1b"): the same from 250 000, against 500 000 and 1 000 000, both pairs on the same 200 seeds. 250 000 nodes is the depth level 5's one-second clock reached on the project's development machine ([section 9.3](09-where-does-the-bot-lose.md#933-case-study-the-clock-probe-and-measurement-1b)): the second series starts at the real operating point, the first well below it.
 
 **The result.**
 
@@ -95,9 +95,9 @@ The intervals are 95% bootstrap intervals over seeds ([chapter 3](03-measuring-s
 
 - **From 250 000 nodes, one doubling was worth about +119 Elo.** The rule committed before the games said "search pays at 2×" if the gain was at least +35 Elo with the interval's lower end above 0, which it was; and the brief for the speed programme took 119 Elo per doubling as its rule of thumb, with the warning quoted in the pitfall above.
 - **The gain is not a straight line in $\log_2 \mathcal{B}$.** From 75 000, the first doubling gave +22 and the second a further +145 ($167 - 22$); from 250 000, the first gave +119 and the second about +2 ($121 - 119$; the 1M and 500k bots were not played against each other, so +2 is the difference of two ratings against the same anchor, with wide intervals). The project's reading: the gain comes in steps, probably when one more iteration of the deepening finishes, and above about 500 000 nodes it "looks spent" for this evaluation. A straight line in Figure 10.1 is a local description, not a law.
-- **Knowing the real budget matters.** The first measurement assumed a budget about three times too small; after this chapter's speed programme, level 5 on the server spends about 500 000 nodes per one-second move ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate) gives the correction). A node budget "stands for" a clock only for one machine, build and runtime setting.
+- **Knowing the real budget matters.** The first series starts at about a third of the clock's real budget, so it prices doublings the clock already gives; and with the faster build of this chapter, level 5 on the server spends about 500 000 nodes per one-second move ([chapter 1](01-games-as-search.md#172-the-mathematics-what-a-node-is-and-the-exchange-rate) shows how that is counted). A node budget "stands for" a clock only for one machine, build and runtime setting.
 
-**Search against knowledge.** So the two routes had prices: no training lever above +35 Elo, against about +120 for a doubling of speed. [Chapter 9](09-where-does-the-bot-lose.md#96-knowledge-versus-search) discusses the trade-off between knowledge and search; this chapter follows the route the project took next.
+**Search against knowledge.** So the two routes had prices: no training lever above +35 Elo, against about +120 for a doubling of speed. [Chapter 9](09-where-does-the-bot-lose.md#96-knowledge-versus-search) discusses the trade-off between knowledge and search; this chapter follows the second route.
 
 > [!NOTE]
 > **How this was produced.** Both experiments ran on 2026-12-14 with `bot-tune tournament` (the project's offline tool for matches) on two home computers, 3 cores each, for hours. The game files are not in the repository; the results and the files' checksums are in `.ai/specs/research/2026-12-14-where-it08-loses/README.md`.
@@ -158,7 +158,7 @@ The whole range of the ratio, 2.048 to 2.062, is less than 0.7% wide, so "the ne
 
 ### 10.2.3 Case study: the bench corpus and the baseline
 
-**The question.** Before optimising, the project needed a yardstick (fixed positions, a timer, a fingerprint of the results for section 10.4) and today's speed, the **baseline**.
+**The question.** Before optimising, one needs a yardstick (fixed positions, a timer, a fingerprint of the results for section 10.4) and the speed of the code as it is, the **baseline**.
 
 **The method: drawing the positions.** They should look like the positions level 5 really searches, so they were drawn, with a seed, from the games of the second doubling measurement (250 000 against 500 000 nodes):
 
@@ -166,7 +166,7 @@ The whole range of the ratio, 2.048 to 2.062, is less than 0.7% wide, so "the ne
 2. The *pool* is every position of those games, up to 55 complete moves after the opening, where the search really searches (more than one complete move, none that scores at once): 4 894 positions.
 3. Draw 300 of the pool uniformly with the same seed. Each is stored as its passes from the empty board plus its Zobrist hash ([chapter 1](01-games-as-search.md#16-transposition-tables-and-zobrist-hashing)), checked on reading, in `bench/corpus.csv`.
 
-Drawn uniformly, the phases keep their shares: about a fifth of the positions in each band (0–9, 10–19, …, 40–55 moves), within ±0.023, one standard error of a share near 0.2 in 300 draws ($\sqrt{0.2 \cdot 0.8/300}$). Eight positions appear twice (292 distinct hashes), because the doubling measurement contains a few games repeated under different seeds ([chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) explains why seeds can repeat openings). The project kept the corpus as drawn and said so; a repeat weighs double in the rate.
+Drawn uniformly, the phases keep their shares: about a fifth of the positions in each band (0–9, 10–19, …, 40–55 moves), within ±0.023, one standard error of a share near 0.2 in 300 draws ($\sqrt{0.2 \cdot 0.8/300}$). Eight positions appear twice (292 distinct hashes), because the doubling measurement contains a few games repeated under different seeds ([chapter 3](03-measuring-strength.md#353-case-study-the-interval-of-the-faster-level-5) explains why seeds can repeat openings). The corpus is kept as drawn, so a repeat weighs double in the rate.
 
 **The method: timing.** `bot-tune bench CORPUS --with LEVEL` searches every position at the level's node budget, one at a time, with a fresh table, by exactly the bot's own call, and prints each position's depth, nodes, nodes spent, time and rate, then the total and median rates and the results' checksum. The nodes spent:
 
@@ -195,7 +195,7 @@ spentNodes l p it = case levelAlgorithm l of
 3. Lines 8–9: a search that ended early spent its own count; otherwise the budget `scNodes c`, or the count if larger (the first iteration may overrun the budget, [chapter 1](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)). Line 10: any other level, its own count.
 4. Lines 11–15: "early" means a proven result (a score within 10 000 of the win score, [chapter 1's mate scores](01-games-as-search.md#12-minimax-and-negamax)), the maximum depth, or a position the corpus excludes (`searched p` false).
 
-**The method: the machine.** The project's 4-core development machine, idle apart from the idle public server and the usual services, its load checked at each start; three interleaved runs in each of two runtime settings: one core (`+RTS -N1`) and the server's setting at the time (`-N`, all 4 cores). Options between `+RTS` and `-RTS` go to the program's runtime system, not to the program; section 10.5 explains them.
+**The method: the machine.** The project's 4-core development machine, idle apart from the idle public server and the usual services, its load checked at each start; three interleaved runs in each of two runtime settings: one core (`+RTS -N1`) and the server's setting before the sweep of section 10.5 (`-N`, all 4 cores). Options between `+RTS` and `-RTS` go to the program's runtime system, not to the program; section 10.5 explains them.
 
 **The result.**
 
@@ -210,7 +210,7 @@ spentNodes l p it = case levelAlgorithm l of
 
 - **The yardstick is precise.** With a spread under 0.5%, the release bar of 10% (section 10.6) is twenty times the noise.
 - **The server's setting was 8% slower than one core** for a one-core search: the first clue to section 10.5.
-- **Only ratios carry.** An earlier probe measured 258 000 nodes per second in real clock games, one game per core; the note says plainly that this measures something else and is not comparable. Only ratios between builds on this benchmark are; your laptop's rates will differ, its ratios should not, much.
+- **Only ratios carry.** A rate measured another way, such as the 258 000 nodes per second of real clock games played one per core, measures a different workload and is not comparable with these. Only ratios between builds on this benchmark are; your laptop's rates will differ, its ratios should not, much.
 
 > [!NOTE]
 > **Run it yourself.** Build `bot-tune` ([Appendix E](appendix-e-running-the-code.md#e6-building-the-engine): `cabal build exe:bot-tune` in the repository root). Then time the first 20 positions of the corpus (the file has 7 comment lines and a header before them) and compare the results with the committed reference, about ten seconds:
@@ -363,7 +363,7 @@ A score that differs in its last bit can, very rarely, change which of two moves
 
 **The question.** Following the profile's ranking, can each candidate be made faster while every result of the search stays the same?
 
-**The method.** One change at a time, each on its own branch, each with three pieces of evidence: a property test against the kept reference; `bot-tune bench … --check` at three levels (level 5, level 4's goal-access search `search-access`, and the search with the first linear learned evaluation `search-learned-g3`), because the changed code is shared by all search levels; and the benchmark before and after, three runs each, interleaved, in two runtime settings. We look at three of them in the code.
+**The method.** One change at a time, each on its own branch, each with three pieces of evidence: a property test against the kept reference; `bot-tune bench … --check` for three bots (the learned search, level 5; the goal-access search `search-access`, level 4; and the search with the first linear learned evaluation, `search-learned-g3`), because the changed code is shared by every bot built on the full search; and the benchmark before and after, three runs each, interleaved, in two runtime settings. We look at three of them in the code.
 
 **1. The legal mask in one step.** To list the legal passes from a point, the engine needs the directions already drawn there. The old code asked direction by direction (`segmentUsed`), and every pass asked again in its check for being stuck: 1.16 billion calls. Recall from [chapter 1](01-games-as-search.md#152-the-mathematics-points-as-bits) that the fast engine stores the drawn segments in four boards, one per *forward* direction (E, SE, S, SW), each segment once, at the point it starts from. The new code reads all 8 answers at once:
 
@@ -502,12 +502,12 @@ Their product is $1.158 \cdot 1.020 \cdot 1.175 \cdot 1.156 \cdot 1.282 =$ **2.0
 
 **What it means.**
 
-- **Every one of the five changes left every result unchanged**: the checksums of all three levels were byte-identical after each step and after all five. The faster level 5 plays exactly the games the old one would play at the same node count.
+- **Every one of the five changes left every result unchanged**: the checksums of all three bots were byte-identical after each step and after all five. The faster level 5 plays exactly the games the old one would play at the same node count.
 - **The profile was a good map and a bad forecast.** The forward pass (19%) gave 2%; the table (7.5%) gave 28%. To get 1.282 by removing work, the table's work must have been at least $1 - 1/1.282 =$ **0.220** of the time (`worked.py` example 10.4), three times the profile's 7.5% and still almost twice the corrected 0.120: either the profile charged its cost elsewhere, or the change made other code faster too. Only the unprofiled benchmark could say what was gained.
 - **The reference implementations stay.** Each old function is still in the repository, used only by tests, so a future change to the fast code is tested against the obviously correct one.
 
 > [!WARNING]
-> **Pitfall: "same moves" is not "same behaviour".** A rewrite that keeps the move but changes the node count, or keeps the score but changes it in the last bit of a floating-point sum, can still change play on the clock or in a position outside the test set. The project's identity was the full tuple (move, score, depth, nodes) on 300 positions at three levels, plus bit-for-bit property tests against the old code. Anything less would have needed a match to show it plays as well.
+> **Pitfall: "same moves" is not "same behaviour".** A rewrite that keeps the move but changes the node count, or keeps the score but changes it in the last bit of a floating-point sum, can still change play on the clock or in a position outside the test set. The project's identity was the full tuple (move, score, depth, nodes) on 300 positions for three bots, plus bit-for-bit property tests against the old code. Anything less would have needed a match to show it plays as well.
 
 ## 10.5 Runtime and garbage-collector settings
 
@@ -570,8 +570,11 @@ The share of the time spent collecting, the **GC share**, is a part of the time 
 - **One capability is ruled out**, though 12.7% faster for a lone game: two games share one core, a loss of **38.8%** per game ($`1 - 120\,774 / 197\,242`$, `worked.py` example 10.9), so level 5 would be weaker whenever two people play. A one-search benchmark could not show this.
 - **The larger area helps more as games are added** (+17%, +20%, +27% for 1, 2, 4 games): simultaneous searches fill the nursery faster, and every collection stops every game.
 - **Every game still slows as games are added** (254 600, 237 700, 214 200 per game for 1, 2, 4 games with `-A64m`; the first from the sweep's build): the games share the machine's memory bandwidth and caches, which no runtime setting changes.
-- **The proposal: `-N -A64m`.** The cost is more memory, held from the start (the note measured 180–260 MiB more in use across its runs), on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $`119 \log_2 (254\,576 / 216\,957) =`$ **+27.5** Elo (`worked.py` example 10.9); the note calls this "an extrapolation, not a measurement". Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied it on 2026-12-15.
-- **Code and settings multiply.** The release benchmark of section 10.6 measured both builds in both settings in one session. `-A64m` alone gave **1.158** on the old code and **1.190** on the new, and the new code with `-A64m` against the old code with plain `-N`, the server of the morning of 2026-12-15, is $`519\,085 / 218\,650 =`$ **2.374**. By the rule of thumb that would be worth **+148.4** Elo. Only the code's part, 2.051, was tested in games: the release match compared the two builds both with `-A64m`.
+- **The choice: `-N -A64m`.** The cost is more memory, held from the start (180–260 MiB more in use across the runs), on a machine with 14 GiB free. By the rule of thumb of section 10.1, 1.173× is worth about $`119 \log_2 (254\,576 / 216\,957) =`$ **+27.5** Elo (`worked.py` example 10.9): "an extrapolation, not a measurement". The server runs with this setting.
+- **Code and settings multiply.** The release benchmark of section 10.6 measured both builds in both settings in one session. `-A64m` alone gave **1.158** on the old code and **1.190** on the new, and the new code with `-A64m` against the old code with plain `-N`, the server's setting before the sweep, is $`519\,085 / 218\,650 =`$ **2.374**. By the rule of thumb that would be worth **+148.4** Elo. Only the code's part, 2.051, was tested in games: the release match compared the two builds both with `-A64m`.
+
+> [!NOTE]
+> **How this was produced.** The sweep ran on the project's 4-core development machine on 2026-12-15 (`.ai/specs/research/2026-12-15-runtime-settings/`). Changing the live server is a deployment, so the note gave the exact command and left it to the owner, who applied `-N -A64m` the same day.
 
 > [!WARNING]
 > **Pitfall: a benchmark that does not look like the real load.** The one-search benchmark ranked `-N1` among the best settings; the server, which plays several games in one process, would have been hurt by it. Before acting on a benchmark, ask what the production workload looks like, and measure that case too.
@@ -622,7 +625,7 @@ The nodes here are those of the iteration *played*, not the nodes spent ([chapte
 
 **Worked example: did the speed reach the board? (`worked.py` example 10.11).** New over old: the median nodes per move $`180\,139 / 83\,220 =`$ **2.165**, the mean $`234\,308 / 114\,615 =`$ **2.044**, in line with the benchmark's 2.051. The share of moves searched to depth 6 or more doubled, from **11.4%** to **22.8%**. The old side fell back four times to its emergency path when a first iteration ran out of time (the hard cap of [chapter 1, section 1.7.3](01-games-as-search.md#173-case-study-the-clock-and-its-hard-cap)); the new side never did. On the board, the speed-up did what it was meant to: more nodes, deeper searches.
 
-**Why +60, not +123?** The repository holds no study of the gap; the release note records it ("+123 lies outside the interval. That expectation was not a criterion.") and moves on. What we can say from the committed numbers:
+**Why +60, not +123?** The expectation was not a criterion, and +123 lies outside the match's interval. No experiment was designed to explain the gap; what the committed numbers allow us to say:
 
 1. **Noise accounts for part of it, perhaps all.** Section 10.6.2 found the gap at about two standard errors, fewer once repeated openings are allowed for. The two 95% intervals have half-widths of about 35 to 48 Elo.
 2. **The rule of thumb was a local straight line**, and the gain is not smooth in nodes (section 10.1.3). The old build ran at about 214 000 nodes per second per game with 4 games at once (section 10.5.3), so a one-second move spent roughly 214 000 nodes and the new side roughly twice that, near the doubling measurement's 250 000 → 500 000; but on the clock the budget varies from move to move, and a line through two points says little about the shape between them.
@@ -631,7 +634,7 @@ The nodes here are those of the iteration *played*, not the nodes spent ([chapte
 
 **What it means.** The release did not depend on any of this: the bar was met by a wide margin, the guard found no regression, and the faster level 5 plays every game as the old one would at the same node count, with about twice the nodes. The gap teaches modesty about rules of thumb: "119 per doubling" was a good reason to start the programme and a poor forecast of its result, and the project had written it down as an assumption.
 
-**What was not done.** The brief planned a later phase of *behaviour-changing* speed-ups (a cheaper table policy, a lower-precision network) and a *parallel* search on several cores, each with its own match and rule. At the book pin it is parked; such changes need an Elo test at a fixed node count, since the identity check no longer applies. And with the gain "spent" around 500 000 nodes, where level 5 now plays, more speed alone may buy little with this evaluation.
+**What the method does not reach.** Two further kinds of speed-up lie outside this case: *behaviour-changing* ones (a cheaper table policy, a lower-precision network) and a *parallel* search on several cores. Neither keeps the identity, so neither can be checked by a checksum: each needs an Elo test at a fixed node count, with its own match and rule. The project parked both. And with the gain "spent" around 500 000 nodes, where level 5 now plays, more speed alone may buy little with this evaluation.
 
 > [!NOTE]
 > **How this was produced.** The release benchmark and match ran on the project's 4-core development machine on 2026-12-16 (benchmark 07:17–08:10 UTC, match 08:09:48–09:19:05 UTC, 69 minutes). The committed files, in `.ai/specs/research/2026-12-16-faster-l5-release/`, include the per-run rates (`bench/rates.txt`), the match (`match/match.csv`), one line per move (`match/nodes.csv`) and the referee's source. One pass of the benchmark takes the new build about 144 s on that machine ($`74\,995\,134 / 519\,085`$ nodes per second, `worked.py` example 10.2); the match cannot be replayed exactly, because it was played on the clock.
