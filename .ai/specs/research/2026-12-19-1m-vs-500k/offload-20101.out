@@ -1,0 +1,5 @@
+offload: job 'e49s01-shard3': cpu 3, mem 2.0G, est 2.0h (--est)
+offload: decision: forced by --where prodesk2 (free cpu 4.0, mem 12.9G)
+offload: uploaded 26M in 1s, starting 20261219-200537-e49s01-shard3 on prodesk2
+offload: 1 new/changed files back in 0s, in /home/claude-admin/e49/s01/s20101
+offload: finished on prodesk2 in 40m, exit 0; results in /home/claude-admin/e49/s01/s20101
