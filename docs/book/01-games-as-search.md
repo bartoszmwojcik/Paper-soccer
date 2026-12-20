@@ -145,12 +145,12 @@ endValue pl ply e = if winner e == pl then winScore - ply else ply - winScore
 
 For the given player, $\mathrm{winScore} - \mathrm{ply}$ if that player won and $\mathrm{ply} - \mathrm{winScore}$ otherwise.
 
-A test checks on positions from real games that the real search, with depth fixed and reductions off, returns exactly this value: the habit of [chapter 0](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules) of checking a fast version against a slow, obviously correct one.
+A test checks on real positions that the real search, at fixed depth without reductions, returns exactly this value: the habit of [chapter 0](00-preface-and-the-game.md#023-two-engines-for-one-set-of-rules) of checking a fast version against a slow, obviously correct one.
 
 **What it means.** Until section 1.9, this chapter is about computing this function (with the leaf value of section 1.8 in place of $f$) faster. Pruning, ordering and bitboards change the cost, never the value. Three tools change it a little, for speed: the transposition table can return a value from a deeper search (section 1.6), late-move reductions skip depth (section 1.4), and the root trap filter removes moves (section 1.8). That is why the test turns the table and reductions off, at the small depths it checks.
 
 > [!WARNING]
-> **Pitfall: odd and even depth.** Who is to move at a leaf depends on the parity of the depth: at even depth the root player, at odd depth the opponent. In paper soccer the ball's point at a leaf is where the side to move *starts* its next move. The project's alpha-beta bots score every leaf from the root player's view, by where the ball is. A score that likes the ball near our own goal therefore rewards, at depth 4, positions where *we* start our next move near our goal (safe: we can move it away), and at depth 3 positions where the *opponent* starts its move near our goal, a much worse idea. The project noted this reading its retreat experiment ([chapter 2](02-evaluation-by-hand.md#233-case-study-the-retreat-experiment-of-2026-11-28)) and rejected an alpha-beta bot at depth 3 ("odd depth: the leaves score the opponent's start"). Changing the depth by one can change what the evaluation means.
+> **Pitfall: odd and even depth.** Who is to move at a leaf depends on the parity of the depth: at even depth the root player, at odd depth the opponent. In paper soccer the ball's point at a leaf is where the side to move *starts* its next move. The project's alpha-beta bots score every leaf from the root player's view, by where the ball is. A score that likes the ball near our own goal therefore rewards, at depth 4, positions where *we* start our next move near our goal (safe: we can move it away), and at depth 3 positions where the *opponent* starts its move near our goal, a much worse idea. So changing the depth by one can change what the evaluation means; [chapter 2](02-evaluation-by-hand.md#233-case-study-the-retreat-experiment-of-2026-11-28) meets this with the retreat evaluation.
 
 ## 1.3 Alpha-beta pruning and move ordering
 
@@ -196,7 +196,7 @@ leaves: roughly the square root of minimax's $b^d$. In the same time, a perfectl
 
 ### 1.3.3 Case study: levels 1 and 2, and the 15 moves the simple score liked
 
-**The question.** Level 1 and level 2 of the app (`ab2`, `ab4`) are alpha-beta searches two and four complete moves deep. In the running example both choose a losing move. Do they look too shallow?
+**The question.** The progress alpha-beta bots, levels 1 and 2 (`ab2`, `ab4`), search two and four complete moves deep, and both lose the running example. Too shallow?
 
 **The method.** First, what they search:
 
@@ -234,7 +234,7 @@ searchMovesAt isRoot c pl p =
 2. Lines 4–8: alpha-beta looks at the **12 best moves per node**, its *beam*.
 3. Lines 15–25: a winning move alone if there is one; if every move ends the game, the first; otherwise the first 12 of the moves after which the game goes on (after a guard and a trap filter that only some later bots have, [chapter 2](02-evaluation-by-hand.md#23-retreat-and-the-no-concede-guard)).
 
-Two more limits matter. `completeMoves` expands at most **1500** intermediate positions per generation and finishes branches still open greedily, so in crowded positions it may miss moves. And levels 1 and 2 sort by the simplest static score, `evaluate`, which [chapter 2](02-evaluation-by-hand.md#213-case-study-the-first-evaluation-progress) calls the *progress evaluation*: the ball's distance in rows from its own goal minus its distance from the goal it attacks, times 100, minus a small pull to the middle. For the first player (attacking the top goal, row $-1$; its own goal is row 11) on 10 × 8,
+Two more limits matter. `completeMoves` expands at most **1500** intermediate positions and finishes open branches greedily, so it may miss moves. And the sort uses the simplest static score, `evaluate`, the *progress evaluation* of [chapter 2](02-evaluation-by-hand.md#213-case-study-the-first-evaluation-progress): rows from its own goal minus rows from the goal attacked, times 100, minus a small pull to the middle. For the first player (attacking the top goal, row $-1$; its own goal is row 11) on 10 × 8,
 
 ```math
 f(x, y) = 100 \bigl( (11 - y) - (y + 1) \bigr) - 8\,\lvert x - 4 \rvert ,
@@ -242,7 +242,7 @@ f(x, y) = 100 \bigl( (11 - y) - (y + 1) \bigr) - 8\,\lvert x - 4 \rvert ,
 
 and $`\pm 1\,000\,000`$ for a won or lost game. The bot's actual move `N SW` ends on $(1, 5)$: $f = 100 \cdot 0 - 8 \cdot 3 =$ -24. A move ending one row further back (and nearer the middle), on $(3, 6)$, scores -208, and the move the stronger search will choose (section 1.8) ends on $(1, 9)$ and scores -824 (`worked.py` example 1.10).
 
-Then sort the running example's 185 moves by this score and mark the safe ones (the script in the solutions file):
+Sort the running example's 185 moves by this score and mark the safe ones (script in the solutions file):
 
 | Static score | Moves | Of which safe |
 |---|---|---|
@@ -254,10 +254,14 @@ Then sort the running example's 185 moves by this score and mark the safe ones (
 
 **The result.** The 15 moves with the best static score are all unsafe; every safe move scores -208 or less, because every safe move steps *back* towards the bot's own half. The beam of 12 is filled from the 15, so no safe move is ever searched, at any depth. The engine confirms it: alpha-beta at depths 2, 3, 4 and 6 (`ab2`, `ab:3`, `ab4`, `ab:6`) all choose an unsafe move (box below).
 
-**What it means.** The project's diagnosis, before it built a stronger search: "The way out of a trap is often a move that steps back, and it is cut before it is searched. More depth searches the wrong subtree more carefully." Alpha-beta never changes the answer; a beam does, whenever its score is wrong.
+**What it means.** The way out of a trap is often a step back, and it is cut before it is searched: more depth only searches the wrong subtree more carefully. Alpha-beta never changes the answer; a beam does, whenever its score is wrong.
+
+**Why 12, and is the beam the blind spot?** Nothing derives the number. These bots had no clock, so each was bounded by counts (the generator by 1500 positions, alpha-beta by 12 moves per node). The 12 is a cost bound, never measured or tuned: with it a depth-4 search has at most $`12^4 = 20\,736`$ leaves (section 1.3.2), where the running example alone has about a thousand replies per move (section 1.1.3).
+
+That it is the blind spot here can be proved. A beam of width $w$ computes the exact minimax value of a *smaller* tree, the one that keeps at each node the $w$ moves ranked best by the static score. Its value is the true one only if, at every node on the way, a best move ranks within $w$. At this root every safe move ranks 16th or worse, since 15 unsafe moves share the top score; so for every $w \le 15$ the smaller tree contains no safe move, at any depth. Depending on the order among the 37 moves that score −208, even $w = 49$ may hold none. No fixed width is safe, because nothing bounds the rank of the best move under a static score. The stronger search of section 1.4.3 therefore has no beam: it orders all moves and searches late ones less deeply, but searches them.
 
 > [!WARNING]
-> **Pitfall: pruning with a weak evaluation.** A cut by a static score makes a search exactly as blind as that score. Prefer orderings, which change only the speed; if you must cut, cut by a *proved* test, such as "this move loses at once".
+> **Pitfall: pruning with a weak evaluation.** A cut by a static score makes a search as blind as that score. Order instead; cut only by a *proved* test, such as "this move loses at once".
 
 > [!NOTE]
 > **Run it yourself.** With the build of [Appendix E](appendix-e-running-the-code.md#e6-building-the-engine), put the running example's case in a file of its own and ask several levels for their move (a few seconds):
@@ -295,7 +299,7 @@ leaves (a geometric series), at most $b/(b-1)$ times the last iteration alone. W
 
 ### 1.4.3 Case study: the engine's search
 
-**The question.** How do these pieces fit together in the search of the stronger levels (the trap-aware search `strong`, later the goal-access search of level 4 and the learned search of level 5), and how deep does it get in the running example?
+**The question.** How do these pieces fit together in the engine's full search (used by the trap-aware search `strong`, the goal-access search and the learned search, levels 4 and 5), and how deep does it get in the running example?
 
 **The method.** Here is `negamax`, in two parts:
 
@@ -585,7 +589,7 @@ A search can be limited by the *work* it may do or by the *time* it may take. Th
 
 **The exchange rate.** At $\nu$ nodes per second, a budget of $\mathcal{B}$ nodes takes about $\mathcal{B} / \nu$ seconds. On the project's 4-core machine, level 5 on a fixed benchmark of 300 positions searched 245 400 nodes per second on one core, so 200 000 nodes would take about `0.815 s` (`worked.py` example 1.8). The rate is not a constant: on the same benchmark the median of the 300 per-position rates was 333 400, higher than the pooled rate (total nodes over total time). If position $i$ searches $\mathcal{B}_i$ nodes in time $\mathcal{T}_i$, at $\nu_i = \mathcal{B}_i/\mathcal{T}_i$, the pooled rate is $`\sum_i \mathcal{B}_i / \sum_i \mathcal{T}_i = \sum_i \frac{\mathcal{T}_i}{\sum_k \mathcal{T}_k}\,\nu_i`$: an average of the rates weighted by time. The slow positions are also slow per node, so they carry the largest weights and pull the pooled rate below the median, which counts every position once. The rate also depends on the machine, its load and the program's version. After the speed work of [chapter 10](10-speed-is-strength.md#1063-case-study-the-release-of-the-faster-level-5), the same machine in the server's settings ran level 5 at 519 000 nodes per second, so one second there buys `519 000 nodes`, about 500 000.
 
-**Spent and played.** A search on the clock reports the nodes of the iteration it *played*, but it also spent nodes on the next iteration, abandoned when time ran out. On the benchmark (run with budgets of 250 000 nodes), a budget of 250 000 nodes played iterations with a median of 110 229 nodes, `110 229 / 250 000 = 0.44` of the nodes spent (`worked.py` example 1.8). One project note read the clock's "nodes per move" as nodes spent and concluded that level 5 searched about 250 000 nodes per move on the server; a later note compared like with like and corrected this to about 500 000. The book uses the corrected figure.
+**Spent and played.** A search on the clock reports the nodes of the iteration it *played*, but it also spent nodes on the next iteration, abandoned when time ran out. On the benchmark (run with budgets of 250 000 nodes), a budget of 250 000 nodes played iterations with a median of 110 229 nodes, `110 229 / 250 000 = 0.44` of the nodes spent (`worked.py` example 1.8). So a "nodes per move" figure must say which of the two it counts: on the server, level 5 spends about 500 000 nodes per move but plays iterations of about half that.
 
 ### 1.7.3 Case study: the clock and its hard cap
 
@@ -819,7 +823,7 @@ with $n_i$ the pulls of arm $i$, $W_i$ its wins and $N = \sum_i n_i$; an arm nev
 
 ### 1.9.3 Case study: the Monte Carlo bot and the running example
 
-**The question.** The running example's bot (`mcts`, then level 3) made 3000 iterations and chose `N SW`, which lets the owner score. Why did it not find a safe move?
+**The question.** The running example's bot, the Monte Carlo bot (`mcts`), made 3000 iterations and chose `N SW`, which lets the owner score. Why did it not find a safe move?
 
 **The method.** Its selection, expansion and backup:
 
@@ -880,7 +884,7 @@ The measured series against alpha-beta, on 10 × 8 with colours alternating (eac
 | The trap-aware search (200 000 nodes) against the Monte Carlo bot | 15 of 20 in the ordering test, 33 of 40 in a longer run |
 | The same on the 1 s clock | 7 of 8 |
 
-More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second), so the bot stayed at 3000 and the new search went above it; later an alpha-beta bot with a better evaluation ([chapter 2](02-evaluation-by-hand.md#23-retreat-and-the-no-concede-guard)) replaced it at level 3.
+More iterations helped but cost too much time (1.6 s per move, 14 s at most, against a bar of under a second).
 
 **What it means.** The bot shared the old alpha-beta bots' fatal cut, and its greedy pass-by-pass playouts were, in the specification's words, a poor stand-in for a position's value "in a game of forced bounce lines". Strong Monte Carlo programs replace both with learned networks ([chapter 6](06-self-play.md#69-alphazero-style-search-with-policy-and-value-networks-theory-not-used-in-this-project), as theory); the project chose alpha-beta with a learned evaluation instead.
 
@@ -965,11 +969,10 @@ The search with the solver (`master`, briefly the app's top level) tries the sol
 - A game is a tree of positions, one complete move per step; it grows like $b^d$, and in paper soccer $b$ ranges from a handful to over 100 000.
 - Minimax assumes both sides play their best; negamax computes it with one rule, $V(s) = \max_a (-V(s \cdot a))$. Beyond the horizon a static evaluation guesses.
 - Alpha-beta returns the minimax value exactly; with perfect ordering it needs $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ leaves instead of $b^d$.
-- A beam that cuts moves by a static score changes the answer: in the running example the 15 moves the simple score liked best were all unsafe.
-- Iterative deepening costs at most $b/(b-1)$ times its last iteration; bitboards and Zobrist hashing make each node cheap and merge transpositions.
+- A beam that cuts moves by a static score changes the answer, and no fixed width is safe: in the running example the 15 moves the simple score liked best were all unsafe, so a beam of 12 never saw a safe move.
+- Iterative deepening costs at most $b/(b-1)$ times its last iteration; bitboards and Zobrist hashing make nodes cheap and merge transpositions.
 - A node budget is repeatable on any machine; a clock is not.
 - The threat check at the leaves and the root trap filter remove moves that lose to one reply; in the running example they reject all 170 unsafe moves.
-- The project's MCTS cut each node to 10 moves by the simple score and so had only losing moves to choose from.
 - An endgame solver proves wins exactly; at equal budget it added nothing measurable.
 
 ## Exercises
@@ -1059,7 +1062,7 @@ Compare with the table of section 1.8.3. Which case does every budget of the sea
 | 2.98e-08; 1.08e-09 | derived: `worked.py` example 1.7 |
 | Nodes: expanded positions, a generation charged 1 + expanded | `docs/engine.md:89`, `src/PaperSoccer/Search.hs:306-312` |
 | 245 400 nodes/s on one core, median 333 400 per position, slow positions slow per node | `.ai/specs/research/2026-12-15-search-bench-baseline/README.md:60-64` |
-| 519 000 nodes/s; one second buys about 500 000 nodes; 250 000 corrected; played-iteration median 110 229 | `.ai/specs/research/2026-12-16-opening-clock4/README.md:35-38`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:42`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:191` |
+| 519 000 nodes/s; one second buys about 500 000 nodes; played-iteration median 110 229 | `.ai/specs/research/2026-12-16-opening-clock4/README.md:35-38`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:42`, `.ai/specs/research/2026-12-16-opening-clock4/README.md:191` |
 | 0.815 s; 519 000 nodes; 0.44 | derived: `worked.py` example 1.8 |
 | Time on the server, budgets in tests, the lazy list under a timeout | `.ai/specs/2026-11-28-stronger-bot-level.md:25`, `.ai/specs/2026-11-28-stronger-bot-level.md:32` |
 | The hard cap and its fallbacks; the dense position (about 16 000 moves; 18 s, 7 s, 9 s); the threat checks dominate a dense first iteration; a test can take minutes; `soFirst` | `docs/engine.md:90`, `test/SearchSpec.hs:58-62`, `src/PaperSoccer/Search.hs:230-234`, `src/PaperSoccer/Bot.hs:738-752`, `src/PaperSoccer/Bot.hs:766-771`, `src/PaperSoccer/Bot.hs:845-864` |
@@ -1076,7 +1079,7 @@ Compare with the table of section 1.8.3. Which case does every budget of the sea
 | UCT worked example; 300 visits | derived: `worked.py` example 1.11 |
 | After `N SW`: 1 544 moves, 18 scoring; `N SW` at seeds 1–3 | derived: the `cabal repl` script in `docs/book/solutions/01-games-as-search.md` |
 | MCTS series and the 10 000-iteration decision | `docs/engine.md:68-71`, `docs/engine.md:157-168`, `.ai/specs/research/2026-11-30-bot-tournament/history.md:15-43` |
-| The Monte Carlo bot replaced at level 3 | `docs/engine.md:59`, `docs/engine.md:208` |
+| Beam of 12: a count bound; the full search has none | `docs/engine.md:63-65`, `docs/engine.md:86` |
 | The solver and the search with the solver | `docs/engine.md:61`, `docs/engine.md:118-128`, `src/PaperSoccer/Search.hs:640-695`, `src/PaperSoccer/Bot.hs:318-327` |
 | The solver in the running example | derived: the `cabal repl` script in `docs/book/solutions/01-games-as-search.md` |
 | Figure 1.2's data | derived: `docs/book/figures/01-running-example-safe-move.json`, the first 148 passes of `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json` and the search's move |
