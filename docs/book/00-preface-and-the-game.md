@@ -205,7 +205,7 @@ At the book pin, the app offers five bot levels, weakest first:
 
 A test in the repository checks that each level beats the one below it in a seeded series of games, so the order is measured, not assumed.
 
-**Bots have names; levels are seats.** A *level* is a seat in the app's menu, and over the three weeks different bots sat in it: the Monte Carlo bot, for example, was level 3 when the running example was played and was later replaced by the retreat bot. A *bot* is a fixed program with a fixed setting. So the book follows one rule: **a bot is always called by its name, which says what it is and never changes; "level $N$" always means the bot in seat $N$ at the book pin, as in the table above.** When the book says "level 5" it means the learned search, even when it talks about a time before the learned search held that seat. When it matters that some other bot once sat in a seat, the text says so in words, but it never uses a level number as the name of a bot.
+**Bots have names; levels are seats.** A *level* is a seat in the app's menu, and over the three weeks different bots sat in it: the Monte Carlo bot, for example, sat in the third seat when the running example was played, and the retreat bot sits there now. A *bot* is a fixed program with a fixed setting. So the book follows one rule: **a bot is always called by its name, which says what it is and never changes; "level $N$" always means the bot in seat $N$ at the book pin, as in the table above.** When the book says "level 5" it means the learned search, even when it talks about a time before the learned search held that seat. When it matters that some other bot once sat in a seat, the text says so in words, but it never uses a level number as the name of a bot.
 
 The bots the book meets, weakest families first (each chapter adds one sentence on any bot it uses):
 
@@ -226,7 +226,7 @@ The bots the book meets, weakest families first (each chapter adds one sentence 
 
 ### 0.5.1 The game
 
-On 2026-11-28 the project's owner played a game against the Monte Carlo tree search bot (`mcts`), which was then level 3. The bot moved first and so attacked the top goal; the owner attacked the bottom one. The game is committed as `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, and the same passes, as directions, as `test/fixtures/owner-trap-1.txt`.
+On 2026-11-28 the project's owner played a game against the Monte Carlo tree search bot (`mcts`), which then sat in the app's third seat. The bot moved first and so attacked the top goal; the owner attacked the bottom one. The game is committed as `.ai/specs/research/games/2026-11-28-owner-vs-mcts-trap.json`, and the same passes, as directions, as `test/fixtures/owner-trap-1.txt`.
 
 The game had **158 passes in 52 moves**, an average of **3.04 passes per move**. The bot made 92 passes in 26 moves, 3.54 per move; the owner made 66 passes in 26 moves, 2.54 per move. The longest move had 11 passes (`worked.py` example 0.2). The owner won with a goal.
 
