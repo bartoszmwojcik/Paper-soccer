@@ -14,7 +14,7 @@ import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), chooseMove, evaluate, learnedEval, levelById, levels, newGameLevel, searchOptions)
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned.Mlp qualified as Mlp
-import PaperSoccer.OpeningMatch (Step (..))
+import PaperSoccer.OpeningMatch (Budget (..), Step (..), resolveBudget)
 import PaperSoccer.Search qualified as S
 import PaperSoccer.SelfPlay (SearchModifier (..), resolveLevel, searchModifiers)
 import PaperSoccer.Tournament (randomMoves)
@@ -76,6 +76,20 @@ parsingTests =
         mapM_
           (\i -> resolveLevel i >>= \r -> assertBool (i <> " should be refused") (isLeft r))
           ["search-learned-mlp:500000+lmr:off+lmr:off", "ab:2+lmr:off", "mcts:100+order:leaf", "nonsense+lmr:off", "search-learned-mlp:x+lmr:off"]
+    , testCase "a bare level id with a modifier is not public (rank 0)" $ do
+        l <- resolved "search-learned-mlp+lmr:off"
+        levelRank l @?= 0
+        scReductions (configOf l) @?= False
+    , testCase "with an opening budget the modifiers come first" $ do
+        b <- resolveBudget "search-learned-mlp:250000+lmr:off+open:10:2000000"
+        case b of
+          Left e -> assertFailure e
+          Right bu -> do
+            buOpening bu @?= Just (10, 2000000)
+            scReductions (configOf (buLevel bu)) @?= False
+            scNodes (configOf (buLevel bu)) @?= 250000
+        r <- resolveBudget "search-learned-mlp:250000+open:10:2000000+lmr:off"
+        assertBool "the modifier after +open is refused" (isLeft r)
     , testCase "the server's resolvers do not know them" $ do
         fmap levelId (parseLevel "search-learned-mlp:500000+lmr:off") @?= Nothing
         fmap levelId (newGameLevel "search-learned-mlp+lmr:off") @?= Nothing
@@ -124,7 +138,10 @@ searchTests =
         let its l p = S.iterations (searchOptions (configOf l) 20000) p
         assertBool "+lmr:off searches differently" (any (\p -> its off p /= its base p) positions)
         assertBool "+order:leaf searches differently" (any (\p -> its leaf p /= its base p) positions)
-        mapM_ (\p -> mapM_ (\l -> chooseMove l 7 p @?= chooseMove l 7 p) [off, leaf]) positions
+        -- resolved again, independently: the same moves
+        off' <- resolved "search-learned-mlp:20000+lmr:off"
+        leaf' <- resolved "search-learned-mlp:20000+order:leaf"
+        mapM_ (\p -> do chooseMove off 7 p @?= chooseMove off' 7 p; chooseMove leaf 7 p @?= chooseMove leaf' 7 p) positions
     ]
 
 blindSpotTests :: TestTree
@@ -180,7 +197,7 @@ blindSpotTests =
     , testCase "a row has the header's columns" $ do
         l <- resolved "search-learned-mlp:2000"
         deep <- resolved "search-learned-mlp:40000+lmr:off"
-        let p = head positions
+        p : _ <- pure positions
         Just m <- pure (chooseMove l 0 p)
         Just r <- pure (probe (configOf l) (configOf deep) p m)
         length (splitOn (renderProbe p 1 "a" "b" 3 r)) @?= length (splitOn probeHeader)

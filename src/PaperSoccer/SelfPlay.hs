@@ -148,7 +148,7 @@ resolveLevel i = case searchModifiers i of
         pure $ case r of
           Left e -> Left e
           Right l@Level {levelAlgorithm = Search c} ->
-            Right l {levelId = i, levelAlgorithm = Search c {scReductions = notElem LmrOff ms && scReductions c, scLeafOrder = elem LeafOrder ms || scLeafOrder c}}
+            Right l {levelId = i, levelRank = 0, levelAlgorithm = Search c {scReductions = notElem LmrOff ms && scReductions c, scLeafOrder = elem LeafOrder ms || scLeafOrder c}}
           Right _ -> Left (i <> ": +lmr:off and +order:leaf need a search level, not " <> base)
 
 -- | A modifier of a search level's search (E49-S02, issue #298, research
@@ -156,7 +156,10 @@ resolveLevel i = case searchModifiers i of
 -- @+order:leaf@ orders the moves inside the search by the level's own leaf
 -- evaluation instead of the old 'PaperSoccer.Bot.evaluate'
 -- ('scLeafOrder'). Nothing else changes: the budget, the leaves, the table,
--- the threat check, the root trap filter.
+-- the threat check, the root trap filter. (Under @--timed@ the hard-cap
+-- fallback 'S.quickMove' ranks by 'S.soOrder' too, so with @+order:leaf@ it
+-- uses the leaf evaluation.) A modified level is never a public one: its
+-- rank is 0.
 data SearchModifier = LmrOff | LeafOrder
   deriving (Eq, Ord, Show)
 

@@ -175,6 +175,27 @@ python3 classes.py b-all.csv search-learned-mlp:500000+order:leaf
 python3 probe.py p-*.csv
 ```
 
+## Corrections after pre-registration (2026-12-20, after the first games had started)
+
+An independent review of PR #299 came in after the rule was committed and the first shards had started. The thresholds, the validity checks and the order of the rules **stay as committed**; nothing below changes a verdict. It corrects the reasoning and the record:
+
+- **The `+lmr:off` follow-up reasoning in rules 1 and 2 is wrong.** Equal nodes already include the depth that `+lmr:off` loses: a search without reductions spends the same budget on fewer plies, and the match measures exactly that. Its node rate (nodes per second) is about the same as with reductions, so for `+lmr:off` equal nodes is close to equal time.
+  - Under rule 1 its follow-up check is mainly whether time per move rose. The equal-time concern belongs to `+order:leaf`, whose MLP ordering calls cost time.
+  - Rule 2's "at equal time the variant can only do worse" holds for `+order:leaf` only. Both outcomes keep their committed meaning, and the time per move in Results is read with this in mind.
+  - The same applies to "With LMR off, the search reaches less depth for the same nodes" under Equal nodes: that is part of what the match measures, not a cost it leaves out.
+- **Seeds.** The pre-registered check covered whole numbers 20200–20399. A second `git grep` over all remote branches for 20400 finds only this note.
+- **`replayed`** is 1 by construction: the move played comes from the same binary's replay of the game, not from the CSV. The real check is `checkTrace`: each replay must give its row's winner and length.
+- **Diagnostic cost.** A probe runs one or two searches at 4M (at the position, and after the move played when the moves differ) and up to three at the 500k budget, not "2–4 at 4M".
+- **hp-g6** jobs run with `--no-fallback`, as in E49-S01 (`chain.sh`).
+- **An incomplete match** (a lost shard) is not covered by the rule. It would be reported as incomplete, with no verdict until its missing games are played.
+- **The four CSVs are analysed together.** For `classes.py` only, their rows are joined under one header (`a-all.csv`, as in E49-S01). The files themselves are not edited.
+- **`+order:leaf` under `--timed`** would also change the hard-cap fallback `quickMove`, which ranks by `soOrder`. This does not matter here: the matches play by node counts.
+- **`probe.py` was sharpened before any probe ran:**
+  - refutations that score at once are left out of the rank share;
+  - the deeper move's root rank is labelled as having no LMR;
+  - the reference's depth is reported, and the proven blunders are split by whether the reference reached deeper than 500k.
+- **Code.** A modified level now has rank 0 (`search-learned-mlp+lmr:off` kept rank 5), and two tests were added. Neither changes play by node count, so the running binary (sha256 above) stays the binary of record.
+
 ## Results
 
 _Added after the run._
