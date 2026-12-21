@@ -1,0 +1,7 @@
+400 games, search-learned-mlp:500000+lmr:off: 202
+by seat: moves first 98/200, moves second 104/200
+length 0-29: 11/22 (50%)
+length 30-44: 36/84 (43%)
+length 45+: 155/294 (53%)
+time per move search-learned-mlp:500000: avg 1331, median 1138, p95 3155, moves 9757
+time per move search-learned-mlp:500000+lmr:off: avg 1419, median 1171, p95 3440, moves 9756

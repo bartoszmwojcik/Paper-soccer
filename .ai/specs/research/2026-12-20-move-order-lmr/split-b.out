@@ -1,0 +1,7 @@
+400 games, search-learned-mlp:500000+order:leaf: 216
+by seat: moves first 104/200, moves second 112/200
+length 0-29: 6/12 (50%)
+length 30-44: 40/78 (51%)
+length 45+: 170/310 (55%)
+time per move search-learned-mlp:500000: avg 974, median 865, p95 2059, moves 9952
+time per move search-learned-mlp:500000+order:leaf: avg 5987, median 5832, p95 12876, moves 9962

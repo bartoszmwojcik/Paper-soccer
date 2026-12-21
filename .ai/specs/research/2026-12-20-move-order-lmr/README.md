@@ -198,4 +198,111 @@ An independent review of PR #299 came in after the rule was committed and the fi
 
 ## Results
 
-_Added after the run._
+### Run (2026-12-20/21)
+
+All jobs ran on `offload` after the pre-registration commit 29e5e8a (pushed 20:58Z, draft PR #299). The first games started at 21:01Z and the last job ended at 00:15Z: **3 h 14 min of wall clock**. No pod was used and no match game ran on prodesk1. All jobs exited 0; each job's `offload:` lines are in `offload-JOB.out`, and the order of events is in `chain.log` (`chain.sh`, `after.sh`).
+
+| job | seeds | host | wall time | file sha256 |
+|---|---|---|---|---|
+| a1 | 20201–20250 | prodesk2 | 28 min | `53001a8d…76532132` |
+| a2 | 20251–20300 | prodesk3 | 28 min | `6f1ee4e5…6cba9ffe` |
+| a3 | 20301–20350 | hp-g6 (`--no-fallback`) | 47 min | `c72206be…68052696` |
+| a4 | 20351–20400 | hp-g6 (`--no-fallback`) | 47 min | `f19e9186…635fbc23` |
+| b1 | 20201–20250 | prodesk4 | 1.6 h | `b573ea8d…a9640285` |
+| b2 | 20251–20300 | prodesk2 | 1.6 h | `2544e6c4…8f071326` |
+| b3 | 20301–20350 | prodesk3 | 1.6 h | `5900d758…5b1db860` |
+| b4 | 20351–20400 | prodesk4 | 1.6 h | `80b4dbc6…7658f8eb` |
+| probes | E49-S01's four files | hp-g6 (`--no-fallback`) | 39–46 min each | `p-*.csv` |
+
+Deviations from the planned placement:
+- `+order:leaf` turned out to be about 6× slower per move than planned, so the match (b) shards took 1.6 h instead of 30–45 min.
+- The jobs were re-queued by hand so that hp-g6 took all four probes. Job b4 was refused once on its first try, because prodesk4's load had not yet settled after b1. The first version of `chain.sh` logged two such refusals as "exit 0" (`chain.log`, 21:29Z) and was replaced by one that retries.
+- Every job ran on its planned binary, and every match file holds its full 100 games and every probe file 156–204 positions.
+
+### Match (a): `+lmr:off`
+
+**Validity: both checks hold.**
+- (a) 130 clusters (at least 25).
+- (b) The largest class holds 16 games (4.0%), at most 5% (`classes-a.out`).
+- All 400 games were played, with no degenerate seed and no game cut off (`elo-a.out`).
+
+| bot | Elo vs 500k | 95% CI, clusters (rule) | 95% CI, seeds | score |
+|---|---|---|---|---|
+| `search-learned-mlp:500000+lmr:off` | **+3** | **−32 … +38** | −31 … +40 | 202/400 (50.5%) |
+
+**Verdict by the committed rule: rule 4, inconclusive.**
+- Rule 1 does not hold: L = −32 is not above 0.
+- Rule 2 does not hold, for the same reason.
+- Rule 3 misses by 3 Elo: U = +38 is not below +35.
+- Rule 4 holds: L ≤ 0 and U ≥ +35. The note reports, and the owner decides between another 400 games and stopping.
+
+Read alongside the rule:
+- **By seat:** 98/200 when the variant moves first, 104/200 when it moves second.
+- **By length** (< 30 / 30–44 / 45+): 11/22, 36/84 (43%), 155/294 (53%).
+- **Classes counted once:** 52 of 103 (0.505), about +3.
+- **Time per move** (ms, avg / median / p95): `+lmr:off` 1 419 / 1 171 / 3 443; plain 1 331 / 1 138 / 3 155. That is +7% on average, so equal nodes is close to equal time for this variant.
+
+### Match (b): `+order:leaf`
+
+**Validity: both checks hold.**
+- (a) 130 clusters.
+- (b) The largest class holds 14 games (3.5%) (`classes-b.out`).
+- All 400 games were played, with none cut off (`elo-b.out`).
+
+| bot | Elo vs 500k | 95% CI, clusters (rule) | 95% CI, seeds | score |
+|---|---|---|---|---|
+| `search-learned-mlp:500000+order:leaf` | **+28** | **−10 … +64** | −7 … +63 | 216/400 (54%) |
+
+**Verdict by the committed rule: rule 4, inconclusive.**
+- Rules 1 and 2 do not hold: L = −10 is not above 0.
+- Rule 3 does not hold: U = +64 is not below +35.
+- Rule 4 holds, so the owner decides.
+
+Read alongside the rule:
+- **By seat:** 104/200 moving first, 112/200 moving second.
+- **By length:** 6/12, 40/78 (51%), 170/310 (55%).
+- **Classes counted once:** 52 of 100 (0.520), about +14.
+- **Time per move** (ms, avg / median / p95): `+order:leaf` **5 987 / 5 833 / 12 878**; plain 974 / 865 / 2 060. Ordering every inner node's moves by the MLP makes a move about **6.1× slower** at the same node count. This happens because a node is one expanded position, while ordering calls the MLP once per child of every inner node.
+
+### The diagnostic (`probe.out`)
+
+The 500k side's last 3 moves of its 242 lost games in E49-S01 give 726 positions. Every replay matched its row, and every re-search gave the move played.
+
+General facts:
+- **`soFirst` never fired**, in any of the 726 positions. Late in a lost game, level 5's first iteration never passed 20× the budget, so the threat check was always on.
+- **500k search depth:** median 3; 4 or more in 148 (20%).
+- **The reference (4M, no LMR):** also median depth 3, deeper than 500k in only 21% of positions. It stops early because **82% of these positions (595) are already proven lost** whatever is played.
+- **The reference's move differs** from the move played in **116** positions. In 88 of them the reference does not see a proven loss for itself. In **69** it proves that the move played loses while its own move does not; these are the proven blunders.
+
+| group | positions | refutation at `evaluate` rank ≥ 4 | … and 500k depth ≥ 4 (could be reduced) | `soFirst` fired | `+lmr:off` changes / finds the reference's move | `+order:leaf` changes / finds it |
+|---|---|---|---|---|---|---|
+| differ | 116 | 88 (76%) | 29 (25%) | 0 | 28 (24%) / 19 (16%) | 48 (41%) / 33 (28%) |
+| differ, reference not lost | 88 | 64 (73%) | 13 (15%) | 0 | 11 (12%) / 5 (6%) | 33 (38%) / 25 (28%) |
+| proven blunder | 69 | 47 (68%) | 11 (16%) | 0 | 10 (14%) / 4 (6%) | 28 (41%) / 21 (30%) |
+
+Notes on the table:
+- **No refutation scores at once.** Every refutation is a deeper threat, which is what the leaf threat check cannot see.
+- **Refutation rank by `evaluate`:** 1: 18; 2–3: 10; 4–10: 34; 11–50: 38; 51+: 16.
+- **The rank alone is weak evidence.** The median position has 82 replies, so a reply placed at random would sit at rank ≥ 4 about 94% of the time. `evaluate` places refutations better than chance (76%). The MLP places them better still: 50% at rank ≥ 4.
+- **The reference's own move at the root** has `evaluate` rank ≥ 4 in 79% of the differing positions. This is not LMR: the root has none.
+
+**What the diagnostic shows:**
+1. **LMR can have reduced the refutation in at most 11 of the 69 proven blunders (16%), an upper bound.** That needs the refutation at static rank ≥ 4 and the 500k search at depth ≥ 4. Table moves and killers can lift a move above its static rank.
+2. **Turning LMR off fixes 4 of the 69.** Ordering by the MLP finds the reference's move in 21 of the 69 (30%), five times as often.
+3. **The blind spot, where there is one, is mostly the old move order, not LMR.** Most decisive errors in the last moves are not reductions of a well-ordered refutation. The 500k search simply reaches only depth 3 in dense late positions, and there the order matters for alpha-beta cut-offs and the table, with or without reductions.
+
+### What this means for the owner (not part of the rule)
+
+- **The beam answer stands:** the trained bots have no 12-move beam, and no beam touched their training targets.
+- **LMR is not level 5's blind spot.**
+  - At equal nodes and almost equal time, turning it off is worth +3 (−32 … +38). The diagnostic agrees: in the proven blunders, it could have hidden the refutation at most 16% of the time and fixes 6%.
+  - Formally the match is inconclusive, because its upper end is 3 Elo over the +35 bar. **Suggested decision: stop.** Another 400 games could at best show a gain below the bar.
+- **The old move order may be a real, small blind spot,** but this variant is not a usable fix.
+  - `+order:leaf` scores +28 (−10 … +64), and the diagnostic leans the same way: it corrects 30% of the proven blunders.
+  - But it costs 6× the time per move. On the clock it would search about a sixth of the nodes, and E49-S01 put each halving at about −74 Elo. As built, it would make level 5 much weaker.
+  - **Suggested decision:** do not replay this variant. If E49 continues on search quality, write a brief for a *cheap* learned ordering and measure that with its own rule. Candidates:
+    - the MLP only near the root;
+    - a small ordering head on the shared features;
+    - ordering by the MLP only where the depth left is ≥ 2.
+- **`soFirst` played no part** in these losses.
+- **Not measured:** the emergency caps (generator safety cap, `quickMove`).
