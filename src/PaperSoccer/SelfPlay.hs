@@ -22,6 +22,8 @@ module PaperSoccer.SelfPlay
     -- * Levels (I2)
   , learnedLevel
   , resolveLevel
+  , SearchModifier (..)
+  , searchModifiers
     -- * Games and rows (S1)
   , Row (..)
   , Status (..)
@@ -81,7 +83,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Bits (xor)
-import Data.List (intercalate, isPrefixOf, stripPrefix)
+import Data.List (intercalate, isPrefixOf, isSuffixOf, stripPrefix)
 import Data.Word (Word64)
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
@@ -130,13 +132,52 @@ isControlSeed s = s >= 3001 && s <= 3030
 -- | The search at @n@ nodes with a model at its leaves, under the given id.
 -- The time limit and the solver are those of @search:N@.
 learnedLevel :: String -> Int -> Model -> Level
-learnedLevel i n m = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m})
+learnedLevel i n m = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m, scReductions = True, scLeafOrder = False})
 
 -- | A level id for @bot-tune@: @search-learned:N@FILE@ reads the model file
 -- (refused with the loader's reason); any other id is 'parseLevel', the bare
--- @search-learned:N@ with the release model included.
+-- @search-learned:N@ with the release model included. Either may end in the
+-- search modifiers of 'searchModifiers' (E49-S02).
 resolveLevel :: String -> IO (Either String Level)
-resolveLevel i = case parseLearnedId i of
+resolveLevel i = case searchModifiers i of
+  (_, []) -> resolveBase i
+  (base, ms)
+    | length ms /= length (Set.toList (Set.fromList ms)) -> pure (Left (i <> ": a search modifier is given twice"))
+    | otherwise -> do
+        r <- resolveBase base
+        pure $ case r of
+          Left e -> Left e
+          Right l@Level {levelAlgorithm = Search c} ->
+            Right l {levelId = i, levelRank = 0, levelAlgorithm = Search c {scReductions = notElem LmrOff ms && scReductions c, scLeafOrder = elem LeafOrder ms || scLeafOrder c}}
+          Right _ -> Left (i <> ": +lmr:off and +order:leaf need a search level, not " <> base)
+
+-- | A modifier of a search level's search (E49-S02, issue #298, research
+-- only): @+lmr:off@ turns the late-move reductions off ('scReductions'),
+-- @+order:leaf@ orders the moves inside the search by the level's own leaf
+-- evaluation instead of the old 'PaperSoccer.Bot.evaluate'
+-- ('scLeafOrder'). Nothing else changes: the budget, the leaves, the table,
+-- the threat check, the root trap filter. (Under @--timed@ the hard-cap
+-- fallback 'S.quickMove' ranks by 'S.soOrder' too, so with @+order:leaf@ it
+-- uses the leaf evaluation.) A modified level is never a public one: its
+-- rank is 0.
+data SearchModifier = LmrOff | LeafOrder
+  deriving (Eq, Ord, Show)
+
+-- | The id without its trailing search modifiers, and those modifiers in
+-- order: @search-learned-mlp:500000+lmr:off@ is
+-- @(search-learned-mlp:500000, [LmrOff])@. An id with none gives @(id, [])@;
+-- a bare modifier is not stripped. Only 'resolveLevel' (@bot-tune@) reads
+-- them; the server's ids never have them.
+searchModifiers :: String -> (String, [SearchModifier])
+searchModifiers i = case [(take (length i - length t) i, m) | (t, m) <- tags, t `isSuffixOf` i, length i > length t] of
+  (base, m) : _ -> let (b, ms) = searchModifiers base in (b, ms <> [m])
+  [] -> (i, [])
+  where
+    tags = [("+lmr:off", LmrOff), ("+order:leaf", LeafOrder)]
+
+-- | 'resolveLevel' without the search modifiers.
+resolveBase :: String -> IO (Either String Level)
+resolveBase i = case parseLearnedId i of
   Just (n, file) -> fmap (learnedLevel i n) <$> readModel file
   Nothing -> case parseMovesId i of
     Just (set, n, file) -> do
@@ -146,7 +187,7 @@ resolveLevel i = case parseLearnedId i of
         Right t -> either (Left . ((file <> ": ") <>)) (Right . movesLevel n) (parseMovesWeights set t)
     Nothing -> pure (maybe (Left unknown) Right (parseLevel i))
   where
-    movesLevel n w = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = MovesEval w})
+    movesLevel n w = Level i 0 (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = MovesEval w, scReductions = True, scLeafOrder = False})
     unknown
       | "search-learned:" `isPrefixOf` i = "expected search-learned:N or search-learned:N@FILE, got " <> i
       | otherwise = "unknown level " <> i
@@ -621,7 +662,7 @@ scorePosition m n p = case B.ending p of
       Just it -> fromScore (S.itScore it) (S.itNodes it) (S.itDepth it)
   where
     me = B.toMove p
-    cfg = SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m}
+    cfg = SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = LearnedEval m, scReductions = True, scLeafOrder = False}
     forced w = SearchScore (if w then S.winScore else negate S.winScore) (if w then 1 else 0) True
     flipScore s = fromScore (negate (ssScore s)) (ssNodes s) (ssDepth s)
 

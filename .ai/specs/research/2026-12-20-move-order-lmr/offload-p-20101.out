@@ -1,0 +1,5 @@
+offload: job 'e49s02-p-20101': cpu 3, mem 3.0G, est 60m (--est)
+offload: decision: forced by --where hp-g6 (free cpu 4.2, mem 4.6G)
+offload: uploaded 26M in 3s, starting 20261220-224920-e49s02-p-20101 on hp-g6
+offload: 1 new/changed files back in 0s, in /home/claude-admin/e49/s02/p-20101
+offload: finished on hp-g6 in 46m, exit 0; results in /home/claude-admin/e49/s02/p-20101

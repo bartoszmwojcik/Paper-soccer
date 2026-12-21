@@ -427,10 +427,10 @@ parseLevel str = case break (== ':') str of
   ("search-learned-g3", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval G3.releaseModel))
   ("search-learned-mlp", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval Mlp.releaseModel))
   ("search-learned-mlp-g3", ':' : d) | all isDigit d, Just n <- readMaybe d, n >= 1 -> Just (search n (LearnedEval MlpG3.releaseModel))
-  ("master", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = n, scSolver = True, scEval = TrapAware fittedWeights})))
+  ("master", ':' : d) | Just n <- readMaybe d -> Just (Level str 0 (Search (SearchConfig {scTimeMs = 5000, scNodes = n, scSolver = True, scEval = TrapAware fittedWeights, scReductions = True, scLeafOrder = False})))
   _ -> levelById str
   where
-    search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e}))
+    search n e = Level str 0 (Search (SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e, scReductions = True, scLeafOrder = False}))
     -- the offline variants of @ab-phase@ (E17): @ab-phase-tT:D@ zero at T
     -- segments, @ab-phase-tTe:D@ the same with the escape terms
     phaseVariant v = case span (`elem` ['0' .. '9']) v of

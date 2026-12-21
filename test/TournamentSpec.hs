@@ -80,7 +80,7 @@ gameTests =
         byCounts <- playTimed a b Size10x8 3
         (tgWinner onClock, tgMoves onClock) @?= (tgWinner byCounts, tgMoves byCounts)
         -- a node budget nobody waits for: only the time limit ends its moves
-        let endless = Level "endless" 0 (Search SearchConfig {scTimeMs = 5, scNodes = maxBound `div` 100, scSolver = False, scEval = OldEval})
+        let endless = Level "endless" 0 (Search SearchConfig {scTimeMs = 5, scNodes = maxBound `div` 100, scSolver = False, scEval = OldEval, scReductions = True, scLeafOrder = False})
         g <- timeout 60000000 (playClocked endless a Size10x8 3)
         assertBool "the search level did not stop at its time limit" (maybe False ((> 0) . tgMoves) g)
     , testCase "--random R: R seeded complete moves after the opening; 0 is the old opening (E34 J1)" $ do

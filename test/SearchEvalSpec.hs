@@ -20,7 +20,7 @@ level i = maybe (error ("no level " <> i)) id (parseLevel i)
 
 -- | The search configuration of an ad hoc search id.
 searchAt :: Int -> SearchEval -> Maybe Algorithm
-searchAt n e = Just (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e})
+searchAt n e = Just (Search SearchConfig {scTimeMs = 1000, scNodes = n, scSolver = False, scEval = e, scReductions = True, scLeafOrder = False})
 
 -- | The move of the plain search with @leaf@ at the leaves and the old score
 -- for move order, at @n@ nodes: what a search level with that evaluation

@@ -1,0 +1,8 @@
+400 games, 100 distinct (seat, winner, length) classes
+    14 games (3.5%): plain first, deep wins in 59
+    13 games (3.2%): deep first, plain wins in 55
+    13 games (3.2%): plain first, deep wins in 57
+    13 games (3.2%): deep first, deep wins in 56
+    13 games (3.2%): deep first, deep wins in 52
+largest class: 14 games, 3.5% (validity (b): at most 5%: yes)
+classes counted once: deep side wins 52 of 100 (0.520), about +14 Elo
