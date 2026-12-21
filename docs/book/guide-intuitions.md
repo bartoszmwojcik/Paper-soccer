@@ -558,11 +558,15 @@ A photograph of a cat, flipped left to right, is still a cat, so image systems t
 
 > ↳ From the raw end back to designed features: the most promising new feature measured distance in the way the rules of the bounce suggest.
 
-### 7.5.1 Intuition: counting changes, not kilometres
+### 7.5.1 Intuition: how many times the ball must stop
 
-*From [section 7.5](07-representations.md#751-intuition-counting-changes-not-kilometres).*
+*From [section 7.5](07-representations.md#751-intuition-how-many-times-the-ball-must-stop).*
 
-A journey by train is long or short in two senses: in kilometres, and in the number of times you must change trains. A trip of 600 km with no change can be easier than one of 60 km with three. In paper soccer the same holds. The pass distance $\delta$ of [chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow) counts passes to a goal, like kilometres. But a pass that lands on an occupied point bounces and the same player goes on: it costs no turn. Only a pass that lands on a free point ends the move and hands the ball to the opponent. So what matters to the player who wants to score, or to the one who fears a goal, is how many *moves* the ball needs: how many free points a path must stop on before it reaches the goal.
+In paper soccer a move is not one pass. A pass that lands on a point already touched by a line, or on the side of the field, bounces, and the same player passes again. Only a pass that lands on a free point ends the move and gives the ball to the opponent. Late in a game, when the field is criss-crossed with lines, the ball can therefore travel far in one move: from one occupied point to the next, bounce after bounce, without ever handing over the turn.
+
+Picture two positions. In the first, the ball is two passes from the goal, but every way there goes through a free point: the move stops on it, the opponent plays, and the threat may be gone. In the second, the ball is six passes from the goal, but there is a way there that touches only occupied points: the player to move may run the ball into the net in the move being played now. Counting passes calls the first position the more dangerous; it is the second.
+
+So the distance that tells the danger is not how many passes the ball needs, but how many times it must stop on a free point on the way. No stop at all means a goal may come this very move; one stop or more means it cannot.
 
 That is the feature section 7.5.3 tests: the distance to each goal counted "not … as number of sections, but as number of still not occupied and unblocked nodes" (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
 
@@ -572,11 +576,13 @@ That is the feature section 7.5.3 tests: the distance to each goal counted "not 
 
 A second reading of the relative distance divides the moves to the goal by the free points left on the field. Five moves to my goal is far on an empty board and near when ten free points remain. But the free points fall by one at every move, like a clock, so such a feature may tell the model *what time it is* as much as how much room there is.
 
-### 7.7.1 Intuition: a better map that takes longer to read
+### 7.7.1 Intuition: reading every application carefully, or reading them all
 
-*From [section 7.7](07-representations.md#771-intuition-a-better-map-that-takes-longer-to-read).*
+*From [section 7.7](07-representations.md#771-intuition-reading-every-application-carefully-or-reading-them-all).*
 
-A hiker with a detailed map walks more slowly than one with a sketch, because they stop to read it. A game program's evaluation is called at every leaf, tens of thousands of times a second; a feature that makes each call twice as slow halves the positions the search can look at in its time. The feature pays only if its knowledge is worth more than the search it costs.
+A recruiter has one afternoon and a pile of applications. Reading each one carefully judges each candidate better, but fewer of them get read; skimming gets through the whole pile but misjudges some. Careful reading pays only if the better judgement of the applications read is worth more than the candidates never reached. And it matters which cost is paid when: designing a good scoring sheet takes time too, but it is done once, before the afternoon; the reading is paid again for every application.
+
+A game program is in the same position on its clock. Its evaluation is called at every leaf of the search, tens of thousands of times a second, and a feature that makes each call twice as slow halves the positions the search can look at in the same time. Training the model, like designing the scoring sheet, is paid once, offline; computing the features is paid again at every leaf. A feature pays only if its knowledge is worth more than the search it costs.
 
 ### 7.8.1 Intuition: an exam is not the job
 
@@ -886,7 +892,7 @@ The project was run like this, with one difference: the team were AI coding agen
 
 *This section is the guide's own assessment, written against the chapters as they stand.*
 
-**In short: yes for the topics, mostly yes inside the chapters, not yet between them.** Every topical section of chapters 1–12 opens with an intuition, so no topic of the book is missing from the path. Read one after another, the 92 intuitions (12 527 words, about 8% of the chapters' text) tell the book's story in the book's order. They do not yet tell it on their own: the guide needed 36 connecting points (1 359 words), and where they cluster shows what the intuition layer lacks.
+**In short: yes for the topics, mostly yes inside the chapters, not yet between them.** Every topical section of chapters 1–12 opens with an intuition, so no topic of the book is missing from the path. Read one after another, the 92 intuitions (12 715 words, about 8% of the chapters' text) tell the book's story in the book's order. They do not yet tell it on their own: the guide needed 36 connecting points (1 359 words), and where they cluster shows what the intuition layer lacks.
 
 ### Where the path needed help
 
@@ -913,7 +919,7 @@ The project was run like this, with one difference: the team were AI coding agen
 
 **3. Chapter 0 leaves its foundations without an intuition.** Determinism and seeds (0.3.4) has no intuition, yet the intuitions 1.7.1, 3.1.1, 6.6.1, 9.4.1, 11.2.1 and 11.3.1 rest on it; it is the single most used idea without a picture. The habit of keeping a slow, correct copy (0.2.3) returns in 10.4.1 and 12.6.1. The cast of bots and seats (0.4.1) is assumed by 2.2.1 ("the trap-aware search"), 3.5.1 ("the goal-access search"), 9.4.1 and 11.1.1 ("level 5"). The running example (0.5) is assumed by 5.3.1 and 5.4.1. The guide's longest connecting point, before 1.1.1, supplies all four.
 
-**4. Some intuitions lean on the case study before them.** 3.5.1 quotes "+243 Elo" and "47 openings" from the tournament of 3.3.3; 5.4.1 says "to which the network gave 7%", a number found only in 5.3.3; 7.5.1 uses the pass distance $\delta$ of section 2.5.2's mathematics; 7.6.1 says "a second reading of the relative distance", which is defined in 7.5.3; 9.4.1 begins "Measurement 2 asks", defined in 9.1.3; 11.2.1 speaks of "the ceiling match" and its "±15% jitter" from 11.1.3; 11.3.1 of "the confirmation run" and its 54 starts. In book order this is natural, since the case study has just been read; on the path of intuitions these are names without referents.
+**4. Some intuitions lean on the case study before them.** 3.5.1 quotes "+243 Elo" and "47 openings" from the tournament of 3.3.3; 5.4.1 says "to which the network gave 7%", a number found only in 5.3.3; 7.6.1 says "a second reading of the relative distance", which is defined in 7.5.3; 9.4.1 begins "Measurement 2 asks", defined in 9.1.3; 11.2.1 speaks of "the ceiling match" and its "±15% jitter" from 11.1.3; 11.3.1 of "the confirmation run" and its 54 starts. In book order this is natural, since the case study has just been read; on the path of intuitions these are names without referents.
 
 **5. A few intuitions are not quite intuitions by the book's own rule** (plain words, an everyday picture, no formulas: [STYLE.md](STYLE.md) and section 0.1.4):
 

@@ -373,9 +373,13 @@ The second lesson concerns duplicates. On the same games, a check for identical 
 
 ## 7.5 Distance in moves
 
-### 7.5.1 Intuition: counting changes, not kilometres
+### 7.5.1 Intuition: how many times the ball must stop
 
-A journey by train is long or short in two senses: in kilometres, and in the number of times you must change trains. A trip of 600 km with no change can be easier than one of 60 km with three. In paper soccer the same holds. The pass distance $\delta$ of [chapter 2](02-evaluation-by-hand.md#25-goal-access-sealed-goals-and-maximum-flow) counts passes to a goal, like kilometres. But a pass that lands on an occupied point bounces and the same player goes on: it costs no turn. Only a pass that lands on a free point ends the move and hands the ball to the opponent. So what matters to the player who wants to score, or to the one who fears a goal, is how many *moves* the ball needs: how many free points a path must stop on before it reaches the goal.
+In paper soccer a move is not one pass. A pass that lands on a point already touched by a line, or on the side of the field, bounces, and the same player passes again. Only a pass that lands on a free point ends the move and gives the ball to the opponent. Late in a game, when the field is criss-crossed with lines, the ball can therefore travel far in one move: from one occupied point to the next, bounce after bounce, without ever handing over the turn.
+
+Picture two positions. In the first, the ball is two passes from the goal, but every way there goes through a free point: the move stops on it, the opponent plays, and the threat may be gone. In the second, the ball is six passes from the goal, but there is a way there that touches only occupied points: the player to move may run the ball into the net in the move being played now. Counting passes calls the first position the more dangerous; it is the second.
+
+So the distance that tells the danger is not how many passes the ball needs, but how many times it must stop on a free point on the way. No stop at all means a goal may come this very move; one stop or more means it cannot.
 
 That is the feature section 7.5.3 tests: the distance to each goal counted "not … as number of sections, but as number of still not occupied and unblocked nodes" (`.ai/specs/research/2026-12-12-move-distance-features/README.md`).
 
@@ -601,9 +605,11 @@ The results fit the prediction of section 7.6.2. In the linear model, $\mu/N_{\t
 
 ## 7.7 The cost of a feature against the speed of the search
 
-### 7.7.1 Intuition: a better map that takes longer to read
+### 7.7.1 Intuition: reading every application carefully, or reading them all
 
-A hiker with a detailed map walks more slowly than one with a sketch, because they stop to read it. A game program's evaluation is called at every leaf, tens of thousands of times a second; a feature that makes each call twice as slow halves the positions the search can look at in its time. The feature pays only if its knowledge is worth more than the search it costs.
+A recruiter has one afternoon and a pile of applications. Reading each one carefully judges each candidate better, but fewer of them get read; skimming gets through the whole pile but misjudges some. Careful reading pays only if the better judgement of the applications read is worth more than the candidates never reached. And it matters which cost is paid when: designing a good scoring sheet takes time too, but it is done once, before the afternoon; the reading is paid again for every application.
+
+A game program is in the same position on its clock. Its evaluation is called at every leaf of the search, tens of thousands of times a second, and a feature that makes each call twice as slow halves the positions the search can look at in the same time. Training the model, like designing the scoring sheet, is paid once, offline; computing the features is paid again at every leaf. A feature pays only if its knowledge is worth more than the search it costs.
 
 ### 7.7.2 The mathematics: microseconds per leaf, and the share of a search
 
