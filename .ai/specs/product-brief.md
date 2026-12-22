@@ -15,8 +15,8 @@
   - The 2026-12-01 refresh covered move replay only; the first 2026-12-05 refresh covers series of games only. Creator mode, the bot catalogue and the bot-strength work (E13–E33) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
   - The second 2026-12-05 refresh covers E34 only: the owner's decisions D23–D29 about an MLP bot, and the measured results of the learned-evaluation study (E29–E33) they rest on. Those results are measurements of bots against bots, not of players. Whether players want a stronger level 6 is untested (A08).
   - The 2026-12-06 refresh covers the admin view only: the owner's decisions D30–D37, and what `src/PaperSoccer/Server.hs`, `Api.hs`, `docs/api.md` and the running server on prodesk1 show about the games held in memory.
-  - The 2026-12-22 refresh covers person vs person, login and each player's own history only. It rests on the owner's decisions D39–D48 and a fourth direct account from the owner (interview note 2026-12-22), with no recent situation described. The request for person vs person is second-hand, from one person not named. It also uses the first usage data: the public server's admin statistics for 2026-12-07 to 2026-12-22, which show no human game by anyone but the owner.
-- Coverage: 184 claims — 150 sourced (interview 9, data 6, document 124, product 11, benchmark 0), 0 synthetic, 34 assumed; 2 entries on the collection plan. Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
+  - The 2026-12-22 refresh covers person vs person, login and each player's own history only. It rests on the owner's decisions D39–D50 and a fourth direct account from the owner (interview note 2026-12-22), with no recent situation described. The request for person vs person is second-hand, from one person not named. It also uses the first usage data: the public server's admin statistics for 2026-12-07 to 2026-12-22, which show no human game by anyone but the owner.
+- Coverage: 189 claims — 155 sourced (interview 9, data 6, document 129, product 11, benchmark 0), 0 synthetic, 34 assumed; 2 entries on the collection plan. Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
@@ -26,8 +26,8 @@
   - Series of games (D17–D22): ready for a feature spec. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — series of games.
   - E34, the MLP bot (D23–D29): ready for a spec addendum to `.ai/specs/2026-12-01-learned-eval-bot.md` and the backlog of E34. Promotion to level 6 waits for #154 and a passing result. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — E34.
   - Admin view of games and statistics (D30–D37): ready for a feature spec. Shipping the anonymous browser id to the public server waits for Q16. Signed by the owner (session user), 2026-12-06. See the Definition of Ready addendum — admin view.
-  - Person vs person, login and own history (D39–D48): ready for feature specs; login on the public server waits for Q24. Signed by the owner (session user), 2026-12-22. See the Definition of Ready addendum — person vs person, login and own history, 2026-12-22.
-- Sources (2026-12-22): `.ai/specs/research/interviews/2026-12-22-owner-history-and-pvp.md`; `research/decisions/D39-person-vs-person-online.md` … `D48-no-retick-backfill.md`; `GET /api/v1/admin/stats` on the public server, read 2026-12-22; `docs/api.md` (Request headers, Admin view, Limits), `src/PaperSoccer/History.hs`, `web/api.js`, `docs/adr/0001-frontend-plain-js-svg.md` §5, `BACKWARD_COMPATIBILITY.md`, `~/ps/deploy.sh` on prodesk1, as read on 2026-12-22.
+  - Person vs person, login and own history (D39–D50): ready for feature specs; login on the public server waits for Q24. Signed by the owner (session user), 2026-12-22. See the Definition of Ready addendum — person vs person, login and own history, 2026-12-22.
+- Sources (2026-12-22): `.ai/specs/research/interviews/2026-12-22-owner-history-and-pvp.md`; `research/decisions/D39-person-vs-person-online.md` … `D50-stay-logged-in-a-month.md`; `GET /api/v1/admin/stats` on the public server, read 2026-12-22; `docs/api.md` (Request headers, Admin view, Limits), `src/PaperSoccer/History.hs`, `web/api.js`, `docs/adr/0001-frontend-plain-js-svg.md` §5, `BACKWARD_COMPATIBILITY.md`, `~/ps/deploy.sh` on prodesk1, as read on 2026-12-22.
 - Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D37-unfinished-games-history-only.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`, `2026-12-06-owner-admin-traffic.md`; for the admin view, `src/PaperSoccer/Server.hs`, `src/PaperSoccer/Api.hs` (`GameRecord`), `docs/api.md` (Limits, Creator mode), `BACKWARD_COMPATIBILITY.md`, and the server process and `deploy.sh` on prodesk1, as read on 2026-12-06; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
 
 ## Decision summary
@@ -42,7 +42,7 @@ Neither wish comes with a recent case. From 2026-12-07 to 2026-12-22 the public 
 
 The owner decided:
 - **Person vs person (D39, D43, R20):** each player is on their own phone or computer. One starts a game and sends an invite link; the other opens it. Each gives only a nickname, and no login is needed to play. The waiting side checks for the other's move by polling, which ADR 0001 §5 allows. Today's screens never poll: the bot's move comes back in the answer to the player's pass, so polling is new client behaviour.
-- **Login (D41, D45):** accounts with a username and a 6-digit code from an authenticator app on the phone, no password and no email. It must be "very easy to use, no looking for an app" (owner); whether phones show such codes without installing an app is not checked (Q28). A lost phone means the administrator resets the account. This brings login out of Later (supersedes N02). Play stays open without an account.
+- **Login (D41, D45):** accounts with a username and a 6-digit code from an authenticator app on the phone, no password and no email. It must be "very easy to use"; installing the app once is acceptable (D49). After logging in, the player stays logged in for a month (D50, R21). A lost phone means the administrator resets the account. This brings login out of Later (supersedes N02). Play stays open without an account.
 - **Own history (D40, R19):** a logged-in player who ticks "I want to store my games for future review" sees their games in a history and can open each one with the replay of a finished game (D14–D16). Unticking the box stops future games from appearing; games already there stay, and games played while unticked never enter it (D48). The box governs only the player's own history. The admin view keeps saving every game as now, with person-vs-person nicknames but no account link unless the box is ticked (D47), so Q16 stays open.
 - **Personal data (D46):** none beyond the account a player creates and the nicknames players type; N09 is narrowed to that.
 
@@ -55,14 +55,14 @@ The scope is in Scope › Now; the steps are in Key flows › Person vs person a
 - The only demand is the owner's own wish and one second-hand request (A11, A12). The two features are separate stories, so person vs person, the smaller one, can test that request without waiting for login.
 
 **What could change this:**
-- The owner chose authenticator codes and also asked for "no looking for an app". If most phones need an authenticator app installed first, the two conflict, and the method may need revisiting (Q28). This changes the login story, not person vs person.
+- Whether players manage the one-time setup of an authenticator app (A13). This changes the login story, not person vs person.
 - Whether a logged-in player's nickname is reserved for them, and whether their person-vs-person games go into their history (Q20).
 - Whether the person who asked for person vs person can be reached to try it (collection plan).
 
 **Next action:**
 - The owner talks to the person who asked for person vs person: how they picture it, and whether they would try it (collection plan). This is the cheapest check of A11 and needs no spec.
 - A feature spec of person vs person (`om-spec-writing`) can start now.
-- A feature spec of login and history can start; it first checks Q28 and brings the answer to the owner. Q24 must be answered before login goes live on the public server.
+- A feature spec of login and history can start. Q24 must be answered before login goes live on the public server.
 
 **Earlier decision (2026-12-06): an admin view of the games on the server, with statistics.**
 
@@ -392,12 +392,14 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - A link can be used by one second player only. A player who stops moving for a while loses or the game is abandoned (Q23). `[ASSUMPTION]` agent proposal
   - The administrator sees these games in the admin view as a new kind. `[ASSUMPTION]` agent proposal
 
-### Login and own history (D40–D48)
+### Login and own history (D40–D50)
 
 - Decided steps:
   - A player can create an account with a username and log in on any device with a 6-digit code from an authenticator app on their phone; there is no password and no email. `[DOCUMENT]` D41, D45
-  - Using it must be very easy, with "no looking for an app". `[DOCUMENT]` D45 (owner's words)
+  - Using it must be very easy, with "no looking for an app" at each login. `[DOCUMENT]` D45 (owner's words), read with D49
   - A player whose phone is lost has the account reset by the administrator. `[DOCUMENT]` D45
+  - Installing an authenticator app once, at setup, is acceptable. `[DOCUMENT]` D49
+  - After logging in, a player stays logged in on that device for a month (R21). `[DOCUMENT]` D50
   - Games played while the box was unticked never enter the history, even after ticking it again. `[DOCUMENT]` D48
   - A logged-in player can tick "I want to store my games for future review". From then on their games go into their own history (R19). `[DOCUMENT]` D40
   - Opening a game from the history shows it with the replay of a finished game (D14–D16). `[DOCUMENT]` D40 ("for future review")
@@ -433,6 +435,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | R18 | The admin endpoints exist only when the server is started with the admin token file, and answer only a request carrying exactly that token. Any other request is refused. A request that starts a game, series or match and carries exactly that token marks the new game as the admin's; any other token is ignored and the game starts unmarked. There is one token; replacing the file and restarting revokes the old one. | server, admin view | `[DOCUMENT]` D32, D34 (accepted agent recommendations) | active | with login (N02) | owner approves a superseding row | owner | none |
 | R19 | A player's own history holds only the games they played while logged in with the box "I want to store my games for future review" ticked. Unticking it stops later games from being added; games already in it stay. Only that player sees their history. The box does not change what the admin view saves. | server, web, own history | `[DOCUMENT]` D40 | active | when Q16 or Q24 is answered | owner approves a superseding row | owner | none |
 | R20 | A person-vs-person game needs only a nickname from each player; no player has to log in to play it. | person vs person | `[DOCUMENT]` D43 | active | when Q20 is answered | owner approves a superseding row | owner | none |
+| R21 | A login keeps the player logged in on that device for a month; within it no new code is asked for. Whether the month renews with use, and how a player logs out, are set by the login spec (Q29). | login | `[DOCUMENT]` D50 | active | when Q29 is answered | owner approves a superseding row | owner | none |
 
 ## Non-goals
 
@@ -506,6 +509,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D46 | 2026-12-22 | N09 is narrowed: no personal data beyond the account a player creates and the nicknames players type | the owner's answer to Q25; dropping N09 was the alternative | owner | active | when Q24 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D46-n09-narrowed.md | N09 |
 | D47 | 2026-12-22 | Without the history box, the admin view's entries keep person-vs-person nicknames but no link to an account | the owner's answer to Q26, over account and nickname on every game, or neither | owner | active | when Q16 or Q24 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D47-admin-entries-nickname-only.md | none |
 | D48 | 2026-12-22 | Games played while the history box was unticked never enter the history, even after ticking it again (R19) | the owner's answer to Q27, confirming the agent's reading | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D48-no-retick-backfill.md | none |
+| D49 | 2026-12-22 | Installing an authenticator app once is acceptable; codes stay (D45) | the owner's answer to Q28, over a passkey or a password | owner | active | if players give up at setup (A13) | owner approves a superseding row | `[DOCUMENT]` research/decisions/D49-one-time-app-install-ok.md | none |
+| D50 | 2026-12-22 | A player who logs in stays logged in for a month (R21) | the owner's requirement ("important"), raised after the brief was confirmed; no alternatives discussed | owner | active | when Q29 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D50-stay-logged-in-a-month.md | none |
 
 ## Riskiest assumptions
 
@@ -568,7 +573,8 @@ None. No synthetic walkthrough was run.
 | Q25 | Does login supersede N09 ("no personal data to tell players apart"), or narrow it to "no personal data beyond an account the player creates and the nicknames players type"? | yes for saving accounts and nicknames; the specs need the answer | owner | closed: narrowed (D46, N15) |
 | Q26 | May the admin view's saved entries carry the account or nickname of a player who never ticked the box (R19, D40 option a)? | yes for the history and person-vs-person storage | owner | closed: nickname only (D47) |
 | Q27 | A player unticks the box, plays, then ticks it again: should the games played in between appear in their history? R19 records the agent's reading (no); the owner's words were "only future games won't be visible". | no for person vs person; yes for the history spec | owner | closed: no (D48) |
-| Q28 | The owner chose authenticator codes (D45) and asked for "no looking for an app". Can players get a code on their phone without installing anything, or does the usual setup need an authenticator app first? If it needs an app, does the owner keep codes, or switch to a passkey (fingerprint, face or PIN) or a password? The agent did not check which phones show such codes built in. | yes for the login spec's method; not for person vs person or the history list | the login spec checks; the owner decides | open |
+| Q28 | The owner chose authenticator codes (D45) and asked for "no looking for an app". Can players get a code on their phone without installing anything, or does the usual setup need an authenticator app first? If it needs an app, does the owner keep codes, or switch to a passkey (fingerprint, face or PIN) or a password? The agent did not check which phones show such codes built in. | yes for the login spec's method; not for person vs person or the history list | the login spec checks; the owner decides | closed: one-time installation is acceptable (D49) |
+| Q29 | Does the month of R21 count from the login or from the last visit, and how does a player log out (on this device, or everywhere)? | no; the login spec proposes | owner | open |
 
 ## Definition of Ready addendum (own)
 
@@ -677,9 +683,9 @@ None. No synthetic walkthrough was run.
   - the saved history format, and a new saved account store under `--data-dir`, both added to `BACKWARD_COMPATIBILITY.md`;
   - possibly new CLI flags (for example for the account reset), added to the protected flag list;
   - the reverse proxy keeps serving HTTPS, which login needs; outside the repository.
-- **Security for the spec (agent proposals):** each account's code secret stored protected (a stolen secret lets anyone make that account's codes), never logged or shown again after setup; a code accepted once only; a session cookie or token that is `HttpOnly` and `Secure`; a limit on failed logins; the browser id never proves an account; an invite link carries an unguessable id and is used once.
-- **Decisions still open:** Q28 (whether codes work without an app) is the login spec's first check and the owner's choice. Q24 blocks login on the public server. Q20, Q22 and Q23 are for the specs to propose. N12 is a proposal. Q21 and Q25–Q27 were settled by D45–D48.
-- **Ready for:** a feature spec of person vs person; a feature spec of login and own history, which settles Q28 with the owner first. Not ready for: login on the public server until Q24 is answered; public-launch work (A01, A11). Signed by the owner (session user), 2026-12-22, with A11 and A12 untested.
+- **Security for the spec (agent proposals):** each account's code secret stored protected (a stolen secret lets anyone make that account's codes), never logged or shown again after setup; a code accepted once only; a login that lasts a month (R21) is a long-lived session, so it must be revocable (log out, account reset); a session cookie or token that is `HttpOnly` and `Secure`; a limit on failed logins; the browser id never proves an account; an invite link carries an unguessable id and is used once.
+- **Decisions still open:** Q29 is for the login spec to propose. Q24 blocks login on the public server. Q20, Q22 and Q23 are for the specs to propose. N12 is a proposal. Q21 and Q25–Q28 were settled by D45–D49.
+- **Ready for:** a feature spec of person vs person; a feature spec of login and own history. Not ready for: login on the public server until Q24 is answered; public-launch work (A01, A11). Signed by the owner (session user), 2026-12-22, with A11 and A12 untested.
 
 ## Collection plan
 
