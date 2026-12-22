@@ -42,6 +42,8 @@
 #   --merged FILE     merged file in JOBDIR (default merged.csv)
 #   --manifest FILE   (default manifest.json)
 #   --hosts a,b       only these workers; --exclude-host H (repeatable)
+#   --slots total|free  size each worker's slots by its core count (default) or by its free
+#                     cores at the start; a busy worker refuses and cools down either way
 #   --per-host S      at most S shards per worker at once
 #   --retries R       re-runs of a failed shard (default 2), each on another worker
 #                     when one is free. A failure is a non-zero exit (75 = the

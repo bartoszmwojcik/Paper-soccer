@@ -69,14 +69,16 @@ def split_range(first, n, k):
 HOST_RE = re.compile(r"^(\S+)\s+(\S+)\s+cpu free ([0-9.]+)/([0-9.]+)")
 
 
-def parse_hosts(text):
-    """{name: free cpu} of the workers `offload hosts` shows up (DOWN and the local line left out)."""
+def parse_hosts(text, total=False):
+    """{name: free cpu} of the workers `offload hosts` shows up (DOWN and the local line left out);
+    with total=True their core counts instead (the slots of a run: a host busy at the start
+    still gets its slots, and offload refusing it while busy only cools it down)."""
     out = {}
     for line in text.splitlines():
         m = HOST_RE.match(line)
         if not m or m.group(2) in ("local", "DOWN", "BATT"):
             continue
-        out[m.group(1)] = float(m.group(3))
+        out[m.group(1)] = float(m.group(4) if total else m.group(3))
     return out
 
 
@@ -268,6 +270,9 @@ def values_of(s, args):
     return v
 
 
+DONE_MARKER = "shard-done.json"
+
+
 def outputs_of(s, args):
     import glob
     pattern = fill([args.collect or args.out], values_of(s, args))[0]
@@ -292,7 +297,7 @@ def cmd_run(args):
 
     # hosts
     hosts_text = subprocess.run([args.offload, "hosts"], capture_output=True, text=True).stdout
-    free = parse_hosts(hosts_text)
+    free = parse_hosts(hosts_text, total=(args.slots == "total"))
     only = set(args.hosts.split(",")) if args.hosts else None
     exclude = set(args.exclude_host or [])
     slots = host_slots(free, args.cpu, args.per_host, only, exclude)
@@ -333,10 +338,24 @@ def cmd_run(args):
         else:
             s.binary_sha = None
 
+    # a shard that finished in an earlier run (its done marker names outputs that are
+    # still there, unchanged) is not played again: a command that cannot resume
+    # (book-entries, book-frontier) would redo the whole shard
+    for s in shards:
+        marker = os.path.join(s.dir, DONE_MARKER)
+        if not os.path.isfile(marker):
+            continue
+        with open(marker) as f:
+            want = json.load(f)
+        outs = outputs_of(s, args)
+        if outs and {os.path.basename(o): sha256(o) for o in outs} == want:
+            s.done = True
+            s.outputs = outs
+            log(f"shard {s.name} already done in an earlier run, kept")
     running = {}        # Popen -> (shard, host, t0, logpath)
     busy = {h: 0 for h in slots}
     cooldown = {}       # host -> time it may be tried again after a refusal
-    queue = list(shards)
+    queue = [s for s in shards if not s.done]
     stopping = []
     last_launch = {}
 
@@ -381,7 +400,7 @@ def cmd_run(args):
                 argv += ["--timeout", args.timeout]
             for e in args.offload_exclude or []:
                 argv += ["--exclude", e]
-            argv += ["--exclude", "attempt-*.log", "--"] + cmd
+            argv += ["--exclude", "attempt-*.log", "--exclude", DONE_MARKER, "--"] + cmd
             lf = open(logpath, "w")
             lf.write("$ " + " ".join(argv) + "\n")
             lf.flush()
@@ -423,6 +442,8 @@ def cmd_run(args):
             if p.returncode == 0 and outs:
                 s.done = True
                 s.outputs = outs
+                with open(os.path.join(s.dir, DONE_MARKER), "w") as f:
+                    json.dump({os.path.basename(o): sha256(o) for o in outs}, f)
                 log(f"shard {s.name} done on {a['host']} in {wall}s")
                 continue
             if p.returncode == 0:
@@ -531,6 +552,7 @@ def main(argv=None):
     ap.add_argument("--lines", metavar="FILE")
     ap.add_argument("--header", type=int, default=0, metavar="H")
     ap.add_argument("--shards", default="auto")
+    ap.add_argument("--slots", choices=["total", "free"], default="total")
     ap.add_argument("--cpu", type=int, default=3)
     ap.add_argument("--mem", default="2G")
     ap.add_argument("--est")
