@@ -29,6 +29,7 @@
 -- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
 -- > bot-tune book-humans OUT DIR ...
 -- > bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]
+-- > bot-tune book-frontier-merge OUT FILE ... [--min-weight P]
 -- > bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]
 -- > bot-tune book-pack OUT.book ENTRIES ...
 -- > bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]
@@ -460,6 +461,7 @@ usage =
     , "       bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]   (searches every corpus position at LEVEL's node budget, one at a time: node rate per position and overall; id,move,score,depth,nodes and their checksum to FILE; --check fails on any difference from REF; --jobs P: P threads search the corpus at once, each from its own start, as P games in one server process: each job's node rate, the throughput, and every job's checksum)"
     , "       bot-tune book-humans OUT DIR ...   (E50-S02: people's games from the server's records in DIR (game-*.json): level,human,size,moves per line, nothing else; keep the file on the server)"
     , "       bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]   (the positions where level 5 is to move at its own move J (plies 2J-2, 2J-1) from the empty board: every move of the first E plies (default 2), then the replies of --replies (default ab2,ab4,ab-retreat4,search-access,search-learned-mlp:500000) under +-J jitter (default 0.15) with K seeds (default 3) and people's replies seen in N games (default 1) after level 5's book moves; from layer 3 on, --prev is layer J-1 and --book has its entries; lines under weight P not followed; --sample N expands N drawn positions per ply and estimates the rest; one line per position: ply,hash,sources,humans,weight,moves)"
+    , "       bot-tune book-frontier-merge OUT FILE ... [--min-weight P]   (the shards of one layer's book-frontier, each run on a line range of --prev with --min-weight 0, joined in shard order: each ply's positions once, weights summed, then lines under P cut, as one unsharded run)"
     , "       bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]   (the book entries of lines A..B of a positions file: BASE:N's move (default search-learned-mlp), a fresh table each, by node count: the same file on any host)"
     , "       bot-tune book-pack OUT.book ENTRIES ...   (entries files of one level, budget and size into a book file; a position with two moves is refused; prints the sha256)"
     , "       bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]   (K book positions (default 20) drawn with S (default 31001) searched again at the book's budget; fails on any difference)"
@@ -1233,6 +1235,24 @@ run "book-frontier" o = case (oRest o, oLayer o) of
   where
     forceReplies rs = sum [length m + h | (m, _, h, _) <- rs] `seq` rs
     sourceSummary ns = intercalate ", " [name <> " " <> show (length [() | x <- ns, s `Set.member` ndSources x]) | (s, name) <- [(Exhaustive, "every move"), (BotReply, "bot replies"), (HumanReply, "people's replies")]]
+-- @book-frontier-merge@: a layer's frontier run as shards over line ranges of
+-- @--prev@ (each with @--min-weight 0@), joined: the shards' files in shard
+-- order, each ply's positions once with their copies merged as
+-- @book-frontier@ merges them ('dedupeNodes'), ply by ply, then the cut. The
+-- same positions as one unsharded run; a merged weight can differ from it in
+-- the 9th significant digit (the shards' partial weights are read as text).
+run "book-frontier-merge" o = case oRest o of
+  out : files@(_ : _) -> do
+    let sz = oSize o
+        minW = fromMaybe 0 (oMinWeight o)
+    nodes <- concat <$> forM files (\f -> readFile f >>= either (\err -> die' (f <> ": " <> err)) (pure . map lineNode) . parsePositions sz)
+    let plies = Set.toAscList (Set.fromList (map ndPly nodes))
+        kept = concat [[x | x <- dedupeNodes [n | n <- nodes, ndPly n == k], ndWeight x >= minW || HumanReply `Set.member` ndSources x] | k <- plies]
+    writeFile (out <> ".tmp") (unlines (map (renderPositionLine . nodeLine) kept))
+    renameFile (out <> ".tmp") out
+    forM_ plies $ \k -> printf "ply %d: %d positions\n" k (length [() | x <- kept, ndPly x == k])
+    printf "%d positions from %d files (%d lines), lines of weight under %g cut; wrote %s\n" (length kept) (length files) (length nodes) minW out
+  _ -> die' ("book-frontier-merge needs OUT and at least one positions file\n" <> usage)
 run "book-entries" o = case oRest o of
   [out, file] -> do
     nodes <- maybe (die' "book-entries needs --nodes N (8000000 for the real book)") pure (oNodes o)
