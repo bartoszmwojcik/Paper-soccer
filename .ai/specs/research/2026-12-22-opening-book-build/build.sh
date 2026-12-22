@@ -7,7 +7,7 @@
 #   frontier  layers 1-2 as one offload job on hp-g6 (small); from layer 3 sharded (150 lines each) by line
 #             ranges of layer J-1 with --min-weight 0, joined and cut by
 #             book-frontier-merge (byte-identical to one run, tested);
-#   entries   search-learned-mlp at 8M nodes, sharded (~300 positions each);
+#   entries   search-learned-mlp at 8M nodes, sharded (100 positions each; 300 for layers 1-3, changed during the build to shorten the wait for the slowest shard);
 #   pack      book-J.book from every entries file so far.
 # Resumable: a finished step (its output exists) is skipped, and shard.sh
 # resumes its shards. Every step's manifest stays in its directory.
@@ -39,7 +39,7 @@ for J in $(seq 1 "$LAYERS"); do
   if [ ! -s "$L.entries.csv" ]; then
     echo "$(stamp) $L entries: $(wc -l < "$L.pos") positions at $NODES nodes"
     d="$L-entries"; job "$d"; cp --update=none "$L.pos" "$d"/
-    n=$(wc -l < "$L.pos"); k=$(( (n + 299) / 300 ))
+    n=$(wc -l < "$L.pos"); k=$(( (n + 99) / 100 ))
     (cd "$d" && ./shard.sh . --lines "$L.pos" --header 0 --shards "$k" --est 1h "${SH[@]}" csv --out 'e-{shard}.csv' \
       -- ./bot-tune book-entries '{out}' '{lines}' --nodes "$NODES" +RTS -N3 -A64m -RTS)
     cp "$d/merged.csv" "$L.entries.csv"
