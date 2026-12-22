@@ -84,6 +84,8 @@ Two more flags turn on the admin view (games list, review and statistics):
 cabal run paper-soccer-server -- --port 8080 --data-dir ~/ps-data --admin-token-file ~/ps-admin-token
 ```
 
+`--book FILE` gives level 5 its opening book (built offline with `bot-tune`, see `docs/engine.md`, "The opening book of level 5"): in a position of the book level 5 plays the book's move at once. A missing or corrupt file is logged as a warning and level 5 plays without it; a loaded one is logged with its entry count and sha256.
+
 ## 📜 Licence
 
 Paper Soccer is free and open source under the [MIT licence](LICENSE).

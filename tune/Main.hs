@@ -27,6 +27,23 @@
 -- > bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]
 -- > bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]
 -- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
+-- > bot-tune book-humans OUT DIR ...
+-- > bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]
+-- > bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]
+-- > bot-tune book-pack OUT.book ENTRIES ...
+-- > bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]
+-- > bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]
+--
+-- The @book-*@ commands build level 5's opening book (E50-S02, issue #268,
+-- "PaperSoccer.Book", @docs/engine.md@, "The opening book of level 5") in
+-- layers: @book-frontier@ lists the positions where level 5 is to move at
+-- its own move J (either seat, from the empty board), from the book of the
+-- layers before; @book-entries@ searches a line range of them at a node
+-- budget, the shardable job (the same output on any host); @book-pack@ joins
+-- entries files into a book; @book-verify@ searches a sample again;
+-- @book-coverage@ measures how often games hit the book; @book-humans@
+-- extracts people's games from the server's records (level, seat, size and
+-- moves only). A tournament player @SEARCH+book:FILE@ plays the book.
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -230,6 +247,19 @@ import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), agreementHe
 import PaperSoccer.BlindSpots (lastOwnSteps, probe, probeHeader, renderProbe)
 import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, jobOrder, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
+import PaperSoccer.Book
+import PaperSoccer.Sha256 (sha256Hex)
+import PaperSoccer.FromPositions (jitterLevel)
+import PaperSoccer.Bot (Move)
+import Data.Bits (xor)
+import Data.Word (Word64)
+import Data.List (isPrefixOf, isSuffixOf)
+import Data.Maybe (isNothing)
+import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BL
+import System.Directory (listDirectory)
+import System.FilePath ((</>))
+import System.Random.SplitMix (nextWord64)
 import System.Exit (exitFailure)
 import System.IO (hFlush, hPutStrLn, stderr, stdout)
 import Text.Printf (printf)
@@ -304,6 +334,28 @@ data Opts = Opts
   -- ^ @elo --clusters FILE@: a cluster label per seed (a file of @starts@), for a second interval over clusters (E50-S01b)
   , oLast :: Maybe Int
   -- ^ @blindspots --last K@: the loser's last K moves of each lost game (E49-S02)
+  , oLayer :: Maybe Int
+  -- ^ @book-frontier --layer J@: level 5's own move J (1 to 10)
+  , oPrev :: Maybe FilePath
+  -- ^ @book-frontier --prev FILE@: the positions file of layer J - 1
+  , oBook :: Maybe FilePath
+  -- ^ @book-frontier --book FILE@: the book so far
+  , oReplies :: Maybe [String]
+  -- ^ @book-frontier --replies L,L,...@: the opponent levels whose replies are expanded
+  , oJitterSeeds :: Maybe Int
+  -- ^ @book-frontier --jitter-seeds K@: jitter draws per level and position (default 3)
+  , oHumans :: Maybe FilePath
+  -- ^ @book-frontier --humans FILE@, @book-coverage --humans FILE@: the people's games (a file of @book-humans@)
+  , oMinHuman :: Maybe Int
+  -- ^ @book-frontier --min-human N@: a reply people played in fewer than N games is not expanded (default 1)
+  , oExhaustive :: Maybe Int
+  -- ^ @book-frontier --exhaustive E@: every move of the first E plies (default 2)
+  , oSample :: Maybe Int
+  -- ^ @book-frontier --sample N@: expand only N positions per ply, drawn with --draw (for estimates)
+  , oMinWeight :: Maybe Double
+  -- ^ @book-frontier --min-weight P@: a line whose weight falls under P is not followed (default 0: no cut)
+  , oRange :: Maybe (Int, Int)
+  -- ^ @book-entries --range A-B@: lines A to B of the positions file (1-based, both included)
   , oRest :: [String]
   }
 
@@ -312,7 +364,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -359,6 +411,19 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--deep" : v : r) = go o {oDeep = Just v} r
     go o ("--clusters" : v : r) = go o {oClusters = Just v} r
     go o ("--last" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oLast = Just n} r
+    go o ("--layer" : v : r) | Just n <- readMaybe v, n >= 1, n <= 10 = go o {oLayer = Just n} r
+    go o ("--prev" : v : r) = go o {oPrev = Just v} r
+    go o ("--book" : v : r) = go o {oBook = Just v} r
+    go o ("--replies" : v : r) = go o {oReplies = Just (filter (not . null) (splitComma v))} r
+    go o ("--jitter-seeds" : v : r) | Just n <- readMaybe v, n >= 1, n <= 999 = go o {oJitterSeeds = Just n} r
+    go o ("--humans" : v : r) = go o {oHumans = Just v} r
+    go o ("--min-human" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oMinHuman = Just n} r
+    go o ("--exhaustive" : v : r) | Just n <- readMaybe v, n >= 0, n <= 3 = go o {oExhaustive = Just n} r
+    go o ("--min-weight" : v : r) | Just w <- readMaybe v, w >= 0, w <= 1 = go o {oMinWeight = Just w} r
+    go o ("--sample" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oSample = Just n} r
+    go o ("--range" : v : r) = case break (== '-') v of
+      (a, '-' : b) | Just x <- readMaybe a, Just y <- readMaybe b, x >= 1, y >= x -> go o {oRange = Just (x, y)} r
+      _ -> Left ("--range needs A-B, lines A to B of the positions file (1-based, both included), got " <> show v)
     go _ (('-' : '-' : x) : _) = Left ("unknown or incomplete option --" <> x)
     go o (x : r) = go o {oRest = x : oRest o} r
 
@@ -393,9 +458,16 @@ usage =
     , "       bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]   (the first N games ID lost in a tournament file, replayed; from each one's position after k complete moves, G games of the same levels and seats with each move's node budget within +-J of the nominal: a,b,seed,k,game,result,moves, the result for ID; resumable)"
     , "       bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]   (the bench corpus: G games of a tournament file (default 100) drawn with seed S (default 20261215) and replayed; N positions (default 300) of them up to K complete moves (default 55) where the search searches, drawn uniformly; each as its passes from the empty board)"
     , "       bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]   (searches every corpus position at LEVEL's node budget, one at a time: node rate per position and overall; id,move,score,depth,nodes and their checksum to FILE; --check fails on any difference from REF; --jobs P: P threads search the corpus at once, each from its own start, as P games in one server process: each job's node rate, the throughput, and every job's checksum)"
+    , "       bot-tune book-humans OUT DIR ...   (E50-S02: people's games from the server's records in DIR (game-*.json): level,human,size,moves per line, nothing else; keep the file on the server)"
+    , "       bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]   (the positions where level 5 is to move at its own move J (plies 2J-2, 2J-1) from the empty board: every move of the first E plies (default 2), then the replies of --replies (default ab2,ab4,ab-retreat4,search-access,search-learned-mlp:500000) under +-J jitter (default 0.15) with K seeds (default 3) and people's replies seen in N games (default 1) after level 5's book moves; from layer 3 on, --prev is layer J-1 and --book has its entries; lines under weight P not followed; --sample N expands N drawn positions per ply and estimates the rest; one line per position: ply,hash,sources,humans,weight,moves)"
+    , "       bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]   (the book entries of lines A..B of a positions file: BASE:N's move (default search-learned-mlp), a fresh table each, by node count: the same file on any host)"
+    , "       bot-tune book-pack OUT.book ENTRIES ...   (entries files of one level, budget and size into a book file; a position with two moves is refused; prints the sha256)"
+    , "       bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]   (K book positions (default 20) drawn with S (default 31001) searched again at the book's budget; fails on any difference)"
+    , "       bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]   (the share of positions that hit the book per own move 1-10, in ID's games of a tournament file and in people's games)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
+    , "       tournament only: LEVEL+book:FILE (also after +open:K:N1), the opening book in FILE in front of LEVEL: in a book position the book's move, otherwise LEVEL's (E50-S02, e.g. search-learned-mlp:500000+book:level5.book)"
     ]
 
 die' :: String -> IO a
@@ -566,9 +638,9 @@ run "tournament" o = case oRest o of
         say l = putStrLn l >> hFlush stdout
         -- E50-S01: from the empty board, a jittered budget or an opening
         -- budget take the jittered game; otherwise the game is as before
-        jittered = oEmpty o || isJust (oJitter o) || any (isJust . buOpening . snd) bs
+        jittered = oEmpty o || isJust (oJitter o) || any (\(_, b) -> isJust (buOpening b) || isJust (buBook b)) bs
         j = fromMaybe 0 (oJitter o)
-    when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter and +open play by node count"
+    when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter, +open and +book play by node count"
     forM_ bs $ \(i, b) -> unless (j == 0 || canJitter (buLevel b)) $ die' (i <> " has no node budget to jitter (only search levels do); use a search level or leave out --jitter")
     if jittered
       then do
@@ -1074,6 +1146,196 @@ run "leafcost" o = do
         [("TrapAware (fitted)", TrapAware fittedWeights), ("accessEval", AccessEval defaultAccess)]
           <> [("LearnedEval " <> f, LearnedEval m) | (f, m) <- if null models then [("zero", zeroModel)] else models]
   leafCost (oSize o) (oSeeds o) nodes evals
+run "book-humans" o = case oRest o of
+  out : dirs@(_ : _) -> do
+    files <- concat <$> mapM (\d -> map (d </>) . filter (\f -> "game-" `isPrefixOf` f && ".json" `isSuffixOf` f) <$> listDirectory d) dirs
+    rs <- forM (sortOn id files) $ \f -> do
+      raw <- BL.readFile f
+      case humanGameOf raw of
+        Left e -> hPutStrLn stderr ("skipped a record that does not read: " <> e) >> pure Nothing
+        Right g -> pure g
+    let games = [g | Just g <- rs, not (null (hgMoves g))]
+    writeFile (out <> ".tmp") (unlines (map renderHumanGame games))
+    renameFile (out <> ".tmp") out
+    printf "%d game records, %d games with at least one complete move; wrote %s (level, the person's seat, size and moves only)\n" (length files) (length games) out
+  _ -> die' ("book-humans needs OUT and at least one entries directory\n" <> usage)
+run "book-frontier" o = case (oRest o, oLayer o) of
+  ([out], Just layer) -> do
+    let sz = oSize o
+        e = fromMaybe 2 (oExhaustive o)
+        j = fromMaybe 0.15 (oJitter o)
+        k = fromMaybe 3 (oJitterSeeds o)
+        minH = fromMaybe 1 (oMinHuman o)
+        minW = fromMaybe 0 (oMinWeight o)
+        replyIds = fromMaybe defaultReplies (oReplies o)
+        plies = layerPlies layer
+        -- a ply above the exhaustive ones whose sources are level 5's own positions two plies back
+        needPrev = any (\n -> n - 1 > e) plies
+    replyLevels <- mapM (\i -> resolveLevel i >>= either die' pure) replyIds
+    book <- case oBook o of
+      Nothing -> pure Nothing
+      Just f -> Just <$> (readFile f >>= either (\err -> die' (f <> ": " <> err)) pure . parseBook)
+    prev <- case (needPrev, oPrev o) of
+      (False, _) -> pure []
+      (True, Nothing) -> die' ("layer " <> show layer <> " needs --prev, the positions of layer " <> show (layer - 1))
+      (True, Just f) -> readFile f >>= either (\err -> die' (f <> ": " <> err)) (pure . map lineNode) . parsePositions sz
+    humans <- case oHumans o of
+      Nothing -> pure Map.empty
+      Just f -> humanReplies <$> (readFile f >>= either (\err -> die' (f <> ": " <> err)) pure . parseHumanGames)
+    when (needPrev && isNothing book) $ die' ("layer " <> show layer <> " needs --book, the book with the entries of layer " <> show (layer - 1))
+    let seeds = [31001 .. 31000 + k]
+        humanAt q = [(m, c) | (m, c) <- maybe [] Map.toList (Map.lookup (B.hash q) humans), c >= minH, legalMove q m]
+        -- the distinct replies at an opponent's position: the bot levels under jitter, then people's
+        replies q =
+          let bots = [m | lvl <- replyLevels, sd <- seeds, Just m <- [chooseMove (jitterLevel j (replySeed q sd) lvl) sd q]]
+              share = 1 / fromIntegral (max 1 (length bots))
+           in [(m, BotReply, 0, share) | m <- bots] <> [(m, HumanReply, c, 1) | (m, c) <- humanAt q]
+        missing = [n | n <- prev, ndPly n `elem` map (subtract 2) plies, isNothing (book >>= (`bookMove` ndPosition n))]
+    unless (null missing) $ die' (show (length missing) <> " positions of layer " <> show (layer - 1) <> " have no entry in the book (pack every entries file of that layer first)")
+    printf "layer %d (plies %s): every move of the first %d plies; replies of %s, %d jitter seeds of +-%.0f%% each; people's replies seen in at least %d games (%d positions); lines of weight under %g cut; on %d cores\n" layer (intercalate "," (map show plies)) e (intercalate "," replyIds) k (j * 100) minH (Map.size humans) minW =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    perPly <- forM plies $ \n -> do
+      let draw xs = case oSample o of
+            Nothing -> xs
+            Just c -> map snd (take c (sortOn fst [(fst (nextWord64 (mkSMGen (fromIntegral (fromMaybe 31001 (oDraw o)) `xor` B.hash (ndPosition x)))), x) | x <- xs]))
+      (kind, srcs, nodes) <-
+        if n <= e
+          then pure ("exhaustive" :: String, 0 :: Int, plyPositions sz n)
+          else do
+            -- the opponent's positions: every position of the ply before, or level 5's book moves
+            let opp
+                  | n - 1 <= e = plyPositions sz (n - 1)
+                  | otherwise = [childNode x BotReply 0 1 m | x <- prev, ndPly x == n - 2, Just m <- [book >>= (`bookMove` ndPosition x)], B.ending (foldl' (flip B.passUnchecked) (ndPosition x) m) == Nothing]
+                picked = draw opp
+            done <- newMVar (0 :: Int)
+            kids <- parForIO picked $ \q -> do
+              rs <- X.evaluate (forceReplies (replies (ndPosition q)))
+              c <- modifyMVar done (\x -> pure (x + 1, x + 1))
+              when (c `mod` 50 == 0) $ do
+                t <- getMonotonicTime
+                printf "[%.0fs] ply %d: %d/%d opponent positions\n" (t - t0) n c (length picked)
+                hFlush stdout
+              pure [childNode q src h sh m | (m, src, h, sh) <- rs, B.ending (foldl' (flip B.passUnchecked) (ndPosition q) m) == Nothing]
+            -- the cut: a line below the weight is not followed (people's replies always are)
+            let kept = [x | x <- dedupeNodes (concat kids), ndWeight x >= minW || HumanReply `Set.member` ndSources x]
+            pure (if isJust (oSample o) then "sampled" else "replies", length opp, kept)
+      let srcCount = if kind == "exhaustive" then 0 else min srcs (fromMaybe srcs (oSample o))
+      printf "ply %d (own move %d): %d positions (%s); %d opponent positions%s; sources: %s\n" n (ownMoveIndex n) (length nodes) kind srcs (if kind == "sampled" then printf ", %d expanded: %.2f per opponent position, about %.0f for the whole ply" srcCount (fromIntegral (length nodes) / fromIntegral (max 1 srcCount) :: Double) (fromIntegral (length nodes) * fromIntegral srcs / fromIntegral (max 1 srcCount) :: Double) else "" :: String) (sourceSummary nodes)
+      hFlush stdout
+      pure nodes
+    let allNodes = concat perPly
+    writeFile (out <> ".tmp") (unlines (map (renderPositionLine . nodeLine) allNodes))
+    renameFile (out <> ".tmp") out
+    t1 <- getMonotonicTime
+    printf "%d positions in %.1f s; wrote %s\n" (length allNodes) (t1 - t0) out
+  _ -> die' ("book-frontier needs OUT and --layer J\n" <> usage)
+  where
+    forceReplies rs = sum [length m + h | (m, _, h, _) <- rs] `seq` rs
+    sourceSummary ns = intercalate ", " [name <> " " <> show (length [() | x <- ns, s `Set.member` ndSources x]) | (s, name) <- [(Exhaustive, "every move"), (BotReply, "bot replies"), (HumanReply, "people's replies")]]
+run "book-entries" o = case oRest o of
+  [out, file] -> do
+    nodes <- maybe (die' "book-entries needs --nodes N (8000000 for the real book)") pure (oNodes o)
+    let base = fromMaybe "search-learned-mlp" (oWith o)
+        sz = oSize o
+    lvl <- resolveLevel (base <> ":" <> show nodes) >>= either die' pure
+    cfg <- case levelAlgorithm lvl of
+      Search c | not (scSolver c) -> pure c
+      _ -> die' (base <> ": a book needs a search level without the endgame solver")
+    ps <- readFile file >>= either (\err -> die' (file <> ": " <> err)) pure . parsePositions sz
+    let todo = linesInRange (oRange o) ps
+    printf "%s: %d positions, lines %s; each searched by %s (a fresh table each, by node count) on %d cores\n" file (length todo) (maybe "all" (\(a, b) -> show a <> "-" <> show b) (oRange o)) (levelId lvl) =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    done <- newMVar (0 :: Int)
+    rows <- parForIO todo $ \(pl, p) -> do
+      s0 <- getMonotonicTime
+      -- the whole search between the timestamps (an iteration's fields are strict)
+      it <- X.evaluate (case S.bestAtBudget (searchOptions cfg (scNodes cfg)) p of Nothing -> Nothing; Just x -> x `seq` Just x)
+      s1 <- getMonotonicTime
+      row <- case it of
+        Nothing -> X.throwIO (userError ("no move at line hash " <> hex16 (plHash pl)))
+        Just x -> X.evaluate (let r = renderEntryLine (EntryLine (plHash pl) (S.itMove x) (plPly pl) (S.itScore x) (S.itDepth x) (S.itNodes x)) in length r `seq` r)
+      c <- modifyMVar done (\x -> pure (x + 1, x + 1))
+      when (c `mod` 10 == 0 || c == length todo) $ do
+        t <- getMonotonicTime
+        printf "[%.0fs] %d/%d entries (last %.1f s)\n" (t - t0) c (length todo) (s1 - s0)
+        hFlush stdout
+      pure (row, s1 - s0)
+    t1 <- getMonotonicTime
+    writeFile (out <> ".tmp") (unlines (entriesHeader base nodes sz : map fst rows))
+    renameFile (out <> ".tmp") out
+    let ts = map snd rows
+    printf "%d entries in %.1f s wall, %.1f s of search (mean %.2f s, max %.2f s per entry); wrote %s\n" (length rows) (t1 - t0) (sum ts) (mean ts) (maximum (0 : ts)) out
+  _ -> die' ("book-entries needs OUT and a positions file\n" <> usage)
+run "book-pack" o = case oRest o of
+  out : files@(_ : _) -> do
+    es <- mapM (\f -> readFile f >>= either (\err -> die' (f <> ": " <> err)) pure . parseEntries) files
+    b <- either die' pure (packEntries es)
+    let txt = renderBook b
+    either (\err -> die' ("the packed book does not read back: " <> err)) (const (pure ())) (parseBook txt)
+    writeFile (out <> ".tmp") txt
+    renameFile (out <> ".tmp") out
+    raw <- BS.readFile out
+    printf "%d entries files, %d entries, %d positions; %s at %d nodes on %s; wrote %s, sha256 %s\n" (length files) (sum (map (length . snd) es)) (bookSize b) (bkLevel b) (bkNodes b) (sizeName (bkSize b)) out (sha256Hex raw)
+  _ -> die' ("book-pack needs OUT.book and at least one entries file\n" <> usage)
+run "book-verify" o = case oRest o of
+  bookFile : files@(_ : _) -> do
+    b <- readFile bookFile >>= either (\err -> die' (bookFile <> ": " <> err)) pure . parseBook
+    lvl <- resolveLevel (bkLevel b <> ":" <> show (bkNodes b)) >>= either die' pure
+    ps <- concat <$> mapM (\f -> readFile f >>= either (\err -> die' (f <> ": " <> err)) pure . parsePositions (bkSize b)) files
+    let inBook = Map.elems (Map.fromList [(plHash pl, p) | (pl, p) <- ps, isJust (bookMove b p)])
+        n = fromMaybe 20 (oCount o)
+        seed = fromMaybe 31001 (oDraw o)
+        sample = map snd (take n (sortOn fst [(fst (nextWord64 (mkSMGen (fromIntegral seed `xor` B.hash p))), p) | p <- inBook]))
+    printf "%s: %d entries, %d of them among %d positions; searching %d drawn with seed %d again with %s on %d cores\n" bookFile (bookSize b) (length inBook) (length ps) (length sample) seed (levelId lvl) =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    res <- parForIO sample $ \p -> do
+      m <- X.evaluate (let r = chooseMove lvl 0 p in maybe 0 length r `seq` r)
+      pure (B.hash p, bookMove b p, m)
+    t1 <- getMonotonicTime
+    let bad = [(h, a, c) | (h, a, c) <- res, a /= c]
+    forM_ bad $ \(h, a, c) -> hPutStrLn stderr (hex16 h <> ": book " <> maybe "none" renderMoveDigits a <> ", search " <> maybe "none" renderMoveDigits c)
+    printf "%d of %d sampled entries equal the search's move at %d nodes (%.1f s)\n" (length res - length bad) (length res) (bkNodes b) (t1 - t0)
+    unless (null bad) exitFailure
+  _ -> die' ("book-verify needs a book and at least one positions file\n" <> usage)
+run "book-coverage" o = case oRest o of
+  bookFile : rest -> do
+    b <- readFile bookFile >>= either (\err -> die' (bookFile <> ": " <> err)) pure . parseBook
+    let hitOf p = isJust (bookMove b p)
+        table title rows' = do
+          let byJ = Map.fromListWith (\(a1, b1) (a2, b2) -> (a1 + a2, b1 + b2)) [(jj, (1 :: Int, if h then 1 else 0 :: Int)) | (jj, h) <- rows', jj <= 10]
+          printf "%s\n" (title :: String)
+          printf "  %-8s %10s %10s %8s\n" ("own move" :: String) ("positions" :: String) ("in book" :: String) ("share" :: String)
+          forM_ (Map.toList byJ) $ \(jj, (np, nh)) -> printf "  %-8d %10d %10d %8.3f\n" jj np nh (fromIntegral nh / fromIntegral (max 1 np) :: Double)
+          hFlush stdout
+    case (rest, oWho o) of
+      ([file], Just who) -> do
+        rows <- readFile file >>= either (\err -> die' (file <> ": " <> err)) pure . parseRows
+        let seeds = [oFirst o .. oFirst o + oSeeds o - 1]
+            games = [r | r <- rows, rowSeed r `elem` seeds, who `elem` [rowA r, rowB r], rowA r /= rowB r]
+            ids = Set.toList (Set.fromList (concat [[rowA r, rowB r] | r <- games]))
+        when (null games) $ die' (file <> ": no game of " <> who <> " on seeds " <> show (oFirst o) <> " to " <> show (last seeds))
+        bs <- Map.fromList <$> mapM (\i -> resolveBudget i >>= either die' (\x -> pure (i, x))) ids
+        let pl i = Map.findWithDefault (error i) i bs
+            j = fromMaybe 0 (oJitter o)
+            start = startOf o
+        hits <- parForIO games $ \r -> do
+          let tr@(steps, _, _) = jitteredTrace j start (pl (rowA r)) (pl (rowB r)) (oSize o) (rowSeed r) (gameIndex (rowA r) (rowB r))
+          either (X.throwIO . userError) pure (checkTrace r tr)
+          X.evaluate (let xs = zip [1 :: Int ..] [hitOf (stPosition st) | st <- steps, stA st == (rowA r == who), isJust (stMove st)] in sum [1 :: Int | (_, True) <- xs] `seq` xs)
+        table (printf "%s: %d games of %s on seeds %d to %d from %s" file (length games) who (oFirst o) (last seeds) (startName start)) (concat hits)
+      ([], _) -> pure ()
+      _ -> die' ("book-coverage takes a tournament file only with --who ID\n" <> usage)
+    forM_ (oHumans o) $ \f -> do
+      gs <- readFile f >>= either (\err -> die' (f <> ": " <> err)) pure . parseHumanGames
+      let botPositions g = [p | (p, _) <- walkMoves (B.newGame (hgSize g)) (hgMoves g), B.toMove p /= hgHuman g]
+          rowsOf sel = concat [zip [1 :: Int ..] (map hitOf (botPositions g)) | g <- gs, sel g]
+          five = filter ((== "search-learned-mlp") . hgLevel) gs
+      table (printf "people's games against level 5 (search-learned-mlp): %d games" (length five)) (rowsOf ((== "search-learned-mlp") . hgLevel))
+      table (printf "people's games against every level, the bot's positions: %d games" (length gs)) (rowsOf (const True))
+  _ -> die' ("book-coverage needs a book\n" <> usage)
 run cmd _ = die' ("unknown command " <> cmd <> "\n" <> usage)
 
 -- | Measurement M2 (spec @.ai/specs/2026-12-01-learned-eval-bot.md@, F4):
@@ -1361,6 +1623,21 @@ splitComma :: String -> [String]
 splitComma str = case break (== ',') str of
   (h, []) -> [h]
   (h, _ : t) -> h : splitComma t
+
+-- | The opponent levels of @book-frontier@ (E50-S02): the server's levels 1
+-- to 5 by their counts, level 5 at its server budget of about 500 000 nodes.
+defaultReplies :: [String]
+defaultReplies = ["ab2", "ab4", "ab-retreat4", "search-access", "search-learned-mlp:500000"]
+
+-- | The jitter seed of an opponent's reply in a position: the position's hash
+-- and the reply seed, so each position gets its own draws.
+replySeed :: B.Position -> Int -> Word64
+replySeed q sd = B.hash q `xor` (fromIntegral sd * 0x9E3779B97F4A7C15)
+
+-- | The positions before each complete move, with the move.
+walkMoves :: B.Position -> [Move] -> [(B.Position, Move)]
+walkMoves _ [] = []
+walkMoves p (m : ms) = (p, m) : walkMoves (foldl' (flip B.passUnchecked) p m) ms
 
 mean :: [Double] -> Double
 mean [] = 0

@@ -22,6 +22,8 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.OpeningMatch` | offline research only (E50-S01, step 1 of the opening brief, `.ai/specs/research/2026-12-15-opening-ceiling/`): the opening budget `SEARCH+open:K:N1` (N1 nodes for the side's own first K moves, by the game loop's count of that side's moves); `bot-tune tournament --empty --jitter J`, games from the empty board with each move's node budget jittered from a seed per game and move (the jitter of `FromPositions`); the move-agreement diagnostic of `bot-tune agree`; with `--empty --random R` (E50-S01b, `.ai/specs/research/2026-12-16-opening-confirmation/`) the first R complete moves from the empty board are random, drawn from the seed (`EmptyRandom`, `randomStart`), and `startCluster` groups a start with its mirror image for `bot-tune elo --clusters` (`TournamentElo.bootstrapClustered`); no level reads it |
 | `PaperSoccer.BlindSpots` | offline research only (E49-S02, #298, `.ai/specs/research/2026-12-20-move-order-lmr/`): the diagnostic of `bot-tune blindspots`. It probes a search level's last moves of the games it lost: the depth it reached, whether its first iteration dropped the leaf threat check (`soFirst`), a deeper search's move, and where the two differ, the deeper search's refutation of the move played and its rank in the old score's move order (`Search.staticOrder`); no level reads it |
 | `PaperSoccer.Bench` | offline tooling only (E48-S01, the faster-search brief's yardstick, `bot-tune corpus` and `bot-tune bench`): the bench corpus (positions as passes from the empty board, with their hash), drawn from the replayed games of a tournament file; the search of one position at a level's node budget, the same call as `chooseMove`'s search branch; the result lines (move, score, depth, nodes) and their FNV-1a checksum, the identity check of a behaviour-preserving speedup; `jobOrder`, each job's start in the corpus for `bench --jobs P` (E48-S02: P searches at once in one process, as P games in the server); no level reads it |
+| `PaperSoccer.Book` | the opening book of level 5 (E50-S02, #268, see "The opening book of level 5" below): the book (position hash → complete move), its checksummed text file, the lookup (`bookMove`, which only plays a complete legal move) and `withBook` in front of a thinker; the positions, entries and people's-games files of the layered build in `bot-tune` |
+| `PaperSoccer.Sha256` | SHA-256 of a byte string, for the server's log line of the book file |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Series` | series of games (E05): the series rule (R13–R15) and the seeded random opening of a bot series (R16) |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
@@ -546,3 +548,45 @@ python3 learn/load.py it0.csv.gz
 learn/loop.sh init learn/runs/linear && learn/loop.sh run learn/runs/linear --iterations 1
 learn/build-static.sh /tmp/bot-tune && BOT_TUNE=/tmp/bot-tune learn/pod-loop.sh 2 R2 learn/runs/linear   # as claude-admin, costs money
 ```
+
+## The opening book of level 5 (E50-S02)
+
+> Brief: `.ai/specs/briefs/2026-12-15-opening-book.md` (step 2), issue #268. Module `PaperSoccer.Book`.
+
+**What it is.** A file that maps a position to the move of `search-learned-mlp` (it08) at a much larger node budget (8 000 000 for the real book, 16× level 5's ≈ 500 000). The server reads it with `--book FILE`; in a position of the book level 5 (the public `search-learned-mlp`, nothing else: no other level, no catalogue bot of creator mode) plays the book's move at once; everywhere else it plays exactly as before (`Server.bookThinker`). A missing, unreadable or corrupt file, or a book of another level, logs a warning and level 5 plays without it; a loaded one logs its entry count and the file's sha256. The wire format is unchanged.
+
+**The key** is the position's Zobrist hash (`Bitboard.hash`: ball, drawn segments, side to move) on the book's board size. It is **not** canonicalised by the left-right mirror: the search is not mirror-symmetric (moves are generated and tied in direction order), so the mirror image of an entry is not always the move the deep search plays in the mirrored position, and the book's promise (every entry is the deep search's move in that position) would break for half of it. The mirror would halve the build. A lookup plays an entry only if it is a complete legal move in the position (`Book.legalMove`), so a hash collision cannot play an illegal move.
+
+**The file** (format 1, text, sorted by hash): a header `paper-soccer-book 1`, `level`, `nodes`, `size`, `count`, then one `HASH MOVE` line per entry (16 hex digits; the passes as direction digits, `0` = N … `7` = NW) and a last line `checksum` with the FNV-1a 64 of everything before it. `Book.parseBook` returns `Left` on any difference (a changed byte, a cut file, a wrong count, entries out of order).
+
+**Coverage.** Level 5's first 10 own moves, both seats, from the empty board: layer j is level 5's own move j, plies 2j − 2 (first seat) and 2j − 1 (second seat), ply = complete moves from the empty board. Opponent replies expanded:
+- every complete move of the first 2 plies (`--exhaustive 2`: every position after 0, 1 or 2 complete moves is in the book, so the 2-move random starts of a tournament are covered; 1 + 8 + 56 positions);
+- the replies of levels 1–5 by their counts (`ab2`, `ab4`, `ab-retreat4`, `search-access`, `search-learned-mlp:500000`; `--replies` changes the list) under ±15% node jitter (`--jitter`), 3 jitter seeds per level and position (`--jitter-seeds`; the reply seeds are 31001…, the jitter draw is seeded by the position's hash and the reply seed, the alpha-beta levels take the reply seed as their tie-break seed);
+- the replies people played, from the server's game records (`--humans FILE`, `--min-human N`).
+Each position of a positions file carries its **weight**: the chance of reaching it from a start of the exhaustive plies when every opponent reply is drawn from the build's bot replies (each level and seed alike), summed over the ways of reaching it. `--min-weight P` stops following lines under P (people's replies are always followed); the default 0 cuts nothing.
+
+**The build** (`bot-tune`, layered: the positions of own move j depend on level 5's book moves at j − 1):
+
+```
+# people's games, on prodesk1 as claude-admin (the extract never leaves prodesk1 or the job hosts)
+bot-tune book-humans ~/e50-book/humans.txt ~/ps/data/entries
+# layer 1 and 2 need no book; from layer 3 on, --prev is layer j-1 and --book holds its entries
+bot-tune book-frontier L1.pos --layer 1
+bot-tune book-entries E1.csv L1.pos --nodes 8000000 [--range A-B]     # the shardable job, one line range per host
+bot-tune book-pack book.txt E1*.csv
+bot-tune book-frontier L2.pos --layer 2 --humans humans.txt
+bot-tune book-entries E2.csv L2.pos --nodes 8000000 --range 1-500 ...
+bot-tune book-pack book.txt E1*.csv E2*.csv
+bot-tune book-frontier L3.pos --layer 3 --prev L2.pos --book book.txt --humans humans.txt
+...                                                                    # up to --layer 10
+bot-tune book-verify book.txt L*.pos --count 50 --draw 31001          # acceptance 1: sampled entries searched again
+bot-tune book-coverage book.txt FILE.csv --who search-learned-mlp:500000 --empty [--random R] [--jitter J] --humans humans.txt
+paper-soccer-server --book book.txt
+```
+
+- `book-frontier` writes one position per line, `ply,hash,sources,humans,weight,moves` (sources `x` every move, `b` bot reply, `h` people's reply; the complete moves from the empty board, each as direction digits), no header, so `--range` and `split -l` cut it by lines. It searches the opponents' replies on every core; `--sample N --draw S` expands only N drawn positions per ply and prints the estimate for the whole ply (for planning). It refuses a layer whose previous layer has positions missing from the book.
+- `book-entries` searches each position of the line range by `search-learned-mlp:N` (`--with` another search level's base id), a fresh table each and by node count only, so a shard gives byte-identical output on any host and can be re-run. Each line is `hash,move,ply,score,depth,nodes` under a header `# book-entries LEVEL NODES SIZE`.
+- `book-pack` checks that every entries file has the same header and that a position in two files has the same move, writes the book through a temporary file, reads it back and prints its sha256.
+- `book-verify` re-searches a sample of the book's positions (from the positions files) at the book's budget and fails on any move that differs.
+- `book-coverage` prints, per own move 1–10, the share of positions that hit the book: in the games of `--who` in a tournament file (replayed with the file's `--empty`/`--random`/`--jitter`, as `agree` does), and in people's games (against level 5, and the bot's positions against every level).
+- **The tournament player** `SEARCH+book:FILE` (also after `+open:K:N1`, e.g. `search-learned-mlp:500000+book:book.txt`): in a book position the book's move, otherwise SEARCH as today. It plays the jittered game of `tournament` (with `--empty`, `--jitter`), never `--timed`.
