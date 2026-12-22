@@ -52,6 +52,7 @@ module PaperSoccer.OpeningMatch
   , Step (..)
   , jitteredTrace
   , playJittered
+  , playClockedFrom
     -- * The move-agreement diagnostic
   , ownPositions
   , uniquePositions
@@ -279,6 +280,38 @@ playJittered j start a b s seed = go (startPosition start s seed) 0 0 0 [] []
           case mm of
             Nothing -> done p n ta' tb'
             Just m -> go (foldl (flip B.passUnchecked) p m) (n + 1) (if isA then ja + 1 else ja) (if isA then jb else jb + 1) ta' tb'
+    forceMove mm = case mm of
+      Nothing -> Nothing
+      Just m -> length m `seq` Just m
+
+-- | A game on the server's clock from a start (E50-S03, the timed guard
+-- match): each side moves by its thinker, as the server's store calls it
+-- (@Server.serverThinker@, or @Server.bookThinker@ for level 5 with the
+-- book), given the move's seed and the position. The seats, the seeds and the
+-- cut-off after 300 moves are those of 'playJittered'. The game depends on
+-- the machine's speed and load, so it is not reproducible.
+playClockedFrom ::
+  Start ->
+  (Int -> B.Position -> IO (Maybe Move)) ->
+  (Int -> B.Position -> IO (Maybe Move)) ->
+  Size ->
+  Int ->
+  IO TimedGame
+playClockedFrom start thinkA thinkB s seed = go (startPosition start s seed) (0 :: Int) [] []
+  where
+    aSeat = if even seed then First else Second
+    done p n ta tb = pure (TimedGame (fmap ((== aSeat) . winner) (B.ending p)) n (reverse ta) (reverse tb))
+    go p !n ta tb
+      | isJust (B.ending p) || n > 300 = done p n ta tb
+      | otherwise = do
+          let isA = B.toMove p == aSeat
+          t0 <- getMonotonicTime
+          mm <- (if isA then thinkA else thinkB) (seed * 1000 + n) p >>= X.evaluate . forceMove
+          t1 <- getMonotonicTime
+          let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
+          case mm of
+            Nothing -> done p n ta' tb'
+            Just m -> go (foldl (flip B.passUnchecked) p m) (n + 1) ta' tb'
     forceMove mm = case mm of
       Nothing -> Nothing
       Just m -> length m `seq` Just m
