@@ -16,17 +16,17 @@ match() { # NAME FIRST N SHARDS "START FLAGS" A B
   local d="$1"; mkdir -p "$d"; cp --update=none bot-tune shard.sh shard-run.py level5.book "$d"/
   (cd "$d" && ./shard.sh . --seeds "$2" "$3" --shards "$4" --cpu 3 --mem 3G --exclude-host prodesk1 --est 1h \
     -- ./bot-tune tournament '{out}' --empty $5 --first '{first}' --seeds '{count}' "$6" "$7" +RTS -N3 -A64m -RTS)
-  cp "$d/merged.csv" "$d.csv"
+  cp "$d/merged.csv" "$d.csv"; cp "$d/manifest.json" "$d.manifest.json"
 }
 # the starts and their clusters: 2 moves for the book match, 3 for the ladder
 ./bot-tune starts starts2.csv --random 2 --first 40001 --seeds 2500 | tee starts.out
-./bot-tune starts starts3.csv --random 3 --first 43001 --seeds 1600 | tee -a starts.out
+./bot-tune starts starts3.csv --random 3 --first 43801 --seeds 3200 | tee -a starts.out
 { cat starts2.csv; tail -n +2 starts3.csv; } > starts.csv
 match book   40001 2500 25 "--random 2 --jitter 0.15" "$BK" "$L5"
 match l4-l5  44201  400  4 "--random 3 --jitter 0.15" "$L4" "$L5"
 match l3-l4  43801  400  4 "--random 3" "$L3" "$L4"
-match l2-l3  43401  400  4 "--random 3" "$L2" "$L3"
-match l1-l2  43001  400  4 "--random 3" "$L1" "$L2"
+match l2-l3  44601 1200  6 "--random 3" "$L2" "$L3"
+match l1-l2  45801 1200  6 "--random 3" "$L1" "$L2"
 ./bot-tune elo book.csv --anchor "$L5" --boot 1000 --clusters starts.csv | tee elo-book.out
 ./bot-tune elo book.csv l4-l5.csv l3-l4.csv l2-l3.csv l1-l2.csv --anchor "$L5" --boot 1000 --clusters starts.csv | tee elo-table.out
 python3 classes.py book.csv "$BK" | tee classes.out

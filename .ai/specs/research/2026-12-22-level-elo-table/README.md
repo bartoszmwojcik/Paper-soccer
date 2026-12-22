@@ -2,7 +2,13 @@
 
 E50-S05, issue #281 (epic #266). Owner's scenario, 2026-12-17: build the book at about 8M nodes (S02, #268), then rate it exactly. The target is about ±10 Elo for the book against level 5. The new tournament starts from the empty board, uses node budgets calibrated to the server, and runs spread over the joined machines (S04, #280). The book is released unless it is shown to hurt.
 
-The sections up to **Decision rule** are committed before any game of this run is played. **Results** is added after the run. The rule is not amended during the run.
+The sections up to **Decision rule** were committed (56e3354) before any game of this run was played. A review of that commit (a separate task, 2026-12-22) led to the next commit, also before any game:
+- the rule's interval: over seeds, not over the 29 clusters (Starts, Decision rule);
+- more games for the two alpha-beta pairs, and a bound-only report for lopsided pairs;
+- the book's sha256 pinned before the first game;
+- the merge manifests committed.
+
+**Results** is added after the run. The rule is not amended during the run.
 
 ## Why
 
@@ -23,7 +29,7 @@ The server's five public levels (`Bot.levels`) and level 5 with the book:
 | `search-learned-mlp:500000` | 5 | the search with the it08 MLP, 500k nodes per move |
 | `search-learned-mlp:500000+book:level5.book` | 5 + book | in a book position the book's move; otherwise level 5 exactly |
 
-- `level5.book` is the S02 build (`.ai/specs/research/2026-12-22-opening-book-build/`). Its sha256 is recorded in that note and again in Results.
+- `level5.book` is the S02 build (`.ai/specs/research/2026-12-22-opening-book-build/`). Its sha256 and node budget are pinned in a commit of this note before the first game, and again in Results.
 - The binary is `bot-tune` built on prodesk1 from the E50 branch at 44e2cc0: origin/main efc3d9a plus S04 (#301) and S02 (#302). Its sha256 is `14535e91…6c43ded` (`14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded`). It plays the levels exactly as main does (the next section).
 
 ## Budgets: calibrated to the server's 1 s on prodesk1
@@ -50,10 +56,14 @@ Every game starts from the empty board. The first R complete moves are uniform a
 
 - **The book match: R = 2.** With 2 random moves every start lies in the book's exhaustive plies (S02 builds every position of plies 0–2). Level 5 + book then plays its book move from its first own move in either seat:
   - First seat: its first own move is at ply 2, which is exhaustive in the book.
-  - Second seat: its first own move is at ply 3, after level 5's own reply at ply 2. The book expanded that reply under 3 jitter draws.
+  - Second seat: its first own move is at ply 3, after level 5's own reply at ply 2. That position is in the book only if the reply is among those the build expanded (the 5 levels under 3 jitter draws each, level 5 among them), so **usually**, not always.
+
+  `book-coverage` counts own moves from the game's start. With 2 random moves, own move 1 is the random one, so the book's first move is own move 2 in both seats.
 
   With 3 random moves, level 5 + book's own seat would play a random move at ply 2 in the first seat. That leaves the book's tree before the book plays at all, so the match would measure mostly level 5 against itself. There are **56 distinct starts in 29 clusters**: `bot-tune starts --random 2 --first 40001 --seeds 2500`, with the largest cluster 102 seeds. Computed before this commit; it involves no search.
-- **The ladder pairs: R = 3**, 482 distinct starts in 257 clusters over seeds 43001–44600 (largest cluster 17 seeds). They do not involve the book. The pairs with levels 1–3 play without jitter, so they need the larger variety of 3-move starts.
+- **The 56 starts are a whole population, not a sample.** Every game, on the server too, passes through one of the 56 positions after 2 complete moves. The match plays all of them: each is drawn about 45 times, and 2 500 seeds miss none (`starts.out`). So the book's average effect over the 56 starts has no sampling error from the choice of starts, only from the games within them. That is the interval from the bootstrap over seeds. The bootstrap over clusters would add a variance between starts that only matters for starts the match did not play, and there are none at R = 2. It is still reported; the review estimated it at about ±20–25 Elo for 5 000 games.
+- **Book-tree starts were considered and rejected.** These would start each game from a position the book reaches at level 5's own move 3, which gives hundreds of clusters. But that position comes from the book side's 8M moves against replies drawn from levels 1–5, so it favours the book side before the game begins. Swapping seats cannot cancel that: in the swapped game the book side is out of its book. This was the option the owner chose on 2026-12-22, on my recommendation, before the flaw was found. It is replaced by the reading above, under the owner's instruction to proceed without asking.
+- **The ladder pairs: R = 3.** Seeds 43801–47000 give 511 distinct 3-move starts in 257 clusters, the largest 25 seeds (`bot-tune starts --random 3 --first 43801 --seeds 3200`). They do not involve the book. The pairs with levels 1–3 play without jitter, so they need the larger variety of 3-move starts.
 
 `starts.csv` joins both files: one cluster label per seed. A cluster is a start up to its left-right mirror image (`startCluster`).
 
@@ -64,40 +74,42 @@ Every game starts from the empty board. The first R complete moves are uniform a
 | `book.csv` | 5 + book – 5 | 40001–42500 | 5 000 | R = 2, jitter ±15% |
 | `l4-l5.csv` | 4 – 5 | 44201–44600 | 800 | R = 3, jitter ±15% |
 | `l3-l4.csv` | 3 – 4 | 43801–44200 | 800 | R = 3 |
-| `l2-l3.csv` | 2 – 3 | 43401–43800 | 800 | R = 3 |
-| `l1-l2.csv` | 1 – 2 | 43001–43400 | 800 | R = 3 |
+| `l2-l3.csv` | 2 – 3 | 44601–45800 | 2 400 | R = 3 |
+| `l1-l2.csv` | 1 – 2 | 45801–47000 | 2 400 | R = 3 |
+
+43001–43800 was the first plan's block for the two alpha-beta pairs. It is not used, because those pairs moved to larger blocks.
 
 **Seed blocks.**
-- 40001–44600 is not used by any tournament note or script on any remote branch: `git grep` over every `origin/*` ref for `--first N` and seed ranges in Markdown and shell files, 2026-12-22.
+- 40001–47000 is not used by any tournament note or script on any remote branch: `git grep` over every `origin/*` ref for `--first N` and seed ranges in Markdown and shell files, 2026-12-22.
 - Earlier blocks: 7001–10200, and 20001–20400 for E49.
 - Reserved today: 30001–30999 for S04's tests and 31001–31999 for S02's pilot and the book's jitter draws.
 - The 300-move cut-off and the bot seeds are those of every tournament.
 
 **Why these counts.**
 - *Book match.* At an even score, an Elo difference of 10 is a score difference of 1.44%. An independent game has a standard deviation of 0.5 points, so ±10 at 95% needs about (1.96 × 0.5 / 0.0144)² ≈ 4 600 games. 5 000 games give about ±9.6 if the games are independent.
-- *Clusters.* The rule uses the interval over 29 clusters. With 2-move starts it can be wider, by as much as the book's effect differs from one start to another. S01b (also 2 random moves, 29 clusters) had a clustered interval about 1.25× the independent one; at that ratio 5 000 games give about ±12. This is the precision the owner's ±10 can reach with starts the book covers. The note reports both intervals.
-- *Ladder pairs.* 800 games give about ±24 Elo for an even pair, or the issue's ±25 per level. A lopsided pair (a score near 0 or 1) gives a wider interval. Each pair's score is reported, and a pair whose interval is wider than ±25 is named in Results. No games are added during the run.
+- *Clusters.* The interval over the 29 clusters cannot reach ±10 at any number of games: the variance between starts does not shrink with more games. The review estimated it from S01b's data (2-move starts, 29 clusters, a clustered-to-seed width ratio of 1.19 at 400 games) at about ±20–25 Elo for 5 000 games. It is reported, not used (Starts).
+- *Ladder pairs.* The issue asks for about ±25 for each pair. 800 games give about ±24 for an even pair. The two alpha-beta pairs are cheap and lopsided: ab2 against ab4 scored 0 of 6 in the smoke run. They get 2 400 games each. A pair is **reported as a bound only** if one side scores under 5% or over 95%: the Bradley–Terry fit then rests on its prior, not on the games. Its Elo difference is "at least D", where D is the Elo of the 5% score, about 510. The table states which pairs are bounds. A level's interval adds up the uncertainty of every pair between it and level 5. No games are added during the run.
 
 **Compute.**
 - Each match is one `tune/shard.sh` run (S04) over its seed range: `--cpu 3 --mem 3G --exclude-host prodesk1`. Shards of 100 seeds, 200 games each, go to the free slots of hp-g6, prodesk2, prodesk3 and prodesk4. prodesk1 is left to the game server.
-- *Estimate.* In E49-S01, 1M against 500k played 100 games in 40 min on 3 prodesk cores, about 1.2 core-min per game. 500k against 500k costs about 0.8, so the book match is about 70 core-h. The ladder pairs add about 20. In all, about 90 core-h, or about 6–7 h on the 5 slots.
+- *Estimate.* In E49-S01, 1M against 500k played 100 games in 40 min on 3 prodesk cores, about 1.2 core-min per game. 500k against 500k costs about 0.8, so the book match is about 70 core-h. The ladder pairs add about 20; the alpha-beta games are a fraction of a search game's cost. In all, about 90 core-h, or about 6–7 h on the 5 slots.
 - No pod is used, and `learn/runpod-hours.csv` gains no rows.
 
 ## Elo
 
 - **The book.** `bot-tune elo book.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters starts.csv` gives E, level 5 + book's Bradley–Terry Elo against level 5, with two 95% intervals from 1 000 resamples:
-  - over seeds (reported);
-  - over clusters of seeds (`TournamentElo.bootstrapClustered`), **used by the rule**.
-- **The table.** `bot-tune elo book.csv l4-l5.csv l3-l4.csv l2-l3.csv l1-l2.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters starts.csv`, the same two intervals for every level. The table is a ladder: each level is linked to the next by one pair. A level's interval therefore includes the uncertainty of every pair between it and level 5.
-- **The book's hit rate** (reported, no rule). `bot-tune book-coverage level5.book book.csv --who search-learned-mlp:500000+book:level5.book --empty --random 2 --jitter 0.15 --first 40001 --seeds 2500` gives the share of level 5 + book's positions that hit the book at each own move 1–10.
+  - over seeds, **used by the rule** (Starts);
+  - over clusters of seeds (`TournamentElo.bootstrapClustered`), reported.
+- **The table.** `bot-tune elo book.csv l4-l5.csv l3-l4.csv l2-l3.csv l1-l2.csv --anchor search-learned-mlp:500000 --boot 1000 --clusters starts.csv`, the same two intervals for every level. The table is a ladder: each level is linked to the next by one pair. A level's interval therefore includes the uncertainty of every pair between it and level 5. The book's row in this table is not the rule's: the joint bootstrap resamples all files together, so a resample holds a varying number of the book match's seeds. Only `book.csv` alone decides.
+- **The book's hit rate** (reported, no rule). `bot-tune book-coverage level5.book book.csv --who search-learned-mlp:500000+book:level5.book --empty --random 2 --jitter 0.15 --first 40001 --seeds 2500` gives the share of level 5 + book's positions that hit the book at each own move 1–10, counted from the game's start (own move 1 is the random one).
 - **Diversity** (as S01b–S01d): the distinct (seat, winner, length) classes of `book.csv` and the share of the largest (`classes.py`, S01b's), and the score of the classes counted once.
 
 ## Decision rule
 
-Committed before any game of this run. E = level 5 + book's Elo against level 5. (L, U) = its 95% interval from the **bootstrap over clusters**, as printed by `bot-tune elo` on `book.csv` alone, in whole Elo. A printed U of +0, 0 or −0 counts as U ≥ 0.
+Committed before any game of this run. E = level 5 + book's Elo against level 5. (L, U) = its 95% interval from the **bootstrap over seeds**, as printed by `bot-tune elo` on `book.csv` alone, in whole Elo. A printed U of +0, 0 or −0 counts as U ≥ 0.
 
 **Validity first**, as in S01b–S01d. The book match counts only if both checks hold:
-- (a) at least 25 clusters among its seeds;
+- (a) all 56 starts among its seeds (at least 25 clusters, as before, follows);
 - (b) the largest (seat, winner, length) class holds at most 5% of its games (250 of 5 000).
 
 If either fails, the run gives **no verdict**. The note says which check failed, and the owner decides the next step.
@@ -107,13 +119,13 @@ With valid games, by the owner's rule of 2026-12-17:
 1. **Release route (S03, #269)** unless the interval lies wholly below 0, that is **if U ≥ 0**. S03 then runs its timed guard match on prodesk1 with its own rule, committed before that match. This rule deploys nothing itself.
 2. **No release** if **U < 0**: the book measurably hurts. S03 does not run, and the note proposes what to look at (the hit rate, the positions where the book's move loses).
 
-The table, the seat and length splits, the seed-level interval, the hit rate and the diversity are reported, but they do not change the verdict. If L > 0, the note says that the book is **proven to win** at this precision. If L ≤ 0 ≤ U, it says "not shown to hurt, not proven to win", and the release follows the owner's rule anyway.
+The table, the seat and length splits, the cluster-level interval, the hit rate and the diversity are reported, but they do not change the verdict. If L > 0, the note says that the book is **proven to win** at this precision. If L ≤ 0 ≤ U, it says "not shown to hurt, not proven to win", and the release follows the owner's rule anyway.
 
 ## Known limits
 
 - The book match measures level 5 + book against level 5 itself, from random 2-move starts. People and the other levels reach other positions, and the book was expanded for exactly those replies: levels 1–5 under jitter, plus the 7 people's games on the server. The hit rate shows how much of the book these games use.
 - Node budgets, not the clock. The book's lookup costs no search, so the clock-based guard match (S03) is where the lookup's cost, start-up and memory are tested.
-- 29 clusters: a few starts where the book helps or hurts a lot weigh heavily in the clustered interval. That is also why the precision target is "about" ±10.
+- The rule's interval treats the 56 starts as the whole population, weighted equally, which is what random 2-move starts give. The server's games weight them differently: people and bots do not choose the first two moves uniformly. A book that helps from some starts and hurts from others could therefore score differently on the server than here. The clustered interval shows how much the effect varies between starts.
 - The book covers lines whose reach chance under random bot replies is at least 0.3% from their start (S02's cut). A line outside the book falls back to level 5 at once.
 - The ladder pairs use 3-move starts and, with alpha-beta levels, no jitter. Their Elo differences hold under those starts and are not comparable to the 2026-11-30 tournament's.
 - A tournament file does not record `--empty`, `--random` or `--jitter`. Each file is resumed only by `run.sh`, which passes the same flags.
@@ -125,6 +137,8 @@ Job directory `claude-admin@prodesk1:~/e50/s05`, holding `bot-tune` (sha256 abov
 ```
 nohup ./run.sh > run.log 2>&1 &
 ```
+
+Committed afterwards: `run.log`, `starts.out`, `starts.csv`, the five match CSVs and their shard manifests (`NAME.manifest.json`: each shard's host, seeds, exit codes and sha256s), and `elo-book.out`, `elo-table.out`, `classes.out` and `coverage.out`.
 
 A smoke run on prodesk1 used the S02 smoke book (3 layers at 20k nodes), budgets of 5 000 nodes and 1–3 seeds per pair. It ran every command of `run.sh` except the sharding (S04 tested `shard.sh` on tournaments):
 - the starts;
