@@ -49,6 +49,8 @@ library
     PaperSoccer.OpeningMatch
     PaperSoccer.BlindSpots
     PaperSoccer.Bench
+    PaperSoccer.Sha256
+    PaperSoccer.Book
     PaperSoccer.Creator
     PaperSoccer.History
     PaperSoccer.Api
@@ -94,6 +96,7 @@ executable bot-tune
     , filepath
     , splitmix
     , vector
+    , bytestring
 
 test-suite paper-soccer-test
   import:           shared
@@ -130,6 +133,7 @@ test-suite paper-soccer-test
     ApiSpec
     SeriesSpec
     HistorySpec
+    BookSpec
     ScoreSpec
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
