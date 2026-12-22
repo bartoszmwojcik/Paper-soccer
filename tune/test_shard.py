@@ -134,6 +134,8 @@ class Split(unittest.TestCase):
         self.assertEqual(free, {"hp-g6": 6.8, "prodesk2": 4.0, "prodesk4": 3.0, "small": 2.9})
         self.assertEqual(sr.host_slots(free, 3, 0), {"hp-g6": 2, "prodesk2": 1, "prodesk4": 1})
         self.assertEqual(sr.host_slots(free, 3, 1, {"hp-g6", "prodesk2"}), {"hp-g6": 1, "prodesk2": 1})
+        # sized by core counts, a host busy at the start keeps its slots
+        self.assertEqual(sr.host_slots(sr.parse_hosts(text, total=True), 3, 0), {"hp-g6": 2, "prodesk2": 1, "prodesk4": 1, "small": 1})
 
     def test_trailer(self):
         self.assertEqual(sr.trailer("x\noffload: finished on hp-g6 in 1h02m, exit 0; results in /a\n"), ("hp-g6", 0))
@@ -220,6 +222,17 @@ class Run(Base):
         self.assertIn("was split for", r.stderr)
         r, m = self.run_shard([host("h1", "3.0")], "--seeds", "30001", "2", *TOUR)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_resume_keeps_finished_shards(self):
+        # a shard that finished is not played again on a rerun (book-entries cannot resume)
+        r, m1 = self.run_shard([host("h1", "6.0", 6)], "--seeds", "30001", "4", "--shards", "2", *TOUR)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = slurp(os.path.join(self.state, "calls")).splitlines()
+        r, m2 = self.run_shard([host("h1", "6.0", 6)], "--seeds", "30001", "4", "--shards", "2", *TOUR)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(slurp(os.path.join(self.state, "calls")).splitlines(), calls)
+        self.assertIn("already done", r.stderr + r.stdout)
+        self.assertEqual(m1["merged"]["sha256"], m2["merged"]["sha256"])
 
     def test_concat_merge(self):
         d = self.state
