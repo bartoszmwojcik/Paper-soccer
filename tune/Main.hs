@@ -27,6 +27,23 @@
 -- > bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]
 -- > bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]
 -- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
+-- > bot-tune book-humans OUT DIR ...
+-- > bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]
+-- > bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]
+-- > bot-tune book-pack OUT.book ENTRIES ...
+-- > bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]
+-- > bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]
+--
+-- The @book-*@ commands build level 5's opening book (E50-S02, issue #268,
+-- "PaperSoccer.Book", @docs/engine.md@, "The opening book of level 5") in
+-- layers: @book-frontier@ lists the positions where level 5 is to move at
+-- its own move J (either seat, from the empty board), from the book of the
+-- layers before; @book-entries@ searches a line range of them at a node
+-- budget, the shardable job (the same output on any host); @book-pack@ joins
+-- entries files into a book; @book-verify@ searches a sample again;
+-- @book-coverage@ measures how often games hit the book; @book-humans@
+-- extracts people's games from the server's records (level, seat, size and
+-- moves only). A tournament player @SEARCH+book:FILE@ plays the book.
 --
 -- Every command that takes levels also takes @search-learned:N\@FILE@: the
 -- search at N nodes with the learned model in FILE at its leaves (E29, spec
@@ -441,9 +458,16 @@ usage =
     , "       bot-tune from-positions OUT.csv FILE.csv --loser ID --losses N --ks K,K,... --games G --jitter J [--random R] [--size 10x8]   (the first N games ID lost in a tournament file, replayed; from each one's position after k complete moves, G games of the same levels and seats with each move's node budget within +-J of the nominal: a,b,seed,k,game,result,moves, the result for ID; resumable)"
     , "       bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]   (the bench corpus: G games of a tournament file (default 100) drawn with seed S (default 20261215) and replayed; N positions (default 300) of them up to K complete moves (default 55) where the search searches, drawn uniformly; each as its passes from the empty board)"
     , "       bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]   (searches every corpus position at LEVEL's node budget, one at a time: node rate per position and overall; id,move,score,depth,nodes and their checksum to FILE; --check fails on any difference from REF; --jobs P: P threads search the corpus at once, each from its own start, as P games in one server process: each job's node rate, the throughput, and every job's checksum)"
+    , "       bot-tune book-humans OUT DIR ...   (E50-S02: people's games from the server's records in DIR (game-*.json): level,human,size,moves per line, nothing else; keep the file on the server)"
+    , "       bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]   (the positions where level 5 is to move at its own move J (plies 2J-2, 2J-1) from the empty board: every move of the first E plies (default 2), then the replies of --replies (default ab2,ab4,ab-retreat4,search-access,search-learned-mlp:500000) under +-J jitter (default 0.15) with K seeds (default 3) and people's replies seen in N games (default 1) after level 5's book moves; from layer 3 on, --prev is layer J-1 and --book has its entries; lines under weight P not followed; --sample N expands N drawn positions per ply and estimates the rest; one line per position: ply,hash,sources,humans,weight,moves)"
+    , "       bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]   (the book entries of lines A..B of a positions file: BASE:N's move (default search-learned-mlp), a fresh table each, by node count: the same file on any host)"
+    , "       bot-tune book-pack OUT.book ENTRIES ...   (entries files of one level, budget and size into a book file; a position with two moves is refused; prints the sha256)"
+    , "       bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]   (K book positions (default 20) drawn with S (default 31001) searched again at the book's budget; fails on any difference)"
+    , "       bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]   (the share of positions that hit the book per own move 1-10, in ID's games of a tournament file and in people's games)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
+    , "       tournament only: LEVEL+book:FILE (also after +open:K:N1), the opening book in FILE in front of LEVEL: in a book position the book's move, otherwise LEVEL's (E50-S02, e.g. search-learned-mlp:500000+book:level5.book)"
     ]
 
 die' :: String -> IO a
@@ -614,9 +638,9 @@ run "tournament" o = case oRest o of
         say l = putStrLn l >> hFlush stdout
         -- E50-S01: from the empty board, a jittered budget or an opening
         -- budget take the jittered game; otherwise the game is as before
-        jittered = oEmpty o || isJust (oJitter o) || any (isJust . buOpening . snd) bs
+        jittered = oEmpty o || isJust (oJitter o) || any (\(_, b) -> isJust (buOpening b) || isJust (buBook b)) bs
         j = fromMaybe 0 (oJitter o)
-    when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter and +open play by node count"
+    when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter, +open and +book play by node count"
     forM_ bs $ \(i, b) -> unless (j == 0 || canJitter (buLevel b)) $ die' (i <> " has no node budget to jitter (only search levels do); use a search level or leave out --jitter")
     if jittered
       then do
@@ -1226,7 +1250,8 @@ run "book-entries" o = case oRest o of
     done <- newMVar (0 :: Int)
     rows <- parForIO todo $ \(pl, p) -> do
       s0 <- getMonotonicTime
-      it <- X.evaluate (S.bestAtBudget (searchOptions cfg (scNodes cfg)) p)
+      -- the whole search between the timestamps (an iteration's fields are strict)
+      it <- X.evaluate (case S.bestAtBudget (searchOptions cfg (scNodes cfg)) p of Nothing -> Nothing; Just x -> x `seq` Just x)
       s1 <- getMonotonicTime
       row <- case it of
         Nothing -> X.throwIO (userError ("no move at line hash " <> hex16 (plHash pl)))

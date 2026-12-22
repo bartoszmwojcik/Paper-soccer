@@ -22,6 +22,7 @@ import TournamentSpec qualified
 import TournamentEloSpec qualified
 import FromPositionsSpec qualified
 import OpeningMatchSpec qualified
+import BookSpec qualified
 import MoveOrderSpec qualified
 import BenchSpec qualified
 import LegalMaskSpec qualified
@@ -62,6 +63,7 @@ main =
       , TournamentEloSpec.tests
       , FromPositionsSpec.tests
       , OpeningMatchSpec.tests
+      , BookSpec.tests
       , MoveOrderSpec.tests
       , BenchSpec.tests
       , SeriesSpec.tests

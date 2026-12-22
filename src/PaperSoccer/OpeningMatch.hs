@@ -15,6 +15,11 @@
 -- ('budgetLevel', by the side's own move count); only @bot-tune tournament@
 -- plays such a level.
 --
+-- __The book.__ @LEVEL+book:FILE@ (E50-S02, "PaperSoccer.Book") puts level
+-- 5's opening book in front of a player: in a book position it plays the
+-- book's move ('playerMove'), otherwise its own, exactly as without the
+-- book. It combines with the opening budget (@BASE+open:K:N1+book:FILE@).
+--
 -- __The games.__ 'jitteredTrace' plays a game of 'PaperSoccer.Tournament'
 -- (the same seats, bot seeds and cut-off after 300 moves) from a chosen
 -- start: the empty board ('EmptyBoard', as the server's games start), the
