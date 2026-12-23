@@ -1,0 +1,406 @@
+2500 seeds (40001 to 42500), 2 random complete moves from the empty board: 56 distinct starts, 29 clusters (a start and its mirror image), largest cluster 102 seeds
+wrote starts2.csv
+3200 seeds (43801 to 47000), 3 random complete moves from the empty board: 511 distinct starts, 257 clusters (a start and its mirror image), largest cluster 25 seeds
+wrote starts3.csv
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 25 shards
+shard: shard 01 (seeds 40001+100) attempt 1 -> hp-g6
+shard: shard 02 (seeds 40101+100) attempt 1 -> prodesk2
+shard: shard 03 (seeds 40201+100) attempt 1 -> prodesk3
+shard: shard 04 (seeds 40301+100) attempt 1 -> prodesk4
+shard: shard 05 (seeds 40401+100) attempt 1 -> hp-g6
+shard: shard 02 done on prodesk2 in 2838.4s
+shard: shard 06 (seeds 40501+100) attempt 1 -> prodesk2
+shard: shard 06: prodesk2 refused it, trying elsewhere
+shard: shard 04 done on prodesk4 in 2872.4s
+shard: shard 07 (seeds 40601+100) attempt 1 -> prodesk4
+shard: shard 07: prodesk4 refused it, trying elsewhere
+shard: shard 08 (seeds 40701+100) attempt 1 -> prodesk2
+shard: shard 03 done on prodesk3 in 2932.4s
+shard: shard 09 (seeds 40801+100) attempt 1 -> prodesk3
+shard: shard 10 (seeds 40901+100) attempt 1 -> prodesk4
+shard: shard 09: prodesk3 refused it, trying elsewhere
+shard: shard 11 (seeds 41001+100) attempt 1 -> prodesk3
+shard: shard 01 done on hp-g6 in 4740.6s
+shard: shard 12 (seeds 41101+100) attempt 1 -> hp-g6
+shard: shard 12: hp-g6 refused it, trying elsewhere
+shard: shard 05 done on hp-g6 in 4750.6s
+shard: shard 13 (seeds 41201+100) attempt 1 -> hp-g6
+shard: shard 14 (seeds 41301+100) attempt 1 -> hp-g6
+shard: shard 10 done on prodesk4 in 2714.3s
+shard: shard 15 (seeds 41401+100) attempt 1 -> prodesk4
+shard: shard 15: prodesk4 refused it, trying elsewhere
+shard: shard 08 done on prodesk2 in 2800.3s
+shard: shard 16 (seeds 41501+100) attempt 1 -> prodesk2
+shard: shard 16: prodesk2 refused it, trying elsewhere
+shard: shard 17 (seeds 41601+100) attempt 1 -> prodesk4
+shard: shard 18 (seeds 41701+100) attempt 1 -> prodesk2
+shard: shard 11 done on prodesk3 in 2896.3s
+shard: shard 19 (seeds 41801+100) attempt 1 -> prodesk3
+shard: shard 19: prodesk3 refused it, trying elsewhere
+shard: shard 20 (seeds 41901+100) attempt 1 -> prodesk3
+shard: shard 17 done on prodesk4 in 2758.3s
+shard: shard 21 (seeds 42001+100) attempt 1 -> prodesk4
+shard: shard 21: prodesk4 refused it, trying elsewhere
+shard: shard 22 (seeds 42101+100) attempt 1 -> prodesk4
+shard: shard 18 done on prodesk2 in 2868.3s
+shard: shard 23 (seeds 42201+100) attempt 1 -> prodesk2
+shard: shard 23: prodesk2 refused it, trying elsewhere
+shard: shard 24 (seeds 42301+100) attempt 1 -> prodesk2
+shard: shard 20 done on prodesk3 in 2858.3s
+shard: shard 25 (seeds 42401+100) attempt 1 -> prodesk3
+shard: shard 25: prodesk3 refused it, trying elsewhere
+shard: shard 06 (seeds 40501+100) attempt 2 -> prodesk3
+shard: shard 14 done on hp-g6 in 5374.6s
+shard: shard 07 (seeds 40601+100) attempt 2 -> hp-g6
+shard: shard 07: hp-g6 refused it, trying elsewhere
+shard: shard 13 done on hp-g6 in 5442.6s
+shard: shard 09 (seeds 40801+100) attempt 2 -> hp-g6
+shard: shard 12 (seeds 41101+100) attempt 2 -> hp-g6
+shard: shard 22 done on prodesk4 in 2828.3s
+shard: shard 15 (seeds 41401+100) attempt 2 -> prodesk4
+shard: shard 15: prodesk4 refused it, trying elsewhere
+shard: shard 16 (seeds 41501+100) attempt 2 -> prodesk4
+shard: shard 24 done on prodesk2 in 2786.4s
+shard: shard 19 (seeds 41801+100) attempt 2 -> prodesk2
+shard: shard 19: prodesk2 refused it, trying elsewhere
+shard: shard 21 (seeds 42001+100) attempt 2 -> prodesk2
+shard: shard 06 done on prodesk3 in 2828.5s
+shard: shard 23 (seeds 42201+100) attempt 2 -> prodesk3
+shard: shard 23: prodesk3 refused it, trying elsewhere
+shard: shard 25 (seeds 42401+100) attempt 2 -> prodesk3
+shard: shard 16 done on prodesk4 in 2846.4s
+shard: shard 07 (seeds 40601+100) attempt 3 -> prodesk4
+shard: shard 07: prodesk4 refused it, trying elsewhere
+shard: shard 21 done on prodesk2 in 2784.3s
+shard: shard 15 (seeds 41401+100) attempt 3 -> prodesk2
+shard: shard 15: prodesk2 refused it, trying elsewhere
+shard: shard 19 (seeds 41801+100) attempt 3 -> prodesk4
+shard: shard 23 (seeds 42201+100) attempt 3 -> prodesk2
+shard: shard 25 done on prodesk3 in 2878.3s
+shard: shard 07 (seeds 40601+100) attempt 4 -> prodesk3
+shard: shard 07: prodesk3 refused it, trying elsewhere
+shard: shard 15 (seeds 41401+100) attempt 4 -> prodesk3
+shard: shard 09 done on hp-g6 in 4966.7s
+shard: shard 07 (seeds 40601+100) attempt 5 -> hp-g6
+shard: shard 12 done on hp-g6 in 4950.8s
+shard: shard 07: hp-g6 refused it, trying elsewhere
+shard: shard 07 (seeds 40601+100) attempt 6 -> hp-g6
+shard: shard 19 done on prodesk4 in 2778.4s
+shard: shard 23 done on prodesk2 in 2876.5s
+shard: shard 15 done on prodesk3 in 2926.4s
+shard: shard 07 done on hp-g6 in 2732.3s
+shard: merged 25 files into merged.csv, 5000 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       40001-40100 hp-g6                        0   4740.6  5f80239bd4d1c5d7
+02       40101-40200 prodesk2                     0   2838.4  ab6c182bb90aaa21
+03       40201-40300 prodesk3                     0   2932.4  6e38b0b26d7c7ddc
+04       40301-40400 prodesk4                     0   2872.4  adffabc41bd0caf1
+05       40401-40500 hp-g6                        0   4750.6  e39d1750d1d631d0
+06       40501-40600 prodesk2,prodesk3          1,0   2830.5  5286e4384dff8b74
+07       40601-40700 prodesk4,hp-g6,prodesk4,prodesk3,hp-g6,hp-g6 1,1,1,1,1,0   2742.3  645f8647d97ce0ac
+08       40701-40800 prodesk2                     0   2800.3  99c3927ac191d81a
+09       40801-40900 prodesk3,hp-g6             1,0   4968.7  478a737363b6ae7a
+10       40901-41000 prodesk4                     0   2714.3  95d4903f3f3794ac
+11       41001-41100 prodesk3                     0   2896.3  48bdbcf9ac0c0231
+12       41101-41200 hp-g6,hp-g6                1,0   4952.8  0a4fdd47d215ceb5
+13       41201-41300 hp-g6                        0   5442.6  4175c431555b9cb3
+14       41301-41400 hp-g6                        0   5374.6  b628b02d11d93ef5
+15       41401-41500 prodesk4,prodesk4,prodesk2,prodesk3 1,1,1,0   2932.4  8ef50a60bd2a698c
+16       41501-41600 prodesk2,prodesk4          1,0   2848.4  4ea445f8647ce493
+17       41601-41700 prodesk4                     0   2758.3  da7e5badaa3620ee
+18       41701-41800 prodesk2                     0   2868.3  ca9750481c15b6c5
+19       41801-41900 prodesk3,prodesk2,prodesk4 1,1,0   2782.4  4005adcd8cccb3f6
+20       41901-42000 prodesk3                     0   2858.3  4731bed596fa47bd
+21       42001-42100 prodesk4,prodesk2          1,0   2786.3  144f2c1c11bac069
+22       42101-42200 prodesk4                     0   2828.3  27be2159ac2cacb3
+23       42201-42300 prodesk2,prodesk3,prodesk2 1,1,0   2880.5  d3a118fc9b6a12e9
+24       42301-42400 prodesk2                     0   2786.4  2d5f4a69763f4890
+25       42401-42500 prodesk3,prodesk3          1,0   2880.3  0ea7dcb6169b2c93
+merged merged.csv sha256 5f91b9cf2734a2837085c0f8598d949de1fa269a5972f9d992574a6be74fa1f9
+manifest /home/claude-admin/e50/s05/book/manifest.json
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 4 shards
+shard: shard 01 (seeds 44201+100) attempt 1 -> hp-g6
+shard: shard 02 (seeds 44301+100) attempt 1 -> prodesk2
+shard: shard 03 (seeds 44401+100) attempt 1 -> prodesk3
+shard: shard 04 (seeds 44501+100) attempt 1 -> prodesk4
+shard: shard 01 done on hp-g6 in 2742.3s
+shard: shard 02 done on prodesk2 in 2876.3s
+shard: shard 04 done on prodesk4 in 2876.3s
+shard: shard 03 done on prodesk3 in 2962.3s
+shard: merged 4 files into merged.csv, 800 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       44201-44300 hp-g6                        0   2742.3  3a32268c33325496
+02       44301-44400 prodesk2                     0   2876.3  77e566ec6f6b1e4b
+03       44401-44500 prodesk3                     0   2962.3  ba87331d6f2057b9
+04       44501-44600 prodesk4                     0   2876.3  e3913adc8f2013d5
+merged merged.csv sha256 cd04e2898b3bb8a2bd855c2bd8ca28259bb62e965dd2936111e0c8a2be3d0101
+manifest /home/claude-admin/e50/s05/l4-l5/manifest.json
+2026-12-23T17:47:12Z switched to run2.sh
+2500 seeds (40001 to 42500), 2 random complete moves from the empty board: 56 distinct starts, 29 clusters (a start and its mirror image), largest cluster 102 seeds
+wrote starts2.csv
+3200 seeds (43801 to 47000), 3 random complete moves from the empty board: 511 distinct starts, 257 clusters (a start and its mirror image), largest cluster 25 seeds
+wrote starts3.csv
+shard: resuming 25 shards in /home/claude-admin/e50/s05/book/shards
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 25 shards
+shard: shard 01 already done in an earlier run, kept
+shard: shard 02 already done in an earlier run, kept
+shard: shard 03 already done in an earlier run, kept
+shard: shard 04 already done in an earlier run, kept
+shard: shard 05 already done in an earlier run, kept
+shard: shard 06 already done in an earlier run, kept
+shard: shard 07 already done in an earlier run, kept
+shard: shard 08 already done in an earlier run, kept
+shard: shard 09 already done in an earlier run, kept
+shard: shard 10 already done in an earlier run, kept
+shard: shard 11 already done in an earlier run, kept
+shard: shard 12 already done in an earlier run, kept
+shard: shard 13 already done in an earlier run, kept
+shard: shard 14 already done in an earlier run, kept
+shard: shard 15 already done in an earlier run, kept
+shard: shard 16 already done in an earlier run, kept
+shard: shard 17 already done in an earlier run, kept
+shard: shard 18 already done in an earlier run, kept
+shard: shard 19 already done in an earlier run, kept
+shard: shard 20 already done in an earlier run, kept
+shard: shard 21 already done in an earlier run, kept
+shard: shard 22 already done in an earlier run, kept
+shard: shard 23 already done in an earlier run, kept
+shard: shard 24 already done in an earlier run, kept
+shard: shard 25 already done in an earlier run, kept
+shard: merged 25 files into merged.csv, 5000 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       40001-40100                                       0  5f80239bd4d1c5d7
+02       40101-40200                                       0  ab6c182bb90aaa21
+03       40201-40300                                       0  6e38b0b26d7c7ddc
+04       40301-40400                                       0  adffabc41bd0caf1
+05       40401-40500                                       0  e39d1750d1d631d0
+06       40501-40600                                       0  5286e4384dff8b74
+07       40601-40700                                       0  645f8647d97ce0ac
+08       40701-40800                                       0  99c3927ac191d81a
+09       40801-40900                                       0  478a737363b6ae7a
+10       40901-41000                                       0  95d4903f3f3794ac
+11       41001-41100                                       0  48bdbcf9ac0c0231
+12       41101-41200                                       0  0a4fdd47d215ceb5
+13       41201-41300                                       0  4175c431555b9cb3
+14       41301-41400                                       0  b628b02d11d93ef5
+15       41401-41500                                       0  8ef50a60bd2a698c
+16       41501-41600                                       0  4ea445f8647ce493
+17       41601-41700                                       0  da7e5badaa3620ee
+18       41701-41800                                       0  ca9750481c15b6c5
+19       41801-41900                                       0  4005adcd8cccb3f6
+20       41901-42000                                       0  4731bed596fa47bd
+21       42001-42100                                       0  144f2c1c11bac069
+22       42101-42200                                       0  27be2159ac2cacb3
+23       42201-42300                                       0  d3a118fc9b6a12e9
+24       42301-42400                                       0  2d5f4a69763f4890
+25       42401-42500                                       0  0ea7dcb6169b2c93
+merged merged.csv sha256 5f91b9cf2734a2837085c0f8598d949de1fa269a5972f9d992574a6be74fa1f9
+manifest /home/claude-admin/e50/s05/book/manifest.json
+shard: resuming 4 shards in /home/claude-admin/e50/s05/l4-l5/shards
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 4 shards
+shard: shard 01 already done in an earlier run, kept
+shard: shard 02 already done in an earlier run, kept
+shard: shard 03 already done in an earlier run, kept
+shard: shard 04 already done in an earlier run, kept
+shard: merged 4 files into merged.csv, 800 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       44201-44300                                       0  3a32268c33325496
+02       44301-44400                                       0  77e566ec6f6b1e4b
+03       44401-44500                                       0  ba87331d6f2057b9
+04       44501-44600                                       0  e3913adc8f2013d5
+merged merged.csv sha256 cd04e2898b3bb8a2bd855c2bd8ca28259bb62e965dd2936111e0c8a2be3d0101
+manifest /home/claude-admin/e50/s05/l4-l5/manifest.json
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 4 shards
+shard: shard 01 (seeds 43801+100) attempt 1 -> hp-g6
+shard: shard 02 (seeds 43901+100) attempt 1 -> prodesk2
+shard: shard 03 (seeds 44001+100) attempt 1 -> prodesk3
+shard: shard 04 (seeds 44101+100) attempt 1 -> prodesk4
+shard: shard 03: prodesk3 refused it, trying elsewhere
+shard: shard 03 (seeds 44001+100) attempt 2 -> hp-g6
+shard: shard 04 done on prodesk4 in 1556.1s
+shard: shard 02 done on prodesk2 in 1614.1s
+shard: shard 03 done on hp-g6 in 2934.2s
+shard: shard 01 done on hp-g6 in 3022.3s
+shard: merged 4 files into merged.csv, 800 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       43801-43900 hp-g6                        0   3022.3  165de4da976129ff
+02       43901-44000 prodesk2                     0   1614.1  d6f33d843c85ac7c
+03       44001-44100 prodesk3,hp-g6             1,0   2936.2  21702bb11d220c8f
+04       44101-44200 prodesk4                     0   1556.1  d62dc70f64074693
+merged merged.csv sha256 1a07997cb3bbedbccdfc143358819f5776d8d011ef93bb9db4bd7ebc2978af28
+manifest /home/claude-admin/e50/s05/l3-l4/manifest.json
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 6 shards
+shard: shard 01 (seeds 44601+200) attempt 1 -> hp-g6
+shard: shard 02 (seeds 44801+200) attempt 1 -> prodesk2
+shard: shard 03 (seeds 45001+200) attempt 1 -> prodesk3
+shard: shard 04 (seeds 45201+200) attempt 1 -> prodesk4
+shard: shard 05 (seeds 45401+200) attempt 1 -> hp-g6
+shard: shard 02 done on prodesk2 in 522.1s
+shard: shard 06 (seeds 45601+200) attempt 1 -> prodesk2
+shard: shard 06: prodesk2 refused it, trying elsewhere
+shard: shard 03 done on prodesk3 in 548.1s
+shard: shard 04 done on prodesk4 in 548.1s
+shard: shard 06 (seeds 45601+200) attempt 2 -> prodesk3
+shard: shard 06: prodesk3 refused it, trying elsewhere
+shard: shard 06 (seeds 45601+200) attempt 3 -> prodesk4
+shard: shard 06: prodesk4 refused it, trying elsewhere
+shard: shard 06 (seeds 45601+200) attempt 4 -> prodesk2
+shard: shard 01 done on hp-g6 in 978.2s
+shard: shard 05 done on hp-g6 in 986.2s
+shard: shard 06 done on prodesk2 in 532.1s
+shard: merged 6 files into merged.csv, 2400 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       44601-44800 hp-g6                        0    978.2  01d24f20d1a88f06
+02       44801-45000 prodesk2                     0    522.1  0e657bd9a1c6af87
+03       45001-45200 prodesk3                     0    548.1  ffe6be42ce8f52ed
+04       45201-45400 prodesk4                     0    548.1  8250411383b06de4
+05       45401-45600 hp-g6                        0    986.2  333fb1551575c7dc
+06       45601-45800 prodesk2,prodesk3,prodesk4,prodesk2 1,1,1,0    538.1  251269bade8deb78
+merged merged.csv sha256 276e5c55a7e1d46dd75a037b97ade57e267fb4b0050962ae7f5c5ff9dbe7d25a
+manifest /home/claude-admin/e50/s05/l2-l3/manifest.json
+shard: slots: hp-g6 2x3, prodesk2 1x3, prodesk3 1x3, prodesk4 1x3; 6 shards
+shard: shard 01 (seeds 45801+200) attempt 1 -> hp-g6
+shard: shard 02 (seeds 46001+200) attempt 1 -> prodesk2
+shard: shard 03 (seeds 46201+200) attempt 1 -> prodesk3
+shard: shard 04 (seeds 46401+200) attempt 1 -> prodesk4
+shard: shard 02: prodesk2 refused it, trying elsewhere
+shard: shard 05 (seeds 46601+200) attempt 1 -> hp-g6
+shard: shard 06 (seeds 46801+200) attempt 1 -> prodesk2
+shard: shard 04 done on prodesk4 in 122.0s
+shard: shard 02 (seeds 46001+200) attempt 2 -> prodesk4
+shard: shard 03 done on prodesk3 in 124.0s
+shard: shard 02: prodesk4 refused it, trying elsewhere
+shard: shard 02 (seeds 46001+200) attempt 3 -> prodesk3
+shard: shard 02: prodesk3 refused it, trying elsewhere
+shard: shard 06 done on prodesk2 in 118.0s
+shard: shard 02 (seeds 46001+200) attempt 4 -> prodesk2
+shard: shard 02: prodesk2 refused it, trying elsewhere
+shard: shard 02 (seeds 46001+200) attempt 5 -> prodesk4
+shard: shard 01 done on hp-g6 in 198.1s
+shard: shard 05 done on hp-g6 in 190.1s
+shard: shard 02 done on prodesk4 in 118.0s
+shard: merged 6 files into merged.csv, 2400 rows
+shard          range host(s)                   exit   wall_s  output sha256
+01       45801-46000 hp-g6                        0    198.1  0cc4722baf88d119
+02       46001-46200 prodesk2,prodesk4,prodesk3,prodesk2,prodesk4 1,1,1,1,0    126.0  e86617de25aac916
+03       46201-46400 prodesk3                     0    124.0  8134173ceb2392a6
+04       46401-46600 prodesk4                     0    122.0  812d7deb4c588c18
+05       46601-46800 hp-g6                        0    190.1  dfa4fd08c0043046
+06       46801-47000 prodesk2                     0    118.0  249e18c50778831c
+merged merged.csv sha256 204a4c943f74bb9608a4b0cc5487d002fc7eddce3f995a7e003760d04ec241fb
+manifest /home/claude-admin/e50/s05/l1-l2/manifest.json
+files: book.csv
+games: 5000 on 2500 seeds (40001-42500); dropped degenerate seeds: none (0 games); cut off at 300 moves: 0
+
+## Elo (Bradley-Terry, search-learned-mlp:500000 = 0, 95% bootstrap over seeds, 1000 resamples)
+
+| # | bot | Elo | 95% CI | score |
+|---|---|---|---|---|
+| 1 | `search-learned-mlp:500000` | 0 | — | 2676/5000 (54%) |
+| 2 | `search-learned-mlp:500000+book:level5.book` | -24 | -34 … -16 | 2324/5000 (46%) |
+
+## Elo, 95% bootstrap over clusters of seeds (29 clusters, largest 102 seeds, 1000 resamples)
+
+| bot | Elo | 95% CI (clusters) |
+|---|---|---|
+| `search-learned-mlp:500000` | 0 | — |
+| `search-learned-mlp:500000+book:level5.book` | -24 | -56 … +9 |
+
+## Win matrix (row's wins against column; in brackets the model's expectation)
+
+| | `search-learned-mlp:500000` | `search-learned-mlp:500000+book:level5.book` |
+|---|---|---|
+| `search-learned-mlp:500000` | — | 2676/5000 (2676) |
+| `search-learned-mlp:500000+book:level5.book` | 2324/5000 (2324) | — |
+
+Model fit: chi^2 = 0.0 on 0 degrees of freedom (about 0 ± 0 expected if the ratings are transitive).
+- no pair deviates by more than 2 standard deviations
+
+## Time per move (ms)
+
+| bot | moves | avg | median | p95 | max |
+|---|---|---|---|---|---|
+| `search-learned-mlp:500000` | 127323 | 1184 | 992 | 2727 | 10953 |
+| `search-learned-mlp:500000+book:level5.book` | 127122 | 783 | 730 | 1995 | 12793 |
+
+## Score by game length (complete moves: < 30 / 30-44 / 45+)
+
+| bot | < 30 | 30-44 | 45+ |
+|---|---|---|---|
+| `search-learned-mlp:500000` | 20/153 (13%) | 410/832 (49%) | 2246/4015 (56%) |
+| `search-learned-mlp:500000+book:level5.book` | 133/153 (87%) | 422/832 (51%) | 1769/4015 (44%) |
+
+Game length: median 53, range 23-63 complete moves.
+files: book.csv, l4-l5.csv, l3-l4.csv, l2-l3.csv, l1-l2.csv
+games: 11400 on 5700 seeds (40001-47000); dropped degenerate seeds: none (0 games); cut off at 300 moves: 0
+
+## Elo (Bradley-Terry, search-learned-mlp:500000 = 0, 95% bootstrap over seeds, 1000 resamples)
+
+| # | bot | Elo | 95% CI | score |
+|---|---|---|---|---|
+| 1 | `search-learned-mlp:500000` | 0 | — | 3300/5800 (57%) |
+| 2 | `search-learned-mlp:500000+book:level5.book` | -24 | -35 … -15 | 2324/5000 (46%) |
+| 3 | `search-access:500000` | -220 | -252 … -191 | 925/1600 (58%) |
+| 4 | `ab-retreat4` | -685 | -749 … -635 | 1982/3200 (62%) |
+| 5 | `ab4` | -930 | -999 … -876 | 2435/4800 (51%) |
+| 6 | `ab2` | -1193 | -1264 … -1135 | 434/2400 (18%) |
+
+## Elo, 95% bootstrap over clusters of seeds (286 clusters, largest 102 seeds, 1000 resamples)
+
+| bot | Elo | 95% CI (clusters) |
+|---|---|---|
+| `search-learned-mlp:500000` | 0 | — |
+| `search-learned-mlp:500000+book:level5.book` | -24 | -58 … +9 |
+| `search-access:500000` | -220 | -258 … -189 |
+| `ab-retreat4` | -685 | -758 … -627 |
+| `ab4` | -930 | -1008 … -868 |
+| `ab2` | -1193 | -1275 … -1129 |
+
+## Win matrix (row's wins against column; in brackets the model's expectation)
+
+| | `search-learned-mlp:500000` | `search-learned-mlp:500000+book:level5.book` | `search-access:500000` | `ab-retreat4` | `ab4` | `ab2` |
+|---|---|---|---|---|---|---|
+| `search-learned-mlp:500000` | — | 2676/5000 (2676) | 624/800 (624) | 0/0 (0) | 0/0 (0) | 0/0 (0) |
+| `search-learned-mlp:500000+book:level5.book` | 2324/5000 (2324) | — | 0/0 (0) | 0/0 (0) | 0/0 (0) | 0/0 (0) |
+| `search-access:500000` | 176/800 (176) | 0/0 (0) | — | 749/800 (749) | 0/0 (0) | 0/0 (0) |
+| `ab-retreat4` | 0/0 (0) | 0/0 (0) | 51/800 (51) | — | 1931/2400 (1931) | 0/0 (0) |
+| `ab4` | 0/0 (0) | 0/0 (0) | 0/0 (0) | 469/2400 (469) | — | 1966/2400 (1966) |
+| `ab2` | 0/0 (0) | 0/0 (0) | 0/0 (0) | 0/0 (0) | 434/2400 (434) | — |
+
+Model fit: chi^2 = 0.0 on 0 degrees of freedom (about 0 ± 0 expected if the ratings are transitive).
+- no pair deviates by more than 2 standard deviations
+
+## Time per move (ms)
+
+| bot | moves | avg | median | p95 | max |
+|---|---|---|---|---|---|
+| `search-learned-mlp:500000` | 143277 | 1171 | 989 | 2667 | 10953 |
+| `search-learned-mlp:500000+book:level5.book` | 127122 | 783 | 730 | 1995 | 12793 |
+| `search-access:500000` | 31392 | 1342 | 1228 | 3100 | 13911 |
+| `ab-retreat4` | 75662 | 131 | 56 | 479 | 16363 |
+| `ab4` | 103136 | 66 | 27 | 246 | 6354 |
+| `ab2` | 42978 | 2 | 1 | 9 | 203 |
+
+## Score by game length (complete moves: < 30 / 30-44 / 45+)
+
+| bot | < 30 | 30-44 | 45+ |
+|---|---|---|---|
+| `search-learned-mlp:500000` | 252/385 (65%) | 680/1106 (61%) | 2368/4309 (55%) |
+| `search-learned-mlp:500000+book:level5.book` | 133/153 (87%) | 422/832 (51%) | 1769/4015 (44%) |
+| `search-access:500000` | 183/415 (44%) | 314/600 (52%) | 428/585 (73%) |
+| `ab-retreat4` | 2/531 (0%) | 19/401 (5%) | 1961/2268 (86%) |
+| `ab4` | 1114/1168 (95%) | 834/926 (90%) | 487/2706 (18%) |
+| `ab2` | 52/820 (6%) | 89/851 (10%) | 293/729 (40%) |
+
+Game length: median 51, range 7-63 complete moves.
+5000 games, 122 distinct (seat, winner, length) classes
+   208 games (4.2%): deep first, plain wins in 58
+   192 games (3.8%): plain first, plain wins in 55
+   187 games (3.7%): plain first, plain wins in 57
+   170 games (3.4%): deep first, deep wins in 55
+   160 games (3.2%): plain first, deep wins in 52
+largest class: 208 games, 4.2% (validity (b): at most 5%: yes)
+classes counted once: deep side wins 67 of 122 (0.549), about +34 Elo
+offload: job 'e50-s05-coverage': cpu 3, mem 3.0G, est 60m (--est)
+offload: decision: forced by --where prodesk2 (free cpu 3.8, mem 12.8G)
+offload: uploaded 29M in 1s, starting 20261223-200258-e50-s05-coverage on prodesk2

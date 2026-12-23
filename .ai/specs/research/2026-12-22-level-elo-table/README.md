@@ -153,4 +153,66 @@ It found that `--jitter` is refused for alpha-beta levels, which shaped the pair
 
 ## Results
 
-Added after the run.
+Run 2026-12-23, 18:10–20:02 local time (CET), through `shard.sh` on hp-g6, prodesk2, prodesk3 and prodesk4. The output is in this directory: `run.log`, `starts.out`, `starts.csv`, the five match CSVs with their manifests, `elo-book.out`, `elo-pairs.out` (each ladder pair alone), `elo-table.out`, `classes.out` and `coverage.out`. No pod hours were used.
+
+### Verdict: rule 2, no release
+
+| check | result |
+|---|---|
+| (a) all 56 starts among the book match's seeds | yes: 56 starts, 29 clusters, largest 102 seeds (`starts.out`) |
+| (b) largest (seat, winner, length) class at most 5% | yes: 208 of 5 000 games, 4.2%, in 122 classes (`classes.out`) |
+| E, level 5 + book against level 5 | **−24 Elo**, 2 324 / 5 000 (46.5%) |
+| (L, U), seed bootstrap, `book.csv` alone | **(−34, −16)** |
+
+The games are valid, and U = −16 < 0. **The book measurably hurts level 5 from these starts**: rule 2 says no release. S03 (#269) does not run its guard match, and nothing is deployed.
+
+Reported, not part of the verdict:
+- **Cluster interval:** −56 … +9. Across the 29 start clusters the effect varies widely: from some starts the book helps, from others it hurts. The rule's seed interval treats the 56 starts as the whole population (Known limits).
+- **Classes counted once:** the book side wins 67 of 122, about +34. Its losses are concentrated in a few frequent, long classes.
+- **By game length:** the book side wins 87% of games under 30 moves (153 games), 51% at 30–44 moves (832), and only 44% of games of 45 moves or more (4 015, 80% of all). The book gives level 5 quick wins in a few lines but worse long games.
+- **Time per move:** 783 ms with the book against 1 184 ms for plain level 5, on the same budget. The gap is the book's moves, which cost no search.
+
+### The Elo table (level 5 = 0)
+
+`elo-table.out`: one Bradley–Terry fit over the five files (11 400 games), with the seed interval and, in brackets, the cluster interval.
+
+| bot | server level | Elo | 95% CI (seeds) | 95% CI (clusters) |
+|---|---|---|---|---|
+| `search-learned-mlp:500000` | 5 | 0 | — | — |
+| `search-learned-mlp:500000+book:level5.book` | 5 + book | −24 | −35 … −15 | −58 … +9 |
+| `search-access:500000` | 4 | −220 | −252 … −191 | −258 … −189 |
+| `ab-retreat4` | 3 | −685 | −749 … −635 | −758 … −627 |
+| `ab4` | 2 | −930 | −999 … −876 | −1008 … −868 |
+| `ab2` | 1 | −1193 | −1264 … −1135 | −1275 … −1129 |
+
+The ladder's pairs alone (`elo-pairs.out`, seed interval, the stronger side = 0):
+
+| pair | games | stronger side's score | gap | 95% CI |
+|---|---|---|---|---|
+| L5 – L4 | 800 | 624 (78%) | 220 | 189 … 250 |
+| L4 – L3 | 800 | 749 (94%) | 465 | 420 … 519 |
+| L3 – L2 | 2 400 | 1 931 (80%) | 246 | 228 … 263 |
+| L2 – L1 | 2 400 | 1 966 (82%) | 262 | 244 … 280 |
+
+No pair's score lies above 95%, so every gap is reported as a number, not as a bound. L4 – L3 comes closest (93.6%). Its gap is the widest, and the least precise.
+
+The levels stay ordered with clear gaps: about 220–470 Elo per step, 1 190 from level 1 to level 5 under these starts and budgets. These differences hold for 3-move starts (2-move for the book match) at 500 000 nodes for the search levels. They are not comparable with the 2026-11-30 tournament's.
+
+### The book's hit rate
+
+COVERAGE_PLACEHOLDER
+
+### Deviations from the plan
+
+- **The hit rate ran on 200 seeds (40001–40200, 400 games), not 2 500, and through offload on prodesk2, not on prodesk1.** `book-coverage` replays each game by search, as heavy as the match itself. A trial on prodesk1 took 5 minutes on a few seeds, too long for a 4-core host that also serves the game. `run.sh` was changed before its coverage step ran (ccab449). The running script was replaced by the same matches plus the new step through `switch.sh`, which waited for the running ladder pair to finish; finished matches were kept. The hit rate is reported only, so the smaller sample does not touch the verdict.
+- Busy hosts refused shards several times (`run.log`). `shard-run.py` retried each shard elsewhere. Every shard finished with exit code 0 (the manifests).
+
+### What to look at next
+
+The book was built at 8 M nodes, 16 times level 5's budget, yet it plays worse than level 5's own 500 000-node search from these starts. Candidate reasons, none measured here:
+
+1. **Moves made at 8 M nodes do not fit a 500 000-node continuation.** The book leads into positions whose plan the shallower search cannot follow. That would fit "short games won, long games lost".
+2. **A few frequent lines lose.** The cluster interval runs from −56 to +9, and the classes counted once favour the book. Per-start scores over `book.csv` would name the starts, and the book moves, where it loses.
+3. **The book's last layers.** Layers 7–9 used the 0.01 cut and hold few entries, so the book ends abruptly at move 6–7.
+
+A next book would be checked per start, before any rebuild.

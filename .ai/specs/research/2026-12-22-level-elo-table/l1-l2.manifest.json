@@ -1,0 +1,278 @@
+{
+ "job": "/home/claude-admin/e50/s05/l1-l2",
+ "command": [
+  "./bot-tune",
+  "tournament",
+  "{out}",
+  "--empty",
+  "--random",
+  "3",
+  "--first",
+  "{first}",
+  "--seeds",
+  "{count}",
+  "ab2",
+  "ab4",
+  "+RTS",
+  "-N3",
+  "-A64m",
+  "-RTS"
+ ],
+ "split": {
+  "seeds": [
+   45801,
+   1200
+  ]
+ },
+ "cpu": 3,
+ "slots": {
+  "hp-g6": 2,
+  "prodesk2": 1,
+  "prodesk3": 1,
+  "prodesk4": 1
+ },
+ "finished": "2026-12-23T20:01:45+0100",
+ "complete": true,
+ "shards": [
+  {
+   "shard": "01",
+   "kind": "seeds",
+   "range": [
+    45801,
+    46000
+   ],
+   "count": 200,
+   "done": true,
+   "host": "hp-g6",
+   "hosts": [
+    "hp-g6"
+   ],
+   "attempts": [
+    {
+     "host": "hp-g6",
+     "asked": "hp-g6",
+     "exit": 0,
+     "wall_s": 198.1,
+     "log": "shards/01/attempt-1.log"
+    }
+   ],
+   "retried": false,
+   "wall_s": 198.1,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/01/out-01.csv",
+     "sha256": "0cc4722baf88d11945423a6c494a793ccc4aed4272dcab0f6b0c0372aebb89d8"
+    }
+   ]
+  },
+  {
+   "shard": "02",
+   "kind": "seeds",
+   "range": [
+    46001,
+    46200
+   ],
+   "count": 200,
+   "done": true,
+   "host": "prodesk4",
+   "hosts": [
+    "prodesk2",
+    "prodesk4",
+    "prodesk3",
+    "prodesk2",
+    "prodesk4"
+   ],
+   "attempts": [
+    {
+     "host": "prodesk2",
+     "asked": "prodesk2",
+     "exit": 1,
+     "wall_s": 2.0,
+     "log": "shards/02/attempt-1.log",
+     "note": "refused by offload (host busy or down), not counted"
+    },
+    {
+     "host": "prodesk4",
+     "asked": "prodesk4",
+     "exit": 1,
+     "wall_s": 2.0,
+     "log": "shards/02/attempt-2.log",
+     "note": "refused by offload (host busy or down), not counted"
+    },
+    {
+     "host": "prodesk3",
+     "asked": "prodesk3",
+     "exit": 1,
+     "wall_s": 2.0,
+     "log": "shards/02/attempt-3.log",
+     "note": "refused by offload (host busy or down), not counted"
+    },
+    {
+     "host": "prodesk2",
+     "asked": "prodesk2",
+     "exit": 1,
+     "wall_s": 2.0,
+     "log": "shards/02/attempt-4.log",
+     "note": "refused by offload (host busy or down), not counted"
+    },
+    {
+     "host": "prodesk4",
+     "asked": "prodesk4",
+     "exit": 0,
+     "wall_s": 118.0,
+     "log": "shards/02/attempt-5.log"
+    }
+   ],
+   "retried": true,
+   "wall_s": 126.0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/02/out-02.csv",
+     "sha256": "e86617de25aac9162e310090982ebc5ee9cf1097d9f754a9edd6e9c863ad676a"
+    }
+   ]
+  },
+  {
+   "shard": "03",
+   "kind": "seeds",
+   "range": [
+    46201,
+    46400
+   ],
+   "count": 200,
+   "done": true,
+   "host": "prodesk3",
+   "hosts": [
+    "prodesk3"
+   ],
+   "attempts": [
+    {
+     "host": "prodesk3",
+     "asked": "prodesk3",
+     "exit": 0,
+     "wall_s": 124.0,
+     "log": "shards/03/attempt-1.log"
+    }
+   ],
+   "retried": false,
+   "wall_s": 124.0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/03/out-03.csv",
+     "sha256": "8134173ceb2392a6b598e604e87c085221f45b1c1e65443da7d3e26f0a40e5ce"
+    }
+   ]
+  },
+  {
+   "shard": "04",
+   "kind": "seeds",
+   "range": [
+    46401,
+    46600
+   ],
+   "count": 200,
+   "done": true,
+   "host": "prodesk4",
+   "hosts": [
+    "prodesk4"
+   ],
+   "attempts": [
+    {
+     "host": "prodesk4",
+     "asked": "prodesk4",
+     "exit": 0,
+     "wall_s": 122.0,
+     "log": "shards/04/attempt-1.log"
+    }
+   ],
+   "retried": false,
+   "wall_s": 122.0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/04/out-04.csv",
+     "sha256": "812d7deb4c588c1866381df7d8f94b1f101082e78fa5571220bd650156c34659"
+    }
+   ]
+  },
+  {
+   "shard": "05",
+   "kind": "seeds",
+   "range": [
+    46601,
+    46800
+   ],
+   "count": 200,
+   "done": true,
+   "host": "hp-g6",
+   "hosts": [
+    "hp-g6"
+   ],
+   "attempts": [
+    {
+     "host": "hp-g6",
+     "asked": "hp-g6",
+     "exit": 0,
+     "wall_s": 190.1,
+     "log": "shards/05/attempt-1.log"
+    }
+   ],
+   "retried": false,
+   "wall_s": 190.1,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/05/out-05.csv",
+     "sha256": "dfa4fd08c0043046e717b7cd4dfb08b2a41780bf2cfae06b3b71a963e2d2dd3b"
+    }
+   ]
+  },
+  {
+   "shard": "06",
+   "kind": "seeds",
+   "range": [
+    46801,
+    47000
+   ],
+   "count": 200,
+   "done": true,
+   "host": "prodesk2",
+   "hosts": [
+    "prodesk2"
+   ],
+   "attempts": [
+    {
+     "host": "prodesk2",
+     "asked": "prodesk2",
+     "exit": 0,
+     "wall_s": 118.0,
+     "log": "shards/06/attempt-1.log"
+    }
+   ],
+   "retried": false,
+   "wall_s": 118.0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/06/out-06.csv",
+     "sha256": "249e18c50778831cd973521d52de66475ba6c9a516ced884dbd446940fc25ee7"
+    }
+   ]
+  }
+ ],
+ "merged": {
+  "file": "merged.csv",
+  "mode": "csv:seed",
+  "rows": 2400,
+  "sha256": "204a4c943f74bb9608a4b0cc5487d002fc7eddce3f995a7e003760d04ec241fb"
+ }
+}

@@ -1,0 +1,4 @@
+2500 seeds (40001 to 42500), 2 random complete moves from the empty board: 56 distinct starts, 29 clusters (a start and its mirror image), largest cluster 102 seeds
+wrote starts2.csv
+3200 seeds (43801 to 47000), 3 random complete moves from the empty board: 511 distinct starts, 257 clusters (a start and its mirror image), largest cluster 25 seeds
+wrote starts3.csv

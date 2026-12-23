@@ -1,0 +1,62 @@
+files: book.csv, l4-l5.csv, l3-l4.csv, l2-l3.csv, l1-l2.csv
+games: 11400 on 5700 seeds (40001-47000); dropped degenerate seeds: none (0 games); cut off at 300 moves: 0
+
+## Elo (Bradley-Terry, search-learned-mlp:500000 = 0, 95% bootstrap over seeds, 1000 resamples)
+
+| # | bot | Elo | 95% CI | score |
+|---|---|---|---|---|
+| 1 | `search-learned-mlp:500000` | 0 | — | 3300/5800 (57%) |
+| 2 | `search-learned-mlp:500000+book:level5.book` | -24 | -35 … -15 | 2324/5000 (46%) |
+| 3 | `search-access:500000` | -220 | -252 … -191 | 925/1600 (58%) |
+| 4 | `ab-retreat4` | -685 | -749 … -635 | 1982/3200 (62%) |
+| 5 | `ab4` | -930 | -999 … -876 | 2435/4800 (51%) |
+| 6 | `ab2` | -1193 | -1264 … -1135 | 434/2400 (18%) |
+
+## Elo, 95% bootstrap over clusters of seeds (286 clusters, largest 102 seeds, 1000 resamples)
+
+| bot | Elo | 95% CI (clusters) |
+|---|---|---|
+| `search-learned-mlp:500000` | 0 | — |
+| `search-learned-mlp:500000+book:level5.book` | -24 | -58 … +9 |
+| `search-access:500000` | -220 | -258 … -189 |
+| `ab-retreat4` | -685 | -758 … -627 |
+| `ab4` | -930 | -1008 … -868 |
+| `ab2` | -1193 | -1275 … -1129 |
+
+## Win matrix (row's wins against column; in brackets the model's expectation)
+
+| | `search-learned-mlp:500000` | `search-learned-mlp:500000+book:level5.book` | `search-access:500000` | `ab-retreat4` | `ab4` | `ab2` |
+|---|---|---|---|---|---|---|
+| `search-learned-mlp:500000` | — | 2676/5000 (2676) | 624/800 (624) | 0/0 (0) | 0/0 (0) | 0/0 (0) |
+| `search-learned-mlp:500000+book:level5.book` | 2324/5000 (2324) | — | 0/0 (0) | 0/0 (0) | 0/0 (0) | 0/0 (0) |
+| `search-access:500000` | 176/800 (176) | 0/0 (0) | — | 749/800 (749) | 0/0 (0) | 0/0 (0) |
+| `ab-retreat4` | 0/0 (0) | 0/0 (0) | 51/800 (51) | — | 1931/2400 (1931) | 0/0 (0) |
+| `ab4` | 0/0 (0) | 0/0 (0) | 0/0 (0) | 469/2400 (469) | — | 1966/2400 (1966) |
+| `ab2` | 0/0 (0) | 0/0 (0) | 0/0 (0) | 0/0 (0) | 434/2400 (434) | — |
+
+Model fit: chi^2 = 0.0 on 0 degrees of freedom (about 0 ± 0 expected if the ratings are transitive).
+- no pair deviates by more than 2 standard deviations
+
+## Time per move (ms)
+
+| bot | moves | avg | median | p95 | max |
+|---|---|---|---|---|---|
+| `search-learned-mlp:500000` | 143277 | 1171 | 989 | 2667 | 10953 |
+| `search-learned-mlp:500000+book:level5.book` | 127122 | 783 | 730 | 1995 | 12793 |
+| `search-access:500000` | 31392 | 1342 | 1228 | 3100 | 13911 |
+| `ab-retreat4` | 75662 | 131 | 56 | 479 | 16363 |
+| `ab4` | 103136 | 66 | 27 | 246 | 6354 |
+| `ab2` | 42978 | 2 | 1 | 9 | 203 |
+
+## Score by game length (complete moves: < 30 / 30-44 / 45+)
+
+| bot | < 30 | 30-44 | 45+ |
+|---|---|---|---|
+| `search-learned-mlp:500000` | 252/385 (65%) | 680/1106 (61%) | 2368/4309 (55%) |
+| `search-learned-mlp:500000+book:level5.book` | 133/153 (87%) | 422/832 (51%) | 1769/4015 (44%) |
+| `search-access:500000` | 183/415 (44%) | 314/600 (52%) | 428/585 (73%) |
+| `ab-retreat4` | 2/531 (0%) | 19/401 (5%) | 1961/2268 (86%) |
+| `ab4` | 1114/1168 (95%) | 834/926 (90%) | 487/2706 (18%) |
+| `ab2` | 52/820 (6%) | 89/851 (10%) | 293/729 (40%) |
+
+Game length: median 51, range 7-63 complete moves.
