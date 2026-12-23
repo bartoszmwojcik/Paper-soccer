@@ -1,0 +1,17 @@
+offload: job 'e50-s05-cov-hp-g6': cpu 6, mem 3.0G, est 50m (--est)
+offload: decision: forced by --where hp-g6 (free cpu 7.0, mem 3.7G)
+offload: uploaded 29M in 3s, starting 20261223-214208-e50-s05-cov-hp-g6 on hp-g6
+book.csv: 140 games of search-learned-mlp:500000+book:level5.book on seeds 40001 to 40070 from the empty board after 2 random complete moves
+  own move  positions    in book    share
+  1               140        140    1.000
+  2               140        140    1.000
+  3               140        140    1.000
+  4               140        136    0.971
+  5               140        116    0.829
+  6               140         17    0.121
+  7               140          8    0.057
+  8               140          0    0.000
+  9               140          0    0.000
+  10              140          0    0.000
+offload: 0 new/changed files back in 0s, in /home/claude-admin/e50/s05/cov-hp-g6
+offload: finished on hp-g6 in 46m, exit 0; results in /home/claude-admin/e50/s05/cov-hp-g6

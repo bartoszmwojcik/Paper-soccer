@@ -200,11 +200,34 @@ The levels stay ordered with clear gaps: about 220–470 Elo per step, 1 190 fro
 
 ### The book's hit rate
 
-COVERAGE_PLACEHOLDER
+`coverage.out`: 400 games of level 5 + book on seeds 40001–40200, the sum of four shards (`coverage-HOST.out`, Deviations).
+
+| own move after the start | positions | in book | share |
+|---|---|---|---|
+| 1 | 400 | 400 | 1.000 |
+| 2 | 400 | 398 | 0.995 |
+| 3 | 400 | 398 | 0.995 |
+| 4 | 400 | 380 | 0.950 |
+| 5 | 400 | 335 | 0.838 |
+| 6 | 400 | 58 | 0.145 |
+| 7 | 400 | 18 | 0.045 |
+| 8–10 | 400 each | 0 | 0 |
+
+**A correction to the plan (Starts).** The plan said that own move 1 is the random one. It is not: `jitteredTrace` starts after the random moves, so own move 1 is level 5 + book's first move after the start. Counted from the empty board, that is its own move 2.
+
+The book plays level 5's first 4 moves after the start in nearly every game, and its fifth in 84%. It stops at the sixth, at the edge of the layers built at the 0.003 cut (S02: the 0.01 cut from layer 7 kept only 493, 70 and 9 entries). In these games the book therefore replaces level 5's search for about 5 of its roughly 25 moves per game, which fits the lower time per move.
+
+The people's games were measured in S02 (`2026-12-22-opening-book-build`): the book's first two moves 7/7, the third 1/7, then none.
 
 ### Deviations from the plan
 
-- **The hit rate ran on 200 seeds (40001–40200, 400 games), not 2 500, and through offload on prodesk2, not on prodesk1.** `book-coverage` replays each game by search, as heavy as the match itself. A trial on prodesk1 took 5 minutes on a few seeds, too long for a 4-core host that also serves the game. `run.sh` was changed before its coverage step ran (ccab449). The running script was replaced by the same matches plus the new step through `switch.sh`, which waited for the running ladder pair to finish; finished matches were kept. The hit rate is reported only, so the smaller sample does not touch the verdict.
+- **The hit rate ran on 200 seeds (40001–40200, 400 games), not 2 500, and through offload on prodesk2, not on prodesk1.** `book-coverage` replays each game by search, as heavy as the match itself. A trial on prodesk1 took 5 minutes on a few seeds, too long for a 4-core host that also serves the game. `run.sh` was changed before its coverage step ran (ccab449). The running script was replaced by the same matches plus the new step through `switch.sh`, which waited for the running ladder pair to finish; finished matches were kept. That single job on prodesk2, with 3 cores, replays every game in full (`checkTrace` checks each game against its CSV row): a forecast of about 3.7 h, not the hour estimated. It was stopped after 1.6 h and run again as four offload jobs over the same 200 seeds:
+  - hp-g6: 40001–40070, 6 cores;
+  - prodesk3: 40071–40120, 4 cores;
+  - prodesk2: 40121–40165, 3 cores;
+  - prodesk4: 40166–40200, 3 cores.
+
+  Their tables (`coverage-HOST.out`) are summed into `coverage.out`. The hit rate is reported only, so neither the smaller sample nor the split touches the verdict.
 - Busy hosts refused shards several times (`run.log`). `shard-run.py` retried each shard elsewhere. Every shard finished with exit code 0 (the manifests).
 
 ### What to look at next
@@ -213,6 +236,6 @@ The book was built at 8 M nodes, 16 times level 5's budget, yet it plays worse t
 
 1. **Moves made at 8 M nodes do not fit a 500 000-node continuation.** The book leads into positions whose plan the shallower search cannot follow. That would fit "short games won, long games lost".
 2. **A few frequent lines lose.** The cluster interval runs from −56 to +9, and the classes counted once favour the book. Per-start scores over `book.csv` would name the starts, and the book moves, where it loses.
-3. **The book's last layers.** Layers 7–9 used the 0.01 cut and hold few entries, so the book ends abruptly at move 6–7.
+3. **The book's last layers.** Layers 7–9 used the 0.01 cut and hold few entries, so the book ends abruptly at the sixth move after the start (layer 7; the hit rate falls from 84% to 15% there).
 
 A next book would be checked per start, before any rebuild.
