@@ -29,7 +29,10 @@ The server's five public levels (`Bot.levels`) and level 5 with the book:
 | `search-learned-mlp:500000` | 5 | the search with the it08 MLP, 500k nodes per move |
 | `search-learned-mlp:500000+book:level5.book` | 5 + book | in a book position the book's move; otherwise level 5 exactly |
 
-- `level5.book` is the S02 build (`.ai/specs/research/2026-12-22-opening-book-build/`). Its sha256 and node budget are pinned in a commit of this note before the first game, and again in Results.
+- `level5.book` is the S02 build (`.ai/specs/research/2026-12-22-opening-book-build/`), pinned here before the first game:
+  - sha256 `14b63feb7be66fe6da8b1ad30a3589e0ee91e1af9ae7a63ea5d591ce738ac0a5`, 459 069 bytes;
+  - 22 770 entries of `search-learned-mlp` at 8 000 000 nodes on 10x8.
+  - Per own move 1–9: 9, 282, 1 142, 3 849, 8 011, 8 905, 493, 70 and 9 positions, none at move 10. The cut was 0.003 to move 6 and 0.01 from move 7 (S02's record).
 - The binary is `bot-tune` built on prodesk1 from the E50 branch at 44e2cc0: origin/main efc3d9a plus S04 (#301) and S02 (#302). Its sha256 is `14535e91…6c43ded` (`14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded`). It plays the levels exactly as main does (the next section).
 
 ## Budgets: calibrated to the server's 1 s on prodesk1
