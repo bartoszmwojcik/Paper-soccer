@@ -30,5 +30,9 @@ match l1-l2  45801 1200  6 "--random 3" "$L1" "$L2"
 ./bot-tune elo book.csv --anchor "$L5" --boot 1000 --clusters starts.csv | tee elo-book.out
 ./bot-tune elo book.csv l4-l5.csv l3-l4.csv l2-l3.csv l1-l2.csv --anchor "$L5" --boot 1000 --clusters starts.csv | tee elo-table.out
 python3 classes.py book.csv "$BK" | tee classes.out
-./bot-tune book-coverage level5.book book.csv --who "$BK" --empty --random 2 --jitter 0.15 --first 40001 --seeds 2500 | tee coverage.out
+# the hit rate replays each game's opening by search, about as heavy as the match:
+# through offload on a worker, on the first 200 seeds (400 games) of the book match
+mkdir -p cov && cp --update=none bot-tune level5.book book.csv cov/
+(cd cov && ~/offload/bin/offload --cpu 3 --mem 3G --est 1h --name e50-s05-coverage --where prodesk2 --no-fallback -- \
+  ./bot-tune book-coverage level5.book book.csv --who "$BK" --empty --random 2 --jitter 0.15 --first 40001 --seeds 200 +RTS -N3 -RTS) | tee coverage.out
 sha256sum bot-tune level5.book starts.csv book.csv l4-l5.csv l3-l4.csv l2-l3.csv l1-l2.csv
