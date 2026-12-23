@@ -59,4 +59,10 @@ A smoke game pair (seed 39990, outside the range, `-N2`, the S02 smoke book) fin
 
 ## Results
 
-Added after the match.
+**Not played.** S05's verdict (2026-12-23, `.ai/specs/research/2026-12-22-level-elo-table/README.md`) was rule 2, no release:
+- level 5 with the book scored 2 324 of 5 000 games against level 5 on node budgets;
+- that is **−24 Elo, 95% interval over seeds −34 … −16**, wholly below 0.
+
+This match runs only after a "release" verdict, so no timed game was played, and nothing was deployed. `~/ps/deploy.sh` and the server are unchanged.
+
+The code it would have used stays on the E50 branch, tested: `tournament --timed --empty` and the book through `Server.bookThinker`. A later book can run this note's method as it stands, with a new rule committed before its match.
