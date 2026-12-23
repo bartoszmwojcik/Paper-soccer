@@ -12,12 +12,16 @@
 # Resumable: a finished step (its output exists) is skipped, and shard.sh
 # resumes its shards. Every step's manifest stays in its directory.
 set -euo pipefail
-LAYERS="${LAYERS:-10}"; CUT="${CUT:-0.003}"; NODES="${NODES:-8000000}"
+LAYERS="${LAYERS:-10}"; CUT0="${CUT:-0.003}"; NODES="${NODES:-8000000}"
+# from layer LATE on the cut is CUT_LATE: changed during the build (2026-12-23), when
+# layers 4-6 (3849, 8011, 8905 positions) showed the 0.003 cut far over ~24 h
+LATE="${LATE:-7}"; CUT_LATE="${CUT_LATE:-0.01}"
 SH=(--cpu 3 --mem 3G --exclude-host prodesk1 --merge)
 top=$(pwd)
 stamp() { date -u +%FT%TZ; }
 job() { mkdir -p "$1"; cp --update=none bot-tune shard.sh shard-run.py humans.txt "$1"/; }
 for J in $(seq 1 "$LAYERS"); do
+  if [ "$J" -ge "$LATE" ]; then CUT="$CUT_LATE"; else CUT="$CUT0"; fi
   L=$(printf L%02d "$J"); P=$(printf L%02d $((J - 1)))
   # frontier
   if [ ! -s "$L.pos" ]; then
