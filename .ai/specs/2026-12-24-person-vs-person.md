@@ -3,13 +3,13 @@
 Extends: `docs/api.md` (the PvpGame resource, new error codes, the `pvp` kind in the admin view; all additive), `BACKWARD_COMPATIBILITY.md` (the `pvp` kind of saved entry), `README.md`, `app/Main.hs`, `web/`
 Design authority: `.ai/specs/product-brief.md` (Key flows › Person vs person, › Admin view; D39, D43, D44, D46, D47, R20, N12, N15, Q20, Q23; Definition of Ready addendum — person vs person, login and own history, 2026-12-22)
 Epic: E52 (#305): E52-S01 (#308), E52-S02 (#309), E52-S03 (#310), E52-S04 (#311)
-Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The Q23 values (P20–P23) need the owner's approval before E52-S03 ships. The other resolved assumptions (section A) are defaults the owner can override.
+Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner approved the Q23 values (P20–P23) on 2026-12-24: an invite expires after 1 hour, 10 minutes per turn, and a loss by timeout. The other resolved assumptions (section A) are defaults the owner can override.
 
 ## 📝 TLDR
 
 - **Create and invite (S01).** On the start screen a player picks "a person" as the opponent, a board size and a nickname. `POST /api/v1/pvp` creates a game with an unguessable 128-bit id and gives the creator (the **host**) a secret **seat token**. The page shows the invite link `…/#join/<id>`, with Copy and Share buttons, and polls until someone joins.
 - **Join and play (S02).** The second person (the **guest**) opens the link, gives a nickname and joins (`POST /pvp/{id}/join`), getting their own seat token. The server draws who moves first. Each pass and each resignation must carry the seat token of the side making it (`X-Seat-Token`). The side not on move polls `GET /pvp/{id}` every 2 s and draws the other side's new passes. The rules are exactly those of a game against a bot, in both engines. A link admits one guest only.
-- **Idle players and unused invites (S03, Q23).** These are proposals awaiting the owner's approval. An invite nobody joins expires after **24 hours**. A player who makes no pass for **10 minutes** on their turn **loses by timeout**. The server enforces both limits itself: on every request touching the game, before every admin request, and in a sweep every 30 s.
+- **Idle players and unused invites (S03, Q23, approved by the owner on 2026-12-24).** An invite nobody joins expires after **1 hour**. A player who makes no pass for **10 minutes** on their turn **loses by timeout**. The server enforces both limits itself: on every request touching the game, before every admin request, and in a sweep every 30 s.
 - **Admin view (S04).** A new saved kind, `pvp`, with both nicknames and no account link. It is listed, filtered, reviewed with replay and counted in its own statistics block. The saved `format` stays 1: existing files are read exactly as before, and an older server skips a `pvp` file as an unknown kind.
 
 ## 📝 Problem Statement
@@ -33,11 +33,11 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The Q23 values
 | P9 | The saved format | A new kind `pvp`, with `format` staying **1**. No existing kind changes a field, so no migration is needed. An older server meets an unknown kind, logs it and skips the file, which is its behaviour for any unknown kind. Tests cover both directions (H-PvP5). | BACKWARD_COMPATIBILITY.md, "Saved history entries" |
 | P10 | Live store limits | At most 1000 live PvP games, the oldest dropped, as for every other kind (D21). They live in memory only. After a restart a PvP game is history only, and `/pvp/{id}` answers `404`. | D21, D37 |
 
-### Q23 — idle players and unused invites (proposed; the owner approves before S03 ships)
+### Q23 — idle players and unused invites (approved by the owner on 2026-12-24)
 
 | # | Proposal | Why |
 |---|---|---|
-| P20 | An invite with no guest **expires 24 hours** after it was created. | An invite goes by chat to someone the host knows, who may open it later the same day. |
+| P20 | An invite with no guest **expires 1 hour** after it was created. | The owner's choice (2026-12-24), from the proposals 1 h, 24 h and 7 days: an invite is sent to play now. |
 | P21 | The player to move must pass within **10 minutes**, measured from the moment the turn passed to them: the other side's last pass, or the join for the first move. A bounce (R03) keeps the turn but restarts the clock. | It is long enough for a slow, thinking player and for a quick return after closing the page. It is short enough that a player who left does not hold the other for the evening. |
 | P22 | A player past P21 **loses by timeout**: the result is `{"kind": "timeout", "by": <idle seat>, "winner": <other seat>}`. | It is the outcome both players can see and act on: the one still there wins. "Abandoned" with no winner is the alternative the owner can choose instead. |
 | P23 | Enforcement: before any request on a PvP game is answered, the server ends the game if a limit has passed. The same check runs over every live PvP game before each admin request and in a sweep every 30 s. A game is therefore ended by its deadline, or at most 30 s after it, even when both players have left. | No background timer per game; one loop, as with the history's retention pass. |
@@ -71,7 +71,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The Q23 values
 
 ### Idle players and unused invites (E52-S03)
 
-- **T1** P20–P23 as approved by the owner. A `waiting` game past P20 is `expired`, with result `{"kind": "invite-expired", "by": null, "winner": null, "rule": null}`. Opening its link answers that the invite has expired, and the host's waiting screen says so and offers a new invite.
+- **T1** P20–P23, as the owner approved them. A `waiting` game past P20 is `expired`, with result `{"kind": "invite-expired", "by": null, "winner": null, "rule": null}`. Opening its link answers that the invite has expired, and the host's waiting screen says so and offers a new invite.
 - **T2** An `on` game past P21 ends with result kind `timeout` (P22), and both screens show it on their next poll.
 - **T3** A player who passes within the limit is never ended. A bounce restarts the clock (P21).
 - **T4** The game's `inviteExpiresAt` (while `waiting`) and `turnDeadline` (while `on`) are sent with the server's `now`, so a client counts down without trusting its own clock.
@@ -202,7 +202,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
   - a pass without a token or with a wrong one gives `403`, the other seat's token gives `409 not-your-turn`, and a pass before the join gives `409 not-started`; each leaves the game unchanged;
   - `legal` only for the seat to move;
   - a full game to a goal, and a resignation by each seat;
-  - with a fake clock: an invite expires at 24 h and not before, a turn times out at 10 min and not at 9:59, and a bounce restarts the clock;
+  - with a fake clock: an invite expires at 1 h and not before, a turn times out at 10 min and not at 9:59, and a bounce restarts the clock;
   - the history records the `pvp` entry with both nicknames, no seat token and the admin mark from either request;
   - the existing start endpoints answer exactly as before.
 - `test/HistorySpec.hs`: H-PvP6 both ways; EntryList `kind=pvp`, `players`; the Stats fields H-PvP5 add up.
@@ -226,7 +226,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 | A1 | Resource shape (P1) | a separate PvpGame under `/pvp` | owner comment on the spec PR |
 | A2 | Nickname limits (P6) | 1–20 characters, letters, digits, space, `-_.'` | owner |
 | A3 | Polling interval (P5) | 2 s, paused while hidden | owner |
-| A4 | Q23 (P20–P23) | 24 h invite, 10 min per turn, a loss by timeout | **owner approval required before S03 ships** |
+| A4 | Q23 (P20–P23) | 1 h invite, 10 min per turn, a loss by timeout | **approved by the owner, 2026-12-24** |
 | A5 | Q20 | no accounts yet, so nothing is reserved and no entry links to an account | owner, with E53 |
 | A6 | Same nickname twice | allowed | owner |
 
