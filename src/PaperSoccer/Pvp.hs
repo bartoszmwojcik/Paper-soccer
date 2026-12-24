@@ -1,0 +1,368 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Person against person (spec @.ai/specs/2026-12-24-person-vs-person.md@,
+-- E52): two people on their own devices play one game by an invite link.
+-- This module is pure: the PvpGame record, the operations the endpoints
+-- perform on it, the time limits (Q23, P20-P23) and its JSON. The HTTP layer,
+-- the random ids and seat tokens, the locks and the sweep are in
+-- "PaperSoccer.Server".
+--
+-- Every pass is checked by the readable engine, the reference (D04), exactly
+-- as in a game against a bot (J5). The bitboard engine is not used: nobody
+-- searches here.
+module PaperSoccer.Pvp
+  ( -- * The record
+    PvpGame (..)
+  , Role (..)
+  , PvpEnd (..)
+  , PvpState (..)
+  , newPvp
+  , pvpState
+  , pvpStateText
+  , seatOfRole
+    -- * Seat tokens (P2)
+  , tokenMatches
+  , roleOf
+    -- * Operations (S01-S03)
+  , joinPvp
+  , joinable
+  , pvpPass
+  , pvpResign
+    -- * Time limits (Q23, P20-P23)
+  , inviteSeconds
+  , turnSeconds
+  , inviteExpiresAt
+  , turnDeadline
+  , expire
+    -- * Nicknames and bodies (P6)
+  , validNickname
+  , parseNewPvp
+  , parseJoin
+    -- * JSON
+  , pvpJson
+  , pvpPassesJson
+  , pvpResultJson
+  , roleText
+  ) where
+
+import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bits (xor, (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.Char (isAlphaNum)
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import PaperSoccer.Api (ApiError (..), SeatPass (..), parseSizeField)
+import PaperSoccer.Board
+import PaperSoccer.History (formatTimeMs, truncateMs)
+import PaperSoccer.Readable qualified as R
+
+-- | Who holds a seat: the person who created the game, or the one who joined.
+data Role = Host | Guest
+  deriving (Eq, Show)
+
+-- | How a PvP game ended besides the position's own ending (goal, own goal,
+-- stuck: 'R.ending').
+data PvpEnd
+  = Resigned Player
+  -- ^ that seat resigned (J4)
+  | TimedOut Player
+  -- ^ that seat did not pass within 'turnSeconds' (P21, P22)
+  | InviteExpired
+  -- ^ nobody joined within 'inviteSeconds' (P20, T1)
+  deriving (Eq, Show)
+
+data PvpState = Waiting | On | Over | Expired
+  deriving (Eq, Show)
+
+-- | One PvP game. The seat tokens live here and nowhere else: they are never
+-- in a GET answer, never saved and never logged (P2).
+data PvpGame = PvpGame
+  { pgId :: Text
+  , pgSize :: Size
+  , pgHost :: Text
+  -- ^ the host's nickname
+  , pgHostToken :: ByteString
+  , pgGuest :: Maybe Text
+  , pgGuestToken :: Maybe ByteString
+  , pgHostSeat :: Maybe Player
+  -- ^ drawn at the join (P4); 'First' moves first and attacks the top goal
+  , pgPosition :: R.Position
+  , pgPasses :: [SeatPass]
+  -- ^ newest first
+  , pgMove :: Int
+  -- ^ the index of the move in progress
+  , pgEnd :: Maybe PvpEnd
+  , pgCreatedAt :: UTCTime
+  , pgJoinedAt :: Maybe UTCTime
+  , pgTurnSince :: UTCTime
+  -- ^ when the clock of the side to move started: the join, or the latest
+  -- accepted pass (a bounce restarts it, P21)
+  }
+  deriving (Eq, Show)
+
+-- | A new game in state @waiting@, created now by the host.
+newPvp :: Text -> ByteString -> UTCTime -> Size -> Text -> PvpGame
+newPvp gid token now s nick =
+  PvpGame
+    { pgId = gid
+    , pgSize = s
+    , pgHost = nick
+    , pgHostToken = token
+    , pgGuest = Nothing
+    , pgGuestToken = Nothing
+    , pgHostSeat = Nothing
+    , pgPosition = R.newGame s
+    , pgPasses = []
+    , pgMove = 0
+    , pgEnd = Nothing
+    , pgCreatedAt = truncateMs now
+    , pgJoinedAt = Nothing
+    , pgTurnSince = truncateMs now
+    }
+
+pvpState :: PvpGame -> PvpState
+pvpState g
+  | pgEnd g == Just InviteExpired = Expired
+  | isJust (pgEnd g) || isJust (R.ending (pgPosition g)) = Over
+  | isNothing (pgGuest g) = Waiting
+  | otherwise = On
+
+pvpStateText :: PvpState -> Text
+pvpStateText s = case s of
+  Waiting -> "waiting"
+  On -> "on"
+  Over -> "over"
+  Expired -> "expired"
+
+-- | The seat a role sits in, once the guest joined.
+seatOfRole :: PvpGame -> Role -> Maybe Player
+seatOfRole g r = case (r, pgHostSeat g) of
+  (_, Nothing) -> Nothing
+  (Host, Just s) -> Just s
+  (Guest, Just s) -> Just (other s)
+
+-- Seat tokens -------------------------------------------------------------------------
+
+-- | Whether the given value is the token: lengths compared first, then every
+-- byte, with no early exit (H11). Used for the admin token and the seat
+-- tokens alike.
+tokenMatches :: ByteString -> ByteString -> Bool
+tokenMatches token given =
+  BS.length token == BS.length given
+    && foldl' (.|.) 0 (BS.zipWith xor token given) == 0
+
+-- | The role whose token the request carried, if any. Both seats are always
+-- compared.
+roleOf :: Maybe ByteString -> PvpGame -> Maybe Role
+roleOf Nothing _ = Nothing
+roleOf (Just given) g
+  | host = Just Host
+  | guest = Just Guest
+  | otherwise = Nothing
+  where
+    host = tokenMatches (pgHostToken g) given
+    guest = maybe False (`tokenMatches` given) (pgGuestToken g)
+
+-- Operations ----------------------------------------------------------------------------
+
+-- | The guest takes the free seat (J1, J2): @hostFirst@ is the server's coin
+-- (P4). An expired invite is @409 invite-expired@; a game with a guest, or
+-- over for another reason, @409 game-taken@. Call 'expire' first.
+joinPvp :: UTCTime -> Bool -> ByteString -> Text -> PvpGame -> Either ApiError PvpGame
+joinPvp now hostFirst token nick g = do
+  joinable g
+  Right
+    g
+      { pgGuest = Just nick
+      , pgGuestToken = Just token
+      , pgHostSeat = Just (if hostFirst then First else Second)
+      , pgJoinedAt = Just (truncateMs now)
+      , pgTurnSince = truncateMs now
+      }
+
+-- | Whether the guest seat is free: the errors of 'joinPvp' (J2).
+joinable :: PvpGame -> Either ApiError ()
+joinable g = case pvpState g of
+  Waiting -> Right ()
+  Expired -> Left InviteExpiredError
+  _ -> Left GameTaken
+
+-- | Checks the request's seat for a pass or a resignation: @403@ without a
+-- seat's token, @409 game-over@ after the end, @409 not-started@ before the
+-- join. Returns the seat.
+actingSeat :: Maybe ByteString -> PvpGame -> Either ApiError Player
+actingSeat tok g = case roleOf tok g of
+  Nothing -> Left NotYourSeat
+  Just r -> case pvpState g of
+    Over -> Left (Rejected GameOver)
+    Expired -> Left (Rejected GameOver)
+    Waiting -> Left NotStarted
+    On -> maybe (Left NotStarted) Right (seatOfRole g r)
+
+-- | A pass by the seat whose token the request carried (J3), checked by the
+-- readable engine (J5). A rejected pass changes nothing. An accepted one
+-- restarts the clock, a bounce included (P21). Call 'expire' first.
+pvpPass :: UTCTime -> Maybe ByteString -> Point -> PvpGame -> Either ApiError PvpGame
+pvpPass now tok to g = do
+  seat <- actingSeat tok g
+  let pos = pgPosition g
+  d <- maybe (Left NotANeighbour) Right (directionTo (R.ball pos) to)
+  pos' <- either (Left . Rejected) Right (R.passAs seat d pos)
+  let over = isJust (R.ending pos')
+      bounce = not over && R.toMove pos' == seat
+      moveEnded = not over && not bounce
+  pure
+    g
+      { pgPosition = pos'
+      , pgPasses = SeatPass (R.ball pos) (R.ball pos') seat (pgMove g) bounce False : pgPasses g
+      , pgMove = if moveEnded then pgMove g + 1 else pgMove g
+      , pgTurnSince = truncateMs now
+      }
+
+-- | Either seat resigns while the game is on (J4).
+pvpResign :: Maybe ByteString -> PvpGame -> Either ApiError PvpGame
+pvpResign tok g = do
+  seat <- actingSeat tok g
+  pure g {pgEnd = Just (Resigned seat)}
+
+-- Time limits ---------------------------------------------------------------------------
+
+-- | An invite with no guest expires this long after it was created (P20,
+-- approved by the owner on 2026-12-24).
+inviteSeconds :: NominalDiffTime
+inviteSeconds = 3600
+
+-- | The side to move must pass within this (P21).
+turnSeconds :: NominalDiffTime
+turnSeconds = 600
+
+inviteExpiresAt :: PvpGame -> UTCTime
+inviteExpiresAt g = addUTCTime inviteSeconds (pgCreatedAt g)
+
+turnDeadline :: PvpGame -> UTCTime
+turnDeadline g = addUTCTime turnSeconds (pgTurnSince g)
+
+-- | Ends the game when a limit has passed by @now@ (P23): a @waiting@ game
+-- at 'inviteExpiresAt' or later is expired, an @on@ game at 'turnDeadline'
+-- or later is lost by the side to move. Anything else is returned as it is.
+expire :: UTCTime -> PvpGame -> PvpGame
+expire now g = case pvpState g of
+  Waiting | now >= inviteExpiresAt g -> g {pgEnd = Just InviteExpired}
+  On | now >= turnDeadline g -> g {pgEnd = Just (TimedOut (R.toMove (pgPosition g)))}
+  _ -> g
+
+-- Nicknames and bodies --------------------------------------------------------------------
+
+-- | A nickname by P6: surrounding whitespace trimmed, then 1-20 code points,
+-- letters and digits of any script, space, @-@, @_@, @.@ and @'@, and no two
+-- spaces in a row.
+validNickname :: Text -> Maybe Text
+validNickname raw
+  | T.length t >= 1 && T.length t <= 20 && T.all allowed t && not ("  " `T.isInfixOf` t) = Just t
+  | otherwise = Nothing
+  where
+    t = T.strip raw
+    allowed c = isAlphaNum c || c `elem` (" -_.'" :: String)
+
+field :: Text -> Value -> Maybe Value
+field k (Object o) = KeyMap.lookup (Key.fromText k) o
+field _ _ = Nothing
+
+nicknameOf :: Value -> Either ApiError Text
+nicknameOf v = case field "nickname" v of
+  Just (String t) | Just n <- validNickname t -> Right n
+  _ -> Left BadNickname
+
+-- | The NewPvp body (C1, C3): @size@ optional, @nickname@ required.
+parseNewPvp :: Maybe Value -> Either ApiError (Size, Text)
+parseNewPvp (Just v@(Object _)) = (,) <$> parseSizeField v <*> nicknameOf v
+parseNewPvp Nothing = Left BadNickname
+parseNewPvp (Just _) = Left (BadRequest "the body must be a JSON object")
+
+-- | The join body, @{"nickname": "…"}@ (J1).
+parseJoin :: Maybe Value -> Either ApiError Text
+parseJoin (Just v@(Object _)) = nicknameOf v
+parseJoin Nothing = Left BadNickname
+parseJoin (Just _) = Left (BadRequest "the body must be a JSON object")
+
+-- JSON -------------------------------------------------------------------------------------
+
+pointJson :: Point -> Value
+pointJson (x, y) = object ["x" .= x, "y" .= y]
+
+sizeJson :: Size -> Value
+sizeJson s = object ["id" .= sizeName s, "length" .= sizeLength s, "width" .= sizeWidth s]
+
+seatText :: Player -> Text
+seatText First = "first"
+seatText Second = "second"
+
+roleText :: Role -> Text
+roleText Host = "host"
+roleText Guest = "guest"
+
+passJson :: SeatPass -> Value
+passJson p =
+  object
+    [ "from" .= pointJson (spFrom p)
+    , "to" .= pointJson (spTo p)
+    , "by" .= seatText (spBy p)
+    , "move" .= spMove p
+    , "bounce" .= spBounce p
+    ]
+
+-- | Every pass, oldest first, in the Match pass shape (@by@ is a seat).
+pvpPassesJson :: PvpGame -> [Value]
+pvpPassesJson = map passJson . reverse . pgPasses
+
+-- | The Result with seats, or @null@ while the game is on or waiting.
+pvpResultJson :: PvpGame -> Value
+pvpResultJson g = case pgEnd g of
+  Just (Resigned s) -> result "resign" (seat s) (seat (other s)) Null
+  Just (TimedOut s) -> result "timeout" (seat s) (seat (other s)) Null
+  Just InviteExpired -> result "invite-expired" Null Null Null
+  Nothing -> case R.ending (pgPosition g) of
+    Nothing -> Null
+    Just e@(Goal p) -> result "goal" (seat p) (seat (winner e)) (String "R04")
+    Just e@(OwnGoal p) -> result "own-goal" (seat p) (seat (winner e)) (String "R04")
+    Just e@(Stuck p) -> result "stuck" (seat p) (seat (winner e)) (String "R07")
+  where
+    seat = String . seatText
+    result :: Text -> Value -> Value -> Value -> Value
+    result kind by win rule = object ["kind" .= kind, "by" .= by, "winner" .= win, "rule" .= rule]
+
+-- | The PvpGame object as seen at @now@ by @you@ (the role whose token the
+-- request carried, or 'Nothing' for a viewer). @token@ is the seat token to
+-- send back, only in the answers of create and join (P2).
+pvpJson :: UTCTime -> Maybe Role -> Maybe ByteString -> PvpGame -> Value
+pvpJson now you token g =
+  object $
+    [ "id" .= pgId g
+    , "size" .= sizeJson (pgSize g)
+    , "state" .= pvpStateText st
+    , "host" .= object ["nickname" .= pgHost g, "seat" .= fmap seatText (seatOfRole g Host)]
+    , "guest" .= fmap (\n -> object ["nickname" .= n, "seat" .= fmap seatText (seatOfRole g Guest)]) (pgGuest g)
+    , "you" .= fmap roleText you
+    , "turn" .= (if st == On then String (seatText (R.toMove pos)) else Null)
+    , "inMove" .= (st == On && inMove)
+    , "ball" .= pointJson (R.ball pos)
+    , "legal" .= (if yourTurn then map (pointJson . (`step` R.ball pos)) (R.legalPasses pos) else [])
+    , "passes" .= pvpPassesJson g
+    , "result" .= pvpResultJson g
+    , "now" .= formatTimeMs now
+    , "inviteExpiresAt" .= (if st == Waiting then String (formatTimeMs (inviteExpiresAt g)) else Null)
+    , "turnDeadline" .= (if st == On then String (formatTimeMs (turnDeadline g)) else Null)
+    ]
+      <> ["seatToken" .= T.pack (map (toEnum . fromIntegral) (BS.unpack t)) | Just t <- [token]]
+  where
+    st = pvpState g
+    pos = pgPosition g
+    yourTurn = st == On && (you >>= seatOfRole g) == Just (R.toMove pos)
+    inMove = case pgPasses g of
+      (p : _) -> spBounce p
+      [] -> False

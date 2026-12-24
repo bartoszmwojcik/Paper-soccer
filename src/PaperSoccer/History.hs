@@ -30,6 +30,7 @@ module PaperSoccer.History
   , MatchDoc (..)
   , SeriesDoc (..)
   , MatchSeriesDoc (..)
+  , PvpDoc (..)
   , entryKind
   , entryKey
     -- * The saved document (H6)
@@ -106,8 +107,8 @@ import System.IO (IOMode (WriteMode), hFlush, hPutStrLn, stderr, withBinaryFile)
 
 -- Entries ---------------------------------------------------------------------------
 
--- | The four kinds of entry (H1).
-data Kind = KGame | KSeries | KMatch | KMatchSeries
+-- | The kinds of entry (H1); @pvp@ since E52 (H-PvP1), additive.
+data Kind = KGame | KSeries | KMatch | KMatchSeries | KPvp
   deriving (Eq, Ord, Show, Enum, Bounded)
 
 kindText :: Kind -> Text
@@ -116,6 +117,7 @@ kindText k = case k of
   KSeries -> "series"
   KMatch -> "match"
   KMatchSeries -> "match-series"
+  KPvp -> "pvp"
 
 parseKind :: Text -> Maybe Kind
 parseKind t = lookup t [(kindText k, k) | k <- [minBound .. maxBound]]
@@ -150,6 +152,7 @@ data Body
   | BMatch MatchDoc
   | BSeries SeriesDoc
   | BMatchSeries MatchSeriesDoc
+  | BPvp PvpDoc
   deriving (Eq, Show)
 
 -- | A game against a bot. The passes and the result are the Game shapes of
@@ -197,12 +200,29 @@ data MatchSeriesDoc = MatchSeriesDoc
   }
   deriving (Eq, Show)
 
+-- | A game between two people (E52, H-PvP1). The host's browser id is the
+-- entry's 'mBrowser'; the admin mark is set when the create or the join
+-- carried the admin token (H-PvP2). Passes and result are the PvpGame
+-- shapes. No seat token or other request data is kept (N15).
+data PvpDoc = PvpDoc
+  { pdSize :: Size
+  , pdHost :: Text
+  , pdGuest :: Maybe Text
+  , pdHostSeat :: Maybe Player
+  , pdGuestBrowser :: Maybe Text
+  , pdJoinedAt :: Maybe UTCTime
+  , pdPasses :: [Value]
+  , pdResult :: Value
+  }
+  deriving (Eq, Show)
+
 entryKind :: Entry -> Kind
 entryKind e = case eBody e of
   BGame _ -> KGame
   BMatch _ -> KMatch
   BSeries _ -> KSeries
   BMatchSeries _ -> KMatchSeries
+  BPvp _ -> KPvp
 
 entryKey :: Entry -> Key
 entryKey e = (entryKind e, eId e)
@@ -291,6 +311,16 @@ encodeEntry e = object (common <> specific)
         , "firstBot" .= msdFirstBot s
         , "games" .= msdGames s
         ]
+      BPvp d ->
+        [ "size" .= sizeId (pdSize d)
+        , "host" .= pdHost d
+        , "guest" .= pdGuest d
+        , "hostSeat" .= fmap seatText (pdHostSeat d)
+        , "guestBrowser" .= pdGuestBrowser d
+        , "joinedAt" .= timeJson (pdJoinedAt d)
+        , "passes" .= pdPasses d
+        , "result" .= pdResult d
+        ]
 
 -- | Reads a saved document; an unknown format or kind, or a missing field,
 -- is an error.
@@ -349,6 +379,17 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
           <*> o .: "seed"
           <*> o .: "firstBot"
           <*> o .: "games"
+    KPvp ->
+      fmap BPvp $
+        PvpDoc
+          <$> (o .: "size" >>= size)
+          <*> o .: "host"
+          <*> o .: "guest"
+          <*> (o .: "hostSeat" >>= traverse seat)
+          <*> o .: "guestBrowser"
+          <*> (o .: "joinedAt" >>= traverse time)
+          <*> o .: "passes"
+          <*> o .: "result"
   pure (Entry eid meta body)
   where
     time :: Text -> Parser UTCTime
@@ -359,7 +400,7 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
     seat t = case t of
       "first" -> pure First
       "second" -> pure Second
-      _ -> fail "human must be first or second"
+      _ -> fail "a seat must be first or second"
     tag :: Maybe Value -> Parser (Maybe (Text, Int))
     tag Nothing = pure Nothing
     tag (Just Null) = pure Nothing
@@ -623,6 +664,7 @@ summarize :: Bool -> Entry -> Summary
 summarize live e = case eBody e of
   BGame g -> Summary e {eBody = BGame g {gdPasses = []}} (movesOf (gdPasses g)) live
   BMatch d -> Summary e {eBody = BMatch d {mdPasses = []}} (movesOf (mdPasses d)) live
+  BPvp d -> Summary e {eBody = BPvp d {pdPasses = []}} (movesOf (pdPasses d)) live
   _ -> Summary e 0 live
 
 -- | The last pass's @move@ + 1; 0 without passes.
@@ -692,6 +734,7 @@ resultOf :: Summary -> Value
 resultOf s = case eBody (suEntry s) of
   BGame g -> gdResult g
   BMatch d -> mdResult d
+  BPvp d -> pdResult d
   _ -> Null
 
 resultField :: Text -> Value -> Maybe Text
@@ -716,10 +759,14 @@ seriesScore sums s = case eBody (suEntry s) of
   _ -> Nothing
 
 -- | @over@ with a result or a decided series; @on@ when recorded by this
--- process and active within 'abandonAfterMinutes'; @abandoned@ otherwise.
+-- process and active within 'abandonAfterMinutes'; @abandoned@ otherwise. A
+-- @pvp@ entry of this process is @on@ until it has a result, whatever its
+-- last activity: a live PvP game always ends by its time limits (H-PvP3,
+-- P23).
 entryState :: UTCTime -> Map Key Summary -> Summary -> EntryState
 entryState now sums s
   | over = Over
+  | KPvp <- entryKind (suEntry s) = if suLive s then On else Abandoned
   | suLive s && diffUTCTime now (lastActivity sums s) < fromIntegral (abandonAfterMinutes * 60) = On
   | otherwise = Abandoned
   where
@@ -745,7 +792,7 @@ defaultListQuery = ListQuery Nothing Nothing False 0 100
 -- (@400@). @limit@ above 500 is cut to 500.
 parseListQuery :: [(ByteString, Maybe ByteString)] -> Either Text ListQuery
 parseListQuery q = do
-  k <- opt "kind" (\t -> maybe (Left "kind must be game, series, match or match-series") Right (parseKind t))
+  k <- opt "kind" (\t -> maybe (Left "kind must be game, series, match, match-series or pvp") Right (parseKind t))
   s <- opt "state" $ \t -> case t of
     "on" -> Right On
     "over" -> Right Over
@@ -789,8 +836,12 @@ listPairs now sums s =
   , "score" .= scoreJson
   , "games" .= gamesCount
   , "admin" .= mAdmin m
+  , "players" .= players
   ]
   where
+    players = case eBody e of
+      BPvp d -> Just (pvpPlayers d)
+      _ -> Nothing
     e = suEntry s
     m = eMeta e
     score = seriesScore sums s
@@ -800,7 +851,7 @@ listPairs now sums s =
         ( gdSize g
         , Just (gdLevel g)
         , Nothing
-        , if gdHuman g == First then "human" else "bot" :: Text
+        , Just (if gdHuman g == First then "human" else "bot" :: Text)
         , resultField "winner" (gdResult g)
         , suMoves s
         , 1 :: Int
@@ -810,7 +861,7 @@ listPairs now sums s =
         ( mdSize d
         , Nothing
         , Just [mdFirst d, mdSecond d]
-        , mdFirst d
+        , Just (mdFirst d)
         , fmap (\w -> if w == "first" then mdFirst d else mdSecond d) (resultField "winner" (mdResult d))
         , suMoves s
         , 1
@@ -820,7 +871,7 @@ listPairs now sums s =
         ( sdSize d
         , Just (sdLevel d)
         , Nothing
-        , if sdHumanFirst d then "human" else "bot"
+        , Just (if sdHumanFirst d then "human" else "bot")
         , score >>= \(_, _, w) -> fmap (\i -> if i == 0 then "human" else "bot") w
         , sum (map suMoves cs)
         , length (sdGames d)
@@ -832,13 +883,44 @@ listPairs now sums s =
          in ( msdSize d
             , Nothing
             , Just [a, b]
-            , botAt (msdFirstBot d)
+            , Just (botAt (msdFirstBot d))
             , score >>= \(_, _, w) -> fmap botAt w
             , sum (map suMoves cs)
             , length (msdGames d)
             , maybe Null (\(_, (x, y), _) -> toJSONList [x, y]) score
             )
+      BPvp d ->
+        ( pdSize d
+        , Nothing
+        , Nothing
+        , fst (pvpPlayers' d)
+        , resultField "winner" (pdResult d) >>= nicknameAt d
+        , suMoves s
+        , 1
+        , Null
+        )
     toJSONList xs = Array (foldr (\x acc -> pure (Number (fromIntegral x)) <> acc) mempty xs)
+
+-- | The nickname in a seat, once the guest joined.
+nicknameAt :: PvpDoc -> Text -> Maybe Text
+nicknameAt d seat = case pdHostSeat d of
+  Nothing -> Nothing
+  Just hs
+    | seatText hs == seat -> Just (pdHost d)
+    | otherwise -> pdGuest d
+
+-- | @(first, second)@ by nickname; @(host, null)@ while waiting.
+pvpPlayers' :: PvpDoc -> (Maybe Text, Maybe Text)
+pvpPlayers' d = case pdHostSeat d of
+  Nothing -> (Nothing, Nothing)
+  Just _ -> (nicknameAt d "first", nicknameAt d "second")
+
+-- | The list item's @players@ (H-PvP3): @[first, second]@, or @[host, null]@
+-- while there is no guest.
+pvpPlayers :: PvpDoc -> [Maybe Text]
+pvpPlayers d = case pdHostSeat d of
+  Nothing -> [Just (pdHost d), Nothing]
+  Just _ -> let (a, b) = pvpPlayers' d in [a, b]
 
 visible :: Bool -> Summary -> Bool
 visible hideAdmin s = not (hideAdmin && mAdmin (summaryMeta s))
@@ -889,6 +971,13 @@ entryDetail now sums fulls key = do
         ]
       BSeries d -> ["size" .= sizeObject (sdSize d), "items" .= items KGame (sdGames d)]
       BMatchSeries d -> ["size" .= sizeObject (msdSize d), "items" .= items KMatch (msdGames d)]
+      BPvp d ->
+        [ "size" .= sizeObject (pdSize d)
+        , "host" .= pdHost d
+        , "guest" .= pdGuest d
+        , "hostSeat" .= fmap seatText (pdHostSeat d)
+        , "passes" .= pdPasses d
+        ]
     items k ids =
       [ detailOf c full
       | i <- ids
@@ -911,12 +1000,14 @@ stats now hideAdmin sums =
           , "series" .= length (ofKind KSeries)
           , "matches" .= length matches
           , "matchSeries" .= length (ofKind KMatchSeries)
+          , "pvp" .= length pvps
           ]
     , "byKind"
         .= object
           [ "single" .= length (filter topLevel games)
           , "inSeries" .= length (filter (not . topLevel) games)
           , "match" .= length matches
+          , "pvp" .= length pvps
           ]
     , "byLevel" .= [object ["level" .= l, "games" .= n] | (l, n) <- byLevel]
     , "endings"
@@ -927,17 +1018,40 @@ stats now hideAdmin sums =
           , "unfinished" .= count (== EUnfinished)
           , "abandoned" .= count (== EAbandoned)
           ]
+    , "pvpEndings"
+        .= object
+          [ "won" .= pvpCount (== PWon)
+          , "resign" .= pvpCount (== PResign)
+          , "timeout" .= pvpCount (== PTimeout)
+          , "inviteExpired" .= pvpCount (== PInviteExpired)
+          , "unfinished" .= pvpCount (== PUnfinished)
+          , "abandoned" .= pvpCount (== PAbandoned)
+          ]
     , "stuck" .= object ["human" .= stuckBy "human", "bot" .= stuckBy "bot"]
-    , "averageMoves" .= object ["game" .= average games, "match" .= average matches]
+    , "averageMoves" .= object ["game" .= average games, "match" .= average matches, "pvp" .= average (filter ((/= Just "invite-expired") . resultField "kind" . resultOf) pvps)]
     , "perHour" .= [object ["hour" .= T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:00Z" h), "games" .= startedIn h (addUTCTime 3600 h)] | h <- hours]
     , "perDay" .= [object ["day" .= T.pack (showGregorian d), "games" .= length (filter ((== d) . utctDay) starts)] | d <- days]
-    , "browsers" .= Set.size (Set.fromList (mapMaybe (mBrowser . summaryMeta) counted))
+    , "browsers" .= Set.size (Set.fromList (mapMaybe (mBrowser . summaryMeta) counted <> mapMaybe guestBrowser counted))
     ]
   where
     counted = filter (visible hideAdmin) (Map.elems sums)
     ofKind k = filter ((== k) . entryKind . suEntry) counted
     games = ofKind KGame
     matches = ofKind KMatch
+    pvps = ofKind KPvp
+    guestBrowser s = case eBody (suEntry s) of
+      BPvp d -> pdGuestBrowser d
+      _ -> Nothing
+    pvpEndings = map pvpEnding pvps
+    pvpCount p = length (filter p pvpEndings)
+    pvpEnding s = case entryState now sums s of
+      On -> PUnfinished
+      Abandoned -> PAbandoned
+      Over -> case resultField "kind" (resultOf s) of
+        Just "resign" -> PResign
+        Just "timeout" -> PTimeout
+        Just "invite-expired" -> PInviteExpired
+        _ -> PWon
     byLevel =
       sortBy (comparing (Down . snd) <> comparing fst) . Map.toList $
         Map.fromListWith (+) [(l, 1 :: Int) | s <- games, BGame g <- [eBody (suEntry s)], let l = gdLevel g]
@@ -961,7 +1075,7 @@ stats now hideAdmin sums =
     average xs = case [fromIntegral (suMoves s) :: Double | s <- xs, entryState now sums s == Over] of
       [] -> Nothing
       ms -> Just (sum ms / fromIntegral (length ms))
-    starts = map (mStartedAt . summaryMeta) (games <> matches)
+    starts = map (mStartedAt . summaryMeta) (games <> matches <> pvps)
     startedIn a b = length (filter (\t -> t >= a && t < b) starts)
     hourNow = UTCTime (utctDay now) (fromIntegral ((floor (utctDayTime now) :: Int) `div` 3600 * 3600))
     hours = [addUTCTime (fromIntegral (-3600 * k)) hourNow | k <- [47, 46 .. 0 :: Int]]
@@ -970,4 +1084,8 @@ stats now hideAdmin sums =
       ds -> [minimum ds .. utctDay now]
 
 data Ending = EHumanWon | EBotWon | EResign | EUnfinished | EAbandoned
+  deriving (Eq, Show)
+
+-- | How a PvP game ended (H-PvP5): @won@ is a goal, an own goal or stuck.
+data PvpEnding = PWon | PResign | PTimeout | PInviteExpired | PUnfinished | PAbandoned
   deriving (Eq, Show)

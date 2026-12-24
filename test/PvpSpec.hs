@@ -1,0 +1,719 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Person against person, the server side (spec
+-- @.ai/specs/2026-12-24-person-vs-person.md@, E52-S01-S04, Acceptance):
+-- create and invite, join, seat-checked passes and resignations, the time
+-- limits on a fake clock (Q23: 1 h invite, 10 min per turn, loss by
+-- timeout), the sweep, and the @pvp@ history entry. Every test drives the
+-- real WAI application with its own clock.
+module PvpSpec (tests) where
+
+import Control.Monad (forM, forM_, replicateM)
+import Data.Aeson (Value (..), decode, eitherDecode, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (toList)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.List (nub, sort, sortOn)
+import Data.Maybe (fromMaybe)
+import Data.Scientific (toBoundedInteger)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import Data.Time
+import Network.HTTP.Types (HeaderName, Method, methodGet, methodPost)
+import Network.Wai (Application, requestHeaders, requestMethod)
+import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
+import PaperSoccer.Api (pureThinker)
+import PaperSoccer.History (History, flush, openHistory, prepareDataDir)
+import PaperSoccer.Pvp (validNickname)
+import PaperSoccer.Server (Store, StoreConfig (..), app, maxGames, newStoreFrom, sweepPvp)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, removeDirectoryRecursive)
+import System.FilePath ((</>))
+import Test.Tasty
+import Test.Tasty.HUnit
+
+tests :: TestTree
+tests =
+  testGroup
+    "person vs person (E52)"
+    [ createTests
+    , joinTests
+    , playTests
+    , clockTests
+    , historyTests
+    , compatTests
+    ]
+
+-- Fixed times and marks -----------------------------------------------------------------
+
+t0 :: UTCTime
+t0 = UTCTime (fromGregorian 2026 12 24) (fromIntegral (10 * 3600 + 15 * 60 :: Int) + 0.123)
+
+secondsAfter :: Double -> UTCTime -> UTCTime
+secondsAfter s = addUTCTime (realToFrac s)
+
+adminToken :: ByteString
+adminToken = "0123456789abcdef-admin"
+
+browserA, browserB :: ByteString
+browserA = "0123456789abcdef0123456789abcdef"
+browserB = "fedcba9876543210fedcba9876543210"
+
+-- Create and invite (E52-S01) ------------------------------------------------------------
+
+createTests :: TestTree
+createTests =
+  testGroup
+    "create and invite (S01)"
+    [ testCase "create: 201, a 32-hex id and seat token, waiting, the host's view; a GET shows no token (C1, P2, P3, T4)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (c, g) <- create a "Ala" [] (Just "8x8")
+        c @?= 201
+        assertBool "id is 32 lowercase hex" (isHex32 (str "id" g))
+        assertBool "token is 32 lowercase hex" (isHex32 (str "seatToken" g))
+        assertBool "id and token differ" (str "id" g /= str "seatToken" g)
+        str "state" g @?= "waiting"
+        field "host" g @?= object ["nickname" .= ("Ala" :: Text), "seat" .= Null]
+        field "guest" g @?= Null
+        str "you" g @?= "host"
+        field "turn" g @?= Null
+        field "inMove" g @?= Bool False
+        field "size" g @?= object ["id" .= ("8x8" :: Text), "length" .= (8 :: Int), "width" .= (8 :: Int)]
+        point (field "ball" g) @?= (4, 4)
+        arr "legal" g @?= []
+        arr "passes" g @?= []
+        field "result" g @?= Null
+        field "now" g @?= String "2026-12-24T10:15:00.123Z"
+        field "inviteExpiresAt" g @?= String "2026-12-24T11:15:00.123Z"
+        field "turnDeadline" g @?= Null
+        (cg, v) <- get a g Nothing
+        cg @?= 200
+        assertBool "no seatToken on GET" (not (KeyMap.member "seatToken" (asObject v)))
+        field "you" v @?= Null
+        (_, vh) <- get a g (Just (tokenOf g))
+        str "you" vh @?= "host"
+        assertBool "no seatToken on GET with the token" (not (KeyMap.member "seatToken" (asObject vh)))
+        -- the size is optional: the Config default
+        (_, d) <- create a "Ola" [] Nothing
+        str "id" (field "size" d) @?= "10x8"
+    , testCase "two games get different ids and tokens (P2, P3)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        gs <- replicateM 20 (snd <$> create a "Ala" [] Nothing)
+        length (nub (map (str "id") gs)) @?= 20
+        length (nub (map (str "seatToken") gs)) @?= 20
+    , testCase "a bad nickname or size is 400 and creates nothing (C3, P6, negative)" $ do
+        (a, _, _, _) <- server True Nothing (Just adminToken)
+        forM_ badNicknames $ \body -> do
+          (c, e) <- request a methodPost "/api/v1/pvp" [] (Just body)
+          (c, str "code" (field "error" e), str "reason" (field "error" e)) @?= (400, "bad-request", "nickname")
+        (c0, e0) <- request a methodPost "/api/v1/pvp" [] Nothing
+        (c0, str "reason" (field "error" e0)) @?= (400, "nickname")
+        (c1, e1) <- request a methodPost "/api/v1/pvp" [] (Just (object ["size" .= ("9x9" :: Text), "nickname" .= ("Ala" :: Text)]))
+        (c1, str "code" (field "error" e1)) @?= (400, "bad-request")
+        (c2, _) <- requestRaw a methodPost "/api/v1/pvp" [] "not json"
+        c2 @?= 400
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        num "total" l @?= 0
+    , testCase "nicknames: trimmed, 1-20 code points of any script, space - _ . ' (P6)" $ do
+        validNickname "  Ala  " @?= Just "Ala"
+        validNickname "Łukasz O'Neil-2_x." @?= Just "Łukasz O'Neil-2_x."
+        validNickname "Zoë" @?= Just "Zoë"
+        validNickname "東京" @?= Just "東京"
+        validNickname (T.replicate 20 "ż") @?= Just (T.replicate 20 "ż")
+        validNickname (T.replicate 21 "a") @?= Nothing
+        validNickname "" @?= Nothing
+        validNickname "   " @?= Nothing
+        validNickname "a  b" @?= Nothing
+        validNickname "<b>" @?= Nothing
+        validNickname "a\tb" @?= Nothing
+        (a, _, _, _) <- server False Nothing Nothing
+        (c, g) <- create a "  Ola K.  " [] Nothing
+        c @?= 201
+        str "nickname" (field "host" g) @?= "Ola K."
+    , testCase "unknown or malformed ids are 404 on every path" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        forM_ ["00000000000000000000000000000000", "nope", "ZZ"] $ \i -> do
+          (c1, e1) <- request a methodGet ("/api/v1/pvp/" <> i) [] Nothing
+          (c1, str "code" (field "error" e1)) @?= (404, "not-found")
+          (c2, _) <- request a methodPost ("/api/v1/pvp/" <> i <> "/join") [] (Just (object ["nickname" .= ("Ola" :: Text)]))
+          c2 @?= 404
+          (c3, _) <- request a methodPost ("/api/v1/pvp/" <> i <> "/passes") [("X-Seat-Token", "x")] (Just (toBody (4, 4)))
+          c3 @?= 404
+          (c4, _) <- request a methodPost ("/api/v1/pvp/" <> i <> "/resign") [] Nothing
+          c4 @?= 404
+    , testCase "the PvP endpoints exist with creator mode on and off" $ do
+        forM_ [False, True] $ \creator -> do
+          (a, _, _, _) <- server creator Nothing Nothing
+          (c, _) <- create a "Ala" [] Nothing
+          c @?= 201
+    , testCase "at most 1000 live PvP games: the oldest is dropped (P10)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, oldest) <- create a "Ala" [] Nothing
+        (_, second') <- create a "Ala" [] Nothing
+        forM_ [1 .. maxGames - 1] $ \_ -> create a "Ala" [] Nothing
+        (c, _) <- get a oldest Nothing
+        c @?= 404
+        (c2, _) <- get a second' Nothing
+        c2 @?= 200
+    ]
+
+badNicknames :: [Value]
+badNicknames =
+  [ object []
+  , object ["nickname" .= ("" :: Text)]
+  , object ["nickname" .= ("    " :: Text)]
+  , object ["nickname" .= T.replicate 21 "a"]
+  , object ["nickname" .= ("a  b" :: Text)]
+  , object ["nickname" .= ("<script>" :: Text)]
+  , object ["nickname" .= ("Ala\n" <> "Ola" :: Text)]
+  , object ["nickname" .= (5 :: Int)]
+  , object ["nickname" .= Null]
+  ]
+
+-- Join (E52-S02) ---------------------------------------------------------------------------
+
+joinTests :: TestTree
+joinTests =
+  testGroup
+    "join (S02)"
+    [ testCase "join: on, both nicknames, opposite seats, the guest's own token; the host's poll sees it (J1, T4)" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        writeIORef clock (secondsAfter 30 t0)
+        (c, g) <- join a h "Ola" []
+        c @?= 200
+        str "state" g @?= "on"
+        str "you" g @?= "guest"
+        assertBool "guest token is 32 hex" (isHex32 (str "seatToken" g))
+        assertBool "guest token differs from the host's" (str "seatToken" g /= str "seatToken" h)
+        str "nickname" (field "host" g) @?= "Ala"
+        str "nickname" (field "guest" g) @?= "Ola"
+        sort [str "seat" (field "host" g), str "seat" (field "guest" g)] @?= ["first", "second"]
+        str "turn" g @?= "first"
+        field "inviteExpiresAt" g @?= Null
+        field "turnDeadline" g @?= String "2026-12-24T10:25:30.123Z"
+        (_, hv) <- get a h (Just (tokenOf h))
+        str "state" hv @?= "on"
+        str "you" hv @?= "host"
+        field "host" hv @?= field "host" g
+        field "guest" hv @?= field "guest" g
+        str "turn" hv @?= "first"
+        assertBool "no seatToken on the host's poll" (not (KeyMap.member "seatToken" (asObject hv)))
+    , testCase "the first seat is drawn at random (P4)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        seats <- forM [1 .. 40 :: Int] $ \_ -> do
+          (_, h) <- create a "Ala" [] Nothing
+          (_, g) <- join a h "Ola" []
+          pure (str "seat" (field "host" g))
+        sort (nub seats) @?= ["first", "second"]
+    , testCase "a second join is 409 game-taken and changes nothing; a bad nickname is 400 (J2, J9, negative)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        (c0, e0) <- request a methodPost (pvpUrl h <> "/join") [] (Just (object ["nickname" .= ("a  b" :: Text)]))
+        (c0, str "reason" (field "error" e0)) @?= (400, "nickname")
+        (_, still) <- get a h Nothing
+        str "state" still @?= "waiting"
+        (_, g) <- join a h "Ola" []
+        (_, before) <- get a h Nothing
+        (c, e) <- join a h "Ela" []
+        (c, str "code" (field "error" e)) @?= (409, "game-taken")
+        (_, after') <- get a h Nothing
+        after' @?= before
+        str "nickname" (field "guest" after') @?= "Ola"
+        -- a game over for another reason is taken too
+        _ <- resign a g (Just (tokenOf g))
+        (c2, e2) <- join a h "Ela" []
+        (c2, str "code" (field "error" e2)) @?= (409, "game-taken")
+    ]
+
+-- Play (E52-S02) ---------------------------------------------------------------------------
+
+playTests :: TestTree
+playTests =
+  testGroup
+    "passes and resignations (J3-J6)"
+    [ testCase "before the join: the host's pass is 409 not-started, no token or a wrong one 403; nothing changes" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        (_, before) <- get a h Nothing
+        (c1, e1) <- passAs a h (Just (tokenOf h)) (4, 4)
+        (c1, code e1) @?= (409, "not-started")
+        (c2, e2) <- passAs a h Nothing (4, 4)
+        (c2, code e2) @?= (403, "not-your-seat")
+        (c3, e3) <- passAs a h (Just "0123456789abcdef0123456789abcdef") (4, 4)
+        (c3, code e3) @?= (403, "not-your-seat")
+        (c4, e4) <- resign a h (Just (tokenOf h))
+        (c4, code e4) @?= (409, "not-started")
+        (c5, e5) <- resign a h Nothing
+        (c5, code e5) @?= (403, "not-your-seat")
+        (_, after') <- get a h Nothing
+        after' @?= before
+    , testCase "on: no token or a wrong one is 403, the other seat's token 409 not-your-turn, an illegal pass 409 illegal-pass; each leaves the game unchanged (J3)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (mover, waiter, h) <- started a
+        (_, before) <- get a h Nothing
+        let tryPass tok to = passAs a h tok to
+        (c1, e1) <- tryPass Nothing (4, 4)
+        (c1, code e1) @?= (403, "not-your-seat")
+        (c2, e2) <- tryPass (Just (T.toUpper mover)) (4, 4)
+        (c2, code e2) @?= (403, "not-your-seat")
+        (c3, e3) <- tryPass (Just (mover <> "0")) (4, 4)
+        (c3, code e3) @?= (403, "not-your-seat")
+        (c4, e4) <- tryPass (Just waiter) (4, 4)
+        (c4, code e4) @?= (409, "not-your-turn")
+        (c5, e5) <- tryPass (Just mover) (7, 7)
+        (c5, code e5, str "reason" (field "error" e5)) @?= (409, "illegal-pass", "not-neighbour")
+        (c6, _) <- requestRaw a methodPost (pvpUrl h <> "/passes") [("X-Seat-Token", encodeUtf8 mover)] "not json"
+        c6 @?= 400
+        (c7, _) <- request a methodPost (pvpUrl h <> "/passes") [("X-Seat-Token", encodeUtf8 mover)] (Just (object ["to" .= ("x" :: Text)]))
+        c7 @?= 400
+        (_, after') <- get a h Nothing
+        after' @?= before
+    , testCase "legal is filled only for the seat to move (J6)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (mover, waiter, h) <- started a
+        (_, vm) <- get a h (Just mover)
+        length (arr "legal" vm) @?= 8
+        (_, vw) <- get a h (Just waiter)
+        arr "legal" vw @?= []
+        (_, vv) <- get a h Nothing
+        arr "legal" vv @?= []
+        field "you" vv @?= Null
+        (_, vx) <- get a h (Just "0123456789abcdef0123456789abcdef")
+        arr "legal" vx @?= []
+        field "you" vx @?= Null
+        -- after the mover's pass ends the move, the other seat gets them
+        (c, p) <- passAs a h (Just mover) (4, 4)
+        c @?= 200
+        arr "legal" p @?= []
+        str "turn" p @?= "second"
+        (_, vw') <- get a h (Just waiter)
+        assertBool "legal for the new mover" (not (null (arr "legal" vw')))
+    , testCase "a pass is drawn for both sides; a bounce keeps the turn and shows inMove (R03, J5)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        (_, p1) <- passAs a h (Just first') (4, 4)
+        (_, p2) <- passAs a h (Just second') (3, 4)
+        str "turn" p2 @?= "first"
+        (c, p3) <- passAs a h (Just first') (4, 5)
+        c @?= 200
+        str "turn" p3 @?= "first"
+        field "inMove" p3 @?= Bool True
+        assertBool "legal after the bounce" (not (null (arr "legal" p3)))
+        arr "passes" p3
+          @?= [ passV (4, 5) (4, 4) "first" 0 False
+              , passV (4, 4) (3, 4) "second" 1 False
+              , passV (3, 4) (4, 5) "first" 2 True
+              ]
+        arr "passes" p1 @?= take 1 (arr "passes" p3)
+        -- the viewer sees the same passes
+        (_, v) <- get a h Nothing
+        arr "passes" v @?= arr "passes" p3
+    , testCase "a full game to a goal: a result with seats, then no turn, no legal points, and 409 game-over (R04, R06, J5)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        final <- playToEnd a h first' second'
+        str "state" final @?= "over"
+        let r = field "result" final
+        assertBool ("a goal: " <> show r) (str "kind" r `elem` ["goal", "own-goal"])
+        str "winner" r @?= "first"
+        str "rule" r @?= "R04"
+        field "turn" final @?= Null
+        field "turnDeadline" final @?= Null
+        arr "legal" final @?= []
+        (c, e) <- passAs a h (Just first') (4, 4)
+        (c, code e) @?= (409, "game-over")
+        (c2, e2) <- resign a h (Just second')
+        (c2, code e2) @?= (409, "game-over")
+    , testCase "either seat may resign at any time while on: the result names it and the other seat wins (J4)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        forM_ [True, False] $ \hostResigns -> do
+          (_, h) <- create a "Ala" [] Nothing
+          (_, g) <- join a h "Ola" []
+          let (tok, seatOf') = if hostResigns then (tokenOf h, str "seat" (field "host" g)) else (tokenOf g, str "seat" (field "guest" g))
+              otherSeat = if seatOf' == "first" then "second" else "first" :: Text
+          (c, r) <- resign a h (Just tok)
+          c @?= 200
+          str "state" r @?= "over"
+          str "you" r @?= (if hostResigns then "host" else "guest")
+          field "result" r @?= object ["kind" .= ("resign" :: Text), "by" .= seatOf', "winner" .= otherSeat, "rule" .= Null]
+        -- also in the middle of a move, by the side not to move
+        (first', second', h) <- started a
+        _ <- passAs a h (Just first') (4, 4)
+        _ <- passAs a h (Just second') (3, 4)
+        _ <- passAs a h (Just first') (4, 5)
+        (c, r) <- resign a h (Just second')
+        c @?= 200
+        str "kind" (field "result" r) @?= "resign"
+        str "by" (field "result" r) @?= "second"
+    ]
+
+-- The time limits on a fake clock (E52-S03) --------------------------------------------------
+
+clockTests :: TestTree
+clockTests =
+  testGroup
+    "time limits (S03, Q23 approved: 1 h, 10 min, loss by timeout)"
+    [ testCase "an invite expires at 1 h and not before; the join is then 409 invite-expired (P20, T1)" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        writeIORef clock (secondsAfter (3600 - 0.001) t0)
+        (_, v1) <- get a h Nothing
+        str "state" v1 @?= "waiting"
+        field "inviteExpiresAt" v1 @?= String "2026-12-24T11:15:00.123Z"
+        writeIORef clock (secondsAfter 3600 t0)
+        (_, v2) <- get a h Nothing
+        str "state" v2 @?= "expired"
+        field "result" v2 @?= object ["kind" .= ("invite-expired" :: Text), "by" .= Null, "winner" .= Null, "rule" .= Null]
+        field "inviteExpiresAt" v2 @?= Null
+        field "turn" v2 @?= Null
+        (c, e) <- join a h "Ola" []
+        (c, code e) @?= (409, "invite-expired")
+        (c2, e2) <- passAs a h (Just (tokenOf h)) (4, 4)
+        (c2, code e2) @?= (409, "game-over")
+        -- a join that would have come just in time succeeds
+        writeIORef clock t0
+        (_, h2) <- create a "Ala" [] Nothing
+        writeIORef clock (secondsAfter (3600 - 0.001) t0)
+        (cj, _) <- join a h2 "Ola" []
+        cj @?= 200
+    , testCase "a turn times out at 10 min and not at 9:59; the idle seat loses by timeout (P21, P22, T2)" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        (_, g) <- join a h "Ola" []
+        let firstIsHost = str "seat" (field "host" g) == "first"
+        writeIORef clock (secondsAfter 599 t0)
+        (_, v1) <- get a h Nothing
+        str "state" v1 @?= "on"
+        writeIORef clock (secondsAfter 599.999 t0)
+        (_, v1') <- get a h Nothing
+        str "state" v1' @?= "on"
+        writeIORef clock (secondsAfter 600 t0)
+        (_, v2) <- get a h Nothing
+        str "state" v2 @?= "over"
+        field "result" v2 @?= object ["kind" .= ("timeout" :: Text), "by" .= ("first" :: Text), "winner" .= ("second" :: Text), "rule" .= Null]
+        field "turnDeadline" v2 @?= Null
+        -- the late pass is refused
+        (c, e) <- passAs a h (Just (if firstIsHost then tokenOf h else tokenOf g)) (4, 4)
+        (c, code e) @?= (409, "game-over")
+    , testCase "every pass restarts the clock, a bounce too (P21, T3)" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        let at m = writeIORef clock (secondsAfter (m * 60) t0)
+        at 5
+        (_, p1) <- passAs a h (Just first') (4, 4)
+        field "turnDeadline" p1 @?= String "2026-12-24T10:30:00.123Z"
+        at 14
+        _ <- passAs a h (Just second') (3, 4)
+        at 23
+        (_, p3) <- passAs a h (Just first') (4, 5)
+        field "inMove" p3 @?= Bool True
+        field "turnDeadline" p3 @?= String "2026-12-24T10:48:00.123Z"
+        -- 18:59 after the turn came to the first seat, 9:59 after its bounce
+        at (32 + 59 / 60)
+        (_, v1) <- get a h Nothing
+        str "state" v1 @?= "on"
+        at 33
+        (_, v2) <- get a h Nothing
+        str "kind" (field "result" v2) @?= "timeout"
+        str "by" (field "result" v2) @?= "first"
+    , testCase "the sweep ends overdue games nobody asks about: before an admin request and in sweepPvp (P23)" $ do
+        (a, store, clock, _) <- server False Nothing (Just adminToken)
+        (_, w) <- create a "Ala" [] Nothing
+        (_, h) <- create a "Ela" [] Nothing
+        (_, _) <- join a h "Ola" []
+        writeIORef clock (secondsAfter 600 t0)
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        map (\e -> (str "id" e, str "state" e)) (sortOn (str "id") (arr "entries" l))
+          @?= sortOn fst [(str "id" w, "on"), (str "id" h, "over")]
+        writeIORef clock (secondsAfter 3600 t0)
+        sweepPvp store
+        (_, l2) <- admin a "/api/v1/admin/entries?kind=pvp&state=over"
+        num "total" l2 @?= 2
+        let expiredOne = firstOf [e | e <- arr "entries" l2, str "id" e == str "id" w]
+        str "kind" (field "result" expiredOne) @?= "invite-expired"
+    ]
+
+-- The history (E52-S04) ----------------------------------------------------------------------
+
+historyTests :: TestTree
+historyTests =
+  testGroup
+    "the pvp history entry (S04, H-PvP1, H-PvP2)"
+    [ testCase "saved as kind pvp with both nicknames, both browser ids, no seat token or other request data (H-PvP1, N15)" $ do
+        dir <- freshDir "saved"
+        (a, _, clock, h) <- server False (Just dir) (Just adminToken)
+        (_, host) <- create a "Ala" [("X-Browser-Id", browserA)] (Just "8x8")
+        writeIORef clock (secondsAfter 10 t0)
+        (_, guest) <- join a host "Ola" [("X-Browser-Id", browserB), ("X-Seat-Token", encodeUtf8 (tokenOf host))]
+        let firstTok = if str "seat" (field "host" guest) == "first" then tokenOf host else tokenOf guest
+        writeIORef clock (secondsAfter 20 t0)
+        (cp, played) <- passAs a host (Just firstTok) (4, 3)
+        cp @?= 200
+        flush h
+        let path = dir </> "entries" </> ("pvp-" <> T.unpack (str "id" host) <> ".json")
+        raw <- BL.readFile path
+        assertBool "no host token in the file" (not (encodeUtf8 (tokenOf host) `BS.isInfixOf` BL.toStrict raw))
+        assertBool "no guest token in the file" (not (encodeUtf8 (tokenOf guest) `BS.isInfixOf` BL.toStrict raw))
+        saved <- either assertFailure pure (eitherDecode raw)
+        sort (map Key.toText (KeyMap.keys (asObject saved)))
+          @?= sort ["format", "kind", "id", "startedAt", "lastMoveAt", "admin", "browser", "size", "host", "guest", "hostSeat", "guestBrowser", "joinedAt", "passes", "result"]
+        field "format" saved @?= Number 1
+        field "kind" saved @?= String "pvp"
+        field "size" saved @?= String "8x8"
+        field "host" saved @?= String "Ala"
+        field "guest" saved @?= String "Ola"
+        field "hostSeat" saved @?= field "seat" (field "host" guest)
+        field "browser" saved @?= String "0123456789abcdef0123456789abcdef"
+        field "guestBrowser" saved @?= String "fedcba9876543210fedcba9876543210"
+        field "admin" saved @?= Bool False
+        field "startedAt" saved @?= String "2026-12-24T10:15:00.123Z"
+        field "joinedAt" saved @?= String "2026-12-24T10:15:10.123Z"
+        field "lastMoveAt" saved @?= String "2026-12-24T10:15:20.123Z"
+        field "passes" saved @?= field "passes" played
+        field "result" saved @?= Null
+        -- the review: nicknames by seat, the passes, the full size
+        (_, d) <- admin a ("/api/v1/admin/entries/pvp/" <> str "id" host)
+        field "host" d @?= String "Ala"
+        field "guest" d @?= String "Ola"
+        field "hostSeat" d @?= field "hostSeat" saved
+        field "passes" d @?= field "passes" played
+        field "size" d @?= object ["id" .= ("8x8" :: Text), "length" .= (8 :: Int), "width" .= (8 :: Int)]
+        field "level" d @?= Null
+        field "bots" d @?= Null
+        field "state" d @?= String "on"
+        assertBool "no browser ids in the review" (all (\k -> not (KeyMap.member k (asObject d))) ["browser", "guestBrowser"])
+        -- the end is recorded too
+        _ <- resign a host (Just (tokenOf guest))
+        flush h
+        final <- BL.readFile path >>= either assertFailure pure . eitherDecode
+        str "kind" (field "result" final) @?= "resign"
+        -- after a restart the game is history only: 404 to players, abandoned when unfinished
+        (_, host2) <- create a "Ela" [] Nothing
+        flush h
+        (b, _, _, _) <- server False (Just dir) (Just adminToken)
+        (c404, _) <- get b host Nothing
+        c404 @?= 404
+        (_, l) <- admin b "/api/v1/admin/entries?kind=pvp"
+        map (\e -> (str "id" e, str "state" e)) (sortOn (str "id") (arr "entries" l))
+          @?= sortOn fst [(str "id" host, "over"), (str "id" host2, "abandoned")]
+    , testCase "the admin mark comes from the create or the join; hideAdmin=1 leaves those out (H-PvP2)" $ do
+        (a, _, _, _) <- server False Nothing (Just adminToken)
+        let adm = [("X-Admin-Token", adminToken)]
+        (_, g1) <- create a "Ala" adm Nothing
+        _ <- join a g1 "Ola" []
+        (_, g2) <- create a "Ala" [] Nothing
+        _ <- join a g2 "Ola" adm
+        (_, g3) <- create a "Ala" [("X-Admin-Token", "0123456789abcdef-wrong!")] Nothing
+        _ <- join a g3 "Ola" [("X-Admin-Token", "0123456789abcdef-wrong!")]
+        (_, g4) <- create a "Ala" adm Nothing
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        let marks = [(str "id" e, field "admin" e) | e <- arr "entries" l]
+        sort marks @?= sort [(str "id" g1, Bool True), (str "id" g2, Bool True), (str "id" g3, Bool False), (str "id" g4, Bool True)]
+        (_, hidden) <- admin a "/api/v1/admin/entries?kind=pvp&hideAdmin=1"
+        map (str "id") (arr "entries" hidden) @?= [str "id" g3]
+        -- the list item: players, starter, winner by nickname
+        let item = firstOf [e | e <- arr "entries" l, str "id" e == str "id" g4]
+        field "players" item @?= toJSONList [String "Ala", Null]
+        field "starter" item @?= Null
+        field "games" item @?= Number 1
+    , testCase "the history counts PvP games in their own Stats fields, the games against a bot unchanged (H-PvP5)" $ do
+        (a, _, _, _) <- server False Nothing (Just adminToken)
+        (_, before) <- admin a "/api/v1/admin/stats"
+        (_, g) <- request a methodPost "/api/v1/games" [] Nothing
+        _ <- request a methodPost ("/api/v1/games/" <> str "id" g <> "/resign") [] Nothing
+        (_, botOnly) <- admin a "/api/v1/admin/stats"
+        (_, h) <- create a "Ala" [("X-Browser-Id", browserA)] Nothing
+        _ <- join a h "Ola" [("X-Browser-Id", browserB)]
+        _ <- resign a h (Just (tokenOf h))
+        _ <- create a "Ela" [] Nothing
+        (_, st) <- admin a "/api/v1/admin/stats"
+        num "pvp" (field "totals" before) @?= 0
+        num "pvp" (field "totals" st) @?= 2
+        num "pvp" (field "byKind" st) @?= 2
+        field "pvpEndings" st @?= object ["won" .= (0 :: Int), "resign" .= (1 :: Int), "timeout" .= (0 :: Int), "inviteExpired" .= (0 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (0 :: Int)]
+        field "averageMoves" st @?= object ["game" .= field "game" (field "averageMoves" botOnly), "match" .= Null, "pvp" .= (0 :: Double)]
+        forM_ ["games", "series", "matches", "matchSeries"] $ \k -> field k (field "totals" st) @?= field k (field "totals" botOnly)
+        forM_ ["endings", "stuck", "byLevel"] $ \k -> field k st @?= field k botOnly
+        field "browsers" st @?= Number 2
+        sum (map (num "games") (arr "perHour" st)) @?= 3
+    ]
+
+-- The existing endpoints (C5) ------------------------------------------------------------------
+
+compatTests :: TestTree
+compatTests =
+  testGroup
+    "the existing start endpoints are unchanged (C5)"
+    [ testCase "POST /games, /series, /matches and /match-series answer the same fields as before" $ do
+        (a, _, _, _) <- server True Nothing Nothing
+        (c1, g) <- request a methodPost "/api/v1/games" [("X-Seat-Token", "x")] (Just (object ["size" .= ("8x8" :: Text)]))
+        c1 @?= 201
+        keys g @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result"]
+        (c2, s) <- request a methodPost "/api/v1/series" [] (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text)]))
+        c2 @?= 201
+        keys s @?= sort ["id", "bestOf", "size", "level", "score", "games", "winner", "game"]
+        keys (field "game" s) @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "series"]
+        (c3, m) <- request a methodPost "/api/v1/matches" [] (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text)]))
+        c3 @?= 201
+        keys m @?= sort ["id", "size", "first", "second", "seed", "ball", "passes", "lastMove", "turn", "result"]
+        (c4, ms) <- request a methodPost "/api/v1/match-series" [] (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "bots" .= ["ab2" :: Text, "ab2"], "seed" .= (5 :: Int)]))
+        c4 @?= 201
+        keys ms @?= sort ["id", "bestOf", "size", "bots", "seed", "score", "games", "winner", "match"]
+    ]
+
+keys :: Value -> [Text]
+keys = sort . map Key.toText . KeyMap.keys . asObject
+
+-- Setup ------------------------------------------------------------------------------------
+
+-- | A server over the given data directory (or none), with the given admin
+-- token and a clock in an IORef, starting at 't0'.
+server :: Bool -> Maybe FilePath -> Maybe ByteString -> IO (Application, Store, IORef UTCTime, History)
+server creator dir tok = do
+  mapM_ (\d -> prepareDataDir d >>= either assertFailure pure) dir
+  clock <- newIORef t0
+  h <- openHistory dir (readIORef clock)
+  store <- newStoreFrom (StoreConfig creator pureThinker h tok)
+  web <- (</> "paper-soccer-pvp-test-web") <$> getTemporaryDirectory
+  createDirectoryIfMissing True web
+  pure (app store web, store, clock, h)
+
+freshDir :: String -> IO FilePath
+freshDir name = do
+  tmp <- getTemporaryDirectory
+  let dir = tmp </> ("paper-soccer-pvp-test-" <> name)
+  exists <- doesDirectoryExist dir
+  if exists then removeDirectoryRecursive dir else pure ()
+  createDirectoryIfMissing True dir
+  pure dir
+
+-- PvP helpers ---------------------------------------------------------------------------------
+
+pvpUrl :: Value -> Text
+pvpUrl g = "/api/v1/pvp/" <> str "id" g
+
+tokenOf :: Value -> Text
+tokenOf = str "seatToken"
+
+create :: Application -> Text -> [(HeaderName, ByteString)] -> Maybe Text -> IO (Int, Value)
+create a nick hs size =
+  request a methodPost "/api/v1/pvp" hs (Just (object (["nickname" .= nick] <> maybe [] (\s -> ["size" .= s]) size)))
+
+join :: Application -> Value -> Text -> [(HeaderName, ByteString)] -> IO (Int, Value)
+join a g nick hs = request a methodPost (pvpUrl g <> "/join") hs (Just (object ["nickname" .= nick]))
+
+get :: Application -> Value -> Maybe Text -> IO (Int, Value)
+get a g tok = request a methodGet (pvpUrl g) (seatHeader tok) Nothing
+
+passAs :: Application -> Value -> Maybe Text -> (Int, Int) -> IO (Int, Value)
+passAs a g tok to = request a methodPost (pvpUrl g <> "/passes") (seatHeader tok) (Just (toBody to))
+
+resign :: Application -> Value -> Maybe Text -> IO (Int, Value)
+resign a g tok = request a methodPost (pvpUrl g <> "/resign") (seatHeader tok) Nothing
+
+seatHeader :: Maybe Text -> [(HeaderName, ByteString)]
+seatHeader = maybe [] (\t -> [("X-Seat-Token", encodeUtf8 t)])
+
+toBody :: (Int, Int) -> Value
+toBody (x, y) = object ["to" .= object ["x" .= x, "y" .= y]]
+
+-- | A game on 10x8 with both seats taken: the first seat's token, the
+-- second seat's token, and the host's create answer (for its id).
+started :: Application -> IO (Text, Text, Value)
+started a = do
+  (_, h) <- create a "Ala" [] Nothing
+  (c, g) <- join a h "Ola" []
+  c @?= 200
+  pure $
+    if str "seat" (field "host" g) == "first"
+      then (tokenOf h, tokenOf g, h)
+      else (tokenOf g, tokenOf h, h)
+
+-- | Both seats pass to the legal point nearest the top goal (ties: nearest
+-- the middle column), so the ball runs into the top goal.
+playToEnd :: Application -> Value -> Text -> Text -> IO Value
+playToEnd a h first' second' = go (300 :: Int)
+  where
+    go 0 = snd <$> get a h Nothing
+    go n = do
+      (_, v) <- get a h Nothing
+      case (str "state" v, str "turn" v) of
+        ("on", turn) -> do
+          let tok = if turn == "first" then first' else second'
+          (_, mine) <- get a h (Just tok)
+          case sortOn (\p -> (snd (point p), abs (fst (point p) - 4))) (arr "legal" mine) of
+            (t : _) -> do
+              (c, _) <- passAs a h (Just tok) (point t)
+              c @?= 200
+              go (n - 1)
+            [] -> assertFailure "no legal pass while on" >> pure v
+        _ -> pure v
+
+passV :: (Int, Int) -> (Int, Int) -> Text -> Int -> Bool -> Value
+passV (fx, fy) (tx, ty) by mv b =
+  object
+    [ "from" .= object ["x" .= fx, "y" .= fy]
+    , "to" .= object ["x" .= tx, "y" .= ty]
+    , "by" .= by
+    , "move" .= mv
+    , "bounce" .= b
+    ]
+
+isHex32 :: Text -> Bool
+isHex32 t = T.length t == 32 && T.all (`elem` ("0123456789abcdef" :: String)) t
+
+code :: Value -> Text
+code = str "code" . field "error"
+
+-- HTTP helpers ----------------------------------------------------------------------------------
+
+requestRaw :: Application -> Method -> Text -> [(HeaderName, ByteString)] -> BL.ByteString -> IO (Int, Value)
+requestRaw a m path hs body = do
+  let req = setPath defaultRequest {requestMethod = m, requestHeaders = hs} (encodeUtf8 path)
+  r <- runSession (srequest (SRequest req body)) a
+  pure (fromEnum (simpleStatus r), fromMaybe Null (decode (simpleBody r)))
+
+request :: Application -> Method -> Text -> [(HeaderName, ByteString)] -> Maybe Value -> IO (Int, Value)
+request a m path hs body = requestRaw a m path hs (maybe "" encode body)
+
+admin :: Application -> Text -> IO (Int, Value)
+admin a path = request a methodGet path [("X-Admin-Token", adminToken)] Nothing
+
+-- JSON helpers ----------------------------------------------------------------------------------
+
+asObject :: Value -> KeyMap.KeyMap Value
+asObject (Object o) = o
+asObject _ = KeyMap.empty
+
+field :: Text -> Value -> Value
+field k v = fromMaybe Null (KeyMap.lookup (Key.fromText k) (asObject v))
+
+arr :: Text -> Value -> [Value]
+arr k v = case field k v of
+  Array xs -> toList xs
+  _ -> []
+
+toJSONList :: [Value] -> Value
+toJSONList = Array . foldr (\x acc -> pure x <> acc) mempty
+
+str :: Text -> Value -> Text
+str k v = case field k v of
+  String t -> t
+  other' -> T.pack (show other')
+
+num :: Text -> Value -> Int
+num k v = case field k v of
+  Number n -> fromMaybe (-1) (toBoundedInteger n)
+  _ -> -1
+
+point :: Value -> (Int, Int)
+point v = (num "x" v, num "y" v)
+
+firstOf :: [Value] -> Value
+firstOf (x : _) = x
+firstOf [] = Null

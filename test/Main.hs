@@ -3,6 +3,7 @@ module Main (main) where
 import AgreementSpec qualified
 import ApiSpec qualified
 import HistorySpec qualified
+import PvpSpec qualified
 import SeriesSpec qualified
 import BotSpec qualified
 import RulesSpec qualified
@@ -69,4 +70,5 @@ main =
       , SeriesSpec.tests
       , ApiSpec.tests
       , HistorySpec.tests
+      , PvpSpec.tests
       ]
