@@ -4,6 +4,9 @@ import AgreementSpec qualified
 import ApiSpec qualified
 import HistorySpec qualified
 import PvpSpec qualified
+import TotpSpec qualified
+import QrCodeSpec qualified
+import AccountSpec qualified
 import SeriesSpec qualified
 import BotSpec qualified
 import RulesSpec qualified
@@ -71,4 +74,7 @@ main =
       , ApiSpec.tests
       , HistorySpec.tests
       , PvpSpec.tests
+      , TotpSpec.tests
+      , QrCodeSpec.tests
+      , AccountSpec.tests
       ]
