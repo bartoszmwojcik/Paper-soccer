@@ -62,6 +62,7 @@ module PaperSoccer.Api
   , parseNewGameWith
   , parseNewMatch
   , parsePoint
+  , parseSizeField
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -136,6 +137,17 @@ data ApiError
   -- ^ @next@ on a decided series (R14)
   | Unauthorized
   -- ^ an admin endpoint without the admin token (spec admin view, H12)
+  | BadNickname
+  -- ^ a missing or invalid PvP nickname (E52, P6): @400 bad-request@,
+  -- reason @nickname@
+  | NotYourSeat
+  -- ^ a PvP pass or resignation without a valid seat token (E52, P2)
+  | NotStarted
+  -- ^ a PvP pass or resignation before the guest joined (E52, J3)
+  | GameTaken
+  -- ^ a PvP join on a game that has a guest, or is over (E52, J2)
+  | InviteExpiredError
+  -- ^ a PvP join on an expired invite (E52, T1)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -148,6 +160,11 @@ errorStatus e = case e of
   GameNotOver -> 409
   SeriesOver -> 409
   Unauthorized -> 401
+  BadNickname -> 400
+  NotYourSeat -> 403
+  NotStarted -> 409
+  GameTaken -> 409
+  InviteExpiredError -> 409
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -570,6 +587,11 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       GameNotOver -> ("game-not-over", [], "the current game of the series is still on")
       SeriesOver -> ("series-over", [], "the series is decided (R14)")
       Unauthorized -> ("unauthorized", [], "this needs the admin token in X-Admin-Token")
+      BadNickname -> ("bad-request", ["reason" .= ("nickname" :: Text)], "a nickname is 1 to 20 letters, digits, spaces (not two in a row), - _ . or '")
+      NotYourSeat -> ("not-your-seat", [], "this needs the seat token of a player of this game in X-Seat-Token")
+      NotStarted -> ("not-started", [], "the game starts when the other player joins")
+      GameTaken -> ("game-taken", [], "this game already has two players, or is over")
+      InviteExpiredError -> ("invite-expired", [], "the invite has expired: nobody joined within an hour")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)

@@ -26,18 +26,24 @@ module PaperSoccer.Server
   , storeHistory
   , app
   , maxGames
+    -- * Person against person (E52)
+  , sweepPvp
+  , pvpSweepLoop
+  , pvpSweepSeconds
     -- * The admin token and the browser id (H10, H11, H13)
   , loadAdminToken
   , tokenMatches
   , validBrowserId
   ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
+import Control.Monad (forM_, forever, void)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Bits (xor, (.&.), (.|.))
+import Data.Bits ((.&.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -65,10 +71,13 @@ import PaperSoccer.Sha256 (sha256Hex)
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
 import PaperSoccer.Ladder (catalogueLevel)
+import PaperSoccer.Pvp (PvpGame (..), Role (..), tokenMatches)
+import PaperSoccer.Pvp qualified as P
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Series (firstBotOf, seriesOpening, seriesWinner, startsGame)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, (</>))
+import System.IO (IOMode (ReadMode), withBinaryFile)
 import System.Random.SplitMix (SMGen, initSMGen, nextInt, nextWord64)
 
 -- | A live record with its history marks: start, latest pass, admin mark
@@ -93,6 +102,9 @@ data Games = Games
   , matchSeries :: Map Text (MVar (Live MatchSeriesRecord))
   , matchSeriesOrder :: Seq Text
   -- ^ series of both kinds, dropped on the same rule (spec SR4)
+  , pvps :: Map Text (MVar PvpCell)
+  , pvpOrder :: Seq Text
+  -- ^ PvP games, dropped on the same rule (P10)
   , gen :: SMGen
   }
 
@@ -194,7 +206,7 @@ newStoreMode creator think = do
 newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
-  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty g)
+  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty g)
   pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg))
 
 isCreator :: Store -> Bool
@@ -215,13 +227,6 @@ loadAdminToken path = do
        in if T.length t < 16
             then Left ("the admin token in " <> path <> " is shorter than 16 characters")
             else Right (encodeUtf8 t)
-
--- | Whether the given header value is the token: lengths compared first,
--- then every byte, with no early exit (H11).
-tokenMatches :: ByteString -> ByteString -> Bool
-tokenMatches token given =
-  BS.length token == BS.length given
-    && foldl' (.|.) 0 (BS.zipWith xor token given) == 0
 
 -- | A browser id is exactly 32 lowercase hex characters (H13).
 validBrowserId :: ByteString -> Maybe Text
@@ -377,6 +382,7 @@ api store m path req = case path of
   "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
   "match-series" : _ | isCreator store -> matchSeriesApi store m path req
+  "pvp" : rest -> pvpApi store m rest req
   "admin" : rest | Just token <- stToken store -> adminApi store token m rest req
   _ -> pure (notFound "unknown API path")
 
@@ -386,7 +392,7 @@ adminApi :: Store -> ByteString -> Method -> [Text] -> Request -> IO (Int, Value
 adminApi store token m path req
   | not (maybe False (tokenMatches token) (lookup "X-Admin-Token" (requestHeaders req))) = pure (fromError Unauthorized)
   | m /= methodGet = pure (notFound "unknown API path")
-  | otherwise = case path of
+  | otherwise = sweepPvp store >> case path of
       ["session"] -> pure (200, object ["admin" .= True, "dataDir" .= historyOnDisk h])
       ["entries"] -> case parseListQuery (queryString req) of
         Left e -> pure (fromError (BadRequest e))
@@ -743,3 +749,157 @@ mimeType p = case takeExtension p of
   ".ttf" -> "font/ttf"
   ".txt" -> "text/plain; charset=utf-8"
   _ -> "application/octet-stream"
+
+-- Person against person (E52) -------------------------------------------------------
+
+-- | A live PvP game with its history marks: the host's start request in the
+-- meta, the guest's browser id from the join (H-PvP2).
+data PvpCell = PvpCell
+  { pcGame :: !PvpGame
+  , pcMeta :: !Meta
+  , pcGuestBrowser :: !(Maybe Text)
+  }
+
+pvpEntry :: PvpCell -> Entry
+pvpEntry (PvpCell g m gb) =
+  Entry (pgId g) m . BPvp $
+    PvpDoc
+      { pdSize = pgSize g
+      , pdHost = pgHost g
+      , pdGuest = pgGuest g
+      , pdHostSeat = pgHostSeat g
+      , pdGuestBrowser = gb
+      , pdJoinedAt = pgJoinedAt g
+      , pdPasses = P.pvpPassesJson g
+      , pdResult = P.pvpResultJson g
+      }
+
+-- | 128 bits from the operating system's random source as 32 lowercase hex
+-- characters: a game id or a seat token (P2, P3). Not the store's SplitMix
+-- generator, which is predictable from its outputs.
+randomHex :: IO ByteString
+randomHex = do
+  bytes <- withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` 16)
+  if BS.length bytes /= 16
+    then ioError (userError "short read from /dev/urandom")
+    else pure (BC.pack (concatMap hex2 (BS.unpack bytes)))
+  where
+    hex2 b = let s = showHex b "" in if length s < 2 then '0' : s else s
+
+seatToken :: Request -> Maybe ByteString
+seatToken req = lookup "X-Seat-Token" (requestHeaders req)
+
+-- | The PvpGame resource (spec E52, @/api/v1/pvp@), with creator mode on or
+-- off. Every request on a game first ends it if a time limit has passed
+-- (P23).
+pvpApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
+pvpApi store m path req = case path of
+  [] | m == methodPost -> do
+    body <- readJson req
+    case body >>= P.parseNewPvp of
+      Left e -> pure (fromError e)
+      Right (size, nick) -> do
+        meta <- newMarks store req
+        now <- clock
+        token <- randomHex
+        g <- createPvp store meta (\gid -> P.newPvp gid token now size nick)
+        pure (201, P.pvpJson now (Just Host) (Just token) g)
+  [gid] | m == methodGet -> do
+    r <- withPvp store gid $ \now c -> pure (Right (c, P.pvpJson now (P.roleOf (seatToken req) (pcGame c)) Nothing (pcGame c)))
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "join"] | m == methodPost -> do
+    body <- readJson req
+    token <- randomHex
+    coin <- modifyMVar (stVar store) $ \st -> let (w, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w .&. 1 == 0)
+    r <- withPvp store gid $ \now c -> case P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
+      Left e -> pure (Left e)
+      Right g' -> do
+        let meta = pcMeta c
+            c' =
+              c
+                { pcGame = g'
+                , pcMeta = meta {mAdmin = mAdmin meta || isAdmin store req}
+                , pcGuestBrowser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
+                }
+        pure (Right (c', P.pvpJson now (Just Guest) (Just token) g'))
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "passes"] | m == methodPost -> do
+    body <- readJson req
+    r <- withPvp store gid $ \now c -> case P.roleOf (seatToken req) (pcGame c) of
+      Nothing -> pure (Left NotYourSeat)
+      you -> case body >>= parsePoint of
+        Left e -> pure (Left e)
+        Right to -> case P.pvpPass now (seatToken req) to (pcGame c) of
+          Left e -> pure (Left e)
+          Right g' -> do
+            let c' = c {pcGame = g', pcMeta = (pcMeta c) {mLastMoveAt = Just (truncateMs now)}}
+            pure (Right (c', P.pvpJson now you Nothing g'))
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "resign"] | m == methodPost -> do
+    r <- withPvp store gid $ \now c -> case P.pvpResign (seatToken req) (pcGame c) of
+      Left e -> pure (Left e)
+      Right g' -> pure (Right (c {pcGame = g'}, P.pvpJson now (P.roleOf (seatToken req) g') Nothing g'))
+    pure (either fromError (\v -> (200, v)) r)
+  _ -> pure (notFound "unknown API path")
+  where
+    clock = historyClock (stHistory store)
+
+-- | Adds a PvP game with a fresh id; the oldest are dropped beyond
+-- 'maxGames' (P10). It enters the history at once (H-PvP1).
+createPvp :: Store -> Meta -> (Text -> PvpGame) -> IO PvpGame
+createPvp store meta mk = do
+  gid <- decodeUtf8Lenient <$> randomHex
+  let cell0 = PvpCell (mk gid) meta Nothing
+  cell <- newMVar cell0
+  modifyMVar_ (stVar store) $ \st ->
+    let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (pvpOrder st) + 1 - maxGames)) (pvpOrder st)
+     in pure st {pvps = Map.insert gid cell (foldr Map.delete (pvps st) dropped), pvpOrder = kept |> gid}
+  remember store (pvpEntry cell0)
+  pure (pcGame cell0)
+
+-- | Runs a request on one PvP game under its own lock (R11d), at the
+-- history clock's @now@. The game is first ended if a time limit has passed
+-- (P23); that end is recorded even when the request is then refused. An
+-- accepted change is recorded too.
+withPvp :: Store -> Text -> (UTCTime -> PvpCell -> IO (Either ApiError (PvpCell, a))) -> IO (Either ApiError a)
+withPvp store gid f = do
+  found <- Map.lookup gid . pvps <$> readMVar (stVar store)
+  case found of
+    Nothing -> pure (Left (NotFound "no such game"))
+    Just cell -> modifyMVar cell $ \c0 -> do
+      now <- historyClock (stHistory store)
+      c1 <- expireCell store now c0
+      r <- f now c1
+      case r of
+        Left e -> pure (c1, Left e)
+        Right (c2, a) -> do
+          remember store (pvpEntry c2)
+          pure (c2, Right a)
+
+-- | Ends the game if a limit has passed by @now@, recording the end.
+expireCell :: Store -> UTCTime -> PvpCell -> IO PvpCell
+expireCell store now c = do
+  let g' = P.expire now (pcGame c)
+  if pgEnd g' /= pgEnd (pcGame c)
+    then do
+      let c' = c {pcGame = g'}
+      remember store (pvpEntry c')
+      pure c'
+    else pure c
+
+-- | Ends every live PvP game whose limit has passed (P23). It runs before
+-- every admin request and every 'pvpSweepSeconds'.
+sweepPvp :: Store -> IO ()
+sweepPvp store = do
+  cells <- Map.elems . pvps <$> readMVar (stVar store)
+  now <- historyClock (stHistory store)
+  forM_ cells $ \cell -> modifyMVar_ cell (expireCell store now)
+
+pvpSweepSeconds :: Int
+pvpSweepSeconds = 30
+
+-- | Runs 'sweepPvp' every 'pvpSweepSeconds', for ever (P23).
+pvpSweepLoop :: Store -> IO ()
+pvpSweepLoop store = forever $ do
+  threadDelay (pvpSweepSeconds * 1000000)
+  void (X.try (sweepPvp store) :: IO (Either X.IOException ()))
