@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, series of games, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -52,12 +52,21 @@
       <p class="t-soft" data-i18n="startIntro">Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.</p>
       <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
 
+      <!-- Person vs person (E52, W1): "człowiek" hides the bot's level, who starts and the series. -->
+      <fieldset class="choices" id="opponent-choice">
+        <legend data-i18n="opponentH">Przeciwnik</legend>
+        <div class="opts">
+          <label class="choice wide"><input type="radio" name="opponent" value="bot"><span class="face"><span class="name" data-i18n="oppBot">bot</span><span class="hint" data-i18n="oppBotHint">grasz z komputerem</span></span></label>
+          <label class="choice wide"><input type="radio" name="opponent" value="person"><span class="face"><span class="name" data-i18n="oppPerson">człowiek</span><span class="hint" data-i18n="oppPersonHint">zaproszenie linkiem, każdy na swoim urządzeniu</span></span></label>
+        </div>
+      </fieldset>
+
       <fieldset class="choices">
         <legend data-i18n="boardSize">Boisko</legend>
         <div class="opts" id="sizes"></div>
       </fieldset>
 
-      <fieldset class="choices">
+      <fieldset class="choices" id="level-choice">
         <legend data-i18n="botLevel">Poziom bota</legend>
         <div class="opts" id="levels"></div>
       </fieldset>
@@ -89,8 +98,16 @@
         <p class="note" data-i18n="firstNote">Niebieski długopis zawsze należy do tego, kto zaczyna.</p>
       </fieldset>
 
+      <fieldset class="choices" id="pvp-choice" hidden>
+        <legend><label for="nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
+        <div class="pickers"><span class="picker"><input type="text" id="nickname" autocomplete="nickname" spellcheck="false" aria-describedby="nickname-hint nickname-warn"></span></div>
+        <p class="note" id="nickname-hint" data-i18n="nicknameHint"></p>
+        <div class="warn" id="nickname-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="nickname-warn-msg"></span></div>
+      </fieldset>
+
       <div class="actions">
         <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame" disabled>Zacznij grę</button>
+        <button type="button" class="btn-sticky" id="btn-invite" data-i18n="createInvite" hidden>Utwórz zaproszenie</button>
         <button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry" hidden>Spróbuj jeszcze raz</button>
       </div>
 
@@ -112,6 +129,50 @@
 
       <!-- Admin view (C3): only in a browser holding the admin token. -->
       <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
+    </section>
+
+    <!-- ===== Screen: person vs person, waiting for the guest (E52, C4) ===== -->
+    <section class="screen main start-form" id="pvp-wait" data-screen="pvp-wait" aria-labelledby="pvp-wait-h" hidden>
+      <h2 class="t-title" id="pvp-wait-h"></h2>
+      <div id="pvp-wait-open">
+        <p class="t-soft" data-i18n="inviteIntro"></p>
+        <div class="pickers invite">
+          <label class="picker invite-link"><span class="lbl" data-i18n="inviteLinkLbl">Link do gry</span><input type="text" id="invite-link" readonly spellcheck="false"></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn-doodle" id="btn-copy" data-i18n="copy">Kopiuj</button>
+          <button type="button" class="btn-doodle" id="btn-share" data-i18n="share" hidden>Udostępnij</button>
+        </div>
+        <p class="note" id="copy-note" aria-live="polite" hidden></p>
+        <p class="turn" id="pvp-waiting"><span data-i18n="waitingOther">Czekam na drugiego gracza</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></p>
+        <p class="note" id="invite-left"></p>
+      </div>
+      <div id="pvp-wait-expired" hidden>
+        <p data-i18n="inviteExpiredHost"></p>
+        <div class="actions">
+          <button type="button" class="btn-sticky" id="btn-new-invite" data-i18n="newInvite">Nowe zaproszenie</button>
+          <button type="button" class="btn-doodle" id="btn-wait-start" data-i18n="toStart">Na stronę startową</button>
+        </div>
+      </div>
+      <p class="note net-note" id="pvp-wait-net" role="status" hidden></p>
+    </section>
+
+    <!-- ===== Screen: person vs person, the join screen and its messages (W3, J9) ===== -->
+    <section class="screen main start-form" id="pvp-join" data-screen="pvp-join" aria-labelledby="pvp-join-h" hidden>
+      <h2 class="t-title" id="pvp-join-h"></h2>
+      <p id="pvp-join-text"></p>
+      <div id="pvp-join-form" hidden>
+        <fieldset class="choices">
+          <legend><label for="join-nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
+          <div class="pickers"><span class="picker"><input type="text" id="join-nickname" autocomplete="nickname" spellcheck="false" aria-describedby="join-hint join-warn"></span></div>
+          <p class="note" id="join-hint" data-i18n="nicknameHint"></p>
+          <div class="warn" id="join-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="join-warn-msg"></span></div>
+        </fieldset>
+        <div class="actions">
+          <button type="button" class="btn-sticky" id="btn-join" data-i18n="join">Dołącz</button>
+        </div>
+      </div>
+      <div class="actions" id="pvp-join-back" hidden><button type="button" class="btn-doodle" id="btn-join-start" data-i18n="toStart">Na stronę startową</button></div>
     </section>
 
     <!-- ===== Screen: game (also the result screen's board) ===== -->
@@ -162,6 +223,36 @@
       <ul class="legend" id="legend"></ul>
       <div class="actions">
         <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: person vs person, the game (J7) ===== -->
+    <section class="side screen" id="pvp-game" data-screen="pvp-game" aria-live="polite" hidden>
+      <p class="turn" id="pvp-turn"></p>
+      <p class="explain" id="pvp-explain"></p>
+      <p class="note" id="pvp-clock" aria-live="off"></p>
+      <div class="warn" id="pvp-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="pvp-warn-msg"></span></div>
+      <p class="note net-note" id="pvp-net" role="status" hidden></p>
+    </section>
+    <section class="tools screen" id="pvp-tools" hidden>
+      <ul class="legend" id="pvp-legend"></ul>
+      <div class="actions">
+        <button type="button" class="btn-doodle" id="btn-pvp-resign" data-i18n="resign">Poddaj partię</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: person vs person, the result (J8) ===== -->
+    <section class="side screen" id="pvp-result" data-screen="pvp-result" aria-live="polite" hidden>
+      <div class="result-card" id="pvp-result-card">
+        <h2 class="t-title" id="pvp-result-h"></h2>
+        <p class="verdict" id="pvp-result-verdict"></p>
+        <p id="pvp-result-why"></p>
+        <p class="replay-note" id="pvp-result-replay" hidden></p>
+        <dl id="pvp-result-facts"></dl>
+      </div>
+      <ul class="legend" id="pvp-legend-r"></ul>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-pvp-new" data-i18n="newGame">Nowa gra</button>
       </div>
     </section>
 

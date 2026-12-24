@@ -1,6 +1,6 @@
 # Game API (backend ↔ frontend), v1
 
-The Haskell server (`paper-soccer-server`) serves the frontend files from `web/` and this JSON API under `/api/v1`. The API is plain request/response, with no SSE or WebSocket, and needs no authentication: play is anonymous (ADR 0001, D01, N02). Only the optional [admin view](#admin-view) needs a token. This wire format is a protected surface (`BACKWARD_COMPATIBILITY.md`).
+The Haskell server (`paper-soccer-server`) serves the frontend files from `web/` and this JSON API under `/api/v1`. The API is plain request/response, with no SSE or WebSocket, and needs no authentication: play is anonymous (ADR 0001, D01, N02). Only the optional [admin view](#admin-view) needs a token. A game between two people ([PvpGame](#pvpgame), E52) gives each player a secret seat token instead of a login. This wire format is a protected surface (`BACKWARD_COMPATIBILITY.md`).
 
 The server is the only source of rules (ADR 0001 §6). The browser never decides whether a pass is legal. It shows `legal` and sends the point the player picked.
 
@@ -31,6 +31,11 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `POST /api/v1/match-series` | [NewMatchSeries](#newmatchseries) | `201` [MatchSeries](#matchseries), its first match started and opened | `400`; `404` with creator mode off |
 | `GET /api/v1/match-series/{id}` | — | `200` [MatchSeries](#matchseries) | `404` |
 | `POST /api/v1/match-series/{id}/next` | — | `200` [MatchSeries](#matchseries), the next match started and opened | `404`, `409` (`game-not-over`, `series-over`) |
+| `POST /api/v1/pvp` | [NewPvp](#newpvp) | `201` [PvpGame](#pvpgame) with `seatToken` | `400` |
+| `GET /api/v1/pvp/{id}` | — | `200` [PvpGame](#pvpgame) | `404` |
+| `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `200` [PvpGame](#pvpgame) with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
+| `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `200` [PvpGame](#pvpgame) | `400`, `403`, `404`, `409` |
+| `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `200` [PvpGame](#pvpgame) | `403`, `404`, `409` |
 
 | `GET /api/v1/admin/session` | — | `200` `{"admin": true, "dataDir": bool}` | `401`; `404` without an admin token |
 | `GET /api/v1/admin/entries` | — (query: `kind`, `state`, `hideAdmin`, `offset`, `limit`) | `200` [EntryList](#entrylist) | `400`, `401`; `404` without an admin token |
@@ -38,6 +43,8 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `GET /api/v1/admin/stats` | — (query: `hideAdmin`) | `200` [Stats](#stats) | `400`, `401`; `404` without an admin token |
 
 The three match endpoints and the three match-series endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path. The series endpoints (E05, spec `.ai/specs/2026-12-05-series-of-games.md`, added before the first release, additive) are described under [Series](#series).
+
+The five PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive) exist with creator mode on or off; see [PvpGame](#pvpgame) for their headers.
 
 The four admin endpoints exist only when the server has an admin token (`--admin-token-file`); see [Admin view](#admin-view).
 
@@ -140,6 +147,8 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 | `stuck` | who had no legal pass (R07) | the other side | `R07` |
 | `resign` | who resigned (always `human`) | `bot` | `null` |
 
+A [PvpGame](#pvpgame) has its own result kinds (`resign` by either seat, `timeout`, `invite-expired`), with seats for `by` and `winner`; a Game never has them.
+
 A single game reports no score. In a [series](#series) every game counts one win for its `winner`, however it ended, a resignation included (R13, D20), and the series reports the score.
 
 ### Error
@@ -153,10 +162,15 @@ A single game reports no score. In a [series](#series) every game counts one win
 | `400` | `bad-request` | malformed JSON, a missing `to`, or an unknown size, level or `first` |
 | `404` | `not-found` | unknown game id or API path |
 | `409` | `game-over` | a pass or resignation after the game ended (R06) |
-| `409` | `not-your-turn` | a pass while the bot is to move |
+| `409` | `not-your-turn` | a pass while the bot is to move; in a PvP game, a pass with the seat token of the side not to move |
 | `409` | `illegal-pass` | the pass breaks R02. `reason` is `not-neighbour`, `off-board`, `along-side` or `segment-used` |
 | `409` | `game-not-over` | `next` on a series whose current game or match is still on |
 | `409` | `series-over` | `next` on a decided series (R14) |
+| `400` | `bad-request`, `reason: "nickname"` | a PvP create or join with a missing or invalid nickname ([PvpGame](#pvpgame), P6) |
+| `403` | `not-your-seat` | a PvP pass or resignation without a valid seat token |
+| `409` | `not-started` | a PvP pass or resignation before the guest joined |
+| `409` | `game-taken` | a PvP join on a game that has a guest, or that is over |
+| `409` | `invite-expired` | a PvP join on an expired invite |
 | `500` | `bot-no-move` | `next` on a match that is not over, when the bot plays no pass. It cannot happen while the engines agree (a legal pass always exists until the game ends); the match is left unchanged, so a client playing move after move stops |
 
 A rejected pass changes nothing (R02, negative).
@@ -276,22 +290,118 @@ Creator mode only. A best-of-3 or best-of-5 series between two catalogue bots (D
 
 `score`, `games[].first` (the bot in the first seat), `games[].winner` and `winner` are indexes into `bots`, 0 or 1. `match` is the current match in full. `next` follows the rules of the Series `next`.
 
+### PvpGame
+
+A game between two people, each on their own device, by an invite link (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive). A separate resource, so the Game fields `human`, `turn: "human" | "bot"` and `botMove` keep their meaning, as with a Match. No login is needed at any step (R20).
+
+- The creator (the **host**) gets the game id and a secret **seat token**. The invite link holds the id only (`…/#join/<id>`). The second person (the **guest**) joins with the id and gets their own seat token. A link admits one guest only.
+- The server draws who moves first when the guest joins (P4). The seat `"first"` moves first and attacks the top goal, as in a Match.
+- The rules are exactly those of a game against a bot (R01–R07, R12), every pass checked by the readable engine (D04).
+- The side not to move polls `GET /api/v1/pvp/{id}` (every 2 s in the browser) to see the other side's passes. A GET does no thinking.
+
+| Method and path | Body | Headers | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/pvp` | [NewPvp](#newpvp) | `X-Admin-Token`, `X-Browser-Id` (optional) | `201` PvpGame with `seatToken` | `400` |
+| `GET /api/v1/pvp/{id}` | — | `X-Seat-Token` (optional) | `200` PvpGame | `404` |
+| `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `X-Admin-Token`, `X-Browser-Id` (optional) | `200` PvpGame with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
+| `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `X-Seat-Token` | `200` PvpGame | `400`, `403`, `404`, `409` |
+| `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `X-Seat-Token` | `200` PvpGame | `403`, `404`, `409` |
+
+These exist with creator mode on or off. An unknown or malformed id is `404 not-found`.
+
+#### Seat tokens and ids
+
+- A game id and a seat token are each 128 random bits from the operating system's random source, as 32 lowercase hex characters. They are never drawn from a predictable generator.
+- A seat token is given only in the answer to the request that took that seat (create, join), as `seatToken`. It is never in a GET answer, never in the invite link, never logged and never saved in the history.
+- Every pass and resignation sends the token of the side making it in `X-Seat-Token`. The server compares it in constant time. A `GET` may send it too: the answer then says which seat the caller holds (`you`) and fills `legal` for the seat to move. A GET with a missing or unknown token is answered as for a viewer, never with an error.
+- Anyone holding the id can read the game, but nobody can act without a seat token.
+
+#### NewPvp
+
+```json
+{"size": "10x8", "nickname": "Ala"}
+```
+
+- `size` is optional (the Config default). An unknown size is `400 bad-request`.
+- `nickname` is required (P6). Surrounding whitespace is trimmed. The result is 1–20 characters (Unicode code points): letters and digits of any script, space, `-`, `_`, `.` and `'`, with no two spaces in a row. Anything else, or a missing nickname, is `400 bad-request` with `reason: "nickname"`, and nothing is created. Two players may give the same nickname.
+- The join body `{"nickname": "…"}` follows the same rule.
+
+#### The PvpGame object
+
+```json
+{
+  "id": "9f3c1a7e5b2d4c609f3c1a7e5b2d4c60",
+  "size": {"id": "10x8", "length": 10, "width": 8},
+  "state": "on",
+  "host":  {"nickname": "Ala", "seat": "second"},
+  "guest": {"nickname": "Ola", "seat": "first"},
+  "you": "host",
+  "turn": "first",
+  "inMove": false,
+  "ball": {"x": 4, "y": 5},
+  "legal": [],
+  "passes": [{"from": {"x": 4, "y": 5}, "to": {"x": 4, "y": 4}, "by": "first", "move": 0, "bounce": false}],
+  "result": null,
+  "now": "2026-12-24T10:15:00.123Z",
+  "inviteExpiresAt": null,
+  "turnDeadline": "2026-12-24T10:25:00.123Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | the game id, 32 lowercase hex characters |
+| `state` | `waiting` (no guest yet), `on`, `over` (a result) or `expired` (the invite expired) |
+| `host`, `guest` | `{"nickname", "seat"}`. `seat` is `"first"` or `"second"`, `null` while waiting. `guest` is `null` while waiting (and on an expired invite). The seat `"first"` moves first and attacks the top goal, as in a Match |
+| `you` | `"host"` or `"guest"` when the request carried that seat's token, otherwise `null` (a viewer) |
+| `turn` | `"first"` or `"second"` while `on`, otherwise `null` |
+| `inMove`, `ball` | as in a [Game](#game) |
+| `legal` | filled only in an answer to the seat to move: a request carrying that seat's token, on that seat's turn, while the game is `on`. Every other answer has `legal: []`. The browser never computes legality |
+| `passes` | every pass, oldest first, the [Match](#match) pass shape (`by` is a seat) |
+| `result` | `null`, or a result with seats for `by` and `winner` (below) |
+| `now`, `inviteExpiresAt`, `turnDeadline` | server times (UTC, ISO 8601 with milliseconds and `Z`). `inviteExpiresAt` is set only while `waiting`, and `turnDeadline` only while `on`; otherwise `null`. A client counts down from the server's `now`, not its own clock |
+| `seatToken` | only in the answers of create and join: the secret of the seat just taken. Absent from every other answer |
+
+The result kinds of a PvpGame:
+
+| `kind` | `by` | `winner` | `rule` |
+|---|---|---|---|
+| `goal`, `own-goal`, `stuck` | as for a Game, with seats | as for a Game, with seats | `R04` / `R07` |
+| `resign` | the seat that resigned | the other seat | `null` |
+| `timeout` | the seat that did not pass in time | the other seat | `null` |
+| `invite-expired` | `null` | `null` | `null` |
+
+#### Join, passes and resignation
+
+- `join` takes the guest seat of a `waiting` game; the game turns `on` and the answer is the PvpGame seen by the guest, with the guest's `seatToken`. The host's next poll sees `on`, both nicknames and whose turn it is. A join on a game whose guest seat is taken, or that is over for another reason, is `409 game-taken`; on an expired invite `409 invite-expired`. None of these changes the game.
+- `passes`: a missing token, or one that is neither seat's, is `403 not-your-seat`. Before the guest joined it is `409 not-started`. The other seat's valid token, while it is not that seat's turn, is `409 not-your-turn`. An illegal pass is `409 illegal-pass` with a `reason`, and a pass after the end `409 game-over`, as for a Game. A malformed body is `400`. A rejected pass changes nothing. The answer is the game seen by the seat that passed.
+- `resign` with either seat's token ends the game while it is `on`, at any time, in the middle of a move too: the result is `resign`, `by` that seat. The errors are `403 not-your-seat`, `409 not-started` and `409 game-over`.
+
+#### Time limits
+
+Approved by the owner on 2026-12-24 (Q23):
+
+- An invite nobody joins **expires 1 hour** after it was created: the game turns `expired`, with the result `invite-expired`.
+- The player to move must pass within **10 minutes** of the moment the turn passed to them: the other side's last pass, or the join for the first move. A bounce (R03) keeps the turn but restarts the clock. A player past the limit **loses by timeout**: the result is `timeout`, `by` the idle seat, `winner` the other.
+- The server enforces both itself: before any request on a PvP game is answered, it ends the game if a limit has passed. The same check runs over every live PvP game before each admin request and in a sweep every 30 s, so a game ends at its deadline, or at most 30 s after it, even when both players have left. The deadline itself counts as passed: an invite created at 10:00:00.000 is `waiting` at 10:59:59.999 and `expired` at 11:00:00.000.
+
 ## Request headers
 
-Two optional headers, both added for the admin view (spec `.ai/specs/2026-12-07-admin-view.md`, additive). A client that sends neither works as before.
+Two optional headers, both added for the admin view (spec `.ai/specs/2026-12-07-admin-view.md`, additive), and the seat token of a PvP game (E52, additive). A client that sends none works as before.
 
 | Header | Sent with | Meaning |
 |---|---|---|
-| `X-Admin-Token: <token>` | the four requests that start something (`POST /games`, `/series`, `/matches`, `/match-series`) and every admin request | Equal to the server's admin token (compared in constant time), it marks the new entry as the admin's (`admin: true` in the history) and opens the admin endpoints. Any other value, or any value when the server has no token, is ignored on a start request (it succeeds unmarked) and answered `401` on an admin request. The token is never read from the query string. |
-| `X-Browser-Id: <id>` | the four start requests | A random id the browser keeps, exactly 32 lowercase hex characters; any other value is ignored. It is saved with the new entry only to count distinct browsers in the statistics. It never sets the admin mark and never opens an admin endpoint. |
+| `X-Admin-Token: <token>` | the requests that start something (`POST /games`, `/series`, `/matches`, `/match-series`, `/pvp`), a PvP join and every admin request | Equal to the server's admin token (compared in constant time), it marks the new entry as the admin's (`admin: true` in the history) and opens the admin endpoints. Any other value, or any value when the server has no token, is ignored on a start request (it succeeds unmarked) and answered `401` on an admin request. The token is never read from the query string. |
+| `X-Browser-Id: <id>` | the start requests and a PvP join | A random id the browser keeps, exactly 32 lowercase hex characters; any other value is ignored. It is saved with the new entry only to count distinct browsers in the statistics. It never sets the admin mark and never opens an admin endpoint. |
+| `X-Seat-Token: <token>` | PvP passes and resignations (required), a PvP GET (optional) | The seat token of a [PvpGame](#pvpgame), compared in constant time. It is never read from the query string, never logged and never saved. |
 
-No IP address, user agent or other request data is stored. A game started by `POST /series/{id}/next` (and a match by `POST /match-series/{id}/next`) takes the admin mark and the browser id of its series, whatever headers `next` carries.
+No IP address, user agent or other request data is stored. On a PvP game the admin mark is set when the create **or** the join carries the admin token; the host's browser id is kept as `browser` and the guest's as `guestBrowser`. A game started by `POST /series/{id}/next` (and a match by `POST /match-series/{id}/next`) takes the admin mark and the browser id of its series, whatever headers `next` carries.
 
 ## Admin view
 
 With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET` and every response carries `Cache-Control: no-store`, as every API response does.
 
-The admin view reads the **history**: every game, series, match and bot series this server recorded (with `--data-dir`, also those saved by earlier runs). The history never makes an entry playable: an entry of an earlier run answers `404` on the player endpoints.
+The admin view reads the **history**: every game, series, match, bot series and PvP game this server recorded (with `--data-dir`, also those saved by earlier runs). The history never makes an entry playable: an entry of an earlier run answers `404` on the player endpoints.
 
 Times are UTC, ISO 8601 with milliseconds and `Z`, e.g. `"2026-12-07T10:15:00.123Z"`. `startedAt` is the time of the request that created the entry; `lastMoveAt` the time the latest pass was recorded, or `null`. Last activity is `lastMoveAt`, or `startedAt` without it; for a series, the latest among its games.
 
@@ -301,9 +411,9 @@ Times are UTC, ISO 8601 with milliseconds and `Z`, e.g. `"2026-12-07T10:15:00.12
 
 ### EntryList
 
-`GET /api/v1/admin/entries`, query parameters all optional: `kind` (`game` | `series` | `match` | `match-series`), `state` (`on` | `over` | `abandoned`), `hideAdmin` (`1` leaves out the admin's entries, `0` keeps them), `offset` (default 0), `limit` (default 100, at most 500: a larger one is cut to 500). Any other value is `400 bad-request`.
+`GET /api/v1/admin/entries`, query parameters all optional: `kind` (`game` | `series` | `match` | `match-series` | `pvp`; `pvp` since E52), `state` (`on` | `over` | `abandoned`), `hideAdmin` (`1` leaves out the admin's entries, `0` keeps them), `offset` (default 0), `limit` (default 100, at most 500: a larger one is cut to 500). Any other value is `400 bad-request`.
 
-The list holds top-level entries only: single games, series, single matches and bot series (a game of a series is in its series). Newest `startedAt` first, ties by id.
+The list holds top-level entries only: single games, series, single matches, bot series and PvP games (a game of a series is in its series). Newest `startedAt` first, ties by id.
 
 ```json
 {
@@ -312,7 +422,11 @@ The list holds top-level entries only: single games, series, single matches and 
     {"kind": "game", "id": "3f9c1a7e5b2d4c60", "startedAt": "2026-12-07T10:15:00.123Z", "lastMoveAt": "2026-12-07T10:21:40.002Z",
      "size": "10x8", "level": "ab2", "bots": null, "starter": "human", "state": "over",
      "result": {"kind": "goal", "by": "human", "winner": "human", "rule": "R04"}, "winner": "human",
-     "moves": 23, "bestOf": null, "score": null, "games": 1, "admin": false}
+     "moves": 23, "bestOf": null, "score": null, "games": 1, "admin": false, "players": null},
+    {"kind": "pvp", "id": "9f3c1a7e5b2d4c609f3c1a7e5b2d4c60", "startedAt": "2026-12-24T10:14:00.000Z", "lastMoveAt": "2026-12-24T10:20:31.500Z",
+     "size": "10x8", "level": null, "bots": null, "starter": "Ola", "state": "over",
+     "result": {"kind": "goal", "by": "first", "winner": "first", "rule": "R04"}, "winner": "Ola",
+     "moves": 17, "bestOf": null, "score": null, "games": 1, "admin": false, "players": ["Ola", "Ala"]}
   ]
 }
 ```
@@ -323,12 +437,13 @@ The list holds top-level entries only: single games, series, single matches and 
 | `kind`, `id` | the entry's kind and id |
 | `startedAt`, `lastMoveAt` | as above; for a series `lastMoveAt` is the latest among its games |
 | `size` | size id |
-| `level` | the bot's id for `game` and `series`; `null` for the bot kinds |
+| `level` | the bot's id for `game` and `series`; `null` for the bot kinds and `pvp` |
 | `bots` | `[first, second]` for a `match`, the series' `bots` for a `match-series`; `null` otherwise |
-| `starter` | who started (game 0 for a series): `"human"` or `"bot"` for `game` and `series`; the catalogue id in the first seat for `match` and `match-series` |
-| `state` | `over`: a result, or a decided series. `on`: not over, recorded by this server process, last activity under 60 minutes ago. `abandoned`: not over otherwise (an entry of an earlier run is never `on`) |
-| `result` | the [Result](#result) of a `game`, or of a `match` (seats as in [Match](#match)); `null` otherwise |
-| `winner` | `game` and `series`: `"human"`, `"bot"` or `null`; `match` and `match-series`: the winning catalogue id or `null` |
+| `players` | `pvp` only: `[first, second]` as nicknames, or `[host, null]` while no guest joined. `null` on every other kind (additive, E52) |
+| `starter` | who started (game 0 for a series): `"human"` or `"bot"` for `game` and `series`; the catalogue id in the first seat for `match` and `match-series`; the first seat's nickname for `pvp` (`null` while no guest joined) |
+| `state` | `over`: a result, or a decided series. `on`: not over, recorded by this server process, last activity under 60 minutes ago. `abandoned`: not over otherwise (an entry of an earlier run is never `on`). A `pvp` entry of this process is `on` until it has a result, whatever its last activity: its [time limits](#time-limits) end it |
+| `result` | the [Result](#result) of a `game`, of a `match` (seats as in [Match](#match)) or of a `pvp` game ([PvpGame](#pvpgame) result kinds, an expired invite included); `null` otherwise |
+| `winner` | `game` and `series`: `"human"`, `"bot"` or `null`; `match` and `match-series`: the winning catalogue id or `null`; `pvp`: the winner's nickname or `null` |
 | `moves` | complete moves played (the last pass's `move` + 1, 0 without passes); for a series the sum over its games |
 | `bestOf`, `score` | a series: `bestOf` and `{"human": n, "bot": n}`; a bot series: `bestOf` and `[n, n]` (indexes into `bots`); `null` for single entries |
 | `games` | the number of games (1 for a single entry) |
@@ -343,6 +458,7 @@ The browser id is never shown.
 - `game`: `human` (`"first"` or `"second"`), `passes` (the [Game](#game) pass shape) and `series` (`{"id", "index"}` or `null`).
 - `match`: `first`, `second`, `seed`, `opening`, `passes` (the [Match](#match) pass shape) and `series`.
 - `series` and `match-series`: `items`, every game (or match) of the series as its own EntryDetail, oldest first. A game whose saved file is missing is left out.
+- `pvp`: `host` and `guest` (nicknames; `guest` is `null` without a guest), `hostSeat` (`"first"`, `"second"` or `null`) and `passes` (the [PvpGame](#pvpgame) pass shape, by seat). Neither browser id is shown.
 
 An entry that is still on is returned as it is at the moment of the request: read-only, nothing changes. An unknown kind or id is `404`.
 
@@ -354,12 +470,13 @@ An entry that is still on is returned as it is at the moment of the request: rea
 {
   "generatedAt": "2026-12-07T12:00:00.000Z",
   "abandonAfterMinutes": 60,
-  "totals": {"games": 180, "series": 12, "matches": 30, "matchSeries": 2},
-  "byKind": {"single": 150, "inSeries": 30, "match": 30},
+  "totals": {"games": 180, "series": 12, "matches": 30, "matchSeries": 2, "pvp": 9},
+  "byKind": {"single": 150, "inSeries": 30, "match": 30, "pvp": 9},
   "byLevel": [{"level": "ab2", "games": 90}, {"level": "search-access", "games": 40}],
   "endings": {"humanWon": 42, "botWon": 78, "resign": 20, "unfinished": 2, "abandoned": 38},
+  "pvpEndings": {"won": 4, "resign": 1, "timeout": 1, "inviteExpired": 2, "unfinished": 1, "abandoned": 0},
   "stuck": {"human": 8, "bot": 2},
-  "averageMoves": {"game": 21.4, "match": 48.0},
+  "averageMoves": {"game": 21.4, "match": 48.0, "pvp": 25.5},
   "perHour": [{"hour": "2026-12-06T13:00Z", "games": 3}, …],
   "perDay": [{"day": "2026-12-01", "games": 12}, …],
   "browsers": 17
@@ -371,9 +488,11 @@ An entry that is still on is returned as it is at the moment of the request: rea
 - `byLevel`: games against a bot by level id, most games first, ties by id.
 - `endings`, over games against a bot: `humanWon` and `botWon` are finished games with that winner, whether by `goal`, `own-goal` or `stuck`; `resign`; `unfinished` the games in state `on`; `abandoned` those in state `abandoned`. They add up to `totals.games`.
 - `stuck`: the finished games against a bot that ended with that side stuck (R07). They are already counted in `endings`: `human` stuck is a bot win, `bot` stuck a human win.
-- `averageMoves`: the mean complete moves over finished games against a bot (`game`) and finished matches (`match`); `null` when there is none.
-- `perHour`: games and matches started in each of the last 48 whole UTC hours up to and including the current one, oldest first, zeros included. `perDay`: every UTC day from the first start in the history to today, oldest first, zeros included.
-- `browsers`: distinct browser ids among the counted entries. Entries without one count everywhere else, not here. It counts browsers, not people.
+- `averageMoves`: the mean complete moves over finished games against a bot (`game`), finished matches (`match`) and finished PvP games other than expired invites (`pvp`); `null` when there is none.
+- `totals.pvp` and `byKind.pvp` count PvP games (E52, additive).
+- `pvpEndings` (E52, additive), over PvP games: `won` the finished games ended by `goal`, `own-goal` or `stuck`; `resign`; `timeout`; `inviteExpired`; `unfinished` the games in state `on`; `abandoned` those in state `abandoned`. They add up to `totals.pvp`. The figures for games against a bot (`totals.games`, `endings`, `stuck`, `byLevel`, `averageMoves.game`) never count a PvP game.
+- `perHour`: games, matches and PvP games started in each of the last 48 whole UTC hours up to and including the current one, oldest first, zeros included. `perDay`: the same starts on every UTC day from the first start in the history to today, oldest first, zeros included.
+- `browsers`: distinct browser ids among the counted entries, the guest's browser of a PvP game included. Entries without one count everywhere else, not here. It counts browsers, not people.
 
 ## Creator mode
 
@@ -384,6 +503,7 @@ Think time in creator mode: a catalogue id that is a public level keeps its boun
 ## Limits
 
 - Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21). This holds with `--data-dir` too: a saved game is history for the admin view, never playable again (D37).
+- PvP games live the same way: at most 1000 live PvP games, the oldest dropped, in memory only. After a restart a PvP game is history only, and `/pvp/{id}` answers `404`. An invite expires after 1 hour and a turn after 10 minutes ([Time limits](#time-limits)).
 - The history the admin view reads: without `--data-dir` it lives in memory, at most 1000 entries of each kind, the oldest dropped, and is lost on restart. With `--data-dir DIR` every entry is saved as one JSON file under `DIR/entries/` and kept until its last activity is three calendar years old; expired entries are deleted at start and every 6 hours.
 - `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
-- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.
+- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first. A PvP game has its own lock the same way. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.

@@ -317,3 +317,10 @@ path.draw-in { stroke-dasharray: 1; stroke-dashoffset: 1; animation: pen-draw va
 .admin-entry { margin: var(--space-5) 0 0; font-size: var(--size-small); }
 .admin-entry[hidden] { display: none; }
 .admin-link { color: var(--ink-soft); }
+
+/* Person vs person (E52): the invite link takes the whole row; a low turn clock is in the warning ink. */
+.pickers.invite .invite-link { flex: 1 1 100%; min-width: 0; }
+.pickers.invite .invite-link input { font-size: var(--size-small); }
+#pvp-wait .turn { margin-top: var(--space-4); }
+#pvp-clock[data-low="true"] { color: var(--warn-ink); font-weight: 700; }
+.net-note { font-style: italic; }

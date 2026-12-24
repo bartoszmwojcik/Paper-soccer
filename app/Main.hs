@@ -21,7 +21,7 @@ import Data.Time (getCurrentTime)
 import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (StoreConfig (..), app, bookThinker, loadAdminToken, newStoreFrom, serverThinker, startBook)
+import PaperSoccer.Server (StoreConfig (..), app, bookThinker, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure, exitSuccess)
@@ -78,6 +78,8 @@ main = do
       (book, bookLog) <- startBook (optBook o)
       mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) bookLog
       store <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
+      -- PvP games past their time limits end within 30 s (E52, P23)
+      _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
         "paper-soccer-server on http://" <> optHost o <> ":" <> show (optPort o) <> " serving " <> optWeb o
           <> (if optCreator o then ", creator mode on" else "")

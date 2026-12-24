@@ -42,6 +42,7 @@ tests =
     , savedTests
     , adminTests
     , marksTests
+    , pvpTests
     ]
 
 -- Fixed times -------------------------------------------------------------------------
@@ -105,8 +106,8 @@ pureTests =
             v = stats now False fixedSet
         field "generatedAt" v @?= String "2026-12-07T10:45:00.123Z"
         field "abandonAfterMinutes" v @?= Number 60
-        field "totals" v @?= object ["games" .= (6 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
-        field "byKind" v @?= object ["single" .= (4 :: Int), "inSeries" .= (2 :: Int), "match" .= (1 :: Int)]
+        field "totals" v @?= object ["games" .= (6 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int), "pvp" .= (0 :: Int)]
+        field "byKind" v @?= object ["single" .= (4 :: Int), "inSeries" .= (2 :: Int), "match" .= (1 :: Int), "pvp" .= (0 :: Int)]
         field "byLevel" v @?= toJSONList [object ["level" .= ("ab2" :: Text), "games" .= (5 :: Int)], object ["level" .= ("ab4" :: Text), "games" .= (1 :: Int)]]
         -- g3 ended with the human stuck: a bot win, also counted under "stuck"
         field "endings" v @?= object ["humanWon" .= (1 :: Int), "botWon" .= (1 :: Int), "resign" .= (1 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
@@ -124,11 +125,11 @@ pureTests =
         map (field "day") (arrOf "perDay" v) @?= [String "2026-12-04", String "2026-12-05", String "2026-12-06", String "2026-12-07"]
         map (num "games") (arrOf "perDay" v) @?= [1, 0, 0, 6]
         let hidden = stats now True fixedSet
-        field "totals" hidden @?= object ["games" .= (5 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int)]
+        field "totals" hidden @?= object ["games" .= (5 :: Int), "series" .= (1 :: Int), "matches" .= (1 :: Int), "matchSeries" .= (0 :: Int), "pvp" .= (0 :: Int)]
         field "endings" hidden @?= object ["humanWon" .= (1 :: Int), "botWon" .= (1 :: Int), "resign" .= (0 :: Int), "unfinished" .= (1 :: Int), "abandoned" .= (2 :: Int)]
         field "stuck" hidden @?= object ["human" .= (1 :: Int), "bot" .= (0 :: Int)]
         field "browsers" hidden @?= Number 1
-        field "averageMoves" (stats now False Map.empty) @?= object ["game" .= Null, "match" .= Null]
+        field "averageMoves" (stats now False Map.empty) @?= object ["game" .= Null, "match" .= Null, "pvp" .= Null]
     , testCase "stats: a game the bot lost by getting stuck is a human win (R07)" $ do
         let g = gameE "g7" t0 (Just (minutes 5 t0)) False Nothing "ab2" First 8 (stuck "bot" "human") Nothing
             v = stats (minutes 30 t0) False (Map.fromList [(entryKey g, summarize True g)])
@@ -162,6 +163,8 @@ pureTests =
         field "starter" g1 @?= String "human"
         field "bots" g1 @?= Null
         field "score" g1 @?= Null
+        -- players is additive, null on every kind but pvp (H-PvP3)
+        forM_ (arrOf "entries" (list defaultListQuery)) $ \e -> field "players" e @?= Null
         assertBool "no browser in the list" (not (KeyMap.member "browser" (asObject g1)))
         let m1 = byId "m1"
         field "bots" m1 @?= toJSONList [String "ab2", String "ab4"]
@@ -171,7 +174,8 @@ pureTests =
         field "state" (byId "g2") @?= String "over"
         field "admin" (byId "g2") @?= Bool True
     , testCase "query parameters: a malformed one is refused, limit is cut to 500" $ do
-        parseListQuery [("kind", Just "nope")] @?= Left "kind must be game, series, match or match-series"
+        parseListQuery [("kind", Just "nope")] @?= Left "kind must be game, series, match, match-series or pvp"
+        fmap lqKind (parseListQuery [("kind", Just "pvp")]) @?= Right (Just KPvp)
         assertBool "bad state" (isLeft (parseListQuery [("state", Just "x")]))
         assertBool "bad offset" (isLeft (parseListQuery [("offset", Just "-1")]))
         assertBool "bad limit" (isLeft (parseListQuery [("limit", Just "ten")]))
@@ -600,3 +604,183 @@ firstOf [] = error "empty list"
 
 isLeft :: Either a b -> Bool
 isLeft = either (const True) (const False)
+
+-- Person against person (E52, H-PvP3, H-PvP5, H-PvP6) -----------------------------------------
+
+-- | Saved documents of every existing kind, byte for byte as the server
+-- wrote them before E52 (captured from the release before the change).
+goldenFiles :: [BL.ByteString]
+goldenFiles =
+  [ "{\"admin\":true,\"browser\":\"0123456789abcdef0123456789abcdef\",\"format\":1,\"human\":\"second\",\"id\":\"00000000000000a1\",\"kind\":\"game\",\"lastMoveAt\":\"2026-12-07T10:18:00.123Z\",\"level\":\"ab2\",\"passes\":[{\"bounce\":false,\"by\":\"human\",\"from\":{\"x\":4,\"y\":5},\"move\":0,\"to\":{\"x\":4,\"y\":4}},{\"bounce\":false,\"by\":\"human\",\"from\":{\"x\":4,\"y\":5},\"move\":1,\"to\":{\"x\":4,\"y\":4}}],\"resigned\":false,\"result\":{\"by\":\"bot\",\"kind\":\"goal\",\"rule\":\"R04\",\"winner\":\"bot\"},\"series\":{\"id\":\"00000000000000b1\",\"index\":2},\"size\":\"10x8\",\"startedAt\":\"2026-12-07T10:15:00.123Z\"}"
+  , "{\"admin\":false,\"browser\":null,\"first\":\"ab2\",\"format\":1,\"id\":\"00000000000000a3\",\"kind\":\"match\",\"lastMoveAt\":\"2026-12-07T10:15:00.123Z\",\"opening\":4,\"passes\":[{\"bounce\":false,\"by\":\"human\",\"from\":{\"x\":4,\"y\":5},\"move\":0,\"to\":{\"x\":4,\"y\":4}}],\"result\":null,\"second\":\"ab:3\",\"seed\":12345,\"series\":{\"id\":\"00000000000000b2\",\"index\":0},\"size\":\"8x8\",\"startedAt\":\"2026-12-07T10:15:00.123Z\"}"
+  , "{\"admin\":true,\"bestOf\":5,\"browser\":null,\"format\":1,\"games\":[\"00000000000000a1\"],\"humanFirst\":true,\"id\":\"00000000000000b1\",\"kind\":\"series\",\"lastMoveAt\":null,\"level\":\"ab4\",\"size\":\"8x8\",\"startedAt\":\"2026-12-07T10:15:00.123Z\"}"
+  , "{\"admin\":false,\"bestOf\":3,\"bots\":[\"ab2\",\"ab:3\"],\"browser\":\"ffffffffffffffffffffffffffffffff\",\"firstBot\":1,\"format\":1,\"games\":[\"00000000000000a3\"],\"id\":\"00000000000000b2\",\"kind\":\"match-series\",\"lastMoveAt\":null,\"seed\":99,\"size\":\"10x8\",\"startedAt\":\"2026-12-07T10:15:00.123Z\"}"
+  ]
+
+-- | What 'goldenFiles' hold.
+goldenEntries :: [Entry]
+goldenEntries =
+  [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 1 (goal "bot") (Just ("00000000000000b1", 2))
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 0) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff")) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  ]
+
+-- | A PvP entry: id, start, last pass, admin, host browser, host seat (none
+-- while waiting), guest browser, last move index, result.
+pvpE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Maybe Player -> Maybe Text -> Int -> Value -> Entry
+pvpE i start lastMove adm browser hostSeat guestBrowser lastMoveIx result =
+  Entry i (Meta start lastMove adm browser) . BPvp $
+    PvpDoc
+      { pdSize = Size10x8
+      , pdHost = "Ala"
+      , pdGuest = "Ola" <$ hostSeat
+      , pdHostSeat = hostSeat
+      , pdGuestBrowser = guestBrowser
+      , pdJoinedAt = minutes 1 start <$ hostSeat
+      , pdPasses = seatPassesTo lastMoveIx
+      , pdResult = result
+      }
+
+seatPassesTo :: Int -> [Value]
+seatPassesTo n = [object ["from" .= object ["x" .= (4 :: Int), "y" .= (5 :: Int)], "to" .= object ["x" .= (4 :: Int), "y" .= (4 :: Int)], "by" .= (if even k then "first" else "second" :: Text), "move" .= k, "bounce" .= False] | k <- [0 .. n]]
+
+pvpResult :: Text -> Value -> Value -> Value -> Value
+pvpResult kind by w rule = object ["kind" .= kind, "by" .= by, "winner" .= w, "rule" .= rule]
+
+-- | p1 a goal by the first seat (the guest, host second), p2 a resignation
+-- by the host (first, admin), p3 a timeout, p4 an expired invite, p5 a
+-- live invite waiting, p6 live and on, p7 an unfinished game of an earlier
+-- run, p8 own goal, p9 stuck.
+pvpSet :: Map.Map Key Summary
+pvpSet =
+  Map.fromList
+    [ (entryKey e, summarize live e)
+    | (live, e) <-
+        [ (True, pvpE "p1" t0 (Just (minutes 5 t0)) False (Just "b1") (Just Second) (Just "b3") 9 (pvpResult "goal" "first" "first" "R04"))
+        , (True, pvpE "p2" (minutes 1 t0) (Just (minutes 2 t0)) True (Just "b2") (Just First) Nothing 3 (pvpResult "resign" "first" "second" Null))
+        , (True, pvpE "p3" (minutes 2 t0) (Just (minutes 3 t0)) False Nothing (Just First) (Just "b1") 5 (pvpResult "timeout" "second" "first" Null))
+        , (True, pvpE "p4" (minutes (-90) t0) Nothing False (Just "b4") Nothing Nothing (-1) (pvpResult "invite-expired" Null Null Null))
+        , (True, pvpE "p5" (minutes 3 t0) Nothing False Nothing Nothing Nothing (-1) Null)
+        , (True, pvpE "p6" (minutes (-200) t0) (Just (minutes (-190) t0)) False Nothing (Just First) Nothing 1 Null)
+        , (False, pvpE "p7" (minutes (-300) t0) (Just (minutes (-299) t0)) False Nothing (Just First) Nothing 1 Null)
+        , (True, pvpE "p8" (minutes 4 t0) (Just (minutes 6 t0)) False Nothing (Just First) Nothing 1 (pvpResult "own-goal" "second" "first" "R04"))
+        , (True, pvpE "p9" (minutes 5 t0) (Just (minutes 7 t0)) False Nothing (Just Second) Nothing 7 (pvpResult "stuck" "second" "first" "R07"))
+        ]
+    ]
+
+pvpTests :: TestTree
+pvpTests =
+  testGroup
+    "the pvp kind (E52, H-PvP3-H-PvP6)"
+    [ testCase "H-PvP6 up: a format-1 file of each existing kind, as written before E52, reads unchanged and is written back byte for byte" $ do
+        length goldenFiles @?= length goldenEntries
+        forM_ (zip goldenFiles goldenEntries) $ \(bytes, e) -> do
+          (eitherDecode bytes >>= decodeEntry) @?= Right e
+          encode (encodeEntry e) @?= bytes
+    , testCase "H-PvP6 up, over a directory: the old files load next to a pvp file" $ do
+        dir <- freshDir "pvp-up"
+        prepareDataDir dir >>= either assertFailure pure
+        forM_ (zip [0 :: Int ..] goldenFiles) $ \(i, bytes) -> BL.writeFile (dir </> "entries" </> ("old-" <> show i <> ".json")) bytes
+        let p = pvpE "0123456789abcdef0123456789abcdef" t0 (Just (minutes 1 t0)) False Nothing (Just First) Nothing 2 Null
+        BL.writeFile (dir </> "entries" </> "pvp-0123456789abcdef0123456789abcdef.json") (encode (encodeEntry p))
+        h <- openHistory (Just dir) (pure t0)
+        sums <- summaries h
+        sort (Map.keys sums) @?= sort (map entryKey (p : goldenEntries))
+        closeHistory h
+    , testCase "H-PvP6 round trip: a pvp entry in every state encodes and decodes to itself, format 1, kind pvp" $ do
+        forM_ (Map.elems pvpSet) $ \s -> do
+          let e = suEntry s
+          full <- pure (case eBody e of BPvp d -> e {eBody = BPvp d {pdPasses = seatPassesTo 3}}; _ -> e)
+          decodeEntry (encodeEntry full) @?= Right full
+          (eitherDecode (encode (encodeEntry full)) >>= decodeEntry) @?= Right full
+        let v = encodeEntry (pvpE "p" t0 Nothing False Nothing Nothing Nothing (-1) Null)
+        field "format" v @?= Number 1
+        field "kind" v @?= String "pvp"
+        sort (map Key.toText (KeyMap.keys (asObject v)))
+          @?= sort ["format", "kind", "id", "startedAt", "lastMoveAt", "admin", "browser", "size", "host", "guest", "hostSeat", "guestBrowser", "joinedAt", "passes", "result"]
+        map (`field` v) ["guest", "hostSeat", "guestBrowser", "joinedAt", "result"] @?= replicate 5 Null
+    , testCase "H-PvP6 down: a file of a kind the reader does not know is skipped and the load goes on (the released server meets pvp so)" $ do
+        dir <- freshDir "pvp-down"
+        prepareDataDir dir >>= either assertFailure pure
+        let unknown = setField "kind" (String "tournament") (encodeEntry (firstOf goldenEntries))
+        assertBool "an unknown kind is refused" (isLeft (decodeEntry unknown))
+        BL.writeFile (dir </> "entries" </> "tournament-1.json") (encode unknown)
+        BL.writeFile (dir </> "entries" </> "game-00000000000000a1.json") (firstOf goldenFiles)
+        h <- openHistory (Just dir) (pure t0)
+        sums <- summaries h
+        Map.keys sums @?= [entryKey (firstOf goldenEntries)]
+        closeHistory h
+    , testCase "EntryList kind=pvp: players, starter and winner by nickname, level and bots null, states (H-PvP3)" $ do
+        let now = minutes 30 t0
+            l = entryList now defaultListQuery {lqKind = Just KPvp} (Map.union pvpSet fixedSet)
+            byId i = firstOf [e | e <- arrOf "entries" l, str "id" e == i]
+        num "total" l @?= 9
+        sort (map (str "kind") (arrOf "entries" l)) @?= replicate 9 "pvp"
+        let p1 = byId "p1"
+        field "players" p1 @?= toJSONList [String "Ola", String "Ala"]
+        field "starter" p1 @?= String "Ola"
+        field "winner" p1 @?= String "Ola"
+        field "level" p1 @?= Null
+        field "bots" p1 @?= Null
+        field "moves" p1 @?= Number 10
+        field "games" p1 @?= Number 1
+        field "bestOf" p1 @?= Null
+        field "score" p1 @?= Null
+        field "state" p1 @?= String "over"
+        assertBool "no browser ids in the list" (all (\k -> not (KeyMap.member k (asObject p1))) ["browser", "guestBrowser"])
+        field "winner" (byId "p2") @?= String "Ola"
+        field "players" (byId "p2") @?= toJSONList [String "Ala", String "Ola"]
+        field "admin" (byId "p2") @?= Bool True
+        field "players" (byId "p5") @?= toJSONList [String "Ala", Null]
+        field "starter" (byId "p5") @?= Null
+        field "winner" (byId "p5") @?= Null
+        field "state" (byId "p5") @?= String "on"
+        field "moves" (byId "p5") @?= Number 0
+        field "state" (byId "p4") @?= String "over"
+        field "players" (byId "p4") @?= toJSONList [String "Ala", Null]
+        -- a live PvP game is on however quiet: its limits end it (P23)
+        field "state" (byId "p6") @?= String "on"
+        field "state" (byId "p7") @?= String "abandoned"
+        let ids q = map (str "id") (arrOf "entries" (entryList now q (Map.union pvpSet fixedSet)))
+        ids defaultListQuery {lqKind = Just KPvp, lqState = Just On} @?= ["p5", "p6"]
+        ids defaultListQuery {lqKind = Just KPvp, lqHideAdmin = True} @?= filter (/= "p2") (ids defaultListQuery {lqKind = Just KPvp})
+        -- and the full list holds them among the other kinds
+        num "total" (entryList now defaultListQuery (Map.union pvpSet fixedSet)) @?= 6 + 9
+    , testCase "EntryDetail of a pvp entry: host, guest, hostSeat, passes, the size object (H-PvP4)" $ do
+        let full = pvpE "p1" t0 (Just (minutes 5 t0)) False (Just "b1") (Just Second) (Just "b3") 9 (pvpResult "goal" "first" "first" "R04")
+            sums = Map.fromList [(entryKey full, summarize True full)]
+            d = fromMaybe Null (entryDetail (minutes 30 t0) sums (Map.fromList [(entryKey full, full)]) (KPvp, "p1"))
+        field "host" d @?= String "Ala"
+        field "guest" d @?= String "Ola"
+        field "hostSeat" d @?= String "second"
+        arrOf "passes" d @?= seatPassesTo 9
+        field "size" d @?= object ["id" .= ("10x8" :: Text), "length" .= (10 :: Int), "width" .= (8 :: Int)]
+        field "players" d @?= toJSONList [String "Ola", String "Ala"]
+        assertBool "no browser ids in the detail" (all (\k -> not (KeyMap.member k (asObject d))) ["browser", "guestBrowser"])
+    , testCase "Stats: totals.pvp, byKind.pvp, pvpEndings adding up, averageMoves.pvp, perHour and perDay, guest browsers; the bot figures unchanged (H-PvP5)" $ do
+        let now = minutes 30 t0
+            both = Map.union pvpSet fixedSet
+            v = stats now False both
+            bots = stats now False fixedSet
+        num "pvp" (field "totals" v) @?= 9
+        num "pvp" (field "byKind" v) @?= 9
+        let endings = field "pvpEndings" v
+        endings @?= object ["won" .= (3 :: Int), "resign" .= (1 :: Int), "timeout" .= (1 :: Int), "inviteExpired" .= (1 :: Int), "unfinished" .= (2 :: Int), "abandoned" .= (1 :: Int)]
+        sum (map (`num` endings) ["won", "resign", "timeout", "inviteExpired", "unfinished", "abandoned"]) @?= num "pvp" (field "totals" v)
+        -- finished, not expired: p1 10, p2 4, p3 6, p8 2, p9 8 moves
+        number (field "pvp" (field "averageMoves" v)) @?= 30 / 5
+        field "pvp" (field "averageMoves" bots) @?= Null
+        forM_ ["games", "series", "matches", "matchSeries"] $ \k -> field k (field "totals" v) @?= field k (field "totals" bots)
+        forM_ ["single", "inSeries", "match"] $ \k -> field k (field "byKind" v) @?= field k (field "byKind" bots)
+        forM_ ["endings", "stuck", "byLevel"] $ \k -> field k v @?= field k bots
+        field "game" (field "averageMoves" v) @?= field "game" (field "averageMoves" bots)
+        field "match" (field "averageMoves" v) @?= field "match" (field "averageMoves" bots)
+        -- every PvP game started in the last 48 hours and today
+        sum (map (num "games") (arrOf "perHour" v)) @?= sum (map (num "games") (arrOf "perHour" bots)) + 9
+        sum (map (num "games") (arrOf "perDay" v)) @?= sum (map (num "games") (arrOf "perDay" bots)) + 9
+        -- b1, b2 as before; b3 (a guest) and b4 (a host) are new
+        field "browsers" v @?= Number 4
+        -- hideAdmin leaves out p2
+        num "pvp" (field "totals" (stats now True both)) @?= 8
+    ]

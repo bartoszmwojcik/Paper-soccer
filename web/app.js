@@ -19,7 +19,15 @@
  * In creator mode a MatchSeries does the same for two bots; its matches open
  * with random passes (`opening`), drawn dashed and listed as "losowe otwarcie".
  *
- * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>.
+ * Person vs person (E52, spec 2026-12-24-person-vs-person): "Przeciwnik:
+ * człowiek" creates an invite (POST /pvp); the host waits on #pvp/<id> with the
+ * invite link, the guest opens #join/<id>. The seat token lives in localStorage
+ * (api.js) and goes with every request of that game. The page polls GET
+ * /pvp/<id> every 2 s only while it waits for a guest or for the other side's
+ * move, never while the tab is hidden, and draws only the passes not drawn yet.
+ * The countdowns run from the server's `now`, never from the browser's clock.
+ *
+ * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
  * admin.html; with a stored token the start screen shows a small Admin link (C3).
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
@@ -66,7 +74,7 @@ const ui = {
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
+const setup = { opponent: "bot", nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
 const BEST_OF = [1, 3, 5];
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
@@ -88,6 +96,15 @@ let speed = "normal";
 let rp = null;
 let replayUnit = stored("replay-unit") === "pass" ? "pass" : "move";
 let rpScroll = false;              // scroll the current move-list entry into view on the next render
+/* Person vs person (E52). */
+let pvp = null;                    // the last PvpGame the server sent
+let pvpId = null;                  // the PvP game of the current route, or null (no polling off its route)
+let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null;
+let joinState = "loading", joinFor = null, joinWarn = null, pvpMsg = null, joinNick = stored("nickname") || "";
+let clockSkew = 0;                 // the server's clock minus this browser's (T4)
+const POLL_MS = 2000;
+const POLL_OWN_MS = 10000;         // on this browser's own turn: slowly, so an opponent's resignation still shows (J8)
+let pollTimer = null, polling = false;
 
 const t = () => STR[ui.lang];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
@@ -123,7 +140,7 @@ function viewPasses(g, passes) {
  * started (the centre, R01), not where the game ended. */
 function shownBall() {
   if (shown.passes.length) return shown.passes[shown.passes.length - 1].to;
-  const src = screen === "match" ? match : game;
+  const src = screen === "match" ? match : isPvpBoard() ? pvp : game;
   return src.passes.length ? src.passes[0].from : src.ball;
 }
 /* The final position shows (no replay, or replay at its end): only then the goal
@@ -152,7 +169,9 @@ function renderTexts() {
   document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === ui.theme)));
   $("opt-dots").checked = ui.dots;
   document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
-  $("subtitle").textContent = screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
+  $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
+    : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
+    : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
     : screen === "start" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
   renderSeriesBar();
 }
@@ -198,6 +217,22 @@ function renderStart() {
   $("first-choice").hidden = setup.bestOf > 1;
   $("series-note").hidden = setup.bestOf === 1;
   renderCreator();
+  // W1: a person as the opponent hides the level, who starts and the series; it asks for a nickname.
+  const person = setup.opponent === "person";
+  const opp = document.querySelector("input[name=opponent][value=\"" + setup.opponent + "\"]");
+  if (opp) opp.checked = true;
+  if (person) { ["level-choice", "creator-game", "series-choice", "first-choice"].forEach((id) => { $(id).hidden = true; }); }
+  else $("level-choice").hidden = false;
+  $("series-choice").hidden = person;
+  $("pvp-choice").hidden = !person;
+  $("btn-start").hidden = person;
+  $("btn-invite").hidden = !person;
+  $("btn-invite").disabled = !config || busy;
+  $("btn-invite").textContent = busy && person ? s.creatingInvite : s.createInvite;
+  const nick = $("nickname");
+  if (nick.value !== setup.nickname && document.activeElement !== nick) nick.value = setup.nickname;
+  $("nickname-warn").hidden = !nickWarn;
+  if (nickWarn) $("nickname-warn-msg").textContent = s.warn[nickWarn] || s.warn.server;
 }
 
 /* The creator sections (U2), only when the config lists the catalogue. */
@@ -243,7 +278,7 @@ function renderMoves() {
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(passes);
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
-  const flip = screen !== "match" && game.human !== "first";
+  const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : game.human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
     // A random opening pass (a bot series, E05) is underlined dashed and the move is labelled.
@@ -369,11 +404,17 @@ function renderResult() {
 
 function show(name) {
   screen = name;
-  $("app").classList.toggle("is-start", name === "start");
+  const form = name === "start" || name === "pvp-wait" || name === "pvp-join";
+  $("app").classList.toggle("is-start", form);
   $("app").dataset.screen = name;
   $("start").hidden = name !== "start";
-  $("margin").hidden = name === "start";
-  $("board-col").hidden = name === "start";
+  $("pvp-wait").hidden = name !== "pvp-wait";
+  $("pvp-join").hidden = name !== "pvp-join";
+  $("pvp-game").hidden = name !== "pvp-game";
+  $("pvp-tools").hidden = name !== "pvp-game";
+  $("pvp-result").hidden = name !== "pvp-result";
+  $("margin").hidden = form;
+  $("board-col").hidden = form;
   $("game").hidden = name !== "game";
   $("game-tools").hidden = name !== "game";
   $("result").hidden = name !== "result";
@@ -383,12 +424,16 @@ function show(name) {
 }
 
 function renderAll() {
+  document.body.dataset.busy = String(busy);
   renderTexts();
   syncReplay();
   renderReplay();
   if (screen === "start") return renderStart();
+  if (screen === "pvp-wait") return renderPvpWait();
+  if (screen === "pvp-join") return renderPvpJoin();
   renderMoves();
   if (screen === "match") { renderMatchBoard(); renderMatch(); }
+  else if (isPvpBoard()) { renderPvpBoard(); if (screen === "pvp-game") renderPvpGame(); else renderPvpResult(); }
   else {
     renderBoard();
     if (screen === "game") renderGame(); else renderResult();
@@ -626,6 +671,7 @@ async function reloadMatch() {
 function replaySource() {
   if (screen === "result" && game && game.result && !busy) return { key: "g" + game.id + ":" + game.passes.length, all: () => viewPasses(game, game.passes) };
   if (screen === "match" && match && match.result && !busy) return { key: "m" + match.id + ":" + match.passes.length, all: () => matchView(match) };
+  if (screen === "pvp-result" && pvp && pvp.result && !busy) return { key: "p" + pvp.id + ":" + pvp.passes.length, all: () => pvpView(pvp) };
   return null;
 }
 
@@ -921,6 +967,448 @@ function focusFirstTarget() {
   if (tgt && a && a.closest && a.closest("#board")) tgt.focus();
 }
 
+/* ---------- Person vs person (E52) ---------- */
+/* A seat ("first" | "second") as a pen index; the first seat moves first, in blue. */
+const pvpSeatIdx = (seat) => (seat === "second" ? 1 : 0);
+/* This browser's seat in PvP game p ("first" | "second"), or null: a viewer, or no seat drawn yet. */
+const myPvpSeat = (p) => (p.you === "host" && p.host ? p.host.seat : p.you === "guest" && p.guest ? p.guest.seat : null);
+const pvpNick = (p, seat) => (p.host && p.host.seat === seat ? p.host.nickname : p.guest && p.guest.seat === seat ? p.guest.nickname : "?");
+const pvpOther = (seat) => (seat === "first" ? "second" : "first");
+const pvpView = (p) => p.passes.map((x) => ({ from: x.from, to: x.to, seat: pvpSeatIdx(x.by), move: x.move, bounce: x.bounce }));
+/* The board is turned for the second seat, as for a human who plays second against a bot. */
+const pvpFlip = (p) => myPvpSeat(p) === "second";
+const pvpMyTurn = (p) => p.state === "on" && !!p.turn && p.turn === myPvpSeat(p);
+const isPvpBoard = () => screen === "pvp-game" || screen === "pvp-result";
+const serverNow = () => Date.now() + clockSkew;
+const inviteLink = (id) => location.origin + location.pathname + "#join/" + id;
+function fmtLeft(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+/* The board of whichever screen shows one (resize, the dots setting). */
+function drawBoard() {
+  if (screen === "match" && match) renderMatchBoard();
+  else if (isPvpBoard() && pvp) renderPvpBoard();
+  else if ((screen === "game" || screen === "result") && game) renderBoard();
+}
+
+function renderPvpWait() {
+  const s = t(), p = pvp, expired = p.state === "expired";
+  $("pvp-wait-h").textContent = expired ? s.inviteExpiredH : s.inviteH;
+  $("pvp-wait-open").hidden = expired;
+  $("pvp-wait-expired").hidden = !expired;
+  const link = inviteLink(p.id), inp = $("invite-link");
+  if (inp.value !== link) inp.value = link;
+  $("btn-share").hidden = typeof navigator.share !== "function";
+  $("copy-note").hidden = !copyNote;
+  $("copy-note").textContent = copyNote ? s[copyNote] : "";
+  $("btn-new-invite").disabled = busy;
+  $("pvp-wait-net").hidden = !pvpNet;
+  $("pvp-wait-net").textContent = s.netLost;
+  tickClocks();
+}
+
+function renderPvpJoin() {
+  const s = t();
+  const msg = joinState === "msg" ? (s.pvpMsg[pvpMsg] || [s.joinH, s.warn[pvpMsg] || s.warn.server]) : null;
+  $("pvp-join-h").textContent = msg ? msg[0] : s.joinH;
+  $("pvp-join-text").textContent = msg ? msg[1] : joinState === "form" && joinFor ? s.joinIntro(joinFor.host.nickname, sizeLabel(joinFor.size)) : s.joinLoading;
+  $("pvp-join-form").hidden = joinState !== "form";
+  $("pvp-join-back").hidden = joinState !== "msg";
+  if (joinState !== "form") return;
+  const nick = $("join-nickname");
+  if (nick.value !== joinNick && document.activeElement !== nick) nick.value = joinNick;
+  $("btn-join").disabled = busy;
+  $("btn-join").textContent = busy ? s.joining : s.join;
+  $("join-warn").hidden = !joinWarn;
+  if (joinWarn) $("join-warn-msg").textContent = s.warn[joinWarn] || s.warn.server;
+}
+
+function pvpCanPass() { return screen === "pvp-game" && !busy && !!pvp && pvpMyTurn(pvp); }
+
+function renderPvpBoard() {
+  const s = t(), p = pvp, L = p.size.length, flip = pvpFlip(p), mine = myPvpSeat(p);
+  const ball = shownBall(), passes = shown.passes;
+  let goalMark = null;
+  if (screen === "pvp-result" && p.result && atFinal() && (p.result.kind === "goal" || p.result.kind === "own-goal")) {
+    const top = p.ball.y < 0;
+    goalMark = (top !== flip) ? "top" : "bottom";
+  }
+  // The seat attacking the goal at the top of the screen: the first seat, or the second on a turned board.
+  const topSeat = flip ? "second" : "first";
+  const label = (seat) => (seat === mine ? s.pvpGoalYou : s.goalFor(pvpNick(p, seat)));
+  const bv = flip ? { x: p.size.width - ball.x, y: L - ball.y } : ball;
+  Board.draw($("board"), {
+    size: p.size, flip, passes, ball,
+    lastMove: passes.length ? passes[passes.length - 1].move : -1,
+    animateFrom: ui.still ? -1 : animateFrom, dots: ui.dots,
+    padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
+    targets: pvpCanPass() ? p.legal : [], targetSeat: pvpSeatIdx(mine),
+    onTarget: pvpPassTo, onMiss: screen === "pvp-game" ? pvpMiss : null,
+    labels: { top: label(topSeat), bottom: label(pvpOther(topSeat)) },
+    labelSeats: { top: pvpSeatIdx(topSeat), bottom: pvpSeatIdx(pvpOther(topSeat)) },
+    dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
+    ariaLabel: s.boardLabel(sizeLabel(p.size), passes.length, bv.x, bv.y),
+    goalMark, stuck: screen === "pvp-result" && !!p.result && atFinal() && p.result.kind === "stuck"
+  });
+  animateFrom = -1;
+}
+
+/* Both nicknames, each in its seat's pen colour (J7); nicknames are always escaped. */
+function pvpLegend(p) {
+  const s = t(), mine = myPvpSeat(p);
+  return ["first", "second"].map((seat) => {
+    const i = pvpSeatIdx(seat);
+    return "<li><svg class=\"pen-sample\" data-pen=\"" + i + "\" aria-hidden=\"true\"></svg><span><strong class=\"pen-word p" + i + "\">" + esc(pvpNick(p, seat)) + "</strong>" +
+      (seat === mine ? " (" + esc(s.youTag) + ")" : "") + " — " + esc(s.penName[i]) + ", " + esc(s.penLine[i]) + "</span></li>";
+  }).join("");
+}
+
+function renderPvpGame() {
+  const s = t(), p = pvp, mine = myPvpSeat(p);
+  const passes = shown.passes, last = passes.length ? passes[passes.length - 1] : null;
+  const turn = shown.turn || p.turn;
+  if (turn && turn === mine) {
+    const me = pvpSeatIdx(mine), again = !!(last && last.seat === me && last.bounce);
+    $("pvp-turn").innerHTML = esc(again ? s.turnAgain : s.turnYou) + penWord(me);
+    if (again) $("pvp-explain").innerHTML = esc(s.bounceHint) + badge("R03");
+    else if (last) {
+      const ps = movesOf(passes)[last.move] || [], bounces = ps.filter((x) => x.bounce).length;
+      $("pvp-explain").innerHTML = esc(s.pvpLastMove(pvpNick(p, pvpOther(mine)), ps.length, bounces)) + (bounces ? badge("R03") : "");
+    } else $("pvp-explain").innerHTML = esc(s.pvpYouStart) + badge("R01");
+  } else if (turn) {
+    const nick = pvpNick(p, turn);
+    $("pvp-turn").innerHTML = esc(s.pvpTurnOther(nick)) + penWord(pvpSeatIdx(turn)) + "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>";
+    $("pvp-explain").textContent = mine ? s.pvpWaitMove(nick) : s.pvpViewer;
+  } else { $("pvp-turn").textContent = ""; $("pvp-explain").textContent = ""; }
+  const w = $("pvp-warn");
+  if (pvpWarn) {
+    const txt = pvpWarn === "theirTurn" && mine ? s.pvpTheirTurn(pvpNick(p, pvpOther(mine))) : s.warn[pvpWarn] || s.warn.server;
+    $("pvp-warn-msg").innerHTML = esc(txt) + (WARN_RULE[pvpWarn] ? badge(WARN_RULE[pvpWarn]) : "");
+    w.hidden = false;
+  } else w.hidden = true;
+  $("pvp-net").hidden = !pvpNet;
+  $("pvp-net").textContent = s.netLost;
+  $("pvp-legend").innerHTML = pvpLegend(p);
+  drawSamples($("pvp-legend"));
+  $("btn-pvp-resign").hidden = !mine;
+  $("btn-pvp-resign").disabled = busy || p.state !== "on";
+  tickClocks();
+}
+
+function renderPvpResult() {
+  const s = t(), p = pvp, r = p.result, mine = myPvpSeat(p);
+  const by = r.by ? pvpNick(p, r.by) : null, win = r.winner ? pvpNick(p, r.winner) : null;
+  const youWon = mine && r.winner ? r.winner === mine : null;
+  const txt = s.pvpResult(r.kind, by, win, !!mine && r.by === mine, youWon);
+  const card = $("pvp-result-card");
+  card.dataset.kind = r.kind;
+  card.dataset.outcome = youWon === true ? "won" : youWon === false ? "lost" : "none";
+  replayNote("pvp-result");
+  $("pvp-result-h").textContent = txt[0];
+  $("pvp-result-verdict").textContent = txt[1];
+  $("pvp-result-why").innerHTML = esc(txt[2]) + (r.rule ? badge(r.rule) : "") + (r.kind === "goal" || r.kind === "own-goal" ? badge("R06") : "");
+  const moves = p.passes.length ? p.passes[p.passes.length - 1].move + 1 : 0;
+  const facts = [[s.facts.board, sizeLabel(p.size)], [s.facts.first, pvpNick(p, "first")], [s.facts.second, pvpNick(p, "second")], [s.facts.moves, moves], [s.facts.passes, p.passes.length]];
+  $("pvp-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
+    (mine ? "<dt>" + esc(s.facts.pen) + "</dt><dd>" + penWord(pvpSeatIdx(mine)) + "</dd>" : "");
+  $("pvp-legend-r").innerHTML = pvpLegend(p);
+  drawSamples($("pvp-legend-r"));
+}
+
+/* The countdowns (C4, J7) from the server's times, once a second without a full redraw. */
+function tickClocks() {
+  if (!pvp) return;
+  const s = t(), now = serverNow();
+  if (screen === "pvp-wait") {
+    $("invite-left").textContent = pvp.state === "waiting" && pvp.inviteExpiresAt ? s.inviteLeft(fmtLeft(Date.parse(pvp.inviteExpiresAt) - now)) : "";
+  } else if (screen === "pvp-game") {
+    const el = $("pvp-clock");
+    if (pvp.state === "on" && pvp.turn && pvp.turnDeadline) {
+      const left = Date.parse(pvp.turnDeadline) - now, mine = myPvpSeat(pvp);
+      el.textContent = left <= 0 ? s.pvpTimeUp : pvp.turn === mine ? s.pvpTimeYou(fmtLeft(left)) : s.pvpTimeOther(pvpNick(pvp, pvp.turn), fmtLeft(left));
+      el.dataset.low = String(left < 60000);
+      // Past the deadline of this browser's own turn: ask once, so the timeout shows (T2).
+      if (left <= 0 && !polling && (!pollTimer || pollDue > Date.now() + POLL_MS)) schedulePoll();
+    } else el.textContent = "";
+  }
+}
+setInterval(tickClocks, 1000);
+
+/* ---- Polling (P5, W4) ---- */
+function wantPoll() {
+  if (!pvp || !pvpId || pvp.id !== pvpId || (screen !== "pvp-wait" && screen !== "pvp-game")) return false;
+  if (pvp.state === "waiting") return true;
+  if (pvp.state !== "on") return false;
+  return true;
+}
+/* Every 2 s while waiting for the guest or the other side's move; every 10 s on
+ * this browser's own turn (the other side may resign), and at once past the
+ * deadline of that turn, so the timeout shows (T2). */
+function pollDelay() {
+  if (pvp && pvp.state === "on" && pvpMyTurn(pvp)) {
+    const left = pvp.turnDeadline ? Date.parse(pvp.turnDeadline) - serverNow() : Infinity;
+    return left <= 0 ? POLL_MS : Math.min(POLL_OWN_MS, Math.max(POLL_MS, left));
+  }
+  return POLL_MS;
+}
+let pollDue = 0;                   // when the pending poll fires
+function stopPoll() { clearTimeout(pollTimer); pollTimer = null; }
+function schedulePoll() {
+  stopPoll();
+  if (wantPoll() && !document.hidden) { const d = pollDelay(); pollDue = Date.now() + d; pollTimer = setTimeout(pollOnce, d); }
+}
+async function pollOnce() {
+  pollTimer = null;
+  if (!wantPoll() || document.hidden) return;
+  if (busy || polling) { schedulePoll(); return; }
+  const id = pvpId, my = epoch;
+  polling = true;
+  try {
+    const p = await api.getPvp(id);
+    polling = false;
+    if (my !== epoch || id !== pvpId) return;
+    if (pvpNet) { pvpNet = false; renderAll(); }
+    await applyPvp(p);
+  } catch (e) {
+    polling = false;
+    if (my !== epoch || id !== pvpId) return;
+    if (e instanceof api.ApiError && e.status === 404) { pvpGone(); return; }
+    // A network or server failure: keep the screen, say so, try again at the next tick.
+    pvpNet = true; renderAll();
+  }
+  schedulePoll();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopPoll();
+  else if (wantPoll()) { stopPoll(); pollOnce(); }
+});
+
+/* The game is gone (a restart, the store limit): say so on the message screen. */
+function pvpGone() {
+  stopPoll(); busy = false;
+  joinState = "msg"; pvpMsg = "gone"; joinFor = null;
+  show("pvp-join");
+}
+
+/* Shows a PvpGame the server sent: the screen by its state, and the passes not
+ * drawn yet one by one (W5). \`fresh\`: nothing of it is drawn (a load, a join). */
+async function applyPvp(p, fresh) {
+  if (p.now) { const n = Date.parse(p.now); if (!isNaN(n)) clockSkew = n - Date.now(); }
+  const same = !fresh && pvp && pvp.id === p.id;
+  if (same && p.passes.length < pvp.passes.length) return; // an older answer than the one shown
+  const before = !same ? null : pvp.state === "waiting" ? 0 : isPvpBoard() && shown ? shown.passes.length : null;
+  pvp = p; pvpId = p.id;
+  if (p.state === "waiting" || p.state === "expired") {
+    if (p.you === "host") { if (screen !== "pvp-wait") show("pvp-wait"); else renderAll(); return; }
+    // Not the host: the join screen (waiting) or the expired note (T1).
+    if (p.state === "waiting") { joinFor = p; joinState = "form"; joinWarn = null; history.replaceState(null, "", "#join/" + p.id); }
+    else { joinState = "msg"; pvpMsg = "expired"; }
+    stopPoll(); show("pvp-join"); return;
+  }
+  const all = pvpView(p), from = before === null ? all.length : Math.min(before, all.length);
+  const ep = epoch;
+  shown = { passes: all.slice(0, from), turn: from < all.length ? p.passes[from].by : p.turn };
+  if (before === null && p.state === "over") { show("pvp-result"); return; }
+  if (screen !== "pvp-game") show("pvp-game"); else renderAll();
+  if (from < all.length) {
+    busy = true; renderAll();
+    for (let i = from; i < all.length; i++) {
+      shown.passes = all.slice(0, i + 1);
+      shown.turn = p.passes[i].by;
+      animateFrom = i;
+      renderAll();
+      await sleep(motion("motion-pen-stagger") + 120);
+      if (ep !== epoch || pvp !== p) { busy = false; return; }
+    }
+    busy = false;
+  }
+  shown.turn = p.turn;
+  if (p.state === "over") {
+    renderAll();
+    await sleep(motion("motion-pen") + 250);
+    if (ep !== epoch || pvp !== p) return;
+    stopPoll();
+    show("pvp-result");
+    return;
+  }
+  if (pvpWarn === "theirTurn" && pvpMyTurn(p)) pvpWarn = null;
+  renderAll();
+  focusFirstTarget();
+}
+
+function pvpFailure(e) {
+  if (e instanceof api.ApiError) {
+    if (e.code === "not-your-turn") return "theirTurn";
+    if (e.code === "not-your-seat") return "notYourSeat";
+    if (e.code === "not-started") return "notStarted";
+  }
+  return failure(e);
+}
+async function reloadPvp() {
+  if (!pvpId) return;
+  const id = pvpId, my = epoch;
+  try { const p = await api.getPvp(id); if (my === epoch && id === pvpId) await applyPvp(p); } catch { /* keep the warning */ }
+  schedulePoll();
+}
+
+/* The player's own pass: drawn at once, then the server's answer (its legal points if the turn goes on). */
+async function pvpPassTo(pt) {
+  if (!pvpCanPass()) return;
+  const me = pvpSeatIdx(myPvpSeat(pvp)), ball = shownBall(), last = shown.passes[shown.passes.length - 1];
+  pvpWarn = null; busy = true;
+  shown.passes = shown.passes.concat([{ from: ball, to: pt, seat: me, move: last ? (last.seat === me && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
+  animateFrom = shown.passes.length - 1;
+  renderAll();
+  await sendPvpPass(pt);
+}
+async function sendPvpPass(pt) {
+  const my = epoch, id = pvp.id;
+  try {
+    const p = await api.pvpPass(id, pt);
+    busy = false;
+    if (my !== epoch) return;
+    await applyPvp(p);
+  } catch (e) {
+    busy = false;
+    if (my !== epoch) return;
+    pvpWarn = pvpFailure(e);
+    shown = { passes: pvpView(pvp), turn: pvp.turn };
+    renderAll();
+    if (e instanceof api.ApiError && ["game-over", "not-your-turn", "not-started", "not-your-seat"].includes(e.code)) await reloadPvp();
+  }
+  schedulePoll();
+}
+/* A tap that is not on a ring: the server judges it, as in a game against a bot. */
+async function pvpMiss(pt) {
+  if (screen !== "pvp-game" || !pvp || pvp.state !== "on" || !myPvpSeat(pvp)) return;
+  if (busy || !pvpMyTurn(pvp)) {
+    if (!pvpMyTurn(pvp) || shown.turn !== myPvpSeat(pvp)) { pvpWarn = "theirTurn"; renderPvpGame(); }
+    return;
+  }
+  const ball = shownBall();
+  if (pt.x === ball.x && pt.y === ball.y) return;
+  busy = true;
+  await sendPvpPass(pt);
+}
+
+async function pvpResignNow() {
+  if (!pvp || busy || pvp.state !== "on" || !myPvpSeat(pvp)) return;
+  busy = true; pvpWarn = null; renderAll();
+  const my = epoch;
+  try {
+    const p = await api.pvpResign(pvp.id);
+    busy = false;
+    if (my === epoch) await applyPvp(p);
+  } catch (e) {
+    busy = false;
+    if (my !== epoch) return;
+    pvpWarn = pvpFailure(e); renderAll();
+    if (e instanceof api.ApiError && e.code === "game-over") await reloadPvp();
+  }
+}
+
+/* "Utwórz zaproszenie" (C1, W1); also "Nowe zaproszenie" on an expired invite (T1). */
+async function createInvite() {
+  if (!config || busy) return;
+  closeReplay();
+  busy = true; nickWarn = null; startWarn = null; copyNote = null; renderAll();
+  try {
+    const p = await api.newPvp({ size: setup.size, nickname: setup.nickname });
+    busy = false;
+    setup.nickname = joinNick = p.host.nickname;
+    store("nickname", p.host.nickname);
+    history.pushState(null, "", "#pvp/" + p.id);
+    ++epoch; stopPoll(); pvpWarn = null; pvpNet = false;
+    await applyPvp(p, true);
+    schedulePoll();
+  } catch (e) {
+    busy = false;
+    if (e instanceof api.ApiError && e.status === 400 && e.reason === "nickname") nickWarn = "nickname";
+    else startWarn = failure(e);
+    if (screen !== "start") { history.pushState(null, "", "#start"); show("start"); } else renderAll();
+    if (nickWarn) $("nickname").focus();
+  }
+}
+
+async function copyLink() {
+  if (!pvp) return;
+  const link = inviteLink(pvp.id), inp = $("invite-link");
+  let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(link); ok = true; } } catch { /* not allowed here */ }
+  if (!ok) { inp.focus(); inp.select(); try { ok = document.execCommand("copy"); } catch { ok = false; } }
+  copyNote = ok ? "copied" : "copyFailed";
+  renderAll();
+}
+function shareLink() {
+  if (!pvp || typeof navigator.share !== "function") return;
+  const s = t();
+  navigator.share({ title: s.title, text: s.inviteIntro, url: inviteLink(pvp.id) }).catch(() => { /* cancelled */ });
+}
+
+/* #join/<id> (W2, W3): a browser holding a seat of it goes to #pvp/<id>. */
+async function routeJoin(id) {
+  if (api.pvpSeat(id)) { history.replaceState(null, "", "#pvp/" + id); return routePvp(id); }
+  busy = false; joinState = "loading"; joinFor = null; joinWarn = null; pvpMsg = null;
+  show("pvp-join");
+  const my = epoch;
+  try {
+    const p = await api.getPvp(id);
+    if (my !== epoch) return;
+    if (p.now) clockSkew = Date.parse(p.now) - Date.now();
+    if (p.state === "waiting") { joinFor = p; joinState = "form"; }
+    else { joinState = "msg"; pvpMsg = p.state === "expired" ? "expired" : "taken"; }
+  } catch (e) {
+    if (my !== epoch) return;
+    joinState = "msg"; pvpMsg = e instanceof api.ApiError && e.status === 404 ? "gone" : failure(e);
+  }
+  renderAll();
+}
+
+async function joinNow() {
+  if (!joinFor || busy || screen !== "pvp-join") return;
+  const id = joinFor.id;
+  busy = true; joinWarn = null; renderAll();
+  try {
+    const p = await api.joinPvp(id, joinNick);
+    busy = false;
+    joinNick = p.guest ? p.guest.nickname : joinNick;
+    store("nickname", joinNick);
+    if (!setup.nickname) setup.nickname = joinNick;
+    history.replaceState(null, "", "#pvp/" + id);
+    ++epoch; stopPoll(); pvpWarn = null; pvpNet = false;
+    await applyPvp(p, true);
+    schedulePoll();
+  } catch (e) {
+    busy = false;
+    const code = e instanceof api.ApiError ? e.code : null;
+    if (e instanceof api.ApiError && e.status === 400 && e.reason === "nickname") joinWarn = "nickname";
+    else if (code === "game-taken" || code === "invite-expired") { joinState = "msg"; pvpMsg = code === "game-taken" ? "taken" : "expired"; }
+    else if (e instanceof api.ApiError && e.status === 404) { joinState = "msg"; pvpMsg = "gone"; }
+    else joinWarn = failure(e);
+    renderAll();
+    if (joinWarn === "nickname") $("join-nickname").focus();
+  }
+}
+
+/* #pvp/<id> (W2): the waiting screen, the game or the result, by the game's state. */
+async function routePvp(id) {
+  busy = false; pvpWarn = null; pvpNet = false; copyNote = null;
+  const my = epoch;
+  try {
+    const p = await api.getPvp(id);
+    if (my !== epoch) return;
+    await applyPvp(p, true);
+  } catch (e) {
+    if (my !== epoch) return;
+    busy = false; joinState = "msg"; joinFor = null;
+    pvpMsg = e instanceof api.ApiError && e.status === 404 ? "gone" : failure(e);
+    show("pvp-join");
+    return;
+  }
+  if (my === epoch) schedulePoll();
+}
+
 /* ---------- Routes ---------- */
 function go(hash) {
   if (location.hash !== "#" + hash) history.pushState(null, "", "#" + hash);
@@ -930,12 +1418,15 @@ function go(hash) {
 async function route() {
   if (captureAdmin()) return;
   const h = (location.hash || "#start").slice(1);
-  const m = /^(game|result|match)\/([A-Za-z0-9_-]+)$/.exec(h);
+  const m = /^(game|result|match|join|pvp)\/([A-Za-z0-9_-]+)$/.exec(h);
   ++epoch;
   playing = false; thinking = false;
   stopReplay(); rp = null;
+  stopPoll(); pvpId = null;
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
+  if (want === "join") return routeJoin(id);
+  if (want === "pvp") return routePvp(id);
   if (want === "match") {
     if (match && match.id === id && !match.series) { enterMatch(match); return; }
     try {
@@ -998,6 +1489,7 @@ async function loadConfig() {
 document.addEventListener("change", (e) => {
   const n = e.target;
   if (n.name === "size") setup.size = n.value;
+  else if (n.name === "opponent") { setup.opponent = n.value === "person" ? "person" : "bot"; nickWarn = null; renderAll(); }
   else if (n.name === "level") setup.level = n.value;
   else if (n.name === "first") setup.first = n.value;
   else if (n.id === "match-first") setup.mFirst = n.value;
@@ -1006,7 +1498,11 @@ document.addEventListener("change", (e) => {
   else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; $("first-choice").hidden = setup.bestOf > 1; $("series-note").hidden = setup.bestOf === 1; }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
-  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); if (screen === "match") renderMatchBoard(); else if (screen !== "start") renderBoard(); }
+  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); drawBoard(); }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "nickname") setup.nickname = e.target.value;
+  else if (e.target.id === "join-nickname") joinNick = e.target.value;
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -1037,12 +1533,20 @@ document.addEventListener("click", (e) => {
   else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
   else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
+  else if (b.id === "btn-invite") createInvite();
+  else if (b.id === "btn-new-invite" && pvp) { setup.opponent = "person"; setup.size = pvp.size.id; setup.nickname = pvp.host.nickname; createInvite(); }
+  else if (b.id === "btn-copy") copyLink();
+  else if (b.id === "btn-share") shareLink();
+  else if (b.id === "btn-join") joinNow();
+  else if (b.id === "btn-pvp-resign") pvpResignNow();
+  else if (b.id === "btn-pvp-new" || b.id === "btn-wait-start" || b.id === "btn-join-start") { if (b.id !== "btn-join-start") setup.opponent = "person"; startWarn = null; go("start"); }
 });
 /* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and
  * End. Only while replay is open, and never while typing in a form control. */
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); return; }
+  if (e.key === "Enter" && e.target && (e.target.id === "nickname" || e.target.id === "join-nickname")) { e.preventDefault(); if (e.target.id === "nickname") createInvite(); else joinNow(); return; }
   const act = REPLAY_KEYS[e.key];
   if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;
@@ -1052,7 +1556,7 @@ document.addEventListener("keydown", (e) => {
 let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (screen === "match" && match) renderMatchBoard(); else if (screen !== "start" && game) renderBoard(); }, 150);
+  resizeTimer = setTimeout(drawBoard, 150);
 });
 window.addEventListener("popstate", route);
 window.addEventListener("hashchange", route);
