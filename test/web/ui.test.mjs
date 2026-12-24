@@ -891,7 +891,8 @@ async function adminReview(page, url) {
   const on = await page.evaluate(adminGet, url, "entries?kind=game&state=on", ADMIN_TOKEN);
   const g = await page.evaluate(adminGet, url, "entries/game/" + on.entries[0].id, ADMIN_TOKEN);
   await page.goto(url + "admin.html?lang=pl&still=1#entry/game/" + g.id);
-  r = await page.waitFor("the unfinished game", () => document.querySelectorAll("#board .pens path").length > 0).then(() => page.evaluate(reviewState));
+  /* only the hash changes, so the bot series' board stays until the game loads: wait for the game's own marker and its pens */
+  r = await page.waitFor("the unfinished game", (n) => { const u = document.getElementById("review-unfinished"); return u && !u.hidden && u.offsetParent !== null && document.querySelectorAll("#board .pens path").length === n; }, g.passes.length).then(() => page.evaluate(reviewState));
   const m = /^ruch (\d+) \/ (\d+)/.exec(r.pos);
   expect(r.unfinished && r.pens === g.passes.length && m && m[1] === m[2] && !r.goalMark && r.targets === 0, "an unfinished game opens read-only at its current position (V6)", r);
   const log = await page.evaluate(logSince, url, 0);
