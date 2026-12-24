@@ -399,6 +399,23 @@ loginTests =
         r <- login s "nobody" "123456"
         rStatus r @?= 429
         int "retryAfter" (field "error" (rBody r)) @?= Just 900
+    , testCase "L7: failures on 10 000 other names never lift a lock; a table full of locks holds new names back" $ do
+        s <- server "evict"
+        replicateM_ 5 (login s "victim" "000000")
+        v1 <- login s "victim" "000000"
+        rStatus v1 @?= 429
+        -- 10 000 names, each one failure below the threshold, are dropped first
+        forM_ [1 .. 10000 :: Int] $ \i -> login s ("junk" <> T.pack (show i)) "000000"
+        v2 <- login s "victim" "000000"
+        rStatus v2 @?= 429
+        -- fill the table with locked names only
+        s2 <- server "evict2"
+        forM_ [1 .. 2000 :: Int] $ \i -> replicateM_ 5 (login s2 ("lock" <> T.pack (show i)) "000000")
+        forM_ [1 .. 8000 :: Int] $ \i -> replicateM_ 5 (login s2 ("more" <> T.pack (show i)) "000000")
+        fresh <- login s2 "newcomer" "000000"
+        rStatus fresh @?= 429
+        old <- login s2 "lock1" "000000"
+        rStatus old @?= 429
     , testCase "a bad username or code format is not counted" $ do
         s <- server "notcounted"
         (secret, _) <- createAccount s "ala"
@@ -550,6 +567,19 @@ resetTests =
         locked <- login s "ala" "000000"
         rStatus locked @?= 429
         rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        rStatus r @?= 200
+        c <- codeNow s secret2 >>= confirm s r
+        rStatus c @?= 201
+    , testCase "a correct reset code works even after someone re-locks the name" $ do
+        s <- server "relock"
+        _ <- createAccount s "ala"
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        replicateM_ 6 (login s "ala" "000000")
+        locked <- login s "ala" "000000"
+        rStatus locked @?= 429
+        (wrong, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= ("AAAAAAAAAA" :: Text)])
+        rStatus wrong @?= 429
         (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
         rStatus r @?= 200
         c <- codeNow s secret2 >>= confirm s r

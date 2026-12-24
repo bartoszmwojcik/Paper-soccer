@@ -109,9 +109,8 @@ https://$LAN_IP:$HTTPS_PORT {
 		file_server
 	}
 	handle {
-		reverse_proxy 127.0.0.1:$PORT {
-			header_up Host {host}
-		}
+		# Caddy passes the Host header through as sent, port included
+		reverse_proxy 127.0.0.1:$PORT
 	}
 }
 CADDY

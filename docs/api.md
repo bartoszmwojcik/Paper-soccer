@@ -447,7 +447,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 - `setup` keeps a pending setup in memory for 10 minutes (at most 1000; beyond that the oldest is dropped). Nothing is saved until `confirm` gets a correct code from the app.
 - Five wrong codes drop a pending setup. Two setups may name the same free username: the first confirmed wins.
 - A code is accepted once: only a time step after the account's last accepted one passes.
-- Wrong codes are counted per username, whether it exists or not. After the 5th failure in a row the username is locked: after failure *n* (n ≥ 5), for min(24 h, 15 min · 2^(n−5)). While locked, `login` and a reset-code `setup` answer `429` with code `too-many-attempts` and `retryAfter` (whole seconds) in the error object, without checking the code. A correct code ends the count. The counts are in memory.
+- Wrong codes are counted per username, whether it exists or not. After the 5th failure in a row the username is locked: after failure *n* (n ≥ 5), for min(24 h, 15 min · 2^(n−5)). While locked, `login` and a reset-code `setup` answer `429` with code `too-many-attempts` and `retryAfter` (whole seconds) in the error object, without checking the code. A correct code ends the count. The counts are in memory, at most 10 000 names. A locked name is never dropped to make room: while the table is full of locks, a name not in it answers `429` too. A correct reset code works even while the name is locked.
 - An unknown username, a wrong or used code and an account waiting for its reset code all answer the same `401 bad-code`.
 
 ### Shapes

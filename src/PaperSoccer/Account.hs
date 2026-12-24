@@ -52,11 +52,10 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.List (minimumBy, sortOn)
+import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust)
-import Data.Ord (comparing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Set (Set)
@@ -374,19 +373,44 @@ normalizeResetCode = T.toUpper . T.filter (\c -> c /= ' ' && c /= '-')
 taken :: St -> Text -> Bool
 taken st u = Map.member u (stAccounts st) || Set.member u (stBroken st)
 
+-- | The seconds a username must wait (L7). A name not counted waits too
+-- when the table is full and no count may be dropped ('evictable'), so
+-- filling the table never lifts or skips a lock.
 lockedFor :: St -> UTCTime -> Text -> Maybe Int
-lockedFor st now u = case Map.lookup u (stFails st) >>= fUntil of
-  Just t | t > now -> Just (ceiling (realToFrac (diffUTCTime t now) :: Double))
-  _ -> Nothing
+lockedFor st now u = case Map.lookup u (stFails st) of
+  Just f | Just t <- fUntil f, t > now -> Just (ceiling (realToFrac (diffUTCTime t now) :: Double))
+  Just _ -> Nothing
+  Nothing
+    | Map.size (stFails st) >= maxFailCounts && isNothing (oldestEvictable now (stFails st)) -> Just (round fullTableWait)
+    | otherwise -> Nothing
+
+-- | How long a new name waits while the table is full of locks.
+fullTableWait :: NominalDiffTime
+fullTableWait = 900
+
+-- | A count that may be dropped to make room: one below the lock threshold
+-- and not locked, or one whose lock ended more than a day ago. A locked
+-- name, or one whose next failure would lock it again for longer, is kept.
+evictable :: UTCTime -> Fails -> Bool
+evictable now f = case fUntil f of
+  Just t | t > now -> False
+  Just t -> fCount f < freeFailures || diffUTCTime now t > 86400
+  Nothing -> fCount f < freeFailures
+
+oldestEvictable :: UTCTime -> Map Text Fails -> Maybe Text
+oldestEvictable now m = case [(fTouched f, u) | (u, f) <- Map.toList m, evictable now f] of
+  [] -> Nothing
+  xs -> Just (snd (minimum xs))
 
 registerFail :: UTCTime -> Text -> St -> St
-registerFail now u st = st {stFails = bounded (Map.insert u f (stFails st))}
+registerFail now u st
+  | Map.member u fails || Map.size fails < maxFailCounts = st {stFails = Map.insert u f fails}
+  | Just old <- oldestEvictable now fails = st {stFails = Map.insert u f (Map.delete old fails)}
+  | otherwise = st -- the table is full of locks; 'lockedFor' holds this name back
   where
-    n = maybe 0 fCount (Map.lookup u (stFails st)) + 1
+    fails = stFails st
+    n = maybe 0 fCount (Map.lookup u fails) + 1
     f = Fails n ((`addUTCTime` now) <$> lockSecondsAfter n) now
-    bounded m
-      | Map.size m <= maxFailCounts = m
-      | otherwise = Map.delete (fst (minimumBy (comparing (fTouched . snd)) (Map.toList m))) m
 
 clearFails :: Text -> St -> St
 clearFails u st = st {stFails = Map.delete u (stFails st)}
@@ -435,6 +459,10 @@ publicOf a = PublicAccount (aUser a) (aCreated a)
 dummySecret :: ByteString
 dummySecret = BS.replicate secretBytes 0
 
+-- | A sealed value no key opens, of a real secret's size.
+dummySealed :: Sealed
+dummySealed = Sealed (BS.replicate 12 0) (BS.replicate (secretBytes + 16) 0)
+
 -- Operations ------------------------------------------------------------------------
 
 -- | S2, S4, S15: a pending setup for a free username, or for an account in
@@ -450,12 +478,15 @@ setupAccount ax raw mCode = case normalizeUsername raw of
         | taken st user -> pure (st, Left UsernameTaken)
         | otherwise -> open st now user Nothing
       Just code
-        | Just secs <- lockedFor st now user -> pure (st, Left (TooManyAttempts secs))
+        -- a correct reset code works even while the name is locked: someone
+        -- re-locking it after the reset cannot keep the player out, and a
+        -- 10-character code is out of reach of guessing (L15)
         | Just a <- Map.lookup user (stAccounts st)
         , Just r <- aReset a
         , rExpires r > now
         , sha256Hex (encodeUtf8 (normalizeResetCode code)) == rHash r ->
-            open st now user (Just (rHash r))
+            open (clearFails user st) now user (Just (rHash r))
+        | Just secs <- lockedFor st now user -> pure (st, Left (TooManyAttempts secs))
         | otherwise -> pure (registerFail now user st, Left BadCode)
   where
     open st now user resetHash = do
@@ -517,7 +548,10 @@ loginAccount ax raw codeText = case (normalizeUsername raw, validCodeText codeTe
       Just secs -> pure (st, Left (TooManyAttempts secs))
       Nothing -> do
         let account = Map.lookup user (stAccounts st)
-            secret = account >>= \a -> aSecret a >>= openSecret (key' ax) user
+            -- an unknown name opens a dummy secret, so it costs the same work (L8)
+            sealed = maybe dummySealed id (account >>= aSecret)
+            opened = openSecret (key' ax) user sealed
+            secret = account >>= aSecret >> opened
             lastStep = maybe 0 aLastStep account
             accepted = verifyCode (fromMaybe dummySecret secret) (Just lastStep) now code
         case (account, secret, accepted) of
@@ -565,14 +599,16 @@ logoutSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
       st' <- commit ax st a {aSessions = filter ((/= h) . sHash) (aSessions a)} [] [h]
       pure (st', ())
 
--- | S13: every account, sorted by username, with no secret or hash.
+-- | S13: every account, sorted by username, with no secret or hash; only
+-- live sessions count.
 listAccounts :: Accounts -> IO [AccountRow]
 listAccounts ax = do
   st <- readMVar (axVar ax)
+  now <- now' ax
   pure
     [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss)
     | a <- Map.elems (stAccounts st)
-    , let ss = aSessions a
+    , let ss = filter (\x -> diffUTCTime now (sSeen x) < sessionSeconds) (aSessions a)
     ]
 
 -- | S14, L15: ends every session, drops the secret, lifts the username's
