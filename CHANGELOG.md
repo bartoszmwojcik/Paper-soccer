@@ -15,6 +15,7 @@ section of the tagged version as the GitHub Release notes.
 - Admin view: the new kind `pvp` (person vs person) in the list, its filter, the review with replay and the statistics (`totals.pvp`, `byKind.pvp`, `pvpEndings`, `averageMoves.pvp`). List items have a new field `players`. The saved history format stays 1, and existing files are read as before.
 
 ### Fixed
+- Person vs person while logged in (E53): the host and the guest no longer type a nickname; the game takes the username ("Grasz jako {username}" in place of the nickname field). The nickname kept for games without a login is left as it was.
 - Admin statistics: "player won" and "bot won" now count every finished game by its winner, stuck endings too. Before, a game the bot lost by getting stuck counted only as "stuck", so the player's win was missing. The `endings` object of the stats endpoint no longer has `stuck`; a new `stuck` object counts who got stuck (`human`, `bot`).
 
 ## [0.2.0] - 2026-12-07
