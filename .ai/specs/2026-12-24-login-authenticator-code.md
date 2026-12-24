@@ -78,7 +78,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `GET /api/v1/account` | — | `200` Account or `{"account": null}`; refreshes the cookie (L11) | — |
-| `POST /api/v1/account/setup` | `{"username": "…", "resetCode": "…"?}` | `200` Setup | `400` (`username`), `401 bad-code` (reset code), `409 username-taken`, `429 too-many-attempts`, `503 busy` |
+| `POST /api/v1/account/setup` | `{"username": "…", "resetCode": "…"?}` | `200` Setup | `400` (`username`), `401 bad-code` (reset code), `409 username-taken`, `429 too-many-attempts` |
 | `POST /api/v1/account/confirm` | `{"setupId": "…", "code": "123456"}` | `201` Account + `Set-Cookie` | `400` (`code`), `401 bad-code`, `404`, `409 username-taken` |
 | `POST /api/v1/account/login` | `{"username": "…", "code": "123456"}` | `200` Account + `Set-Cookie` | `400` (`username`, `code`), `401 bad-code`, `429 too-many-attempts` |
 | `POST /api/v1/account/logout` | — (empty or `{}`) | `200 {"account": null}` + clearing `Set-Cookie` | — |
@@ -88,7 +88,6 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 - All exist only with accounts on (L1); otherwise `404 not-found`.
 - Every account `POST` needs `Content-Type: application/json` (L13); without it the answer is `400 bad-request`, reason `content-type`.
 - `code` is exactly 6 ASCII digits after trimming. Anything else is `400 bad-request`, reason `code`, and is not counted toward L7.
-- `503 busy` comes when 1000 setups are pending and none has expired (L17). In practice it does not happen.
 - Account answers carry `Cache-Control: no-store`, as every API answer does.
 
 ### Shapes
@@ -112,7 +111,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 
 - `qr` is the module matrix, one string per row, top row first, `1` dark. It has no quiet zone, and the client draws a 4-module margin.
 - Config gains `"accounts": true | false`.
-- The Error shape is unchanged. New codes: `bad-code` (401), `username-taken` (409), `too-many-attempts` (429, with an extra field `retryAfter`, whole seconds) and `busy` (503). New `bad-request` reasons: `username`, `code`, `content-type`.
+- The Error shape is unchanged. New codes: `bad-code` (401), `username-taken` (409), and `too-many-attempts` (429, with an extra field `retryAfter`, whole seconds). New `bad-request` reasons: `username`, `code`, `content-type`.
 
 ## Saved account store (`DIR/accounts/`)
 
