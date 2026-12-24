@@ -1210,7 +1210,7 @@ async function adminPvp(page, url) {
     "rows name both players, a waiting invite, and the endings (timeout: na czas)", rows);
   await page.shot("40-admin-pvp-list");
   await page.click("#entries tr[data-kind=pvp][data-state=over] .open-entry");
-  const rv = await page.waitFor("the pvp review", () => !document.getElementById("view-review").hidden && document.getElementById("review-legend").textContent && {
+  const rv = await page.waitFor("the pvp review", () => !document.getElementById("view-review").hidden && document.getElementById("review-h").textContent.startsWith("człowiek – człowiek") && {
     h: document.getElementById("review-h").textContent, legend: document.getElementById("review-legend").textContent, pens: document.querySelectorAll("#board .pens path").length,
     facts: document.getElementById("review-facts").textContent, id: location.hash.split("/")[2] });
   const d = await page.evaluate(adminGet, url, "entries/pvp/" + rv.id, ADMIN_TOKEN);
