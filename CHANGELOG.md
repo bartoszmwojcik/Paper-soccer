@@ -7,6 +7,10 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- 🤝 **Person vs person** (E52): two people, each on their own device, play one game by an invite link, with a nickname each and no login. "Opponent: person" on the start screen creates the game and shows a link to send. The other person opens it, gives a nickname and the server draws who starts. The side waiting for a move polls every 2 s. An invite nobody joins expires after 1 hour. A player who doesn't pass within 10 minutes on their turn loses by timeout. New endpoints are under `/api/v1/pvp`; each pass and resignation carries its seat's secret token in `X-Seat-Token`.
+- Admin view: the new kind `pvp` (person vs person) in the list, its filter, the review with replay and the statistics (`totals.pvp`, `byKind.pvp`, `pvpEndings`, `averageMoves.pvp`). List items have a new field `players`. The saved history format stays 1, and existing files are read as before.
+
 ### Fixed
 - Admin statistics: "player won" and "bot won" now count every finished game by its winner, stuck endings too. Before, a game the bot lost by getting stuck counted only as "stuck", so the player's win was missing. The `endings` object of the stats endpoint no longer has `stuck`; a new `stuck` object counts who got stuck (`human`, `bot`).
 
