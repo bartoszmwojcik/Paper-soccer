@@ -1,6 +1,7 @@
 // mock-admin.mjs — the admin endpoints of test/web/mock-server.mjs (spec
 // .ai/specs/2026-12-07-admin-view.md, "Admin endpoints"): a canned history of
-// games, series, bot matches and bot series built once at start with the mock's
+// games, series, bot matches, bot series and person-vs-person games (kind `pvp`,
+// spec 2026-12-24-person-vs-person, H-PvP3–H-PvP5) built once at start with the mock's
 // own small rules model, so every pass in it is one the server could have sent.
 //
 // DEV / TEST TOOL ONLY. The history is canned: games played on the mock are not
@@ -10,7 +11,7 @@
 //   createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) → { list(query), detail(kind, id), stats(query) }
 // Each returns { status, body } (400 for a malformed query, 404 for an unknown entry).
 
-const KINDS = ["game", "series", "match", "match-series"];
+const KINDS = ["game", "series", "match", "match-series", "pvp"];
 const STATES = ["on", "over", "abandoned"];
 const MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -55,6 +56,22 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
       winner: g.result ? (g.result.winner === "first" ? o.first : o.second) : null, moves: movesOf(passes), bestOf: null, score: null, games: 1,
       admin: !!o.admin, first: o.first, second: o.second, seed: o.seed, opening: o.opening || 0, passes, series: o.series || null
     };
+    return hidden(e, "browser", o.browser || null);
+  }
+  /* A PvP game: passes by seat; `players` is [first, second] by nickname, or [host, null] while waiting. */
+  function pvpEntry(g, o) {
+    const passes = g.passes.map((p) => ({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }));
+    const joined = o.guest !== null;
+    const nick = (seat) => (!joined ? null : seat === o.hostSeat ? o.host : o.guest);
+    const result = o.result || g.result;
+    const e = {
+      kind: "pvp", id: hex(32), startedAt: o.startedAt, lastMoveAt: lastAt(o.startedAt, passes), size: g.size, level: null, bots: null,
+      players: joined ? [nick("first"), nick("second")] : [o.host, null], starter: nick("first"),
+      state: result ? "over" : o.state, result, winner: result && result.winner ? nick(result.winner) : null,
+      moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin,
+      host: o.host, guest: o.guest, hostSeat: joined ? o.hostSeat : null, joinedAt: joined ? iso(Date.parse(o.startedAt) + 30000) : null, passes
+    };
+    hidden(e, "guestBrowser", o.guestBrowser || null);
     return hidden(e, "browser", o.browser || null);
   }
   const later = (a, b) => (a && (!b || a > b) ? a : b);
@@ -117,6 +134,17 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   play(m, 400);
   top.push(matchEntry(m, { startedAt: ago(70), admin: true, browser: ADMIN_BROWSER, first: "ab-trap:4", second: "ab:3", seed: 7 }));
   top.push(matchSeriesEntry(hex(16), { startedAt: ago(90), size: small, bots: ["ab-trap:4", "ab:3"], bestOf: 3, firstBot: 1, seed: 42, admin: true, browser: ADMIN_BROWSER }));
+  // Person vs person (E52): a decided game, a resignation, a timeout, an expired invite, one on (the admin joined it) and one abandoned.
+  const duel = (size, max) => play(Object.assign(newGame(size, null, "bot"), { match: true, human: -1 }), max);
+  top.push(pvpEntry(duel(big, 400), { startedAt: ago(15), host: "Ala", guest: "Ola", hostSeat: "second", browser: BROWSERS[0], guestBrowser: BROWSERS[4] }));
+  top.push(pvpEntry(duel(small, 12), { startedAt: ago(28), host: "Zażółć", guest: "Ben O'Neil", hostSeat: "first", browser: BROWSERS[1], guestBrowser: BROWSERS[2],
+    result: { kind: "resign", by: "second", winner: "first", rule: null } }));
+  top.push(pvpEntry(duel(big, 7), { startedAt: ago(48), host: "Ola", guest: "Ala", hostSeat: "first", browser: BROWSERS[4], guestBrowser: BROWSERS[0],
+    result: { kind: "timeout", by: "second", winner: "first", rule: null } }));
+  top.push(pvpEntry(duel(big, 0), { startedAt: ago(140), host: "Łucja", guest: null, browser: BROWSERS[3],
+    result: { kind: "invite-expired", by: null, winner: null, rule: null } }));
+  top.push(pvpEntry(duel(small, 8), { startedAt: ago(6), host: "Ala", guest: "Admin", hostSeat: "first", browser: BROWSERS[0], guestBrowser: ADMIN_BROWSER, admin: true, state: "on" }));
+  top.push(pvpEntry(duel(small, 10), { startedAt: ago(400), host: "Kuba", guest: "Ola", hostSeat: "second", browser: null, guestBrowser: null, state: "abandoned" }));
   // Filler: finished single games spread over five days, so the list pages (100 at a time) and the charts have something to show.
   for (let i = 0; i < 120; i++) {
     top.push(single(i % 3 ? small : big, LEVELS[i % LEVELS.length], i % 2 ? "bot" : "human", { startedAt: ago(130 + i * 57), browser: i % 7 ? BROWSERS[i % BROWSERS.length] : null, resign: i % 11 === 0 }, i % 11 === 0 ? 6 : 400));
@@ -125,11 +153,12 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   for (const e of top) { byKey.set(e.kind + "/" + e.id, e); for (const it of e.items || []) byKey.set(it.kind + "/" + it.id, it); }
 
   /* ---------- Queries ---------- */
-  const DETAIL_ONLY = ["human", "passes", "series", "items", "first", "second", "seed", "opening"];
+  const DETAIL_ONLY = ["human", "passes", "series", "items", "first", "second", "seed", "opening", "host", "guest", "hostSeat", "joinedAt"];
   const listItem = (e) => {
     const o = {};
     for (const [k, v] of Object.entries(e)) if (!DETAIL_ONLY.includes(k)) o[k] = v;
     o.size = e.size.id;
+    o.players = e.players || null;
     return o;
   };
   const bad = (message) => ({ status: 400, body: { error: { code: "bad-request", message } } });
@@ -139,7 +168,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   function list(q) {
     const kind = q.get("kind"), state = q.get("state"), hide = flag(q, "hideAdmin");
     const offset = nat(q.get("offset"), 0), limit = nat(q.get("limit"), 100);
-    if (kind !== null && !KINDS.includes(kind)) return bad("kind must be game, series, match or match-series");
+    if (kind !== null && !KINDS.includes(kind)) return bad("kind must be game, series, match, match-series or pvp");
     if (state !== null && !STATES.includes(state)) return bad("state must be on, over or abandoned");
     if (!hide.ok) return bad("hideAdmin must be 1");
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return bad("offset and limit are whole numbers, limit 1–500");
@@ -158,9 +187,10 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     const hide = flag(q, "hideAdmin");
     if (!hide.ok) return bad("hideAdmin must be 1");
     const counted = top.filter((e) => !(hide.on && e.admin));
-    const games = [], matches = [], series = [], mseries = [];
+    const games = [], matches = [], series = [], mseries = [], pvp = [];
     for (const e of counted) {
       if (e.kind === "game") games.push(e);
+      else if (e.kind === "pvp") pvp.push(e);
       else if (e.kind === "match") matches.push(e);
       else if (e.kind === "series") { series.push(e); games.push(...e.items); }
       else { mseries.push(e); matches.push(...e.items); }
@@ -176,7 +206,16 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
       else endings[g.result.winner === "human" ? "humanWon" : "botWon"]++;
     }
     const mean = (xs) => (xs.length ? Math.round((xs.reduce((n, x) => n + x.moves, 0) / xs.length) * 10) / 10 : null);
-    const started = games.concat(matches).map((e) => Date.parse(e.startedAt));
+    const pvpEndings = { won: 0, resign: 0, timeout: 0, inviteExpired: 0, unfinished: 0, abandoned: 0 };
+    for (const e of pvp) {
+      if (e.state === "on") pvpEndings.unfinished++;
+      else if (e.state === "abandoned") pvpEndings.abandoned++;
+      else if (e.result.kind === "resign") pvpEndings.resign++;
+      else if (e.result.kind === "timeout") pvpEndings.timeout++;
+      else if (e.result.kind === "invite-expired") pvpEndings.inviteExpired++;
+      else pvpEndings.won++;
+    }
+    const started = games.concat(matches, pvp).map((e) => Date.parse(e.startedAt));
     const H = Math.floor(now / 3600000) * 3600000;
     const perHour = [];
     for (let h = H - 47 * 3600000; h <= H; h += 3600000) perHour.push({ hour: iso(h).slice(0, 16) + "Z", games: started.filter((s) => s >= h && s < h + 3600000).length });
@@ -185,14 +224,16 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
       const D = 86400000, today = Math.floor(now / D) * D;
       for (let d = Math.floor(Math.min(...started) / D) * D; d <= today; d += D) perDay.push({ day: iso(d).slice(0, 10), games: started.filter((s) => s >= d && s < d + D).length });
     }
-    const browsers = new Set(counted.concat(games, matches).map((e) => e.browser).filter(Boolean)).size;
+    const browsers = new Set(counted.concat(games, matches).map((e) => e.browser).concat(pvp.map((e) => e.guestBrowser)).filter(Boolean)).size;
     return {
       status: 200, body: {
         generatedAt: iso(Date.now()), abandonAfterMinutes: 60,
-        totals: { games: games.length, series: series.length, matches: matches.length, matchSeries: mseries.length },
-        byKind: { single: games.filter((g) => !g.series).length, inSeries: games.filter((g) => g.series).length, match: matches.length },
+        totals: { games: games.length, series: series.length, matches: matches.length, matchSeries: mseries.length, pvp: pvp.length },
+        byKind: { single: games.filter((g) => !g.series).length, inSeries: games.filter((g) => g.series).length, match: matches.length, pvp: pvp.length },
         byLevel: [...byLevel].map(([level, n]) => ({ level, games: n })).sort((a, b) => b.games - a.games || (a.level < b.level ? -1 : 1)),
-        endings, averageMoves: { game: mean(games.filter((g) => g.state === "over")), match: mean(matches.filter((x) => x.state === "over")) },
+        endings, pvpEndings,
+        averageMoves: { game: mean(games.filter((g) => g.state === "over")), match: mean(matches.filter((x) => x.state === "over")),
+          pvp: mean(pvp.filter((x) => x.state === "over" && x.result.kind !== "invite-expired")) },
         perHour, perDay, browsers
       }
     };

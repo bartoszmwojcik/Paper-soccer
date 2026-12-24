@@ -128,3 +128,41 @@ export const adminEntries = (opts) => call("GET", "/admin/entries" + query(opts)
 export const adminEntry = (kind, id) => call("GET", "/admin/entries/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), undefined, adminHeaders());
 /** adminStats({hideAdmin}) → Stats */
 export const adminStats = (opts) => call("GET", "/admin/stats" + query(opts), undefined, adminHeaders());
+
+/* Person vs person (spec 2026-12-24-person-vs-person, E52): a PvpGame under
+ * /pvp. Create and join answer with the `seatToken` of the seat just taken; it
+ * is kept in localStorage under `paper-soccer.pvp.<id>` as {role, token} (P7)
+ * and sent as X-Seat-Token on every GET, pass and resignation of that game.
+ * A browser without it reads the game as a viewer. */
+const SEAT_PREFIX = "paper-soccer.pvp.";
+/** The stored seat of PvP game `id`: {role: "host"|"guest", token}, or null. */
+export function pvpSeat(id) {
+  try {
+    const s = JSON.parse(localStorage.getItem(SEAT_PREFIX + id) || "null");
+    return s && (s.role === "host" || s.role === "guest") && typeof s.token === "string" && s.token ? s : null;
+  } catch { return null; }
+}
+function keepSeat(id, role, token) {
+  try { localStorage.setItem(SEAT_PREFIX + id, JSON.stringify({ role, token })); } catch { /* private mode: this page only reads */ }
+}
+/** Forgets the stored seat of PvP game `id`. */
+export function forgetPvpSeat(id) {
+  try { localStorage.removeItem(SEAT_PREFIX + id); } catch { /* private mode */ }
+}
+const seatHeaders = (id) => { const s = pvpSeat(id); return s ? { "X-Seat-Token": s.token } : {}; };
+const pvpPath = (id) => "/pvp/" + encodeURIComponent(id);
+/** newPvp({size, nickname}) → the host's PvpGame (201); the seat is stored. */
+export async function newPvp(opts) {
+  const g = await call("POST", "/pvp", opts, startHeaders());
+  if (g && g.id && g.seatToken) keepSeat(g.id, "host", g.seatToken);
+  return g;
+}
+export const getPvp = (id) => call("GET", pvpPath(id), undefined, seatHeaders(id));
+/** joinPvp(id, nickname) → the guest's PvpGame; the seat is stored. */
+export async function joinPvp(id, nickname) {
+  const g = await call("POST", pvpPath(id) + "/join", { nickname }, startHeaders());
+  if (g && g.seatToken) keepSeat(id, "guest", g.seatToken);
+  return g;
+}
+export const pvpPass = (id, to) => call("POST", pvpPath(id) + "/passes", { to: { x: to.x, y: to.y } }, seatHeaders(id));
+export const pvpResign = (id) => call("POST", pvpPath(id) + "/resign", {}, seatHeaders(id));

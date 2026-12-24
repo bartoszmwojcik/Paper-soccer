@@ -11,6 +11,8 @@
  * Without a stored token it says so; on 401 it says the server refused the
  * token and offers Log out, which forgets the token and returns to the game.
  * Nothing here knows a rule: the board draws the passes the server saved.
+ * A person-vs-person entry (kind `pvp`, E52) names both players by nickname
+ * (`players`, by seat), always escaped like every other text here.
  *
  * Routes (location.hash): #list, #stats, #entry/<kind>/<id>.
  * Query: ?lang=pl|en &theme=light|dark &still=1 (no pen animation, no pauses).
@@ -22,7 +24,7 @@ import { STR } from "./strings.js";
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 100;
-const KINDS = ["game", "series", "match", "match-series"];
+const KINDS = ["game", "series", "match", "match-series", "pvp"];
 const STATES = ["on", "over", "abandoned"];
 const SPEEDS = { slow: 1500, normal: 600, fast: 150 };
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
@@ -70,17 +72,24 @@ function fmtTime(iso) {
 }
 const sizeText = (z) => (z && typeof z === "object" ? z.length + " × " + z.width : String(z || "—").replace("x", " × "));
 const botKind = (e) => e.kind === "match" || e.kind === "match-series";
-/* A side of a game or series ("human"/"bot") in words; a catalogue id as it is. */
-const who = (e, v) => (botKind(e) ? String(v) : v === "human" ? A().player : v === "bot" ? A().bot : String(v));
-const levelOrBots = (e) => (e.level ? e.level : e.bots ? e.bots.join(" – ") : "—");
-/* The seat of a match pass's `by` as a catalogue id. */
-const seatId = (e, by) => (e.bots ? (by === "first" ? e.bots[0] : e.bots[1]) : by);
+/* A PvP entry's nickname of a seat ("first"/"second"): from the detail's host/guest, else from `players`. */
+function pvpNick(e, seat) {
+  if (e.host !== undefined && e.hostSeat) return seat === e.hostSeat ? e.host : e.guest;
+  const p = e.players || [];
+  return (seat === "first" ? p[0] : p[1]) || "—";
+}
+/* A side of a game or series ("human"/"bot") in words; a catalogue id or a nickname as it is. */
+const who = (e, v) => (v === null || v === undefined ? "—" : botKind(e) || e.kind === "pvp" ? String(v) : v === "human" ? A().player : v === "bot" ? A().bot : String(v));
+const players = (e) => (e.players ? e.players.map((n) => (n === null ? "(" + A().waitingGuest + ")" : n)).join(" – ") : "—");
+const levelOrBots = (e) => (e.kind === "pvp" ? players(e) : e.level ? e.level : e.bots ? e.bots.join(" – ") : "—");
+/* The seat of a match or PvP pass's `by` as a catalogue id or a nickname. */
+const seatId = (e, by) => (e.kind === "pvp" ? pvpNick(e, by) : e.bots ? (by === "first" ? e.bots[0] : e.bots[1]) : by);
 function endingText(e) {
   const parts = [A().state[e.state] || e.state];
   const r = e.result;
   if (r) {
     let end = A().ending[r.kind] || r.kind;
-    if (r.kind === "stuck" || r.kind === "own-goal") end += " (" + (e.kind === "match" ? seatId(e, r.by) : who(e, r.by)) + ")";
+    if (r.kind === "stuck" || r.kind === "own-goal" || (e.kind === "pvp" && r.by)) end += " (" + (e.kind === "match" || e.kind === "pvp" ? seatId(e, r.by) : who(e, r.by)) + ")";
     parts.push(end);
   }
   if (e.winner !== null && e.winner !== undefined) parts.push(A().wins(who(e, e.winner)));
@@ -204,7 +213,7 @@ async function loadList(reset) {
 const shownItem = () => (review && review.detail ? (review.detail.items ? review.detail.items[review.index] || null : review.detail) : null);
 const humanSeat = (g) => (g.human === "first" ? 0 : 1);
 function viewPasses(item) {
-  if (item.kind === "match") return (item.passes || []).map((p) => ({ from: p.from, to: p.to, seat: p.by === "first" ? 0 : 1, move: p.move, bounce: p.bounce, opening: !!p.opening }));
+  if (item.kind === "match" || item.kind === "pvp") return (item.passes || []).map((p) => ({ from: p.from, to: p.to, seat: p.by === "first" ? 0 : 1, move: p.move, bounce: p.bounce, opening: !!p.opening }));
   const h = humanSeat(item);
   return (item.passes || []).map((p) => ({ from: p.from, to: p.to, seat: p.by === "human" ? h : 1 - h, move: p.move, bounce: p.bounce }));
 }
@@ -271,7 +280,10 @@ function renderReview() {
   const facts = [[a.facts.kind, a.kind[item.kind] || item.kind], [a.facts.started, fmtTime(item.startedAt)], [a.facts.lastMove, fmtTime(item.lastMoveAt)],
     [a.facts.size, sizeText(item.size)]];
   if (item.kind === "match") facts.push([a.facts.bots, (item.first || "") + " – " + (item.second || "")]);
-  else facts.push([a.facts.level, item.level], [a.facts.human, a.humanSeat[item.human] || item.human]);
+  else if (item.kind === "pvp") {
+    facts.push([a.facts.players, players(item)], [a.facts.host, item.host || "—"], [a.facts.guest, item.guest || "—"]);
+    if (item.hostSeat) facts.push([a.facts.hostSeat, a.humanSeat[item.hostSeat] || item.hostSeat]);
+  } else facts.push([a.facts.level, item.level], [a.facts.human, a.humanSeat[item.human] || item.human]);
   facts.push([a.facts.starter, who(item, item.starter)], [a.facts.state, endingText(item)], [a.facts.moves, item.moves], [a.facts.passes, (item.passes || []).length]);
   if (item.kind === "match") {
     facts.push([a.facts.seed, item.seed]);
@@ -287,7 +299,8 @@ function renderReview() {
 
 function renderLegend(item) {
   const s = t(), a = A();
-  const name = (seat) => (item.kind === "match" ? (seat === 0 ? item.first : item.second) : seat === humanSeat(item) ? a.player : a.bot + " · " + item.level);
+  const name = (seat) => (item.kind === "match" ? (seat === 0 ? item.first : item.second) : item.kind === "pvp" ? pvpNick(item, seat === 0 ? "first" : "second")
+    : seat === humanSeat(item) ? a.player : a.bot + " · " + item.level);
   const op = (item.passes || []).some((p) => p.opening);
   $("review-legend").innerHTML = [0, 1].map((seat) => "<li><svg class=\"pen-sample\" data-pen=\"" + seat + "\" aria-hidden=\"true\"></svg><span><strong class=\"bot-id\">" +
     esc(name(seat)) + "</strong> — " + esc(s.penName[seat]) + ", " + esc(s.penLine[seat]) + "</span></li>").join("") +
@@ -306,7 +319,8 @@ function renderBoard(item) {
     const top = all[all.length - 1].to.y < 0;
     goalMark = top !== flip ? "top" : "bottom";
   }
-  const hs = item.kind === "match" ? 0 : humanSeat(item);
+  const twoSeats = item.kind === "match" || item.kind === "pvp";
+  const hs = twoSeats ? 0 : humanSeat(item);
   const bv = flip ? { x: size.width - ball.x, y: size.length - ball.y } : ball;
   Board.draw($("board"), {
     size, flip, passes, ball,
@@ -314,8 +328,9 @@ function renderBoard(item) {
     animateFrom: ui.still ? -1 : animateFrom, dots: stored("dots") === "1",
     padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
     targets: [], onMiss: null,
-    labels: item.kind === "match" ? { top: s.goalFor(item.first), bottom: s.goalFor(item.second) } : { top: a.goalPlayer, bottom: a.goalBot },
-    labelSeats: item.kind === "match" ? { top: 0, bottom: 1 } : { top: hs, bottom: 1 - hs },
+    labels: item.kind === "match" ? { top: s.goalFor(item.first), bottom: s.goalFor(item.second) }
+      : item.kind === "pvp" ? { top: s.goalFor(pvpNick(item, "first")), bottom: s.goalFor(pvpNick(item, "second")) } : { top: a.goalPlayer, bottom: a.goalBot },
+    labelSeats: twoSeats ? { top: 0, bottom: 1 } : { top: hs, bottom: 1 - hs },
     ariaLabel: s.boardLabel(sizeText(size), passes.length, bv.x, bv.y),
     goalMark, stuck: end && !!r && r.kind === "stuck"
   });
@@ -446,17 +461,18 @@ function renderStats() {
     $("stats-grid").innerHTML = ""; $("stats-hour").innerHTML = ""; $("stats-day").innerHTML = "";
     return;
   }
-  const S = stats, T = S.totals || {}, K = S.byKind || {}, E = S.endings || {}, M = S.averageMoves || {};
+  const S = stats, T = S.totals || {}, K = S.byKind || {}, E = S.endings || {}, M = S.averageMoves || {}, PE = S.pvpEndings || null;
   const avg = (v) => (v === null || v === undefined ? null : (Math.round(v * 10) / 10).toLocaleString(ui.lang === "pl" ? "pl-PL" : "en-GB"));
   $("stats-generated").textContent = st.generated(fmtTime(S.generatedAt));
   $("stats-grid").innerHTML =
     barTable(st.totalsH, [[st.totals.games, T.games, false], [st.totals.series, T.series, false], [st.totals.matches, T.matches, false],
-      [st.totals.matchSeries, T.matchSeries, false], [st.browsers, S.browsers, false]], st.browsersNote) +
-    barTable(st.byKindH, [[st.byKind.single, K.single], [st.byKind.inSeries, K.inSeries], [st.byKind.match, K.match]]) +
+      [st.totals.matchSeries, T.matchSeries, false], [st.totals.pvp, T.pvp, false], [st.browsers, S.browsers, false]], st.browsersNote) +
+    barTable(st.byKindH, [[st.byKind.single, K.single], [st.byKind.inSeries, K.inSeries], [st.byKind.match, K.match], [st.byKind.pvp, K.pvp]]) +
     barTable(st.byLevelH, (S.byLevel || []).map((l) => [l.level, l.games])) +
     barTable(st.endingsH, ["humanWon", "botWon", "resign", "unfinished", "abandoned"].map((k) => [st.endings[k], E[k]]), st.abandonedNote(S.abandonAfterMinutes ?? 60)) +
     barTable(st.stuckH, ["human", "bot"].map((k) => [st.stuck[k], (S.stuck || {})[k]]), st.stuckNote) +
-    barTable(st.averageH, [[st.average.game, avg(M.game), false], [st.average.match, avg(M.match), false]]);
+    (PE ? barTable(st.pvpEndingsH, ["won", "resign", "timeout", "inviteExpired", "unfinished", "abandoned"].map((k) => [st.pvpEndings[k], PE[k]]), st.pvpEndingsNote) : "") +
+    barTable(st.averageH, [[st.average.game, avg(M.game), false], [st.average.match, avg(M.match), false], [st.average.pvp, avg(M.pvp), false]]);
   columns("stats-hour", S.perHour || [], (r) => String(r.hour).slice(11, 16));
   columns("stats-day", S.perDay || [], (r) => String(r.day));
 }
