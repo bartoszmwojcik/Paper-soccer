@@ -902,4 +902,4 @@ pvpSweepSeconds = 30
 pvpSweepLoop :: Store -> IO ()
 pvpSweepLoop store = forever $ do
   threadDelay (pvpSweepSeconds * 1000000)
-  void (X.try (sweepPvp store) :: IO (Either X.SomeException ()))
+  void (X.try (sweepPvp store) :: IO (Either X.IOException ()))
