@@ -1,0 +1,21 @@
+# Interview — product owner, 2026-12-22
+
+- Recent situation or task the person described: none described. The owner stated two wishes: (1) a history of one's own games, (2) playing against another person.
+- What they did, step by step: not described.
+- What worked, what did not, and any consequences they described: not described.
+- Other approaches they tried and how those worked: not described.
+- The outcome they were trying to achieve and what happened:
+  - History: to review one's own games "for training purposes" (the owner: "quite natural"). No recent case of wanting to look back at a game was described.
+  - Person vs person: the owner reports that they were asked "specifically for doing game person vs person". Who asked, and how they play today, was not described. The two players are each on their own phone or computer.
+- Verbatim quotes worth keeping:
+  - quote: "for training purposes - quite natural"
+  - quote: "i was ask specifically for doing game person vs person"
+  - quote: "for any player who wants. I imagine consent - player checks a box with consent: I want to store my games for future review."
+  - quote: "to play - just give your nick - this should be as the easiest rule"
+- What they explicitly did not care about: not stated.
+- Interviewer's own remarks (kept separate from what was said):
+  - The person-vs-person request is second-hand and from one person; it may be the same person who asked for "tournaments" on 2026-12-05, which was not asked.
+  - "Training" is the owner's stated purpose for players in general; no player described it.
+  - Live admin statistics read the same day (hideAdmin=1, 2026-12-07 to 2026-12-22): 0 human games not marked as the admin's; 3 bot matches from 1 browser on 2026-12-07. All 7 human-vs-bot games in the history are the admin's.
+  - Limits: one account, from the owner, with no recent situation described.
+  - Same read, hideAdmin=0: totals 7 games (all in 2 series; by level 4 at ab4, 3 at ab-retreat4), 195 matches, 53 bot series; 2 distinct browsers.
