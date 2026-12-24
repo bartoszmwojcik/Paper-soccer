@@ -1055,7 +1055,7 @@ async function pvpHost(page, url) {
   let mark = await lastSeq(url);
   await pause(2400);
   log = await logSince(url, mark);
-  expect(!log.some((l) => l.method === "GET" && l.path === "/api/v1/pvp/" + id), "on its own turn the page does not poll (W4)", log.length);
+  expect(!log.some((l) => l.method === "GET" && l.path === "/api/v1/pvp/" + id), "on its own turn the page polls only slowly (10 s), not every 2 s (W4)", log.length);
 
   st = await playMyMove(page);
   expect(/^Ruch: Ola/.test(st.turn) && st.targets === 0 && /Czekam na ruch: Ola/.test(st.explain), "after the move it is Ola's turn: no rings, waiting", st);
@@ -1162,6 +1162,22 @@ async function pvpTaken(page, url) {
   expect(st.joinH === "Ta gra jest już zajęta" && (await seatOf(page, b)) === null, "a join answered 409 game-taken shows the taken note and stores no seat (J2)", st.joinH);
 }
 
+/* J8: the other side resigns while it is this browser's turn; the slow poll of the own turn shows the result. */
+async function pvpOpponentResigns(page, url) {
+  console.log("person vs person: the opponent resigns during the player's own turn (J4, J8)");
+  const host = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+  const guest = (await post(url, "__mock/pvp/" + host.id + "/join", { nickname: "Ola", first: "host" })).body;
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.evaluate((i, tk) => localStorage.setItem("paper-soccer.pvp." + i, JSON.stringify({ role: "host", token: tk })), host.id, host.seatToken);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + host.id);
+  let st = await page.waitFor("the host's own turn", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  expect(/^Twój ruch/.test(st.turn), "it is the host's turn", st.turn);
+  const r = await post(url, "api/v1/pvp/" + host.id + "/resign", {}, { "X-Seat-Token": guest.seatToken });
+  expect(r.status === 200 && r.body.result && r.body.result.kind === "resign", "the guest resigns on the host's turn", r.status);
+  const screen = await page.waitFor("the result after the opponent resigned", () => document.getElementById("app").dataset.screen === "pvp-result" && document.getElementById("app").dataset.screen).catch(() => null);
+  expect(screen === "pvp-result", "within the slow poll of its own turn, the host sees the result screen (J8)", screen);
+}
+
 /* T1: an expired invite (the link, and the host's waiting screen with a new invite), and a game that is gone (404). */
 async function pvpExpired(page, url) {
   console.log("person vs person: expired invites and a gone game (E52-S03, T1)");
@@ -1259,6 +1275,7 @@ try {
   await pvpHost(page, plain.url);
   await pvpGuest(page, plain.url);
   await pvpIdle(page, plain.url);
+  await pvpOpponentResigns(page, plain.url);
   await pvpTaken(page, plain.url);
   await pvpExpired(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");

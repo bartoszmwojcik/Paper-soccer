@@ -103,6 +103,7 @@ let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null;
 let joinState = "loading", joinFor = null, joinWarn = null, pvpMsg = null, joinNick = stored("nickname") || "";
 let clockSkew = 0;                 // the server's clock minus this browser's (T4)
 const POLL_MS = 2000;
+const POLL_OWN_MS = 10000;         // on this browser's own turn: slowly, so an opponent's resignation still shows (J8)
 let pollTimer = null, polling = false;
 
 const t = () => STR[ui.lang];
@@ -1128,7 +1129,7 @@ function tickClocks() {
       el.textContent = left <= 0 ? s.pvpTimeUp : pvp.turn === mine ? s.pvpTimeYou(fmtLeft(left)) : s.pvpTimeOther(pvpNick(pvp, pvp.turn), fmtLeft(left));
       el.dataset.low = String(left < 60000);
       // Past the deadline of this browser's own turn: ask once, so the timeout shows (T2).
-      if (left <= 0 && !pollTimer && !polling) schedulePoll();
+      if (left <= 0 && !polling && (!pollTimer || pollDue > Date.now() + POLL_MS)) schedulePoll();
     } else el.textContent = "";
   }
 }
@@ -1139,13 +1140,23 @@ function wantPoll() {
   if (!pvp || !pvpId || pvp.id !== pvpId || (screen !== "pvp-wait" && screen !== "pvp-game")) return false;
   if (pvp.state === "waiting") return true;
   if (pvp.state !== "on") return false;
-  if (!pvpMyTurn(pvp)) return true;
-  return !!pvp.turnDeadline && Date.parse(pvp.turnDeadline) <= serverNow();
+  return true;
 }
+/* Every 2 s while waiting for the guest or the other side's move; every 10 s on
+ * this browser's own turn (the other side may resign), and at once past the
+ * deadline of that turn, so the timeout shows (T2). */
+function pollDelay() {
+  if (pvp && pvp.state === "on" && pvpMyTurn(pvp)) {
+    const left = pvp.turnDeadline ? Date.parse(pvp.turnDeadline) - serverNow() : Infinity;
+    return left <= 0 ? POLL_MS : Math.min(POLL_OWN_MS, Math.max(POLL_MS, left));
+  }
+  return POLL_MS;
+}
+let pollDue = 0;                   // when the pending poll fires
 function stopPoll() { clearTimeout(pollTimer); pollTimer = null; }
 function schedulePoll() {
   stopPoll();
-  if (wantPoll() && !document.hidden) pollTimer = setTimeout(pollOnce, POLL_MS);
+  if (wantPoll() && !document.hidden) { const d = pollDelay(); pollDue = Date.now() + d; pollTimer = setTimeout(pollOnce, d); }
 }
 async function pollOnce() {
   pollTimer = null;
