@@ -271,9 +271,11 @@ netOutputReference (Net layers) s xs = go layers (referenceInput s xs)
     go [] _ = 0 -- never: 'decodeModel' requires an output layer
 
 -- | The first layer's input as the reference builds it: the features, then
--- the seal state one hot (N1).
+-- the seal state one hot (N1). Always 'netInputCount' long: a short feature
+-- list is padded with zeros (before, it gave a shorter vector, and 'dot'
+-- read past its end with 'VU.unsafeIndex'); a long one is cut, as before.
 referenceInput :: SealState -> [Int] -> VU.Vector Double
-referenceInput s xs = VU.fromListN netInputCount (map fromIntegral xs <> replicate (length sealStates) 0) VU.// [(featureCount + sealIndex s, 1)]
+referenceInput s xs = VU.fromListN netInputCount (map fromIntegral xs <> replicate netInputCount 0) VU.// [(featureCount + sealIndex s, 1)]
 
 -- | Output i of a layer: its bias plus row i of the weights times the input.
 dot :: Layer -> Int -> VU.Vector Double -> Double
