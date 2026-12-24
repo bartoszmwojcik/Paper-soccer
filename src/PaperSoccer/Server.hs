@@ -38,7 +38,7 @@ module PaperSoccer.Server
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
-import Control.Monad (forM_, forever, void)
+import Control.Monad (forM_, forever, void, when)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -805,13 +805,13 @@ pvpApi store m path req = case path of
         g <- createPvp store meta (\gid -> P.newPvp gid token now size nick)
         pure (201, P.pvpJson now (Just Host) (Just token) g)
   [gid] | m == methodGet -> do
-    r <- withPvp store gid $ \now c -> pure (Right (c, P.pvpJson now (P.roleOf (seatToken req) (pcGame c)) Nothing (pcGame c)))
+    r <- withPvp store False gid $ \now c -> pure (Right (c, P.pvpJson now (P.roleOf (seatToken req) (pcGame c)) Nothing (pcGame c)))
     pure (either fromError (\v -> (200, v)) r)
   [gid, "join"] | m == methodPost -> do
     body <- readJson req
     token <- randomHex
     coin <- modifyMVar (stVar store) $ \st -> let (w, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w .&. 1 == 0)
-    r <- withPvp store gid $ \now c -> case P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
+    r <- withPvp store True gid $ \now c -> case P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
       Left e -> pure (Left e)
       Right g' -> do
         let meta = pcMeta c
@@ -825,7 +825,7 @@ pvpApi store m path req = case path of
     pure (either fromError (\v -> (200, v)) r)
   [gid, "passes"] | m == methodPost -> do
     body <- readJson req
-    r <- withPvp store gid $ \now c -> case P.roleOf (seatToken req) (pcGame c) of
+    r <- withPvp store True gid $ \now c -> case P.roleOf (seatToken req) (pcGame c) of
       Nothing -> pure (Left NotYourSeat)
       you -> case body >>= parsePoint of
         Left e -> pure (Left e)
@@ -836,7 +836,7 @@ pvpApi store m path req = case path of
             pure (Right (c', P.pvpJson now you Nothing g'))
     pure (either fromError (\v -> (200, v)) r)
   [gid, "resign"] | m == methodPost -> do
-    r <- withPvp store gid $ \now c -> case P.pvpResign (seatToken req) (pcGame c) of
+    r <- withPvp store True gid $ \now c -> case P.pvpResign (seatToken req) (pcGame c) of
       Left e -> pure (Left e)
       Right g' -> pure (Right (c {pcGame = g'}, P.pvpJson now (P.roleOf (seatToken req) g') Nothing g'))
     pure (either fromError (\v -> (200, v)) r)
@@ -860,9 +860,10 @@ createPvp store meta mk = do
 -- | Runs a request on one PvP game under its own lock (R11d), at the
 -- history clock's @now@. The game is first ended if a time limit has passed
 -- (P23); that end is recorded even when the request is then refused. An
--- accepted change is recorded too.
-withPvp :: Store -> Text -> (UTCTime -> PvpCell -> IO (Either ApiError (PvpCell, a))) -> IO (Either ApiError a)
-withPvp store gid f = do
+-- accepted change is recorded too when @changes@ is set (a GET, polled every
+-- 2 s, records nothing of its own).
+withPvp :: Store -> Bool -> Text -> (UTCTime -> PvpCell -> IO (Either ApiError (PvpCell, a))) -> IO (Either ApiError a)
+withPvp store changes gid f = do
   found <- Map.lookup gid . pvps <$> readMVar (stVar store)
   case found of
     Nothing -> pure (Left (NotFound "no such game"))
@@ -873,7 +874,7 @@ withPvp store gid f = do
       case r of
         Left e -> pure (c1, Left e)
         Right (c2, a) -> do
-          remember store (pvpEntry c2)
+          when changes (remember store (pvpEntry c2))
           pure (c2, Right a)
 
 -- | Ends the game if a limit has passed by @now@, recording the end.
