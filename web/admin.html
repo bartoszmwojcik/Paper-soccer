@@ -64,8 +64,10 @@
         <nav class="row admin-tabs" aria-label="Admin">
           <a class="chip tab" id="tab-list" href="#list" data-i18n="admin.tabList">Lista</a>
           <a class="chip tab" id="tab-stats" href="#stats" data-i18n="admin.tabStats">Statystyki</a>
+          <!-- Accounts (E53, S13): only when the server has accounts on (Config accounts: true). -->
+          <a class="chip tab" id="tab-accounts" href="#accounts" data-i18n="admin.tabAccounts" hidden>Konta</a>
         </nav>
-        <label class="check"><input type="checkbox" id="hide-admin" checked> <span data-i18n="admin.hideMine">Ukryj moje gry</span></label>
+        <label class="check" id="hide-admin-box"><input type="checkbox" id="hide-admin" checked> <span data-i18n="admin.hideMine">Ukryj moje gry</span></label>
       </div>
       <p class="note" id="memory-note" data-i18n="admin.memoryOnly" hidden></p>
       <div class="warn" id="admin-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="admin-warn-msg"></span></div>
@@ -142,6 +144,17 @@
         </div>
       </section>
 
+      <!-- ===== Accounts (E53, S13, S14): the list and the reset ===== -->
+      <section class="accounts" id="view-accounts" aria-labelledby="tab-accounts" hidden>
+        <p class="t-soft" data-i18n="admin.accounts.intro"></p>
+        <div class="table-wrap">
+          <table class="admin-table" id="accounts-table">
+            <thead><tr id="accounts-head"></tr></thead>
+            <tbody id="accounts"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- ===== Statistics ===== -->
       <section class="stats" id="view-stats" aria-labelledby="tab-stats" hidden>
         <p class="t-soft" id="stats-generated"></p>
@@ -157,6 +170,27 @@
       </section>
     </div>
   </div>
+
+  <!-- The reset (S14): first a confirmation, then the reset code, shown once. -->
+  <dialog class="admin-dialog" id="reset-dialog" aria-labelledby="reset-h">
+    <h2 class="t-title" id="reset-h"></h2>
+    <div id="reset-ask">
+      <p id="reset-text"></p>
+      <div class="warn" id="reset-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="reset-warn-msg"></span></div>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-reset-yes" data-i18n="admin.accounts.confirmBtn">Resetuj konto</button>
+        <button type="button" class="btn-doodle" id="btn-reset-no" data-i18n="admin.accounts.cancel">Anuluj</button>
+      </div>
+    </div>
+    <div id="reset-done" hidden>
+      <p id="reset-for"></p>
+      <p class="reset-code"><strong class="code" id="reset-code"></strong></p>
+      <p class="verdict" data-i18n="admin.accounts.codeNote">Daj ten kod graczowi; działa przez 7 dni.</p>
+      <p class="note" id="reset-until"></p>
+      <p class="note" data-i18n="admin.accounts.codeOnce"></p>
+      <div class="actions"><button type="button" class="btn-sticky" id="btn-reset-close" data-i18n="admin.accounts.close">Zamknij</button></div>
+    </div>
+  </dialog>
   <noscript><p class="noscript">Ta strona wymaga JavaScriptu. · This page needs JavaScript.</p></noscript>
 </body>
 </html>

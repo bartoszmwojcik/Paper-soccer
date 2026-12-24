@@ -14,7 +14,12 @@
  * A person-vs-person entry (kind `pvp`, E52) names both players by nickname
  * (`players`, by seat), always escaped like every other text here.
  *
- * Routes (location.hash): #list, #stats, #entry/<kind>/<id>.
+ * Accounts (E53, S13, S14): with the server's accounts on (Config `accounts:
+ * true`) the "Konta" tab lists the accounts and resets one, after a
+ * confirmation, in a dialog that shows the returned reset code once; closing it
+ * forgets the code. Usernames are escaped like every other text here.
+ *
+ * Routes (location.hash): #list, #stats, #entry/<kind>/<id>, #accounts.
  * Query: ?lang=pl|en &theme=light|dark &still=1 (no pen animation, no pauses).
  */
 import * as api from "./api.js";
@@ -55,6 +60,10 @@ let review = null;
 let rp = null, animateFrom = -1, rpScroll = false;
 let replayUnit = stored("replay-unit") === "pass" ? "pass" : "move";
 let speed = "normal";
+/* Accounts (E53): the server has them on; the list; the reset in the dialog. */
+let accountsOn = false;
+const accts = { rows: [], loaded: false, gen: 0 };
+const reset = { username: null, busy: false, warn: null, result: null };
 
 const t = () => STR[ui.lang];
 const A = () => t().admin;
@@ -135,15 +144,21 @@ function renderAll() {
   $("hide-admin").checked = hideAdmin;
   const w = $("admin-warn");
   w.hidden = !warnKey;
-  if (warnKey) $("admin-warn-msg").textContent = t().warn[warnKey] || t().warn.server;
-  $("tab-list").setAttribute("aria-current", String(view !== "stats" ? "page" : false));
+  if (warnKey) $("admin-warn-msg").textContent = t().warn[warnKey] || t().accountWarn[warnKey] || t().warn.server;
+  $("tab-list").setAttribute("aria-current", String(view === "list" || view === "review" ? "page" : false));
   $("tab-stats").setAttribute("aria-current", String(view === "stats" ? "page" : false));
+  $("tab-accounts").setAttribute("aria-current", String(view === "accounts" ? "page" : false));
+  $("tab-accounts").hidden = !accountsOn;
+  $("hide-admin-box").hidden = view === "accounts";
   $("view-list").hidden = view !== "list";
   $("view-review").hidden = view !== "review";
   $("view-stats").hidden = view !== "stats";
+  $("view-accounts").hidden = view !== "accounts";
   if (view === "list") renderList();
   else if (view === "review") renderReview();
+  else if (view === "accounts") renderAccounts();
   else renderStats();
+  renderReset();
   document.body.dataset.busy = String(list.busy);
 }
 
@@ -477,10 +492,97 @@ function renderStats() {
   columns("stats-day", S.perDay || [], (r) => String(r.day));
 }
 
+/* ---------- Accounts (E53, S13, S14) ---------- */
+function renderAccounts() {
+  const a = A().accounts, c = a.col;
+  $("accounts-head").innerHTML = [c.username, c.state, c.createdAt, c.lastSeenAt, c.sessions, c.action]
+    .map((h) => "<th scope=\"col\">" + esc(h) + "</th>").join("");
+  if (!accts.loaded) { $("accounts").innerHTML = "<tr><td colspan=\"6\" class=\"t-soft\">" + esc(A().loading) + "</td></tr>"; return; }
+  if (!accts.rows.length) { $("accounts").innerHTML = "<tr><td colspan=\"6\" class=\"t-soft\">" + esc(a.empty) + "</td></tr>"; return; }
+  $("accounts").innerHTML = accts.rows.map((r) =>
+    "<tr class=\"account-row\" data-username=\"" + esc(r.username) + "\">" +
+    "<td class=\"bot-id\">" + esc(r.username) + "</td>" +
+    "<td class=\"s-" + esc(r.state) + "\">" + esc(a.state[r.state] || r.state) + "</td>" +
+    "<td class=\"time\">" + esc(fmtTime(r.createdAt)) + "</td>" +
+    "<td class=\"time\">" + esc(fmtTime(r.lastSeenAt)) + "</td>" +
+    "<td class=\"num\">" + esc(r.sessions) + "</td>" +
+    "<td><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button></td></tr>").join("");
+}
+async function loadAccounts() {
+  const my = ++accts.gen;
+  warnKey = null;
+  try {
+    const r = await api.adminAccounts();
+    if (my !== accts.gen) return;
+    accts.rows = (r && r.accounts) || []; accts.loaded = true;
+    renderAll();
+  } catch (e) {
+    if (my !== accts.gen) return;
+    accts.loaded = true; accts.rows = [];
+    // 404: the server has no accounts (any more), e.g. restarted without the flag.
+    if (e instanceof api.ApiError && e.status === 404) { warnKey = "off"; renderAll(); } else failed(e, "accounts");
+  }
+}
+/* The dialog: the confirmation, then the reset code (shown once). */
+function renderReset() {
+  const d = $("reset-dialog"), a = A().accounts;
+  if (!reset.username) { if (d.open) d.close(); return; }
+  const done = !!reset.result;
+  $("reset-h").textContent = done ? a.codeH : a.confirmH;
+  $("reset-ask").hidden = done;
+  $("reset-done").hidden = !done;
+  if (done) {
+    $("reset-for").innerHTML = esc(a.codeFor(reset.result.username));
+    $("reset-code").textContent = reset.result.resetCode;
+    $("reset-until").textContent = a.codeUntil(fmtTime(reset.result.resetExpiresAt));
+  } else {
+    $("reset-text").innerHTML = esc(a.confirmText(reset.username));
+    $("btn-reset-yes").disabled = reset.busy;
+    $("btn-reset-yes").textContent = reset.busy ? a.resetting : a.confirmBtn;
+    $("reset-warn").hidden = !reset.warn;
+    if (reset.warn) $("reset-warn-msg").textContent = reset.warn === "refused" ? A().refused : t().warn[reset.warn] || t().warn.server;
+  }
+  if (!d.open) d.showModal();
+}
+function openReset(username) {
+  Object.assign(reset, { username, busy: false, warn: null, result: null });
+  renderAll();
+  $("btn-reset-no").focus();
+}
+/* Closing forgets the reset code: it is shown once (S14). */
+function closeReset() {
+  const had = !!reset.result;
+  Object.assign(reset, { username: null, busy: false, warn: null, result: null });
+  $("reset-code").textContent = "";
+  renderAll();
+  if (had) loadAccounts();
+}
+async function doReset() {
+  if (!reset.username || reset.busy || reset.result) return;
+  reset.busy = true; reset.warn = null; renderAll();
+  try {
+    reset.result = await api.adminReset(reset.username);
+    reset.busy = false;
+    renderAll();
+    $("btn-reset-close").focus();
+  } catch (e) {
+    reset.busy = false;
+    reset.warn = e instanceof api.ApiError && e.status === 401 ? "refused" : e instanceof api.ApiError && e.status === 0 ? "network" : e instanceof api.ApiError && e.status === 404 ? "lost" : "server";
+    renderAll();
+  }
+}
+
 /* ---------- Routes ---------- */
 function route() {
   if (mode !== "main") return;
   const h = (location.hash || "#list").slice(1);
+  if (h === "accounts" && accountsOn) {
+    stopReplay();
+    view = "accounts"; accts.loaded = false;
+    renderAll();
+    loadAccounts();
+    return;
+  }
   const m = /^entry\/([a-z-]+)\/([A-Za-z0-9_-]+)$/.exec(h);
   if (m) {
     view = "review";
@@ -502,8 +604,11 @@ function route() {
 async function start() {
   if (!api.adminToken()) { mode = "none"; renderAll(); return; }
   mode = "loading"; renderAll();
+  // Accounts on? (Config `accounts`); without an answer the tab stays hidden.
+  const cfg = api.getConfig().then((c) => { accountsOn = !!(c && c.accounts === true); }, () => { accountsOn = false; });
   try {
     session = await api.adminSession();
+    await cfg;
     mode = "main";
     route();
   } catch (e) { failed(e, "session"); }
@@ -544,7 +649,12 @@ document.addEventListener("click", (e) => {
   else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
   else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
+  else if (b.classList.contains("reset-account")) openReset(b.dataset.username);
+  else if (b.id === "btn-reset-yes") doReset();
+  else if (b.id === "btn-reset-no" || b.id === "btn-reset-close") closeReset();
 });
+/* Escape closes the dialog as Cancel or Close does. */
+$("reset-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!reset.busy) closeReset(); });
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
   const act = REPLAY_KEYS[e.key];

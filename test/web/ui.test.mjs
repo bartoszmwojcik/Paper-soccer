@@ -7,8 +7,10 @@
 //
 //   node test/web/ui.test.mjs [--shots <dir>] [--require] [--headed]
 //
-// It starts test/web/mock-server.mjs twice on free ports — once with only
-// `--admin-token` (the admin view) and once with `--creator --seed 1` — and drives headless Chrome through the
+// It starts test/web/mock-server.mjs three times on free ports — once with only
+// `--admin-token` (the admin view; accounts off), once with `--creator --seed 1`, and once with
+// `--accounts --admin-token` (E53: create, a wrong code, login, logout, too many tries, the admin
+// reset and the reset-code setup) — and drives headless Chrome through the
 // DevTools protocol over a pipe (--remote-debugging-pipe). Clicks are real mouse
 // events at the element's centre, so a hidden or covered button fails the test;
 // only the Odtwarzaj → Pauza pair is clicked in-page, in one task, to read the
@@ -1317,6 +1319,308 @@ async function adminPvp(page, url) {
   await page.goto(url + "admin.html?lang=pl&still=1#list");
 }
 
+/* ---------- Accounts (E53, spec 2026-12-24-login-authenticator-code, W2–W6) ---------- */
+const ACC_CODES = ["123456", "234567", "345678", "456789"]; // the mock's test codes (mock-accounts.mjs TEST_CODES)
+const accState = () => {
+  const vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const b = (id) => document.getElementById(id);
+  const warn = (id) => (vis(b(id)) ? b(id + "-msg").textContent : null);
+  const qr = b("setup-qr"), r = qr && qr.getBoundingClientRect();
+  return {
+    hash: location.hash, screen: b("app").dataset.screen,
+    bar: vis(b("account-bar")) ? b("account-bar").textContent.replace(/\s+/g, " ").trim() : null,
+    login: warn("login-warn"), create: warn("create-warn"), confirm: warn("confirm-warn"),
+    setup: vis(b("setup-step")), createForm: vis(b("create-form")), resetBox: vis(b("create-reset-box")),
+    confirmBtn: vis(b("btn-confirm")), againSticky: b("btn-setup-again").classList.contains("btn-sticky"),
+    qr: qr ? { role: qr.getAttribute("role"), label: qr.getAttribute("aria-label"), viewBox: qr.getAttribute("viewBox"), width: r.width, height: r.height, path: (qr.querySelector("path") || {}).getAttribute?.("d") || "" } : null,
+    key: b("setup-key").textContent, href: b("setup-link").getAttribute("href"), setupFor: b("setup-for").textContent,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+async function fill(page, id, value) {
+  await page.evaluate((i, v) => { const el = document.getElementById(i); el.focus(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, id, value);
+}
+const accountCalls = (url, seq) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.filter((e) => e.seq > seq && e.path.startsWith("/api/v1/account")));
+
+async function accountsCreate(page, url) {
+  console.log("accounts (mock-server.mjs --accounts): the header, create an account, a wrong code, logged in (S1–S5, S9, W2, W3)");
+  await page.goto(url + "favicon.svg"); // the mock's origin, for its log
+  const from = await page.evaluate(lastSeq, url);
+  await page.goto(url + "?lang=en&still=1#start");
+  await page.waitFor("the Log in link", () => { const b = document.getElementById("account-bar"); return !b.hidden && b.textContent.trim() === "Log in"; });
+  let s = await page.evaluate(accState);
+  expect(s.bar === "Log in", "with accounts on, the header shows \"Log in\" (S1, W2)", s.bar);
+  const visits = (await page.evaluate(accountCalls, url, from)).filter((l) => l.method === "GET" && l.path === "/api/v1/account");
+  expect(visits.length === 1, "the page load asks GET /api/v1/account once (S9)", visits);
+  await page.click("#account-link");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account").hidden);
+  const fields = await page.evaluate(() => ({
+    password: document.querySelectorAll("input[type=password]").length, email: document.querySelectorAll("input[type=email]").length,
+    auto: [...document.querySelectorAll("input")].map((i) => i.getAttribute("autocomplete") || "").filter((a) => /password|email/.test(a)),
+    code: ["login-code", "setup-code"].map((id) => { const i = document.getElementById(id); return i.getAttribute("inputmode") + "|" + i.getAttribute("autocomplete"); }),
+    heads: [...document.querySelectorAll("#account h3")].map((h) => h.textContent), toggle: document.getElementById("btn-reset-toggle").textContent
+  }));
+  expect(fields.password === 0 && fields.email === 0 && fields.auto.length === 0, "no password or email field anywhere (S5)", fields);
+  expect(fields.code.every((c) => c === "numeric|one-time-code"), "the code fields have inputmode=numeric and autocomplete=one-time-code (S8)", fields.code);
+  expect(JSON.stringify(fields.heads) === JSON.stringify(["Log in", "Create an account"]) && fields.toggle === "I have a reset code",
+    "the account screen has \"Log in\" and \"Create an account\" with \"I have a reset code\" (S1, S15)", fields);
+  await page.shot("50-account-screen");
+  // A username outside L9 (S4)
+  await fill(page, "create-username", "a!");
+  await page.click("#btn-next");
+  s = await page.waitFor("the username warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
+  expect(/^Username: 3–20 characters/.test(s), "an invalid username is refused with the limits (400 username)", s);
+  // The setup (S2, W3)
+  await fill(page, "create-username", "  Ala ");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  s = await page.evaluate(accState);
+  const n = s.qr && s.qr.viewBox ? Number(s.qr.viewBox.split(" ")[2]) : 0;
+  expect(s.qr.role === "img" && /\bala\b/.test(s.qr.label || ""), "the QR code is an SVG with role=img and an accessible name naming the account", s.qr && s.qr.label);
+  expect(n === 41 + 8 && /^M4 4h7v1h-7z/.test(s.qr.path), "the QR code is drawn from the 41 qr rows with a 4-module margin on each side", s.qr && s.qr.viewBox);
+  expect(s.qr.width >= 200 && s.qr.height >= 200, "the QR code is at least 200 px wide", s.qr);
+  expect(s.key === "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP", "the setup key shows in groups of 4", s.key);
+  expect(/^otpauth:\/\/totp\/Paper%20soccer:ala\?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Paper%20soccer/.test(s.href || ""), "\"Add to the authenticator app\" links the otpauth URI", s.href);
+  expect(s.setupFor.includes("ala"), "the setup names the (normalized) username", s.setupFor);
+  await page.shot("51-account-setup");
+  // A wrong code, a malformed code (S3, S11)
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  s = await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden && document.getElementById("confirm-warn-msg").textContent);
+  expect(s === "Wrong code.", "a wrong code says \"Wrong code\" (401 bad-code)", s);
+  await fill(page, "setup-code", "12345");
+  await page.click("#btn-confirm");
+  s = await page.waitFor("the code-format warning", () => document.getElementById("confirm-warn-msg").textContent !== "Wrong code." && document.getElementById("confirm-warn-msg").textContent);
+  expect(s === "The code is exactly 6 digits.", "a code that is not 6 digits says so (400 code)", s);
+  let calls = (await page.evaluate(accountCalls, url, from)).filter((l) => l.method === "POST");
+  expect(calls.length === 4 && !calls.some((l) => l.status === 201), "nothing was created yet", calls.map((l) => l.status));
+  // The right code (S3): logged in, back on the start screen (W3)
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  s = await page.waitFor("logged in on the start screen", () => document.getElementById("app").dataset.screen === "start" && /Logged in as/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
+  expect(s.bar === "Logged in as ala · Log out" && s.hash === "#start", "a correct code logs in: \"Logged in as ala · Log out\" on the start screen", s);
+  const ck = await page.evaluate(() => document.cookie);
+  expect(!/ps_session/.test(ck), "the session cookie is not readable by the page (HttpOnly)", ck);
+  await page.shot("52-account-logged-in");
+  // A reload keeps the login (S9)
+  const seq = await page.evaluate(lastSeq, url);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  s = await page.waitFor("the login after a reload", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
+  calls = await page.evaluate(accountCalls, url, seq);
+  expect(s.bar === "Logged in as ala · Log out" && calls.length === 1 && calls[0].method === "GET" && calls[0].status === 200, "after a reload GET /account answers the account and the header keeps it", calls);
+  // Polish
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  s = await page.waitFor("the Polish header", () => /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent) && document.getElementById("account-bar").textContent.replace(/\s+/g, " ").trim());
+  expect(s === "Zalogowano jako ala · Wyloguj", "in Polish: \"Zalogowano jako ala · Wyloguj\"", s);
+}
+
+async function accountsLogout(page, url) {
+  console.log("accounts: log out, a taken username, log in, a used code (S4, S8, S10, S11)");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  const seq = await page.evaluate(lastSeq, url);
+  await page.click("#btn-account-logout");
+  let s = await page.waitFor("logged out", () => document.getElementById("account-bar").textContent.trim() === "Log in").then(() => page.evaluate(accState));
+  const out = (await page.evaluate(accountCalls, url, seq)).filter((l) => l.path === "/api/v1/account/logout");
+  expect(s.bar === "Log in" && out.length === 1 && out[0].method === "POST" && out[0].status === 200, "\"Log out\" posts /account/logout and the header shows \"Log in\" again (S10)", out);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  s = await page.waitFor("still logged out after a reload", () => document.getElementById("account-bar").textContent.trim() === "Log in");
+  expect(!!s, "after a reload the page is still logged out");
+  await page.click("#account-link");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
+  await fill(page, "create-username", "ALA");
+  await page.click("#btn-next");
+  s = await page.waitFor("the taken warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
+  expect(s === "That username is taken. Pick another one.", "a taken username is refused at setup (409 username-taken)", s);
+  await fill(page, "login-username", "ala");
+  await fill(page, "login-code", ACC_CODES[0]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the used-code warning", () => !document.getElementById("login-warn").hidden && document.getElementById("login-warn-msg").textContent);
+  expect(s === "Wrong code.", "a code already accepted once is refused as \"Wrong code\" (L6, S11)", s);
+  const codeEmpty = await page.evaluate(() => document.getElementById("login-code").value === "");
+  expect(codeEmpty, "a refused code is cleared from the field");
+  await fill(page, "login-code", ACC_CODES[1]);
+  await page.click("#btn-login");
+  s = await page.waitFor("logged in again", () => document.getElementById("app").dataset.screen === "start" && /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
+  expect(s.bar === "Logged in as ala · Log out" && s.hash === "#start", "username + a fresh code logs in and returns to the start screen (S8, W3)", s);
+  // #account while logged in shows the login and Log out
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the logged-in account screen", () => !document.getElementById("account-in").hidden && document.getElementById("account-in-who").textContent);
+  expect(s === "Logged in as ala", "#account while logged in names the account", s);
+  await page.click("#btn-account-out");
+  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden && document.getElementById("account-bar").textContent.trim());
+  expect(s === "Log in", "Log out on the account screen shows the forms and \"Log in\"", s);
+}
+
+async function accountsLockout(page, url) {
+  console.log("accounts: too many tries (L7, S11), the same for an unknown username (L8)");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  const seen = [];
+  for (let i = 1; i <= 6; i++) {
+    await fill(page, "login-username", "nobody");
+    await fill(page, "login-code", "111111");
+    const before = await page.evaluate(lastSeq, url);
+    await page.click("#btn-login");
+    await page.waitFor("the answer to try " + i, async (u, b) => {
+      const l = await fetch(u + "__mock/log").then((r) => r.json());
+      return l.some((e) => e.seq > b && e.path === "/api/v1/account/login") && document.getElementById("btn-login").disabled === false;
+    }, url, before);
+    seen.push(await page.evaluate(() => document.getElementById("login-warn-msg").textContent));
+  }
+  expect(seen.slice(0, 5).every((m) => m === "Wrong code."), "five wrong codes for an unknown username each say \"Wrong code\" (L8)", seen);
+  expect(seen[5] === "Too many tries; try again in 15 min.", "the sixth try says \"Too many tries; try again in 15 min\" from retryAfter (429)", seen[5]);
+  await page.shot("53-account-too-many");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  await fill(page, "login-username", "nobody");
+  await fill(page, "login-code", "222222");
+  await page.click("#btn-login");
+  const pl = await page.waitFor("the Polish lock message", () => !document.getElementById("login-warn").hidden && document.getElementById("login-warn-msg").textContent);
+  expect(/^Za dużo prób; spróbuj ponownie za 1[45] min\.$/.test(pl), "in Polish: \"Za dużo prób; spróbuj ponownie za … min.\"", pl);
+}
+
+async function accountsExpired(page, url) {
+  console.log("accounts: an expired setup (404) offers to start again (S3)");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  await fill(page, "create-username", "bob");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await page.evaluate((u) => fetch(u + "__mock/account/expire-setups", { method: "POST" }), url);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  let s = await page.waitFor("the expired warning", () => !document.getElementById("confirm-warn").hidden).then(() => page.evaluate(accState));
+  expect(/^This QR code has expired/.test(s.confirm) && !s.confirmBtn && s.againSticky, "an unknown or expired setup says so and offers only \"Start again\"", s);
+  await page.click("#btn-setup-again");
+  s = await page.waitFor("the create form again", () => !document.getElementById("create-form").hidden).then(() => page.evaluate(accState));
+  expect(s.createForm && !s.setup, "\"Start again\" returns to the username", s);
+}
+
+/* The admin view's Accounts panel and the reset (S13, S14), then the reset-code setup (S15). */
+async function accountsAdminReset(page, url) {
+  console.log("accounts: the admin Accounts panel, the reset with a confirmation, the reset code once (S13, S14)");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1#accounts");
+  let rows = await page.waitFor("the accounts table", () => document.querySelectorAll("#accounts tr.account-row").length > 0 &&
+    [...document.querySelectorAll("#accounts tr.account-row")].map((tr) => [...tr.cells].slice(0, 5).map((c) => c.textContent)));
+  const tab = await page.evaluate(() => ({ shown: !!document.getElementById("tab-accounts").offsetParent, current: document.getElementById("tab-accounts").getAttribute("aria-current"), text: document.getElementById("tab-accounts").textContent }));
+  expect(tab.shown && tab.current === "page" && tab.text === "Accounts", "the admin view has an \"Accounts\" tab (S13)", tab);
+  const api = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
+  expect(JSON.stringify(rows.map((r) => r[0])) === JSON.stringify(api.accounts.map((a) => a.username)) && rows[0][0] === "ala" && rows[0][1] === "active" && rows[0][4] === String(api.accounts[0].sessions),
+    "the panel lists GET /admin/accounts: username, state, times and the sessions count", rows);
+  await page.shot("54-admin-accounts");
+  await page.click(".reset-account[data-username=\"ala\"]");
+  let d = await page.waitFor("the confirmation", () => document.getElementById("reset-dialog").open && { h: document.getElementById("reset-h").textContent, text: document.getElementById("reset-text").textContent });
+  expect(d.h === "Reset the account?" && /\bala\b/.test(d.text), "Reset asks for a confirmation naming the account", d);
+  await page.click("#btn-reset-no");
+  await page.waitFor("the dialog closed", () => !document.getElementById("reset-dialog").open);
+  let after = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
+  expect(after.accounts[0].state === "active", "Cancel resets nothing", after.accounts[0]);
+  await page.click(".reset-account[data-username=\"ala\"]");
+  await page.waitFor("the confirmation", () => document.getElementById("reset-dialog").open);
+  await page.click("#btn-reset-yes");
+  d = await page.waitFor("the reset code", () => !document.getElementById("reset-done").hidden && {
+    h: document.getElementById("reset-h").textContent, code: document.getElementById("reset-code").textContent,
+    note: document.querySelector("#reset-done .verdict").textContent, until: document.getElementById("reset-until").textContent });
+  expect(d.h === "Reset code" && /^[A-Z2-9]{10}$/.test(d.code) && d.note === "Give this code to the player; it works for 7 days." && /^Valid until /.test(d.until),
+    "the reset code shows once with \"Give this code to the player; it works for 7 days\"", d);
+  await page.shot("55-admin-reset-code");
+  await page.click("#btn-reset-close");
+  rows = await page.waitFor("the list after the reset", () => !document.getElementById("reset-dialog").open && document.getElementById("reset-code").textContent === "" &&
+    [...document.querySelectorAll("#accounts tr.account-row")].find((tr) => tr.dataset.username === "ala")?.cells[1].textContent === "waiting for the reset code" &&
+    [...document.querySelectorAll("#accounts tr.account-row")].find((tr) => tr.dataset.username === "ala").cells[4].textContent);
+  expect(rows === "0", "closing forgets the code; the account is in state reset with no sessions", rows);
+  return d.code;
+}
+
+async function accountsResetSetup(page, url, resetCode) {
+  console.log("accounts: after the reset, the old login is gone; the reset-code setup (S14, S15)");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  let s = await page.waitFor("the header", () => !document.getElementById("account-bar").hidden && document.getElementById("account-bar").textContent.trim());
+  expect(s === "Log in", "the reset ended the login on this device (the session is invalid)", s);
+  await page.click("#account-link");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
+  await fill(page, "login-username", "ala");
+  await fill(page, "login-code", ACC_CODES[2]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the login warning", () => !document.getElementById("login-warn").hidden && document.getElementById("login-warn-msg").textContent);
+  expect(s === "Wrong code.", "a reset account cannot log in (401 bad-code)", s);
+  await fill(page, "create-username", "ala");
+  await page.click("#btn-next");
+  s = await page.waitFor("the taken warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
+  expect(s === "That username is taken. Pick another one.", "setup without the reset code is refused for a reset account (409)", s);
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field", () => !document.getElementById("create-reset-box").hidden && document.getElementById("btn-reset-toggle").textContent);
+  expect(s === "I have no reset code", "\"I have a reset code\" adds the reset code field (S15)", s);
+  await fill(page, "create-reset", "AAAAAAAAAA");
+  await page.click("#btn-next");
+  s = await page.waitFor("the reset warning", () => document.getElementById("create-warn-msg").textContent !== "That username is taken. Pick another one." && document.getElementById("create-warn-msg").textContent);
+  expect(s === "Wrong or expired reset code.", "a wrong reset code is refused (401 bad-code)", s);
+  await page.shot("56-account-reset-code");
+  await fill(page, "create-reset", resetCode.toLowerCase());
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  s = await page.evaluate(accState);
+  expect(s.setupFor.includes("ala") && s.qr.width >= 200, "the reset code opens a setup for the same username", s.setupFor);
+  await fill(page, "setup-code", ACC_CODES[2]);
+  await page.click("#btn-confirm");
+  s = await page.waitFor("logged in", () => document.getElementById("app").dataset.screen === "start" && /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
+  expect(!!s && list.accounts.find((a) => a.username === "ala").state === "active", "confirm makes the account active again and logs in (S15)", list.accounts);
+}
+
+async function accountsPhone(page, url) {
+  console.log("accounts at 360 px: the account screen and the setup have no horizontal scroll");
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+    await page.waitFor("the header", () => !document.getElementById("account-bar").hidden);
+    if (await page.evaluate(() => !!document.getElementById("btn-account-logout"))) {
+      await page.click("#btn-account-logout");
+      await page.waitFor("logged out", () => document.getElementById("account-bar").textContent.trim() === "Zaloguj się");
+    }
+    let s = await page.evaluate(accState);
+    expect(s.overflow <= 0 && s.bar === "Zaloguj się", "at 360 px the start screen with \"Zaloguj się\" has no horizontal scroll", s.overflow);
+    await page.shot("57-account-start-360");
+    await page.click("#account-link");
+    await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
+    await fill(page, "create-username", "ola_360");
+    await page.click("#btn-next");
+    await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+    s = await page.evaluate(accState);
+    expect(s.overflow <= 0 && s.qr.width >= 200, "at 360 px the setup (QR at least 200 px, the key, the link) has no horizontal scroll", { overflow: s.overflow, qr: s.qr.width });
+    await page.shot("58-account-setup-360");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+}
+
+/* With accounts off (the mock's default, like the server without --accounts-key-file): nothing of it shows. */
+async function accountsOff(page, url) {
+  console.log("accounts off (mock-server.mjs without --accounts): no header link, no request, no #account, no admin tab (S1, W6)");
+  await page.goto(url + "favicon.svg"); // the mock's origin, for its log
+  const from = await page.evaluate(lastSeq, url);
+  const cfg = await page.evaluate(getJson, url + "api/v1/config");
+  expect(cfg.accounts === false, "Config has accounts: false", cfg.accounts);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  const s = await page.evaluate(() => ({ bar: !document.getElementById("account-bar").hidden, text: /Zaloguj|Zalogowano|Wyloguj/.test(document.getElementById("start").innerText + document.querySelector(".masthead").innerText) }));
+  expect(!s.bar && !s.text, "the header has no \"Zaloguj się\"", s);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  const scr = await page.waitFor("a screen", () => document.body.dataset.busy === "false" && document.getElementById("app").dataset.screen);
+  expect(scr === "start", "#account opens the start screen", scr);
+  const calls = (await page.evaluate(logSince, url, from)).filter((l) => l.path.startsWith("/api/v1/account"));
+  expect(calls.length === 0, "no request goes to /api/v1/account", calls);
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=pl&still=1#accounts");
+  const adm = await page.waitFor("the admin list", () => !document.getElementById("admin-main").hidden && document.getElementById("view-list") && {
+    tab: !!document.getElementById("tab-accounts").offsetParent, accounts: !document.getElementById("view-accounts").hidden, list: !document.getElementById("view-list").hidden });
+  expect(!adm.tab && !adm.accounts && adm.list, "the admin view has no Accounts tab, and #accounts shows the list", adm);
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+}
+
 /* ---------- Main ---------- */
 const bin = findChrome();
 if (!bin) {
@@ -1328,7 +1632,8 @@ if (!bin) {
 
 let page;
 try {
-  const [plain, creator] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"])]);
+  const [plain, creator, acct] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
@@ -1356,6 +1661,14 @@ try {
   await adminPvp(page, plain.url);
   await adminLogout(page, plain.url);
   await adminRefused(page, plain.url);
+  await accountsCreate(page, acct.url);
+  await accountsLogout(page, acct.url);
+  await accountsLockout(page, acct.url);
+  await accountsExpired(page, acct.url);
+  const resetCode = await accountsAdminReset(page, acct.url);
+  await accountsResetSetup(page, acct.url, resetCode);
+  await accountsPhone(page, acct.url);
+  await accountsOff(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
 } catch (e) {

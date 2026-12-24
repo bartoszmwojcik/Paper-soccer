@@ -28,7 +28,16 @@
  * move, never while the tab is hidden, and draws only the passes not drawn yet.
  * The countdowns run from the server's `now`, never from the browser's clock.
  *
- * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>.
+ * Accounts (E53, spec 2026-12-24-login-authenticator-code, W2–W3): only when the
+ * config says `accounts: true`. Then every page load asks GET /account (a visit,
+ * which keeps the login for 30 more days), the header shows "Zaloguj się" or
+ * "Zalogowano jako {username} · Wyloguj", and #account has "Zaloguj się" (the
+ * username and a code) and "Załóż konto" (a username → the setup: the QR code
+ * drawn as SVG from the server's `qr` rows, the key in groups of 4 and the
+ * otpauth link → the code), with "Mam kod resetu" for a reset account. The login
+ * is an HttpOnly cookie: the page never sees it. Usernames are always escaped.
+ *
+ * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>, #account.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
  * admin.html; with a stored token the start screen shows a small Admin link (C3).
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
@@ -107,6 +116,10 @@ let clockSkew = 0;                 // the server's clock minus this browser's (T
 const POLL_MS = 2000;
 const POLL_OWN_MS = 10000;         // on this browser's own turn: slowly, so an opponent's resignation still shows (J8)
 let pollTimer = null, polling = false;
+/* Accounts (E53). `me` is the logged-in {username, createdAt}, or null; `meKnown`
+ * once GET /account has answered. `acc` is the #account screen's state. */
+let me = null, meKnown = false;
+const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null };
 
 const t = () => STR[ui.lang];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
@@ -176,6 +189,7 @@ function renderTexts() {
     : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
     : screen === "start" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
   renderSeriesBar();
+  renderAccountBar();
 }
 
 /* The series bar (C2, C4): "Seria do 2 wygranych · gra 2 · Ty 1 : 0 bot". */
@@ -412,10 +426,11 @@ function renderResult() {
 
 function show(name) {
   screen = name;
-  const form = name === "start" || name === "pvp-wait" || name === "pvp-join";
+  const form = name === "start" || name === "pvp-wait" || name === "pvp-join" || name === "account";
   $("app").classList.toggle("is-start", form);
   $("app").dataset.screen = name;
   $("start").hidden = name !== "start";
+  $("account").hidden = name !== "account";
   $("pvp-wait").hidden = name !== "pvp-wait";
   $("pvp-join").hidden = name !== "pvp-join";
   $("pvp-game").hidden = name !== "pvp-game";
@@ -437,6 +452,7 @@ function renderAll() {
   syncReplay();
   renderReplay();
   if (screen === "start") return renderStart();
+  if (screen === "account") return renderAccount();
   if (screen === "pvp-wait") return renderPvpWait();
   if (screen === "pvp-join") return renderPvpJoin();
   renderMoves();
@@ -1443,6 +1459,193 @@ async function routePvp(id) {
   if (my === epoch) schedulePoll();
 }
 
+/* ---------- Accounts (E53, W2–W3) ---------- */
+const accountsOn = () => !!(config && config.accounts === true);
+
+/* The header (W2): "Zaloguj się", or "Zalogowano jako {username} · Wyloguj". */
+function renderAccountBar() {
+  const s = t(), bar = $("account-bar");
+  bar.hidden = !accountsOn() || !meKnown;
+  if (bar.hidden) { bar.innerHTML = ""; return; }
+  const html = me
+    ? "<span class=\"account-as\">" + esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong></span> · " +
+      "<button type=\"button\" class=\"link-btn\" id=\"btn-account-logout\">" + esc(s.accountLogout) + "</button>"
+    : "<a class=\"account-link\" id=\"account-link\" href=\"#account\">" + esc(s.accountLogin) + "</a>";
+  if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
+}
+
+/* A warning as {k, sec?}: the text in the page's language. */
+function accWarnText(w) {
+  const s = t(), aw = s.accountWarn;
+  if (w.k === "tooMany") return aw.tooMany(s.duration(w.sec || 0));
+  return aw[w.k] || s.warn[w.k] || s.warn.server;
+}
+function showWarn(id, w) {
+  $(id).hidden = !w;
+  if (w) $(id + "-msg").textContent = accWarnText(w);
+}
+/* An account request's failure as a warning (S3, S4, S11, S15). */
+function accFailure(e, where) {
+  if (!(e instanceof api.ApiError)) return { k: "server" };
+  if (e.status === 0) return { k: "network" };
+  if (e.status === 400 && (e.reason === "username" || e.reason === "code")) return { k: e.reason };
+  if (e.status === 401 && e.code === "bad-code") return { k: where === "setup" ? "badReset" : "badCode" };
+  if (e.status === 409 && e.code === "username-taken") return { k: "taken" };
+  if (e.status === 429) return { k: "tooMany", sec: e.retryAfter || 0 };
+  if (e.status === 503) return { k: "busy" };
+  if (e.status === 404) return { k: where === "confirm" ? "expired" : "off" };
+  return { k: "server" };
+}
+
+/* The QR code (W3): the server's module rows (1 dark, no quiet zone) as SVG,
+ * with a 4-module margin, black on white in both themes so a camera reads it. */
+function drawQr(svg, rows, label) {
+  const n = rows.length, q = 4, side = n + 2 * q;
+  const ok = n > 0 && rows.every((r) => typeof r === "string" && r.length === n && /^[01]+$/.test(r));
+  let d = "";
+  if (ok) rows.forEach((r, y) => {
+    for (let x = 0; x < n;) {
+      if (r[x] !== "1") { x++; continue; }
+      let w = 1;
+      while (r[x + w] === "1") w++;
+      d += "M" + (x + q) + " " + (y + q) + "h" + w + "v1h-" + w + "z";
+      x += w;
+    }
+  });
+  svg.setAttribute("viewBox", "0 0 " + side + " " + side);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-label", label);
+  svg.innerHTML = "<rect width=\"" + side + "\" height=\"" + side + "\" fill=\"#fff\"/><path fill=\"#000\" d=\"" + d + "\"/>";
+  svg.toggleAttribute("hidden", !ok);
+}
+const keyGroups = (k) => String(k || "").replace(/(.{4})(?=.)/g, "$1 ");
+
+function renderAccount() {
+  const s = t();
+  if (!accountsOn()) return;
+  $("account-intro").hidden = !!me;
+  $("account-in").hidden = !me;
+  $("account-forms").hidden = !!me;
+  if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; return; }
+  // Log in (S8, S11)
+  $("btn-login").disabled = !!acc.busy;
+  $("btn-login").textContent = acc.busy === "login" ? s.loggingIn : s.loginBtn;
+  showWarn("login-warn", acc.loginWarn);
+  // Create an account (S2), or with a reset code (S15)
+  const st = acc.setup;
+  $("create-form").hidden = !!st;
+  $("setup-step").hidden = !st;
+  $("create-reset-box").hidden = !acc.reset;
+  $("create-reset-hint").hidden = !acc.reset;
+  $("btn-reset-toggle").textContent = acc.reset ? s.noReset : s.haveReset;
+  $("btn-reset-toggle").setAttribute("aria-expanded", String(acc.reset));
+  $("btn-next").disabled = !!acc.busy;
+  $("btn-next").textContent = acc.busy === "setup" ? s.preparing : s.nextBtn;
+  showWarn("create-warn", acc.createWarn);
+  if (!st) return;
+  $("setup-for").innerHTML = esc(s.setupFor) + " <strong class=\"account-name\">" + esc(st.username) + "</strong>";
+  drawQr($("setup-qr"), Array.isArray(st.qr) ? st.qr : [], s.qrLabel(st.username));
+  const link = $("setup-link");
+  if (typeof st.otpauth === "string" && st.otpauth.startsWith("otpauth://")) link.setAttribute("href", st.otpauth); else link.removeAttribute("href");
+  $("setup-key").textContent = keyGroups(st.secret);
+  $("key-note").hidden = !acc.keyNote;
+  $("key-note").textContent = acc.keyNote ? s[acc.keyNote] : "";
+  $("btn-confirm").hidden = acc.setupGone;
+  $("btn-confirm").disabled = !!acc.busy;
+  $("btn-confirm").textContent = acc.busy === "confirm" ? s.confirming : s.confirmBtn;
+  $("btn-setup-again").className = acc.setupGone ? "btn-sticky" : "btn-doodle";
+  $("setup-code").disabled = acc.setupGone;
+  showWarn("confirm-warn", acc.confirmWarn);
+}
+
+/* GET /account at every page load (S9, L11): the visit that keeps the login. */
+async function loadAccount() {
+  if (!accountsOn()) { me = null; meKnown = false; return; }
+  try {
+    const r = await api.account();
+    me = r && r.account ? r.account : null;
+  } catch { me = null; }
+  meKnown = true;
+  renderAll();
+}
+function resetAccountForms() {
+  Object.assign(acc, { setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null });
+  ["login-code", "setup-code", "create-reset"].forEach((id) => { $(id).value = ""; });
+}
+/* Logged in (S3, S8): the header names the account and the page returns to the start screen (W3). */
+function loggedIn(a) {
+  me = a; meKnown = true;
+  resetAccountForms(); acc.reset = false;
+  ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
+  go("start");
+}
+
+async function doLogin() {
+  if (acc.busy) return;
+  acc.busy = "login"; acc.loginWarn = null; renderAll();
+  try {
+    const r = await api.login($("login-username").value, $("login-code").value);
+    loggedIn(r.account);
+  } catch (e) {
+    acc.busy = null; acc.loginWarn = accFailure(e, "login");
+    $("login-code").value = "";
+    renderAll();
+    $(acc.loginWarn.k === "username" ? "login-username" : "login-code").focus();
+  }
+}
+async function doSetup() {
+  if (acc.busy) return;
+  acc.busy = "setup"; acc.createWarn = null; renderAll();
+  try {
+    const st = await api.setup($("create-username").value, acc.reset ? $("create-reset").value : undefined);
+    Object.assign(acc, { busy: null, setup: st, setupGone: false, confirmWarn: null, keyNote: null });
+    $("setup-code").value = "";
+    renderAll();
+    $("setup-code").focus();
+  } catch (e) {
+    acc.busy = null; acc.createWarn = accFailure(e, "setup");
+    renderAll();
+    $(acc.reset && (acc.createWarn.k === "badReset" || acc.createWarn.k === "tooMany") ? "create-reset" : "create-username").focus();
+  }
+}
+async function doConfirm() {
+  if (acc.busy || !acc.setup || acc.setupGone) return;
+  acc.busy = "confirm"; acc.confirmWarn = null; renderAll();
+  try {
+    const r = await api.confirm(acc.setup.setupId, $("setup-code").value);
+    loggedIn(r.account);
+  } catch (e) {
+    acc.busy = null; acc.confirmWarn = accFailure(e, "confirm");
+    // An unknown or expired setup (404), or a name taken meanwhile (409): only a new setup helps.
+    acc.setupGone = acc.confirmWarn.k === "expired" || acc.confirmWarn.k === "taken";
+    $("setup-code").value = "";
+    renderAll();
+    $(acc.setupGone ? "btn-setup-again" : "setup-code").focus();
+  }
+}
+function setupAgain() {
+  acc.setup = null; acc.setupGone = false; acc.confirmWarn = null; acc.keyNote = null;
+  renderAll();
+  $("create-username").focus();
+}
+async function copyKey() {
+  if (!acc.setup) return;
+  let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(acc.setup.secret); ok = true; } } catch { /* not allowed here */ }
+  if (!ok) {
+    try { const r = document.createRange(); r.selectNodeContents($("setup-key")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); ok = document.execCommand("copy"); } catch { ok = false; }
+  }
+  acc.keyNote = ok ? "keyCopied" : "keyCopyFailed";
+  renderAll();
+}
+/* "Wyloguj" (S10): this device only. The header shows "Zaloguj się" again. */
+async function doLogout() {
+  try { await api.logout(); me = null; } catch { await loadAccount(); return; }
+  meKnown = true;
+  resetAccountForms();
+  if (screen === "account") renderAll(); else renderAccountBar();
+}
+
 /* ---------- Routes ---------- */
 function go(hash) {
   if (location.hash !== "#" + hash) history.pushState(null, "", "#" + hash);
@@ -1457,6 +1660,7 @@ async function route() {
   playing = false; thinking = false;
   stopReplay(); rp = null;
   stopPoll(); pvpId = null;
+  if (h === "account" && accountsOn()) { busy = false; show("account"); return; }
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
   if (want === "join") return routeJoin(id);
@@ -1513,6 +1717,7 @@ async function loadConfig() {
     setup.mFirst = cat.length ? cat[0].id : null;
     setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
     setup.mSize = setup.size;
+    loadAccount();
   } catch (e) {
     config = null; startWarn = failure(e);
   }
@@ -1581,7 +1786,19 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-join") joinNow();
   else if (b.id === "btn-join-code") joinByCode();
   else if (b.id === "btn-pvp-resign") pvpResignNow();
+  else if (b.id === "btn-account-logout" || b.id === "btn-account-out") doLogout();
+  else if (b.id === "btn-account-start") go("start");
+  else if (b.id === "btn-reset-toggle") { acc.reset = !acc.reset; acc.createWarn = null; renderAll(); $(acc.reset ? "create-reset" : "create-username").focus(); }
+  else if (b.id === "btn-setup-again") setupAgain();
+  else if (b.id === "btn-copy-key") copyKey();
   else if (b.id === "btn-pvp-new" || b.id === "btn-wait-start" || b.id === "btn-join-start") { if (b.id !== "btn-join-start") setup.opponent = "person"; startWarn = null; go("start"); }
+});
+/* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
+document.addEventListener("submit", (e) => {
+  const f = e.target;
+  if (!f || !["login-form", "create-form", "confirm-form"].includes(f.id)) return;
+  e.preventDefault();
+  if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else doConfirm();
 });
 /* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and
  * End. Only while replay is open, and never while typing in a form control. */
