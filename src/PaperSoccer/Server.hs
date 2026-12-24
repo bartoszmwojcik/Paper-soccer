@@ -18,6 +18,11 @@ module PaperSoccer.Server
   , newCreatorStoreWith
   , newStoreFrom
   , serverThinker
+    -- * The opening book (E50-S02)
+  , usesBook
+  , bookThinker
+  , loadBook
+  , startBook
   , storeHistory
   , app
   , maxGames
@@ -53,7 +58,10 @@ import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
 import PaperSoccer.Api
-import PaperSoccer.Bot (Level (..), chooseMoveTimed, newGameLevel)
+import PaperSoccer.Board (sizeName)
+import PaperSoccer.Book (Book (..), bookSize, parseBook, withBook)
+import PaperSoccer.Bot (Level (..), chooseMoveTimed, levelById, newGameLevel)
+import PaperSoccer.Sha256 (sha256Hex)
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
 import PaperSoccer.Ladder (catalogueLevel)
@@ -121,6 +129,49 @@ serverThinker :: Bool -> Thinker
 serverThinker creator
   | creator = creatorThink creatorWallMs
   | otherwise = chooseMoveTimed
+
+-- | The level that consults the opening book: exactly the public level 5,
+-- @search-learned-mlp@ (E50-S02). Every other level, and every catalogue bot
+-- of creator mode, plays as without a book.
+usesBook :: Level -> Bool
+usesBook l = levelId l == bookLevelId && levelById bookLevelId == Just l
+
+bookLevelId :: String
+bookLevelId = "search-learned-mlp"
+
+-- | A thinker with the opening book in front of it for level 5
+-- ('usesBook'): in a book position the book's move, otherwise the thinker's.
+-- Without a book it is the thinker itself.
+bookThinker :: Maybe Book -> Thinker -> Thinker
+bookThinker = withBook usesBook
+
+-- | Reads a book file: the book and the file's sha256, or what is wrong (the
+-- file is missing or unreadable, corrupt, or searched by another level).
+loadBook :: FilePath -> IO (Either String (Book, String))
+loadBook path = do
+  r <- X.try (BS.readFile path)
+  pure $ case r of
+    Left (err :: X.IOException) -> Left ("cannot read the opening book " <> path <> ": " <> show err)
+    Right raw -> case parseBook (BC.unpack raw) of
+      Left e -> Left ("the opening book " <> path <> " is not usable: " <> e)
+      Right b
+        | bkLevel b /= bookLevelId -> Left ("the opening book " <> path <> " was searched by " <> bkLevel b <> ", not " <> bookLevelId)
+        | otherwise -> Right (b, sha256Hex raw)
+
+-- | The book of @--book FILE@ at the server's start and the log line to
+-- print: loaded, with its entry count and the file's sha256; or a warning,
+-- and level 5 plays without a book (a missing or corrupt file never stops
+-- the server).
+startBook :: Maybe FilePath -> IO (Maybe Book, Maybe String)
+startBook Nothing = pure (Nothing, Nothing)
+startBook (Just path) = do
+  r <- loadBook path
+  pure $ case r of
+    Left e -> (Nothing, Just ("warning: " <> e <> "; level 5 plays without an opening book"))
+    Right (b, sha) ->
+      ( Just b
+      , Just ("opening book " <> path <> ": " <> show (bookSize b) <> " entries, " <> bkLevel b <> " at " <> show (bkNodes b) <> " nodes on " <> sizeName (bkSize b) <> ", sha256 " <> sha)
+      )
 
 -- | The server's store with the history in memory and no admin token.
 newStore :: Bool -> IO Store

@@ -1,4 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- | The opening's ceiling (E50-S01, issue #267, brief
 -- @.ai/specs/briefs/2026-12-15-opening-book.md@, step 1; research note
@@ -13,6 +14,11 @@
 -- has no memory of the game, so the budget is the game loop's business
 -- ('budgetLevel', by the side's own move count); only @bot-tune tournament@
 -- plays such a level.
+--
+-- __The book.__ @LEVEL+book:FILE@ (E50-S02, "PaperSoccer.Book") puts level
+-- 5's opening book in front of a player: in a book position it plays the
+-- book's move ('playerMove'), otherwise its own, exactly as without the
+-- book. It combines with the opening budget (@BASE+open:K:N1+book:FILE@).
 --
 -- __The games.__ 'jitteredTrace' plays a game of 'PaperSoccer.Tournament'
 -- (the same seats, bot seeds and cut-off after 300 moves) from a chosen
@@ -32,6 +38,8 @@ module PaperSoccer.OpeningMatch
     Budget (..)
   , plainBudget
   , parseOpening
+  , parseBookSpec
+  , playerMove
   , resolveBudget
   , budgetLevel
     -- * The games
@@ -60,6 +68,7 @@ import Data.Word (Word64)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
+import PaperSoccer.Book (Book, bookMove, parseBook)
 import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), chooseMove)
 import PaperSoccer.FromPositions (jitterLevel, jitterSeed)
 import PaperSoccer.SelfPlay (resolveLevel)
@@ -74,12 +83,15 @@ data Budget = Budget
   { buId :: String
   , buLevel :: Level
   , buOpening :: Maybe (Int, Int)
+  , buBook :: Maybe Book
+  -- ^ @+book:FILE@ (E50-S02): in a position of the book the book's move,
+  -- otherwise the level's own
   }
   deriving (Eq, Show)
 
 -- | A level without an opening budget.
 plainBudget :: String -> Level -> Budget
-plainBudget i l = Budget i l Nothing
+plainBudget i l = Budget i l Nothing Nothing
 
 -- | @BASE+open:K:N1@ as @(BASE, K, N1)@, both numbers at least 1; any other
 -- id gives 'Nothing'.
@@ -97,16 +109,47 @@ parseOpening s = do
       | otherwise = Nothing
 
 -- | The player of an id: an opening budget on a search level, or any level
--- @bot-tune@ resolves ('resolveLevel').
+-- @bot-tune@ resolves ('resolveLevel'), either of them optionally followed
+-- by @+book:FILE@, the opening book in FILE ('PaperSoccer.Book', E50-S02):
+-- @search-learned-mlp:500000+book:level5.book@. A book that does not read
+-- stops the run.
 resolveBudget :: String -> IO (Either String Budget)
-resolveBudget i = case parseOpening i of
-  Nothing -> fmap (plainBudget i) <$> resolveLevel i
-  Just (base, k, n) -> do
-    r <- resolveLevel base
-    pure $ case r of
-      Left e -> Left e
-      Right l@Level {levelAlgorithm = Search _} -> Right (Budget i l {levelId = i} (Just (k, n)))
-      Right _ -> Left (i <> ": +open needs a search level (a node budget), not " <> base)
+resolveBudget i = case parseBookSpec i of
+  Just (base, file) -> do
+    r <- X.try (readFile file >>= \t -> length t `seq` pure t)
+    case r of
+      Left (e :: X.IOException) -> pure (Left (i <> ": cannot read the book " <> file <> ": " <> show e))
+      Right txt -> case parseBook txt of
+        Left e -> pure (Left (i <> ": the book " <> file <> ": " <> e))
+        Right bk -> fmap (\b -> b {buId = i, buLevel = (buLevel b) {levelId = i}, buBook = Just bk}) <$> resolveBudget base
+  Nothing -> case parseOpening i of
+    Nothing -> fmap (plainBudget i) <$> resolveLevel i
+    Just (base, k, n) -> do
+      r <- resolveLevel base
+      pure $ case r of
+        Left e -> Left e
+        Right l@Level {levelAlgorithm = Search _} -> Right (Budget i l {levelId = i} (Just (k, n)) Nothing)
+        Right _ -> Left (i <> ": +open needs a search level (a node budget), not " <> base)
+
+-- | @BASE+book:FILE@ as @(BASE, FILE)@ (the last @+book:@ of the id; the
+-- file is everything after it); any other id gives 'Nothing'.
+parseBookSpec :: String -> Maybe (String, FilePath)
+parseBookSpec s = case [i | i <- [0 .. length s - length tag], tag `isPrefixOf` drop i s] of
+  [] -> Nothing
+  is ->
+    let i = last is
+        base = take i s
+        file = drop (i + length tag) s
+     in if null base || null file then Nothing else Just (base, file)
+  where
+    tag = "+book:"
+
+-- | A player's move: the book's in a book position ('bookMove'), otherwise
+-- the level's at its budget for this move.
+playerMove :: Budget -> Level -> Int -> B.Position -> Maybe Move
+playerMove b lvl seed p = case buBook b >>= (`bookMove` p) of
+  Just m -> Just m
+  Nothing -> chooseMove lvl seed p
 
 -- | The nominal level of a player for its own move @j@ (from 0 at the game's
 -- start): @N1@ nodes while @j < K@, the base level after.
@@ -206,7 +249,7 @@ jitteredTrace j start a b s seed g = go (startPosition start s seed) 0 0 0
           let isA = B.toMove p == aSeat
               nominal = if isA then budgetLevel a ja else budgetLevel b jb
               lvl = jitterLevel j (moveSeed seed g n) nominal
-              mm = chooseMove lvl (seed * 1000 + n) p
+              mm = playerMove (if isA then a else b) lvl (seed * 1000 + n) p
               st = Step n isA lvl p mm
            in case mm of
                 Nothing -> ([st], p, n)
@@ -230,7 +273,7 @@ playJittered j start a b s seed = go (startPosition start s seed) 0 0 0 [] []
               nominal = if isA then budgetLevel a ja else budgetLevel b jb
               lvl = jitterLevel j (moveSeed seed g n) nominal
           t0 <- getMonotonicTime
-          mm <- X.evaluate (forceMove (chooseMove lvl (seed * 1000 + n) p))
+          mm <- X.evaluate (forceMove (playerMove (if isA then a else b) lvl (seed * 1000 + n) p))
           t1 <- getMonotonicTime
           let (ta', tb') = if isA then (t1 - t0 : ta, tb) else (ta, t1 - t0 : tb)
           case mm of
