@@ -1,0 +1,17 @@
+offload: job 'e50-s05-cov-prodesk2': cpu 3, mem 3.0G, est 50m (--est)
+offload: decision: forced by --where prodesk2 (free cpu 3.8, mem 12.8G)
+offload: uploaded 29M in 1s, starting 20261223-214208-e50-s05-cov-prodesk2 on prodesk2
+book.csv: 90 games of search-learned-mlp:500000+book:level5.book on seeds 40121 to 40165 from the empty board after 2 random complete moves
+  own move  positions    in book    share
+  1                90         90    1.000
+  2                90         90    1.000
+  3                90         90    1.000
+  4                90         84    0.933
+  5                90         77    0.856
+  6                90         16    0.178
+  7                90          5    0.056
+  8                90          0    0.000
+  9                90          0    0.000
+  10               90          0    0.000
+offload: 0 new/changed files back in 0s, in /home/claude-admin/e50/s05/cov-prodesk2
+offload: finished on prodesk2 in 27m, exit 0; results in /home/claude-admin/e50/s05/cov-prodesk2

@@ -1,0 +1,621 @@
+{
+ "job": "/home/claude-admin/e50/s05/book",
+ "command": [
+  "./bot-tune",
+  "tournament",
+  "{out}",
+  "--empty",
+  "--random",
+  "2",
+  "--jitter",
+  "0.15",
+  "--first",
+  "{first}",
+  "--seeds",
+  "{count}",
+  "search-learned-mlp:500000+book:level5.book",
+  "search-learned-mlp:500000",
+  "+RTS",
+  "-N3",
+  "-A64m",
+  "-RTS"
+ ],
+ "split": {
+  "seeds": [
+   40001,
+   2500
+  ]
+ },
+ "cpu": 3,
+ "slots": {
+  "hp-g6": 2,
+  "prodesk2": 1,
+  "prodesk3": 1,
+  "prodesk4": 1
+ },
+ "finished": "2026-12-23T18:47:21+0100",
+ "complete": true,
+ "shards": [
+  {
+   "shard": "01",
+   "kind": "seeds",
+   "range": [
+    40001,
+    40100
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/01/out-01.csv",
+     "sha256": "5f80239bd4d1c5d7fb88a2168670e6adc55ba62b7449924bf6e97cc8e439d8b0"
+    }
+   ]
+  },
+  {
+   "shard": "02",
+   "kind": "seeds",
+   "range": [
+    40101,
+    40200
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/02/out-02.csv",
+     "sha256": "ab6c182bb90aaa21bf0c0d278deed5ec0509dbecea858fd272965fec03204da9"
+    }
+   ]
+  },
+  {
+   "shard": "03",
+   "kind": "seeds",
+   "range": [
+    40201,
+    40300
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/03/out-03.csv",
+     "sha256": "6e38b0b26d7c7ddcd8c214b55f5013ffa76669aee491e554a3d24a0bb374b728"
+    }
+   ]
+  },
+  {
+   "shard": "04",
+   "kind": "seeds",
+   "range": [
+    40301,
+    40400
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/04/out-04.csv",
+     "sha256": "adffabc41bd0caf171f74f7d1756bb443f27426f0a9adcd4cdedef6ba43040e0"
+    }
+   ]
+  },
+  {
+   "shard": "05",
+   "kind": "seeds",
+   "range": [
+    40401,
+    40500
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/05/out-05.csv",
+     "sha256": "e39d1750d1d631d0d61ab193dbe3aa0f5c7e15417b2a444df8576ca33d288733"
+    }
+   ]
+  },
+  {
+   "shard": "06",
+   "kind": "seeds",
+   "range": [
+    40501,
+    40600
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/06/out-06.csv",
+     "sha256": "5286e4384dff8b74735baf0d156cd4d888b50fdf4a4ff71392ce7b7b898b9195"
+    }
+   ]
+  },
+  {
+   "shard": "07",
+   "kind": "seeds",
+   "range": [
+    40601,
+    40700
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/07/out-07.csv",
+     "sha256": "645f8647d97ce0accc2eaaca6e0256e776723fe6c445a5cd8dcbc797e0f26378"
+    }
+   ]
+  },
+  {
+   "shard": "08",
+   "kind": "seeds",
+   "range": [
+    40701,
+    40800
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/08/out-08.csv",
+     "sha256": "99c3927ac191d81a5f59e95ffcf2bf8ec749cd924b9414fc64d8d49ccb8a38b4"
+    }
+   ]
+  },
+  {
+   "shard": "09",
+   "kind": "seeds",
+   "range": [
+    40801,
+    40900
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/09/out-09.csv",
+     "sha256": "478a737363b6ae7adead7d1dce383a1426a11f7d349139086901e6a769a0e2a1"
+    }
+   ]
+  },
+  {
+   "shard": "10",
+   "kind": "seeds",
+   "range": [
+    40901,
+    41000
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/10/out-10.csv",
+     "sha256": "95d4903f3f3794ac6edb6c8580bc9261178ec59b800807418cee7890bcf561ac"
+    }
+   ]
+  },
+  {
+   "shard": "11",
+   "kind": "seeds",
+   "range": [
+    41001,
+    41100
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/11/out-11.csv",
+     "sha256": "48bdbcf9ac0c02311b25146cde005f52c8105328446f273e1ae438a14c35aacc"
+    }
+   ]
+  },
+  {
+   "shard": "12",
+   "kind": "seeds",
+   "range": [
+    41101,
+    41200
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/12/out-12.csv",
+     "sha256": "0a4fdd47d215ceb56efff7e2146ab1ef6fd38f93ba5ce736739b4af9725882fb"
+    }
+   ]
+  },
+  {
+   "shard": "13",
+   "kind": "seeds",
+   "range": [
+    41201,
+    41300
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/13/out-13.csv",
+     "sha256": "4175c431555b9cb315083112179f223b4d0ba15ccbe5c2c1fe9a5f663c3ddf0c"
+    }
+   ]
+  },
+  {
+   "shard": "14",
+   "kind": "seeds",
+   "range": [
+    41301,
+    41400
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/14/out-14.csv",
+     "sha256": "b628b02d11d93ef5a526d38cc4026a43e65d263eb64dcb93eefbf3c00fb3e628"
+    }
+   ]
+  },
+  {
+   "shard": "15",
+   "kind": "seeds",
+   "range": [
+    41401,
+    41500
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/15/out-15.csv",
+     "sha256": "8ef50a60bd2a698c117417381fc591011afeb811d167a677bef063f97dd16afd"
+    }
+   ]
+  },
+  {
+   "shard": "16",
+   "kind": "seeds",
+   "range": [
+    41501,
+    41600
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/16/out-16.csv",
+     "sha256": "4ea445f8647ce493c7da2c84823802cfcea6e7eeac9071877a15b66e4c773d57"
+    }
+   ]
+  },
+  {
+   "shard": "17",
+   "kind": "seeds",
+   "range": [
+    41601,
+    41700
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/17/out-17.csv",
+     "sha256": "da7e5badaa3620ee0a80679dd39ca5968807ff7606058adf41b4952a736541e5"
+    }
+   ]
+  },
+  {
+   "shard": "18",
+   "kind": "seeds",
+   "range": [
+    41701,
+    41800
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/18/out-18.csv",
+     "sha256": "ca9750481c15b6c5ca03ee8b9963a39666416c3affd07674fa1a75e3d3ec02a0"
+    }
+   ]
+  },
+  {
+   "shard": "19",
+   "kind": "seeds",
+   "range": [
+    41801,
+    41900
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/19/out-19.csv",
+     "sha256": "4005adcd8cccb3f65f518c118d213da2860cb2059f416209ae52305d8ed49be8"
+    }
+   ]
+  },
+  {
+   "shard": "20",
+   "kind": "seeds",
+   "range": [
+    41901,
+    42000
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/20/out-20.csv",
+     "sha256": "4731bed596fa47bd140aab0ebc41abbdb6c5063a070cd5455bba394ae14284b7"
+    }
+   ]
+  },
+  {
+   "shard": "21",
+   "kind": "seeds",
+   "range": [
+    42001,
+    42100
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/21/out-21.csv",
+     "sha256": "144f2c1c11bac069ca20cc3a3077bd4eff9144b5b0932dd1301b57a37c9b5368"
+    }
+   ]
+  },
+  {
+   "shard": "22",
+   "kind": "seeds",
+   "range": [
+    42101,
+    42200
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/22/out-22.csv",
+     "sha256": "27be2159ac2cacb333a584725eb2e4c62afb5afc1bb3cda9b1a997a7da3574cd"
+    }
+   ]
+  },
+  {
+   "shard": "23",
+   "kind": "seeds",
+   "range": [
+    42201,
+    42300
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/23/out-23.csv",
+     "sha256": "d3a118fc9b6a12e9eef2997b5643119048d3f20d4913effdf3832d11826448ed"
+    }
+   ]
+  },
+  {
+   "shard": "24",
+   "kind": "seeds",
+   "range": [
+    42301,
+    42400
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/24/out-24.csv",
+     "sha256": "2d5f4a69763f48901af91bf82a1dd209d09554eb69611cfb59faa8a597262940"
+    }
+   ]
+  },
+  {
+   "shard": "25",
+   "kind": "seeds",
+   "range": [
+    42401,
+    42500
+   ],
+   "count": 100,
+   "done": true,
+   "host": null,
+   "hosts": [],
+   "attempts": [],
+   "retried": false,
+   "wall_s": 0,
+   "binary": "bot-tune",
+   "binary_sha256": "14535e9171623ec5ce81a8db204e6be91a91aaf68917bb638582aa7376c43ded",
+   "outputs": [
+    {
+     "file": "shards/25/out-25.csv",
+     "sha256": "0ea7dcb6169b2c93624db4bc914e78a2b50865d4298dae9fde079c92ee8e0516"
+    }
+   ]
+  }
+ ],
+ "merged": {
+  "file": "merged.csv",
+  "mode": "csv:seed",
+  "rows": 5000,
+  "sha256": "5f91b9cf2734a2837085c0f8598d949de1fa269a5972f9d992574a6be74fa1f9"
+ }
+}

@@ -1,0 +1,12 @@
+book.csv: 400 games of search-learned-mlp:500000+book:level5.book on seeds 40001 to 40200 from the empty board after 2 random complete moves (the sum of coverage-hp-g6/prodesk3/prodesk2/prodesk4.out)
+  own move  positions    in book    share
+  1               400        400    1.000
+  2               400        398    0.995
+  3               400        398    0.995
+  4               400        380    0.950
+  5               400        335    0.838
+  6               400         58    0.145
+  7               400         18    0.045
+  8               400          0    0.000
+  9               400          0    0.000
+  10              400          0    0.000

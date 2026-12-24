@@ -19,11 +19,12 @@ import Data.Time (UTCTime (..), fromGregorian)
 import PaperSoccer.Api (pureThinker)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
+import PaperSoccer.Tournament (TimedGame (..))
 import PaperSoccer.Book
 import PaperSoccer.Bot (Level (..), chooseMove, completeMoves, levelById, levels)
 import PaperSoccer.History (Body (..), Entry (..), GameDoc (..), encodeEntry, newMeta)
 import PaperSoccer.Ladder (parseLevel)
-import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), jitteredTrace, parseBookSpec, playerMove, resolveBudget)
+import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), jitteredTrace, parseBookSpec, playClockedFrom, playerMove, resolveBudget, startPosition)
 import PaperSoccer.Server (bookThinker, startBook, usesBook)
 import PaperSoccer.Sha256 (sha256Hex)
 import System.Directory (getTemporaryDirectory, removeFile)
@@ -43,6 +44,7 @@ tests =
     , buildTests
     , playerTests
     , humanTests
+    , clockedTests
     ]
 
 -- | The search the tiny book is built with: level 5's model at 2000 nodes.
@@ -325,4 +327,28 @@ humanTests =
         Map.lookup (B.hash (afterMoves [E])) rs @?= Just (Map.singleton [N] 2)
         Map.lookup (B.hash (B.newGame Size10x8)) rs @?= Nothing
         assertBool "any" (isRight (parseHumanGames (renderHumanGame g)))
+    ]
+
+-- | The timed guard match (E50-S03): a game on the clock's thinkers from the
+-- empty board after 2 random moves, with level 5's book through the
+-- server's 'bookThinker'. The thinkers here search 2000 nodes, so the test is
+-- fast and does not depend on the clock.
+clockedTests :: TestTree
+clockedTests =
+  testGroup
+    "the clocked game (E50-S03)"
+    [ testCase "level 5 plays its book move at its first own move, then its own search; the game ends" $ do
+        asked <- newIORef []
+        let five = maybe (error "level 5") id (levelById "search-learned-mlp")
+            search _ sd p = pure (chooseMove tinyLevel sd p)
+            counting l sd p = modifyIORef' asked (B.hash p :) >> search l sd p
+            seed = 40002
+            start = startPosition (EmptyRandom 2) Size10x8 seed
+        g <- playClockedFrom (EmptyRandom 2) (bookThinker (Just tinyBook) counting five) (search five) Size10x8 seed
+        hashes <- readIORef asked
+        -- an even seed seats the first column First: its first own move is at the start, in the book
+        assertBool "the start is in the book" (isJust (bookMove tinyBook start))
+        assertBool "the book side's search was not asked at the start" (B.hash start `notElem` hashes)
+        assertBool "the book side searched later in the game" (not (null hashes))
+        assertBool "the game was played" (tgMoves g > 0)
     ]

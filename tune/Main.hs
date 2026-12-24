@@ -224,7 +224,7 @@ import Data.Maybe (fromMaybe, isJust)
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, completeMoves, guardCap, guardCheck, levels, searchOptions)
+import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), SearchEval (..), accessEval, defaultAccess, chooseMove, chooseMoveTimed, levelById, completeMoves, guardCap, guardCheck, levels, searchOptions)
 import PaperSoccer.Bot (trapCheck, trapRootCap)
 import PaperSoccer.Eval (fittedWeights, handWeights, weightList)
 import PaperSoccer.Features (featureVector)
@@ -244,12 +244,13 @@ import PaperSoccer.Tournament qualified as T
 import Control.Concurrent.MVar (modifyMVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
 import PaperSoccer.TournamentElo (eloReportClustered)
 import PaperSoccer.FromPositions (canJitter, lostGames, playOnJittered, runFromPositions)
-import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playJittered, randomStart, renderMove, resolveBudget, startCluster, uniquePositions)
+import PaperSoccer.OpeningMatch (Budget (..), Start (..), Step (..), agreementHeader, budgetLevel, checkTrace, gameIndex, jitteredTrace, ownPositions, playClockedFrom, playJittered, randomStart, renderMove, resolveBudget, startCluster, uniquePositions)
 import PaperSoccer.BlindSpots (lastOwnSteps, probe, probeHeader, renderProbe)
 import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksum, fnv1a64, compareResults, decidedGames, drawCorpus, drawGames, gamePasses, jobOrder, median, parseCorpus, parseResults, phaseShares, poolOf, renderCorpus, renderResults, resultOf, spentNodes)
 import System.Environment (getArgs)
 import PaperSoccer.Book
 import PaperSoccer.Sha256 (sha256Hex)
+import PaperSoccer.Server (bookThinker)
 import PaperSoccer.FromPositions (jitterLevel)
 import PaperSoccer.Bot (Move)
 import Data.Bits (xor)
@@ -469,6 +470,7 @@ usage =
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
+    , "       tournament --timed --empty [--random R] (E50-S03): the server's clock from the empty board, each move by Bot.chooseMoveTimed; search-learned-mlp+book:FILE plays through Server.bookThinker, as the server with --book; no --jitter, no +open"
     , "       tournament only: LEVEL+book:FILE (also after +open:K:N1), the opening book in FILE in front of LEVEL: in a book position the book's move, otherwise LEVEL's (E50-S02, e.g. search-learned-mlp:500000+book:level5.book)"
     ]
 
@@ -642,9 +644,26 @@ run "tournament" o = case oRest o of
         -- budget take the jittered game; otherwise the game is as before
         jittered = oEmpty o || isJust (oJitter o) || any (\(_, b) -> isJust (buOpening b) || isJust (buBook b)) bs
         j = fromMaybe 0 (oJitter o)
-    when (jittered && oTimed o) $ die' "--timed plays the clock; --empty, --jitter, +open and +book play by node count"
+    -- E50-S03: the server's clock from the empty board, level 5 with the book
+    -- through the server's own book thinker; no jitter and no +open
+    let clockedStart = oTimed o && (oEmpty o || any (\(_, b) -> isJust (buBook b)) bs)
+    when (clockedStart && (isJust (oJitter o) || any (\(_, b) -> isJust (buOpening b)) bs)) $ die' "--timed from the empty board or with +book takes no --jitter and no +open (the clock varies the games)"
+    when (clockedStart && not (oEmpty o)) $ die' "--timed with +book plays from the empty board: add --empty"
+    when (jittered && oTimed o && not clockedStart) $ die' "--timed plays the clock; --empty, --jitter, +open and +book play by node count"
     forM_ bs $ \(i, b) -> unless (j == 0 || canJitter (buLevel b)) $ die' (i <> " has no node budget to jitter (only search levels do); use a search level or leave out --jitter")
-    if jittered
+    if clockedStart
+      then do
+        let start = startOf o
+            think b = case buBook b of
+              Nothing -> \sd p -> chooseMoveTimed (buLevel b) sd p
+              Just bk -> \sd p -> bookThinker (Just bk) chooseMoveTimed serverLevel5 sd p
+            serverLevel5 = maybe (error "no level search-learned-mlp") id (levelById "search-learned-mlp")
+        forM_ bs $ \(i, b) -> when (isJust (buBook b) && takeWhile (/= '+') i /= "search-learned-mlp") $ die' (i <> ": on the clock the book is played by the server's level 5 only: search-learned-mlp+book:FILE")
+        printf "games from %s on the server's clock (Bot.chooseMoveTimed; the book through Server.bookThinker), on %d cores\n" (startName start) =<< getNumCapabilities
+        hFlush stdout
+        _ <- runTournament (\(x, y, sd) -> playClockedFrom start (think (player x)) (think (player y)) (oSize o) sd) out plan say
+        pure ()
+    else if jittered
       then do
         let start = startOf o
         printf "games from %s, node budgets within +-%.0f%% per move, on %d cores\n" (startName start) (j * 100) =<< getNumCapabilities
