@@ -34,6 +34,11 @@ module PaperSoccer.Server
   , loadAdminToken
   , tokenMatches
   , validBrowserId
+    -- * Accounts (E53)
+  , withAccounts
+  , loadAccountsKey
+  , sessionCookie
+  , clearCookie
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -52,7 +57,7 @@ import Data.Char (isAlphaNum)
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
@@ -63,11 +68,15 @@ import Data.Word (Word64)
 import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
+import PaperSoccer.Account hiding (AccError (..))
+import PaperSoccer.Account qualified as A
 import PaperSoccer.Api
 import PaperSoccer.Board (sizeName)
 import PaperSoccer.Book (Book (..), bookSize, parseBook, withBook)
 import PaperSoccer.Bot (Level (..), chooseMoveTimed, levelById, newGameLevel)
 import PaperSoccer.Sha256 (sha256Hex)
+import PaperSoccer.Totp (AccountsKey, base32Encode, otpauthUri, parseAccountsKey)
+import PaperSoccer.QrCode qualified as Qr
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
 import PaperSoccer.Ladder (catalogueLevel)
@@ -118,6 +127,8 @@ data Store = Store
   , stCreator :: Bool
   , stHistory :: History
   , stToken :: Maybe ByteString
+  , stAccounts :: Maybe Accounts
+  -- ^ the account store, with @--accounts-key-file@ only (E53, L1)
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -209,7 +220,11 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg))
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing)
+
+-- | The store with accounts on (E53, L1).
+withAccounts :: Accounts -> Store -> Store
+withAccounts ax st = st {stAccounts = Just ax}
 
 isCreator :: Store -> Bool
 isCreator = stCreator
@@ -332,6 +347,9 @@ remember store = record (stHistory store)
 -- | The application, serving the frontend from the given directory.
 app :: Store -> FilePath -> Application
 app store webDir req respond = case pathInfo req of
+  "api" : "v1" : "account" : rest
+    | Just ax <- stAccounts store ->
+        accountApi ax (requestMethod req) rest req >>= \(code, v, hs) -> respond (jsonResponseWith hs code v)
   "api" : "v1" : rest -> api store (requestMethod req) rest req >>= respond . uncurry jsonResponse
   "api" : _ -> respond (uncurry jsonResponse (notFound "unknown API path"))
   segments
@@ -345,15 +363,18 @@ fromError :: ApiError -> (Int, Value)
 fromError e = (errorStatus e, errorJson e)
 
 jsonResponse :: Int -> Value -> Response
-jsonResponse code v =
+jsonResponse = jsonResponseWith []
+
+jsonResponseWith :: ResponseHeaders -> Int -> Value -> Response
+jsonResponseWith extra code v =
   responseLBS
     (mkStatus code "")
-    [(hContentType, "application/json; charset=utf-8"), (hCacheControl, "no-store")]
+    ([(hContentType, "application/json; charset=utf-8"), (hCacheControl, "no-store")] <> extra)
     (encode v)
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configJsonWith (isCreator store))
+  ["config"] | m == methodGet -> pure (200, configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of
@@ -393,6 +414,9 @@ api store m path req = case path of
 adminApi :: Store -> ByteString -> Method -> [Text] -> Request -> IO (Int, Value)
 adminApi store token m path req
   | not (maybe False (tokenMatches token) (lookup "X-Admin-Token" (requestHeaders req))) = pure (fromError Unauthorized)
+  | "accounts" : rest <- path = case stAccounts store of
+      Nothing -> pure (notFound "unknown API path")
+      Just ax -> adminAccountsApi ax m rest
   | m /= methodGet = pure (notFound "unknown API path")
   | otherwise = sweepPvp store >> case path of
       ["session"] -> pure (200, object ["admin" .= True, "dataDir" .= historyOnDisk h])
@@ -412,6 +436,144 @@ adminApi store token m path req
       _ -> pure (notFound "unknown API path")
   where
     h = stHistory store
+
+-- Accounts (E53) ----------------------------------------------------------------------
+
+-- | The accounts key of @--accounts-key-file@: 64 hex characters (L1). The
+-- error never shows the file's content.
+loadAccountsKey :: FilePath -> IO (Either String AccountsKey)
+loadAccountsKey path = do
+  r <- X.try (BS.readFile path)
+  pure $ case r of
+    Left (err :: X.IOException) -> Left ("cannot read the accounts key file " <> path <> ": " <> show err)
+    Right raw -> maybe (Left ("the accounts key file " <> path <> " does not hold 64 hex characters (make one with: openssl rand -hex 32)")) Right (parseAccountsKey raw)
+
+-- | Config's @accounts@ field (additive).
+configWithAccounts :: Bool -> Value -> Value
+configWithAccounts on (Object o) = Object (KeyMap.insert "accounts" (Bool on) o)
+configWithAccounts _ v = v
+
+cookieName :: ByteString
+cookieName = "ps_session"
+
+-- | The session cookie (L10): @HttpOnly; Secure; SameSite=Lax@, 30 days.
+sessionCookie :: Text -> Header
+sessionCookie token =
+  ("Set-Cookie", cookieName <> "=" <> encodeUtf8 token <> "; Max-Age=" <> BC.pack (show (round sessionSeconds :: Int)) <> "; Path=/; HttpOnly; Secure; SameSite=Lax")
+
+clearCookie :: Header
+clearCookie = ("Set-Cookie", cookieName <> "=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax")
+
+-- | The session token of the @Cookie@ header, if it has a well-formed one.
+requestSession :: Request -> Maybe Text
+requestSession req = case [v | (k, v) <- concatMap pairs cookieHeaders, k == cookieName] of
+  (v : _) | BS.length v == 43 && BC.all tokenChar v -> Just (decodeUtf8Lenient v)
+  _ -> Nothing
+  where
+    cookieHeaders = [v | (k, v) <- requestHeaders req, k == hCookie]
+    pairs h = [(BC.strip k, BC.drop 1 v) | part <- BC.split ';' h, let (k, v) = BC.break (== '=') (BC.strip part)]
+    tokenChar c = isAlphaNum c || c == '-' || c == '_'
+
+hasSessionCookie :: Request -> Bool
+hasSessionCookie req = any (BS.isInfixOf (cookieName <> "=")) [v | (k, v) <- requestHeaders req, k == hCookie]
+
+jsonContent :: Request -> Bool
+jsonContent req = case lookup hContentType (requestHeaders req) of
+  Just v -> BC.map toLowerAscii (BC.takeWhile (/= ';') v) == "application/json"
+  Nothing -> False
+  where
+    toLowerAscii c = if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c
+
+accountJson :: PublicAccount -> Value
+accountJson a = object ["account" .= object ["username" .= paUsername a, "createdAt" .= formatTimeMs (paCreatedAt a)]]
+
+noAccount :: Value
+noAccount = object ["account" .= Null]
+
+fromAccError :: A.AccError -> (Int, Value)
+fromAccError e = fromError $ case e of
+  A.BadUsername -> BadUsername
+  A.BadCodeFormat -> BadCodeFormat
+  A.BadCode -> BadCode
+  A.UsernameTaken -> UsernameTaken
+  A.TooManyAttempts s -> TooManyAttempts s
+  A.SetupNotFound -> NotFound "no such setup, or it expired"
+  A.NoSuchAccount -> NotFound "no such account"
+
+textField :: Text -> Maybe Value -> Maybe Text
+textField k (Just v) = case jsonField k v of
+  String t -> Just t
+  _ -> Nothing
+textField _ Nothing = Nothing
+
+-- | The Account resource (spec E53, @/api/v1/account@), with accounts on.
+accountApi :: Accounts -> Method -> [Text] -> Request -> IO (Int, Value, ResponseHeaders)
+accountApi ax m path req = case path of
+  [] | m == methodGet -> do
+    (found, clear) <- visitSession ax (requestSession req)
+    pure $ case found of
+      Just a -> (200, accountJson a, maybe [] (\t -> [sessionCookie t]) (requestSession req))
+      Nothing -> (200, noAccount, [clearCookie | clear || hasSessionCookie req])
+  [op] | m == methodPost, op `elem` ["setup", "confirm", "login", "logout"] ->
+    if not (jsonContent req)
+      then pure (plain (fromError BadContentType))
+      else do
+        body <- readJson req
+        case body of
+          Left e -> pure (plain (fromError e))
+          Right b -> post op b
+  _ -> pure (plain (notFound "unknown API path"))
+  where
+    plain (c, v) = (c, v, [])
+    post :: Text -> Maybe Value -> IO (Int, Value, ResponseHeaders)
+    post op b = case op of
+      "setup" -> do
+        r <- setupAccount ax (fromMaybe "" (textField "username" b)) (textField "resetCode" b)
+        pure $ either (plain . fromAccError) (\si -> (200, setupJson si, [])) r
+      "confirm" -> do
+        r <- confirmSetup ax (fromMaybe "" (textField "setupId" b)) (fromMaybe "" (textField "code" b))
+        pure $ either (plain . fromAccError) (\(a, t) -> (201, accountJson a, [sessionCookie t])) r
+      "login" -> do
+        r <- loginAccount ax (fromMaybe "" (textField "username" b)) (fromMaybe "" (textField "code" b))
+        pure $ either (plain . fromAccError) (\(a, t) -> (200, accountJson a, [sessionCookie t])) r
+      _ -> do
+        logoutSession ax (requestSession req)
+        pure (200, noAccount, [clearCookie])
+
+setupJson :: SetupInfo -> Value
+setupJson si =
+  object
+    [ "setupId" .= siId si
+    , "username" .= siUsername si
+    , "secret" .= base32Encode (siSecret si)
+    , "otpauth" .= uri
+    , "qr" .= maybe [] Qr.toRows (Qr.encode (encodeUtf8 uri))
+    , "expiresAt" .= formatTimeMs (siExpires si)
+    ]
+  where
+    uri = otpauthUri (siUsername si) (siSecret si)
+
+-- | The admin's accounts (S13, S14), behind the admin token.
+adminAccountsApi :: Accounts -> Method -> [Text] -> IO (Int, Value)
+adminAccountsApi ax m path = case path of
+  [] | m == methodGet -> do
+    rows <- listAccounts ax
+    pure (200, object ["accounts" .= map rowJson rows])
+  [u, "reset"] | m == methodPost -> do
+    r <- resetAccount ax u
+    pure $ case r of
+      Left e -> fromAccError e
+      Right ri -> (200, object ["username" .= riUsername ri, "resetCode" .= riCode ri, "resetExpiresAt" .= formatTimeMs (riExpires ri)])
+  _ -> pure (notFound "unknown API path")
+  where
+    rowJson r =
+      object
+        [ "username" .= arUsername r
+        , "state" .= arState r
+        , "createdAt" .= formatTimeMs (arCreatedAt r)
+        , "lastSeenAt" .= fmap formatTimeMs (arLastSeenAt r)
+        , "sessions" .= arSessions r
+        ]
 
 -- | The Match resource (spec M1-M4), creator mode only.
 matchApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)

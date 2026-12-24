@@ -69,3 +69,13 @@
 .colbar.zero { border: 0; }
 .col:hover .colbar { background: var(--highlighter); }
 .axis { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--size-small); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+/* ---------- Accounts (E53, S13, S14) ---------- */
+.reset-account { white-space: nowrap; font-size: var(--size-small); padding: 0.15rem 0.7rem; min-height: 2.25rem; }
+.admin-table .s-reset { font-weight: 700; }
+.admin-dialog { max-width: min(32rem, calc(100vw - 2rem)); border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); color: var(--ink); padding: var(--space-4) var(--space-5); box-shadow: 0 6px 24px var(--shadow); }
+.admin-dialog::backdrop { background: var(--shadow); }
+.admin-dialog [hidden] { display: none !important; }
+.admin-dialog .t-title { margin-bottom: var(--space-3); }
+.admin-dialog .verdict { font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; }
+.reset-code .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 2.2rem; letter-spacing: 0.12em; user-select: all; overflow-wrap: anywhere; }

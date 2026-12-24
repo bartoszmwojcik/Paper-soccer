@@ -1,0 +1,628 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Accounts, sessions and the saved account store (spec
+-- @.ai/specs/2026-12-24-login-authenticator-code.md@: L1, L5-L17, S1-S16).
+--
+-- One lock guards everything: the accounts, the pending setups (L17), the
+-- failed-code counts (L7) and the session index. A change to an account is
+-- written to its file before the lock is let go, and a failed write leaves
+-- the memory as it was. The clock and the random source are passed in, so
+-- the tests drive time and randomness.
+module PaperSoccer.Account
+  ( -- * The store
+    Accounts
+  , AccountsConfig (..)
+  , openAccounts
+  , accountsDir
+    -- * Results
+  , AccError (..)
+  , PublicAccount (..)
+  , SetupInfo (..)
+  , AccountRow (..)
+  , ResetInfo (..)
+    -- * Operations
+  , normalizeUsername
+  , setupAccount
+  , confirmSetup
+  , loginAccount
+  , visitSession
+  , logoutSession
+  , listAccounts
+  , resetAccount
+    -- * Limits
+  , sessionSeconds
+  , maxSessions
+  , maxPending
+  , pendingSeconds
+  , maxSetupTries
+  , freeFailures
+  , lockSecondsAfter
+  , maxFailCounts
+  , resetSeconds
+  , resetCodeLength
+  ) where
+
+import Control.Concurrent.MVar (MVar, modifyMVar, newMVar, readMVar)
+import Control.Exception qualified as X
+import Control.Monad (forM, when)
+import Data.Aeson (Value (..), eitherDecodeStrict, encode, object, (.:), (.:?), (.=))
+import Data.Aeson.Types (Parser, parseEither, withObject)
+import Data.ByteArray.Encoding (Base (Base64), convertFromBase, convertToBase)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BL
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.List (sortOn)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Sequence (Seq, (|>))
+import Data.Sequence qualified as Seq
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
+import Data.Word (Word64)
+import Numeric (showHex)
+import PaperSoccer.History (formatTimeMs, parseTimeMs, truncateMs)
+import PaperSoccer.Totp
+import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
+import System.FilePath (dropExtension, takeExtension, (</>))
+import System.Posix.Files (setFileMode)
+
+-- Limits ----------------------------------------------------------------------------
+
+-- | A login lasts 30 days from the last visit (L11, R21).
+sessionSeconds :: NominalDiffTime
+sessionSeconds = 30 * 86400
+
+-- | At most 20 sessions per account; a 21st login drops the one seen longest
+-- ago (L12).
+maxSessions :: Int
+maxSessions = 20
+
+-- | Pending setups: at most 1000, each for 10 minutes, dropped after 5 wrong
+-- codes (L17).
+maxPending :: Int
+maxPending = 1000
+
+pendingSeconds :: NominalDiffTime
+pendingSeconds = 600
+
+maxSetupTries :: Int
+maxSetupTries = 5
+
+-- | Failures before a username locks, and the lock after failure @n@ (L7).
+freeFailures :: Int
+freeFailures = 5
+
+lockSecondsAfter :: Int -> Maybe NominalDiffTime
+lockSecondsAfter n
+  | n < freeFailures = Nothing
+  | otherwise = Just (min 86400 (900 * 2 ^ min 20 (n - freeFailures)))
+
+-- | Usernames counted at once (L7); beyond that the oldest count is dropped.
+maxFailCounts :: Int
+maxFailCounts = 10000
+
+-- | A reset code works for 7 days (L15) and has 10 characters.
+resetSeconds :: NominalDiffTime
+resetSeconds = 7 * 86400
+
+resetCodeLength :: Int
+resetCodeLength = 10
+
+-- | How often a session's last visit is rewritten on disk (L11).
+saveSeenSeconds :: NominalDiffTime
+saveSeenSeconds = 3600
+
+-- Types -----------------------------------------------------------------------------
+
+data Session = Session
+  { sHash :: !Text
+  , sCreated :: !UTCTime
+  , sSeen :: !UTCTime
+  , sSaved :: !UTCTime
+  -- ^ the last visit as written on disk (not saved itself)
+  }
+
+data Reset = Reset
+  { rHash :: !Text
+  , rExpires :: !UTCTime
+  }
+
+data Account = Account
+  { aUser :: !Text
+  , aCreated :: !UTCTime
+  , aSecret :: !(Maybe Sealed)
+  -- ^ 'Nothing' while the account waits for its reset code (L15)
+  , aLastStep :: !Word64
+  , aSessions :: ![Session]
+  , aReset :: !(Maybe Reset)
+  }
+
+data Pending = Pending
+  { pUser :: !Text
+  , pSecret :: !ByteString
+  , pExpires :: !UTCTime
+  , pTries :: !Int
+  , pReset :: !(Maybe Text)
+  -- ^ for a reset-code setup, the reset's hash it was opened with
+  }
+
+data Fails = Fails
+  { fCount :: !Int
+  , fUntil :: !(Maybe UTCTime)
+  , fTouched :: !UTCTime
+  }
+
+data St = St
+  { stAccounts :: !(Map Text Account)
+  , stBroken :: !(Set Text)
+  -- ^ files that could not be read: their names stay taken (store, L16)
+  , stBySession :: !(Map Text Text)
+  -- ^ session hash to username
+  , stPending :: !(Map Text Pending)
+  , stPendingOrder :: !(Seq Text)
+  , stFails :: !(Map Text Fails)
+  }
+
+-- | What the store is made of: the data directory (the store lives in
+-- @DIR/accounts@), the accounts key, the clock and the random source.
+data AccountsConfig = AccountsConfig
+  { acDataDir :: FilePath
+  , acKey :: AccountsKey
+  , acClock :: IO UTCTime
+  , acRandom :: Int -> IO ByteString
+  }
+
+data Accounts = Accounts
+  { axConfig :: AccountsConfig
+  , axVar :: MVar St
+  }
+
+data AccError
+  = BadUsername
+  | BadCodeFormat
+  | BadCode
+  | UsernameTaken
+  | TooManyAttempts Int
+  -- ^ whole seconds until the next try (L7)
+  | SetupNotFound
+  | NoSuchAccount
+  deriving (Eq, Show)
+
+data PublicAccount = PublicAccount
+  { paUsername :: Text
+  , paCreatedAt :: UTCTime
+  }
+  deriving (Eq, Show)
+
+-- | A pending setup as the setup answer shows it (the only place the secret
+-- appears, S6).
+data SetupInfo = SetupInfo
+  { siId :: Text
+  , siUsername :: Text
+  , siSecret :: ByteString
+  , siExpires :: UTCTime
+  }
+
+data AccountRow = AccountRow
+  { arUsername :: Text
+  , arState :: Text
+  , arCreatedAt :: UTCTime
+  , arLastSeenAt :: Maybe UTCTime
+  , arSessions :: Int
+  }
+  deriving (Eq, Show)
+
+data ResetInfo = ResetInfo
+  { riUsername :: Text
+  , riCode :: Text
+  , riExpires :: UTCTime
+  }
+
+-- Usernames -------------------------------------------------------------------------
+
+-- | L9: trimmed and lowercased, 3-20 characters of @a-z 0-9 _ - .@,
+-- starting with a letter or a digit.
+normalizeUsername :: Text -> Maybe Text
+normalizeUsername raw
+  | n >= 3 && n <= 20 && T.all ok t && startOk = Just t
+  | otherwise = Nothing
+  where
+    t = T.map lowerAscii (T.strip raw)
+    n = T.length t
+    lowerAscii c = if isAsciiUpper c then toEnum (fromEnum c + 32) else c
+    ok c = isAsciiLower c || isAsciiDigitC c || c `elem` ("_-." :: String)
+    isAsciiDigitC c = c >= '0' && c <= '9' && isDigit c
+    startOk = maybe False (\(c, _) -> isAsciiLower c || isAsciiDigitC c) (T.uncons t)
+
+-- The store -------------------------------------------------------------------------
+
+accountsDir :: FilePath -> FilePath
+accountsDir dir = dir </> "accounts"
+
+accountPath :: FilePath -> Text -> FilePath
+accountPath dir user = accountsDir dir </> (T.unpack user <> ".json")
+
+-- | Creates @DIR/accounts@ (mode 700) and loads every account file. The log
+-- lines name the files that were skipped (L16, store); they never show a
+-- secret.
+openAccounts :: AccountsConfig -> IO (Either String (Accounts, [String]))
+openAccounts cfg = do
+  let dir = accountsDir (acDataDir cfg)
+  made <- X.try (createDirectoryIfMissing True dir >> setFileMode dir 0o700)
+  case made of
+    Left (err :: X.IOException) -> pure (Left ("cannot create " <> dir <> ": " <> show err))
+    Right () -> do
+      names <- filter (\f -> takeExtension f == ".json" && take 1 f /= ".") <$> listDirectory dir
+      loaded <- forM names $ \f -> do
+        let stem = T.pack (dropExtension f)
+        r <- X.try (BS.readFile (dir </> f))
+        pure $ case r of
+          Left (err :: X.IOException) -> Left (stem, f <> ": cannot read: " <> show err)
+          Right raw -> case decodeAccount (acKey cfg) raw of
+            Left e -> Left (stem, f <> ": " <> e)
+            Right a
+              | aUser a /= stem -> Left (stem, f <> ": its username does not match the file name")
+              | otherwise -> Right a
+      let accounts = Map.fromList [(aUser a, a) | Right a <- loaded]
+          broken = Set.fromList [s | Left (s, _) <- loaded]
+          logs = ["skipped the account file " <> e <> "; the username stays taken" | Left (_, e) <- loaded]
+          bySession = Map.fromList [(sHash s, aUser a) | a <- Map.elems accounts, s <- aSessions a]
+      var <- newMVar (St accounts broken bySession Map.empty Seq.empty Map.empty)
+      pure (Right (Accounts cfg var, logs <> [show (Map.size accounts) <> " accounts loaded from " <> dir]))
+
+writeAccount :: Accounts -> Account -> IO ()
+writeAccount ax a = do
+  let dir = acDataDir (axConfig ax)
+      path = accountPath dir (aUser a)
+      tmp = accountsDir dir </> ("." <> T.unpack (aUser a) <> ".json.tmp")
+  BL.writeFile tmp (encode (encodeAccount a))
+  setFileMode tmp 0o600
+  renameFile tmp path `X.onException` X.try @X.IOException (removeFile tmp)
+
+b64 :: ByteString -> Text
+b64 = decodeUtf8Lenient . convertToBase Base64
+
+unb64 :: Text -> Parser ByteString
+unb64 t = either fail pure (convertFromBase Base64 (encodeUtf8 t))
+
+encodeAccount :: Account -> Value
+encodeAccount a =
+  object
+    [ "format" .= (1 :: Int)
+    , "username" .= aUser a
+    , "createdAt" .= formatTimeMs (aCreated a)
+    , "state" .= stateOf a
+    , "secret" .= fmap (\s -> object ["alg" .= ("A256GCM" :: Text), "nonce" .= b64 (sealedNonce s), "data" .= b64 (sealedData s)]) (aSecret a)
+    , "lastStep" .= aLastStep a
+    , "sessions" .= [object ["hash" .= sHash s, "createdAt" .= formatTimeMs (sCreated s), "lastSeenAt" .= formatTimeMs (sSeen s)] | s <- aSessions a]
+    , "reset" .= fmap (\r -> object ["hash" .= rHash r, "expiresAt" .= formatTimeMs (rExpires r)]) (aReset a)
+    ]
+
+stateOf :: Account -> Text
+stateOf a = if isJust (aSecret a) then "active" else "reset"
+
+decodeAccount :: AccountsKey -> ByteString -> Either String Account
+decodeAccount key raw = do
+  v <- eitherDecodeStrict raw
+  a <- parseEither parser v
+  case aSecret a of
+    Just s | Nothing <- openSecret key (aUser a) s -> Left "its secret does not open under the accounts key"
+    _ -> Right a
+  where
+    time t = maybe (fail "a bad time") pure (parseTimeMs t)
+    parser = withObject "account" $ \o -> do
+      fmt <- o .: "format"
+      when (fmt /= (1 :: Int)) (fail ("unknown format " <> show fmt))
+      user <- o .: "username"
+      created <- o .: "createdAt" >>= time
+      secret <- o .:? "secret" >>= traverse (withObject "secret" (\s -> do
+        alg <- s .: "alg"
+        when (alg /= ("A256GCM" :: Text)) (fail "unknown secret alg")
+        Sealed <$> (s .: "nonce" >>= unb64) <*> (s .: "data" >>= unb64)))
+      lastStep <- o .: "lastStep"
+      sessions <- o .: "sessions" >>= mapM (withObject "session" (\s -> do
+        seen <- s .: "lastSeenAt" >>= time
+        Session <$> s .: "hash" <*> (s .: "createdAt" >>= time) <*> pure seen <*> pure seen))
+      reset <- o .:? "reset" >>= traverse (withObject "reset" (\r -> Reset <$> r .: "hash" <*> (r .: "expiresAt" >>= time)))
+      pure (Account user created secret lastStep sessions reset)
+
+-- Helpers ---------------------------------------------------------------------------
+
+now' :: Accounts -> IO UTCTime
+now' ax = truncateMs <$> acClock (axConfig ax)
+
+key' :: Accounts -> AccountsKey
+key' = acKey . axConfig
+
+randomHex16 :: Accounts -> IO Text
+randomHex16 ax = T.pack . concatMap hex2 . BS.unpack <$> acRandom (axConfig ax) 16
+  where
+    hex2 b = let s = showHex b "" in if length s < 2 then '0' : s else s
+
+-- | A session token: 32 random bytes as base64url (L10).
+newToken :: Accounts -> IO Text
+newToken ax = base64Url <$> acRandom (axConfig ax) 32
+
+tokenHash :: Text -> Text
+tokenHash = sha256Hex . encodeUtf8
+
+resetAlphabet :: String
+resetAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+-- | A reset code by rejection sampling, without modulo bias (L15).
+newResetCode :: Accounts -> IO Text
+newResetCode ax = go []
+  where
+    n = length resetAlphabet
+    limit = (256 `div` n) * n
+    go acc
+      | length acc >= resetCodeLength = pure (T.pack (take resetCodeLength acc))
+      | otherwise = do
+          bytes <- acRandom (axConfig ax) 32
+          go (acc <> [resetAlphabet !! (fromIntegral b `mod` n) | b <- BS.unpack bytes, fromIntegral b < limit])
+
+normalizeResetCode :: Text -> Text
+normalizeResetCode = T.toUpper . T.filter (\c -> c /= ' ' && c /= '-')
+
+taken :: St -> Text -> Bool
+taken st u = Map.member u (stAccounts st) || Set.member u (stBroken st)
+
+-- | The seconds a username must wait (L7). A name not counted waits too
+-- when the table is full and no count may be dropped ('evictable'), so
+-- filling the table never lifts or skips a lock.
+lockedFor :: St -> UTCTime -> Text -> Maybe Int
+lockedFor st now u = case Map.lookup u (stFails st) of
+  Just f | Just t <- fUntil f, t > now -> Just (ceiling (realToFrac (diffUTCTime t now) :: Double))
+  Just _ -> Nothing
+  Nothing
+    | Map.size (stFails st) >= maxFailCounts && isNothing (oldestEvictable now (stFails st)) -> Just (round fullTableWait)
+    | otherwise -> Nothing
+
+-- | How long a new name waits while the table is full of locks.
+fullTableWait :: NominalDiffTime
+fullTableWait = 900
+
+-- | A count that may be dropped to make room: one below the lock threshold
+-- and not locked, or one whose lock ended more than a day ago. A locked
+-- name, or one whose next failure would lock it again for longer, is kept.
+evictable :: UTCTime -> Fails -> Bool
+evictable now f = case fUntil f of
+  Just t | t > now -> False
+  Just t -> fCount f < freeFailures || diffUTCTime now t > 86400
+  Nothing -> fCount f < freeFailures
+
+oldestEvictable :: UTCTime -> Map Text Fails -> Maybe Text
+oldestEvictable now m = case [(fTouched f, u) | (u, f) <- Map.toList m, evictable now f] of
+  [] -> Nothing
+  xs -> Just (snd (minimum xs))
+
+registerFail :: UTCTime -> Text -> St -> St
+registerFail now u st
+  | Map.member u fails || Map.size fails < maxFailCounts = st {stFails = Map.insert u f fails}
+  | Just old <- oldestEvictable now fails = st {stFails = Map.insert u f (Map.delete old fails)}
+  | otherwise = st -- the table is full of locks; 'lockedFor' holds this name back
+  where
+    fails = stFails st
+    n = maybe 0 fCount (Map.lookup u fails) + 1
+    f = Fails n ((`addUTCTime` now) <$> lockSecondsAfter n) now
+
+clearFails :: Text -> St -> St
+clearFails u st = st {stFails = Map.delete u (stFails st)}
+
+dropExpiredPending :: UTCTime -> St -> St
+dropExpiredPending now st =
+  let live = Map.filter (\p -> pExpires p > now) (stPending st)
+   in st {stPending = live, stPendingOrder = Seq.filter (`Map.member` live) (stPendingOrder st)}
+
+addPending :: Text -> Pending -> St -> St
+addPending sid p st0 = st {stPending = Map.insert sid p (stPending st), stPendingOrder = stPendingOrder st |> sid}
+  where
+    st = trim st0
+    trim s
+      | Map.size (stPending s) < maxPending = s
+      | otherwise = case Seq.viewl (stPendingOrder s) of
+          Seq.EmptyL -> s
+          oldest Seq.:< rest -> trim s {stPending = Map.delete oldest (stPending s), stPendingOrder = rest}
+
+dropPending :: Text -> St -> St
+dropPending sid st = st {stPending = Map.delete sid (stPending st), stPendingOrder = Seq.filter (/= sid) (stPendingOrder st)}
+
+-- | Adds a session, dropping the one seen longest ago beyond 'maxSessions'.
+addSession :: Session -> Account -> (Account, [Text])
+addSession s a =
+  let all' = aSessions a <> [s]
+      excess = length all' - maxSessions
+      dropped = take excess (map sHash (sortOn sSeen (aSessions a)))
+   in (a {aSessions = filter ((`notElem` dropped) . sHash) all'}, dropped)
+
+-- | Saves the account and puts it in memory, with its session index.
+commit :: Accounts -> St -> Account -> [Text] -> [Text] -> IO St
+commit ax st a added removed = do
+  writeAccount ax a
+  pure
+    st
+      { stAccounts = Map.insert (aUser a) a (stAccounts st)
+      , stBySession = foldl' (\m h -> Map.insert h (aUser a) m) (foldl' (flip Map.delete) (stBySession st) removed) added
+      }
+
+publicOf :: Account -> PublicAccount
+publicOf a = PublicAccount (aUser a) (aCreated a)
+
+-- | A secret no account has, so an unknown username costs the same work
+-- as a known one (L8).
+dummySecret :: ByteString
+dummySecret = BS.replicate secretBytes 0
+
+-- | A sealed value no key opens, of a real secret's size.
+dummySealed :: Sealed
+dummySealed = Sealed (BS.replicate 12 0) (BS.replicate (secretBytes + 16) 0)
+
+-- Operations ------------------------------------------------------------------------
+
+-- | S2, S4, S15: a pending setup for a free username, or for an account in
+-- state @reset@ with its reset code.
+setupAccount :: Accounts -> Text -> Maybe Text -> IO (Either AccError SetupInfo)
+setupAccount ax raw mCode = case normalizeUsername raw of
+  Nothing -> pure (Left BadUsername)
+  Just user -> modifyMVar (axVar ax) $ \st0 -> do
+    now <- now' ax
+    let st = dropExpiredPending now st0
+    case mCode of
+      Nothing
+        | taken st user -> pure (st, Left UsernameTaken)
+        | otherwise -> open st now user Nothing
+      Just code
+        -- a correct reset code works even while the name is locked: someone
+        -- re-locking it after the reset cannot keep the player out, and a
+        -- 10-character code is out of reach of guessing (L15)
+        | Just a <- Map.lookup user (stAccounts st)
+        , Just r <- aReset a
+        , rExpires r > now
+        , sha256Hex (encodeUtf8 (normalizeResetCode code)) == rHash r ->
+            open (clearFails user st) now user (Just (rHash r))
+        | Just secs <- lockedFor st now user -> pure (st, Left (TooManyAttempts secs))
+        | otherwise -> pure (registerFail now user st, Left BadCode)
+  where
+    open st now user resetHash = do
+      sid <- randomHex16 ax
+      secret <- acRandom (axConfig ax) secretBytes
+      let expires = addUTCTime pendingSeconds now
+          p = Pending user secret expires 0 resetHash
+      pure (addPending sid p st, Right (SetupInfo sid user secret expires))
+
+-- | S3, S15: a correct code turns a pending setup into an account (or
+-- gives a reset account its new secret) and logs in.
+confirmSetup :: Accounts -> Text -> Text -> IO (Either AccError (PublicAccount, Text))
+confirmSetup ax sid codeText = case validCodeText codeText of
+  Nothing -> pure (Left BadCodeFormat)
+  Just code -> modifyMVar (axVar ax) $ \st0 -> do
+    now <- now' ax
+    let st = dropExpiredPending now st0
+    case Map.lookup sid (stPending st) of
+      Nothing -> pure (st, Left SetupNotFound)
+      Just p -> case verifyCode (pSecret p) Nothing now code of
+        Nothing
+          | pTries p + 1 >= maxSetupTries -> pure (dropPending sid st, Left BadCode)
+          | otherwise -> pure (st {stPending = Map.insert sid p {pTries = pTries p + 1} (stPending st)}, Left BadCode)
+        Just step -> do
+          let user = pUser p
+              st' = dropPending sid st
+          nonce <- acRandom (axConfig ax) 12
+          case sealSecret (key' ax) nonce user (pSecret p) of
+            Nothing -> X.throwIO (userError "cannot seal a secret")
+            Just sealed -> case pReset p of
+              Nothing
+                | taken st' user -> pure (st', Left UsernameTaken)
+                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing) []
+              Just rh -> case Map.lookup user (stAccounts st') of
+                Just a
+                  | Just r <- aReset a
+                  , rHash r == rh
+                  , rExpires r > now ->
+                      login' st' a {aSecret = Just sealed, aLastStep = step, aReset = Nothing} []
+                _ -> pure (st', Left SetupNotFound)
+  where
+    login' st a removed = do
+      now <- now' ax
+      token <- newToken ax
+      let h = tokenHash token
+          (a', dropped) = addSession (Session h now now now) a
+      st' <- commit ax (clearFails (aUser a) st) a' [h] (removed <> dropped)
+      pure (st', Right (publicOf a', token))
+
+-- | S8, S11: the username and a code log in; every failure counts toward
+-- L7 and answers the same (L8).
+loginAccount :: Accounts -> Text -> Text -> IO (Either AccError (PublicAccount, Text))
+loginAccount ax raw codeText = case (normalizeUsername raw, validCodeText codeText) of
+  (Nothing, _) -> pure (Left BadUsername)
+  (_, Nothing) -> pure (Left BadCodeFormat)
+  (Just user, Just code) -> modifyMVar (axVar ax) $ \st -> do
+    now <- now' ax
+    case lockedFor st now user of
+      Just secs -> pure (st, Left (TooManyAttempts secs))
+      Nothing -> do
+        let account = Map.lookup user (stAccounts st)
+            -- an unknown name opens a dummy secret, so it costs the same work (L8)
+            sealed = maybe dummySealed id (account >>= aSecret)
+            opened = openSecret (key' ax) user sealed
+            secret = account >>= aSecret >> opened
+            lastStep = maybe 0 aLastStep account
+            accepted = verifyCode (fromMaybe dummySecret secret) (Just lastStep) now code
+        case (account, secret, accepted) of
+          (Just a, Just _, Just step) -> do
+            token <- newToken ax
+            let h = tokenHash token
+                (a', dropped) = addSession (Session h now now now) a {aLastStep = step}
+            st' <- commit ax (clearFails user st) a' [h] dropped
+            pure (st', Right (publicOf a', token))
+          _ -> pure (registerFail now user st, Left BadCode)
+
+-- | S9, L11: a visit with a session token. A valid session starts its 30
+-- days again; the answer's 'Bool' says the cookie should be cleared (an
+-- unknown or ended session).
+visitSession :: Accounts -> Maybe Text -> IO (Maybe PublicAccount, Bool)
+visitSession _ Nothing = pure (Nothing, False)
+visitSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
+  now <- now' ax
+  let h = tokenHash token
+  case Map.lookup h (stBySession st) >>= (`Map.lookup` stAccounts st) of
+    Nothing -> pure (st, (Nothing, True))
+    Just a -> case filter ((== h) . sHash) (aSessions a) of
+      [] -> pure (st, (Nothing, True))
+      (s : _)
+        | diffUTCTime now (sSeen s) >= sessionSeconds -> do
+            st' <- commit ax st a {aSessions = filter ((/= h) . sHash) (aSessions a)} [] [h]
+            pure (st', (Nothing, True))
+        | diffUTCTime now (sSaved s) >= saveSeenSeconds -> do
+            st' <- commit ax st (replace a h s {sSeen = now, sSaved = now}) [] []
+            pure (st', (Just (publicOf a), False))
+        | otherwise ->
+            -- in memory only; written at most once an hour (L11)
+            pure (st {stAccounts = Map.insert (aUser a) (replace a h s {sSeen = now}) (stAccounts st)}, (Just (publicOf a), False))
+  where
+    replace a h s = a {aSessions = map (\x -> if sHash x == h then s else x) (aSessions a)}
+
+-- | S10, L12: ends this session only.
+logoutSession :: Accounts -> Maybe Text -> IO ()
+logoutSession _ Nothing = pure ()
+logoutSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
+  let h = tokenHash token
+  case Map.lookup h (stBySession st) >>= (`Map.lookup` stAccounts st) of
+    Nothing -> pure (st, ())
+    Just a -> do
+      st' <- commit ax st a {aSessions = filter ((/= h) . sHash) (aSessions a)} [] [h]
+      pure (st', ())
+
+-- | S13: every account, sorted by username, with no secret or hash; only
+-- live sessions count.
+listAccounts :: Accounts -> IO [AccountRow]
+listAccounts ax = do
+  st <- readMVar (axVar ax)
+  now <- now' ax
+  pure
+    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss)
+    | a <- Map.elems (stAccounts st)
+    , let ss = filter (\x -> diffUTCTime now (sSeen x) < sessionSeconds) (aSessions a)
+    ]
+
+-- | S14, L15: ends every session, drops the secret, lifts the username's
+-- lock (L7) and answers a one-time reset code.
+resetAccount :: Accounts -> Text -> IO (Either AccError ResetInfo)
+resetAccount ax raw = case normalizeUsername raw of
+  Nothing -> pure (Left NoSuchAccount)
+  Just user -> modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
+    Nothing -> pure (st, Left NoSuchAccount)
+    Just a -> do
+      now <- now' ax
+      code <- newResetCode ax
+      let expires = addUTCTime resetSeconds now
+          a' = a {aSecret = Nothing, aSessions = [], aReset = Just (Reset (sha256Hex (encodeUtf8 code)) expires)}
+      -- the reset also lifts a lock (L7): the player starts again with the new code
+      st' <- commit ax (clearFails user st) a' [] (map sHash (aSessions a))
+      pure (st', Right (ResetInfo user code expires))

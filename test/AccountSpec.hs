@@ -1,0 +1,652 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | Accounts and login, the server side (spec
+-- @.ai/specs/2026-12-24-login-authenticator-code.md@, E53-S01-S03,
+-- Acceptance). Every test drives the real WAI application with its own
+-- clock and a counting random source; codes are computed from the setup
+-- answer's key with the server's TOTP.
+module AccountSpec (tests) where
+
+import Control.Monad (forM_, replicateM_)
+import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (isInfixOf, sort)
+import Data.Maybe (fromMaybe)
+import Data.Scientific (toBoundedInteger)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import Data.Time
+import Network.HTTP.Types (HeaderName, Method, methodGet, methodPost)
+import Network.Wai (Application, requestHeaders, requestMethod)
+import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
+import PaperSoccer.Account (AccountsConfig (..), openAccounts)
+import PaperSoccer.Api (pureThinker)
+import PaperSoccer.History (openHistory, prepareDataDir)
+import PaperSoccer.Server (StoreConfig (..), app, newStoreFrom, withAccounts)
+import PaperSoccer.Totp (AccountsKey, base32Decode, parseAccountsKey, totpAt)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
+import System.FilePath ((</>))
+import Test.Tasty
+import Test.Tasty.HUnit
+
+tests :: TestTree
+tests =
+  testGroup
+    "accounts and login (E53)"
+    [ offTests
+    , createTests
+    , loginTests
+    , sessionTests
+    , resetTests
+    , storeTests
+    ]
+
+-- Fixed times, keys and the server ------------------------------------------------------
+
+t0 :: UTCTime
+t0 = UTCTime (fromGregorian 2026 12 24) (fromIntegral (10 * 3600 + 15 * 60 :: Int) + 0.123)
+
+later :: Double -> UTCTime -> UTCTime
+later s = addUTCTime (realToFrac s)
+
+day :: Double
+day = 86400
+
+keyOf :: Char -> AccountsKey
+keyOf c = fromMaybe (error "key") (parseAccountsKey (BC.pack (replicate 64 c)))
+
+adminToken :: ByteString
+adminToken = "admin-token-for-the-accounts-tests"
+
+data Srv = Srv
+  { sApp :: Application
+  , sClock :: IORef UTCTime
+  }
+
+freshDir :: String -> IO FilePath
+freshDir name = do
+  tmp <- getTemporaryDirectory
+  let dir = tmp </> ("paper-soccer-account-test-" <> name)
+  exists <- doesDirectoryExist dir
+  if exists then removeDirectoryRecursive dir else pure ()
+  createDirectoryIfMissing True dir
+  pure dir
+
+-- | A server with accounts on over the directory, with the given key, a
+-- clock starting at the given time and a random source that never repeats.
+serverAt :: FilePath -> AccountsKey -> UTCTime -> IO (Srv, [String])
+serverAt dir key start = do
+  prepareDataDir dir >>= either assertFailure pure
+  clock <- newIORef start
+  counter <- newIORef (0 :: Int)
+  let random n = do
+        k <- atomicModifyIORef' counter (\c -> (c + 1, c))
+        pure (BS.pack (take n (cycle (map fromIntegral [k, k `div` 256, 7 * k + 3, 11]))))
+  h <- openHistory (Just dir) (readIORef clock)
+  store <- newStoreFrom (StoreConfig False pureThinker h (Just adminToken))
+  r <- openAccounts (AccountsConfig dir key (readIORef clock) random)
+  (ax, logs) <- either (\e -> assertFailure e >> undefined) pure r
+  web <- (</> "paper-soccer-account-test-web") <$> getTemporaryDirectory
+  createDirectoryIfMissing True web
+  pure (Srv (app (withAccounts ax store) web) clock, logs)
+
+server :: String -> IO Srv
+server name = do
+  dir <- freshDir name
+  fst <$> serverAt dir (keyOf 'a') t0
+
+setClock :: Srv -> UTCTime -> IO ()
+setClock s = writeIORef (sClock s)
+
+advance :: Srv -> Double -> IO ()
+advance s secs = readIORef (sClock s) >>= setClock s . later secs
+
+-- Requests ------------------------------------------------------------------------------
+
+data Resp = Resp
+  { rStatus :: Int
+  , rHeaders :: [(HeaderName, ByteString)]
+  , rBody :: Value
+  }
+
+request :: Application -> Method -> Text -> [(HeaderName, ByteString)] -> Maybe Value -> IO Resp
+request a m path hs body = do
+  let base = setPath defaultRequest (encodeUtf8 path)
+      req = base {requestMethod = m, requestHeaders = hs <> requestHeaders base}
+  resp <- runSession (srequest (SRequest req (maybe "" encode body))) a
+  let v = fromMaybe Null (decode (simpleBody resp))
+  pure (Resp (fromEnum (simpleStatus resp)) (simpleHeaders resp) v)
+
+json :: [(HeaderName, ByteString)]
+json = [("Content-Type", "application/json")]
+
+post :: Srv -> Text -> [(HeaderName, ByteString)] -> Value -> IO Resp
+post s path hs body = request (sApp s) methodPost path (json <> hs) (Just body)
+
+get :: Srv -> Text -> [(HeaderName, ByteString)] -> IO Resp
+get s path hs = request (sApp s) methodGet path hs Nothing
+
+field :: Text -> Value -> Value
+field k (Object o) = fromMaybe Null (KeyMap.lookup (Key.fromText k) o)
+field _ _ = Null
+
+str :: Text -> Value -> Text
+str k v = case field k v of
+  String t -> t
+  _ -> ""
+
+int :: Text -> Value -> Maybe Int
+int k v = case field k v of
+  Number n -> toBoundedInteger n
+  _ -> Nothing
+
+errCode :: Resp -> Text
+errCode = str "code" . field "error" . rBody
+
+errReason :: Resp -> Text
+errReason = str "reason" . field "error" . rBody
+
+setCookies :: Resp -> [ByteString]
+setCookies r = [v | (k, v) <- rHeaders r, k == "Set-Cookie"]
+
+-- | The session token of an answer's cookie.
+cookieToken :: Resp -> Maybe ByteString
+cookieToken r = case setCookies r of
+  (c : _) | Just rest <- BS.stripPrefix "ps_session=" c, let t = BC.takeWhile (/= ';') rest, not (BS.null t) -> Just t
+  _ -> Nothing
+
+withCookie :: ByteString -> [(HeaderName, ByteString)]
+withCookie t = [("Cookie", "theme=dark; ps_session=" <> t)]
+
+username :: Resp -> Maybe Text
+username r = case field "account" (rBody r) of
+  Object _ -> Just (str "username" (field "account" (rBody r)))
+  _ -> Nothing
+
+-- Flows ---------------------------------------------------------------------------------
+
+-- | The current code of a setup answer's key.
+codeNow :: Srv -> ByteString -> IO Text
+codeNow s secret = do
+  now <- readIORef (sClock s)
+  pure (T.pack (pad (show (totpAt secret now))))
+  where
+    pad x = replicate (6 - length x) '0' <> x
+
+setup :: Srv -> Text -> IO (Resp, ByteString)
+setup s user = setupWith s (object ["username" .= user])
+
+setupWith :: Srv -> Value -> IO (Resp, ByteString)
+setupWith s body = do
+  r <- post s "/api/v1/account/setup" [] body
+  pure (r, fromMaybe "" (base32Decode (str "secret" (rBody r))))
+
+confirm :: Srv -> Resp -> Text -> IO Resp
+confirm s setupR code = post s "/api/v1/account/confirm" [] (object ["setupId" .= str "setupId" (rBody setupR), "code" .= code])
+
+-- | Creates an account and answers its secret and the session token.
+createAccount :: Srv -> Text -> IO (ByteString, ByteString)
+createAccount s user = do
+  (r, secret) <- setup s user
+  rStatus r @?= 200
+  code <- codeNow s secret
+  c <- confirm s r code
+  rStatus c @?= 201
+  pure (secret, fromMaybe "" (cookieToken c))
+
+login :: Srv -> Text -> Text -> IO Resp
+login s user code = post s "/api/v1/account/login" [] (object ["username" .= user, "code" .= code])
+
+-- | Logs in with the next code (the clock moves 30 s, so the code is new).
+loginNext :: Srv -> Text -> ByteString -> IO Resp
+loginNext s user secret = do
+  advance s 30
+  code <- codeNow s secret
+  login s user code
+
+whoAmI :: Srv -> Maybe ByteString -> IO Resp
+whoAmI s tok = get s "/api/v1/account" (maybe [] withCookie tok)
+
+admin :: [(HeaderName, ByteString)]
+admin = [("X-Admin-Token", adminToken)]
+
+-- Off -----------------------------------------------------------------------------------
+
+offTests :: TestTree
+offTests =
+  testGroup
+    "with accounts off (L1)"
+    [ testCase "Config says accounts: false and every account path answers 404" $ do
+        clock <- newIORef t0
+        h <- openHistory Nothing (readIORef clock)
+        store <- newStoreFrom (StoreConfig False pureThinker h (Just adminToken))
+        web <- (</> "paper-soccer-account-test-web") <$> getTemporaryDirectory
+        createDirectoryIfMissing True web
+        let a = app store web
+        cfg <- request a methodGet "/api/v1/config" [] Nothing
+        field "accounts" (rBody cfg) @?= Bool False
+        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout")] $ \(m, p) -> do
+          r <- request a m p json (Just (object ["username" .= ("ala" :: Text)]))
+          rStatus r @?= 404
+        r1 <- request a methodGet "/api/v1/admin/accounts" admin Nothing
+        rStatus r1 @?= 404
+        r2 <- request a methodPost "/api/v1/admin/accounts/ala/reset" admin Nothing
+        rStatus r2 @?= 404
+    , testCase "with accounts on, Config says accounts: true" $ do
+        s <- server "on"
+        cfg <- get s "/api/v1/config" []
+        field "accounts" (rBody cfg) @?= Bool True
+    ]
+
+-- Create (S01) -----------------------------------------------------------------------------
+
+createTests :: TestTree
+createTests =
+  testGroup
+    "create an account (E53-S01)"
+    [ testCase "setup answers the key, the otpauth URI and the setup id; confirm creates the account and logs in" $ do
+        s <- server "create"
+        (r, secret) <- setup s " Ala "
+        rStatus r @?= 200
+        str "username" (rBody r) @?= "ala"
+        BS.length secret @?= 20
+        T.length (str "setupId" (rBody r)) @?= 32
+        assertBool "otpauth URI" ("otpauth://totp/Paper%20soccer:ala?secret=" `T.isPrefixOf` str "otpauth" (rBody r))
+        str "expiresAt" (rBody r) @?= "2026-12-24T10:25:00.123Z"
+        code <- codeNow s secret
+        c <- confirm s r code
+        rStatus c @?= 201
+        username c @?= Just "ala"
+        case setCookies c of
+          [ck] -> do
+            let attrs = map BC.strip (BC.split ';' ck)
+            forM_ ["Max-Age=2592000", "Path=/", "HttpOnly", "Secure", "SameSite=Lax"] $ \a ->
+              assertBool ("cookie attribute " <> BC.unpack a) (a `elem` attrs)
+            fmap BS.length (cookieToken c) @?= Just 43
+          other -> assertFailure ("one Set-Cookie expected, got " <> show other)
+        me <- whoAmI s (cookieToken c)
+        username me @?= Just "ala"
+    , testCase "a wrong code creates nothing; the fifth wrong code drops the setup" $ do
+        s <- server "wrong"
+        (r, secret) <- setup s "ala"
+        good <- codeNow s secret
+        let bad = if good == "000000" then "111111" else "000000"
+        replicateM_ 4 $ do
+          c <- confirm s r bad
+          rStatus c @?= 401
+          errCode c @?= "bad-code"
+        (r2, _) <- setup s "ala"
+        rStatus r2 @?= 200
+        c5 <- confirm s r bad
+        rStatus c5 @?= 401
+        c6 <- confirm s r good
+        rStatus c6 @?= 404
+    , testCase "an unknown or expired setup id answers 404" $ do
+        s <- server "expired"
+        (r, secret) <- setup s "ala"
+        advance s 600
+        code <- codeNow s secret
+        c <- confirm s r code
+        rStatus c @?= 404
+        c2 <- post s "/api/v1/account/confirm" [] (object ["setupId" .= ("00" :: Text), "code" .= ("123456" :: Text)])
+        rStatus c2 @?= 404
+    , testCase "a taken username is refused at setup and at confirm; the first confirmed wins" $ do
+        s <- server "taken"
+        (r1, k1) <- setup s "ala"
+        (r2, k2) <- setup s "ALA"
+        c1 <- codeNow s k1 >>= confirm s r1
+        rStatus c1 @?= 201
+        c2 <- codeNow s k2 >>= confirm s r2
+        rStatus c2 @?= 409
+        errCode c2 @?= "username-taken"
+        (r3, _) <- setup s "Ala"
+        rStatus r3 @?= 409
+        errCode r3 @?= "username-taken"
+    , testCase "usernames outside L9 are refused with reason username" $ do
+        s <- server "names"
+        forM_ ["ab", "a234567890123456789012", "_ala", "ala!", "żaba", "a la", ""] $ \u -> do
+          (r, _) <- setup s u
+          rStatus r @?= 400
+          errReason r @?= "username"
+        forM_ ["ala", "a.b-c_d", "0ala", "abcdefghij0123456789"] $ \u -> do
+          (r, _) <- setup s u
+          rStatus r @?= 200
+    , testCase "a code that is not 6 digits answers 400 reason code" $ do
+        s <- server "codefmt"
+        (r, _) <- setup s "ala"
+        forM_ ["12345", "1234567", "abcdef", ""] $ \bad -> do
+          c <- confirm s r bad
+          rStatus c @?= 400
+          errReason c @?= "code"
+    , testCase "an account POST without Content-Type: application/json answers 400 reason content-type" $ do
+        s <- server "ctype"
+        r <- request (sApp s) methodPost "/api/v1/account/setup" [] (Just (object ["username" .= ("ala" :: Text)]))
+        rStatus r @?= 400
+        errReason r @?= "content-type"
+    , testCase "games start exactly as before, logged in or not (S7)" $ do
+        s <- server "play"
+        (_, tok) <- createAccount s "ala"
+        g1 <- post s "/api/v1/games" [] (object [])
+        g2 <- post s "/api/v1/games" (withCookie tok) (object [])
+        rStatus g1 @?= 201
+        rStatus g2 @?= 201
+        setCookies g2 @?= []
+    ]
+
+-- Login (S02) ------------------------------------------------------------------------------
+
+loginTests :: TestTree
+loginTests =
+  testGroup
+    "log in (E53-S02)"
+    [ testCase "a correct code logs in; the same code again is refused" $ do
+        s <- server "login"
+        (secret, _) <- createAccount s "ala"
+        r <- loginNext s "Ala" secret
+        rStatus r @?= 200
+        username r @?= Just "ala"
+        assertBool "a cookie" (cookieToken r /= Nothing)
+        code <- codeNow s secret
+        again <- login s "ala" code
+        rStatus again @?= 401
+        errCode again @?= "bad-code"
+    , testCase "the confirm code cannot log in again" $ do
+        s <- server "reuse"
+        (secret, _) <- createAccount s "ala"
+        code <- codeNow s secret
+        r <- login s "ala" code
+        rStatus r @?= 401
+    , testCase "L7: locked after the 5th failure for 15 min, then 30 min; a correct code ends the count" $ do
+        s <- server "lock"
+        (secret, _) <- createAccount s "ala"
+        advance s 30
+        good <- codeNow s secret
+        let bad = if good == "000000" then "111111" else "000000"
+        replicateM_ 5 $ do
+          r <- login s "ala" bad
+          rStatus r @?= 401
+        locked <- login s "ala" good
+        rStatus locked @?= 429
+        errCode locked @?= "too-many-attempts"
+        int "retryAfter" (field "error" (rBody locked)) @?= Just 900
+        advance s 600
+        locked2 <- login s "ala" good
+        int "retryAfter" (field "error" (rBody locked2)) @?= Just 300
+        advance s 300
+        r6 <- login s "ala" bad
+        rStatus r6 @?= 401
+        locked3 <- login s "ala" bad
+        int "retryAfter" (field "error" (rBody locked3)) @?= Just 1800
+        advance s 1800
+        ok <- codeNow s secret >>= login s "ala"
+        rStatus ok @?= 200
+        r7 <- login s "ala" bad
+        rStatus r7 @?= 401
+    , testCase "L8: an unknown username answers exactly as a known one" $ do
+        s <- server "unknown"
+        _ <- createAccount s "ala"
+        replicateM_ 5 $ do
+          r <- login s "nobody" "123456"
+          rStatus r @?= 401
+          rBody r @?= object ["error" .= object ["code" .= ("bad-code" :: Text), "message" .= ("wrong code" :: Text)]]
+        r <- login s "nobody" "123456"
+        rStatus r @?= 429
+        int "retryAfter" (field "error" (rBody r)) @?= Just 900
+    , testCase "L7: failures on 10 000 other names never lift a lock; a table full of locks holds new names back" $ do
+        s <- server "evict"
+        replicateM_ 5 (login s "victim" "000000")
+        v1 <- login s "victim" "000000"
+        rStatus v1 @?= 429
+        -- 10 000 names, each one failure below the threshold, are dropped first
+        forM_ [1 .. 10000 :: Int] $ \i -> login s ("junk" <> T.pack (show i)) "000000"
+        v2 <- login s "victim" "000000"
+        rStatus v2 @?= 429
+        -- fill the table with locked names only
+        s2 <- server "evict2"
+        forM_ [1 .. 2000 :: Int] $ \i -> replicateM_ 5 (login s2 ("lock" <> T.pack (show i)) "000000")
+        forM_ [1 .. 8000 :: Int] $ \i -> replicateM_ 5 (login s2 ("more" <> T.pack (show i)) "000000")
+        fresh <- login s2 "newcomer" "000000"
+        rStatus fresh @?= 429
+        old <- login s2 "lock1" "000000"
+        rStatus old @?= 429
+    , testCase "a bad username or code format is not counted" $ do
+        s <- server "notcounted"
+        (secret, _) <- createAccount s "ala"
+        replicateM_ 10 $ do
+          r <- login s "ala" "12"
+          rStatus r @?= 400
+        ok <- loginNext s "ala" secret
+        rStatus ok @?= 200
+    , testCase "S12: X-Browser-Id and X-Admin-Token never log in" $ do
+        s <- server "headers"
+        _ <- createAccount s "ala"
+        r <- get s "/api/v1/account" [("X-Browser-Id", BC.pack (replicate 32 'a')), ("X-Admin-Token", adminToken)]
+        rStatus r @?= 200
+        field "account" (rBody r) @?= Null
+    ]
+
+-- Sessions (S02) ---------------------------------------------------------------------------
+
+sessionTests :: TestTree
+sessionTests =
+  testGroup
+    "stay logged in, log out (R21, L11, L12)"
+    [ testCase "a visit within 30 days keeps the login and starts the 30 days again" $ do
+        s <- server "month"
+        (_, tok) <- createAccount s "ala"
+        advance s (29 * day)
+        r1 <- whoAmI s (Just tok)
+        username r1 @?= Just "ala"
+        assertBool "the cookie is sent again" (cookieToken r1 == Just tok)
+        advance s (29 * day)
+        r2 <- whoAmI s (Just tok)
+        username r2 @?= Just "ala"
+        advance s (30 * day)
+        r3 <- whoAmI s (Just tok)
+        field "account" (rBody r3) @?= Null
+        assertBool "the cookie is cleared" (any ("Max-Age=0" `BS.isInfixOf`) (setCookies r3))
+        r4 <- whoAmI s (Just tok)
+        field "account" (rBody r4) @?= Null
+    , testCase "30 days without a visit end the login even if other requests came" $ do
+        s <- server "month2"
+        (_, tok) <- createAccount s "ala"
+        advance s (15 * day)
+        _ <- post s "/api/v1/games" (withCookie tok) (object [])
+        advance s (15 * day)
+        r <- whoAmI s (Just tok)
+        field "account" (rBody r) @?= Null
+    , testCase "no cookie: account null and no Set-Cookie; an unknown cookie is cleared" $ do
+        s <- server "nocookie"
+        r <- whoAmI s Nothing
+        field "account" (rBody r) @?= Null
+        setCookies r @?= []
+        r2 <- whoAmI s (Just (BC.pack (replicate 43 'x')))
+        field "account" (rBody r2) @?= Null
+        assertBool "cleared" (any ("Max-Age=0" `BS.isInfixOf`) (setCookies r2))
+    , testCase "logging out ends this device only" $ do
+        s <- server "logout"
+        (secret, tokA) <- createAccount s "ala"
+        rB <- loginNext s "ala" secret
+        let tokB = fromMaybe "" (cookieToken rB)
+        out <- post s "/api/v1/account/logout" (withCookie tokA) (object [])
+        rStatus out @?= 200
+        field "account" (rBody out) @?= Null
+        assertBool "cleared" (any ("Max-Age=0" `BS.isInfixOf`) (setCookies out))
+        a <- whoAmI s (Just tokA)
+        field "account" (rBody a) @?= Null
+        b <- whoAmI s (Just tokB)
+        username b @?= Just "ala"
+    , testCase "a 21st login drops the session seen longest ago" $ do
+        s <- server "twenty"
+        (secret, first) <- createAccount s "ala"
+        toks <- mapM (const (fromMaybe "" . cookieToken <$> loginNext s "ala" secret)) [1 .. 20 :: Int]
+        r1 <- whoAmI s (Just first)
+        field "account" (rBody r1) @?= Null
+        forM_ toks $ \t -> do
+          r <- whoAmI s (Just t)
+          username r @?= Just "ala"
+    ]
+
+-- Reset (S03) ------------------------------------------------------------------------------
+
+resetTests :: TestTree
+resetTests =
+  testGroup
+    "the administrator's reset (E53-S03)"
+    [ testCase "the list shows accounts without secrets; reset ends every login and the old codes" $ do
+        s <- server "reset"
+        (secret, tokA) <- createAccount s "ala"
+        rB <- loginNext s "ala" secret
+        _ <- createAccount s "ola"
+        lst <- get s "/api/v1/admin/accounts" admin
+        rStatus lst @?= 200
+        case field "accounts" (rBody lst) of
+          Array rows -> do
+            map (str "username") (foldr (:) [] rows) @?= ["ala", "ola"]
+            ala <- case foldr (:) [] rows of
+              (x : _) -> pure x
+              [] -> assertFailure "no rows" >> pure Null
+            str "state" ala @?= "active"
+            int "sessions" ala @?= Just 2
+            keysOf ala @?= ["createdAt", "lastSeenAt", "sessions", "state", "username"]
+          other -> assertFailure (show other)
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        rStatus rr @?= 200
+        let code = str "resetCode" (rBody rr)
+        T.length code @?= 10
+        str "resetExpiresAt" (rBody rr) @?= "2026-12-31T10:15:30.123Z"
+        forM_ [tokA, fromMaybe "" (cookieToken rB)] $ \t -> do
+          r <- whoAmI s (Just t)
+          field "account" (rBody r) @?= Null
+        old <- loginNext s "ala" secret
+        rStatus old @?= 401
+        lst2 <- get s "/api/v1/admin/accounts" admin
+        case field "accounts" (rBody lst2) of
+          Array rows -> map (str "state") (take 1 (foldr (:) [] rows)) @?= ["reset"]
+          other -> assertFailure (show other)
+        -- nobody takes the name without the code
+        (plain, _) <- setup s "ala"
+        rStatus plain @?= 409
+        -- the player sets up a new app entry with the reset code
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= T.toLower code])
+        rStatus r @?= 200
+        assertBool "a new secret" (secret2 /= secret)
+        c <- codeNow s secret2 >>= confirm s r
+        rStatus c @?= 201
+        username c @?= Just "ala"
+        again <- loginNext s "ala" secret2
+        rStatus again @?= 200
+        -- the code works once
+        (r3, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code])
+        rStatus r3 @?= 401
+    , testCase "a wrong or expired reset code is refused and counts toward the lock" $ do
+        s <- server "resetcode"
+        _ <- createAccount s "ala"
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        let code = str "resetCode" (rBody rr)
+        (w, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= ("AAAAAAAAAA" :: Text)])
+        rStatus w @?= 401
+        errCode w @?= "bad-code"
+        advance s (7 * day)
+        (e, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code])
+        rStatus e @?= 401
+        replicateM_ 3 (setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code]))
+        (l, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code])
+        rStatus l @?= 429
+    , testCase "the reset lifts the lock, so a locked-out player can use the reset code at once" $ do
+        s <- server "resetlock"
+        _ <- createAccount s "ala"
+        replicateM_ 6 (login s "ala" "000000")
+        locked <- login s "ala" "000000"
+        rStatus locked @?= 429
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        rStatus r @?= 200
+        c <- codeNow s secret2 >>= confirm s r
+        rStatus c @?= 201
+    , testCase "a correct reset code works even after someone re-locks the name" $ do
+        s <- server "relock"
+        _ <- createAccount s "ala"
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        replicateM_ 6 (login s "ala" "000000")
+        locked <- login s "ala" "000000"
+        rStatus locked @?= 429
+        (wrong, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= ("AAAAAAAAAA" :: Text)])
+        rStatus wrong @?= 429
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        rStatus r @?= 200
+        c <- codeNow s secret2 >>= confirm s r
+        rStatus c @?= 201
+    , testCase "the admin account paths need the admin token; a session cookie does not grant them" $ do
+        s <- server "adminonly"
+        (_, tok) <- createAccount s "ala"
+        r1 <- get s "/api/v1/admin/accounts" (withCookie tok)
+        rStatus r1 @?= 401
+        r2 <- post s "/api/v1/admin/accounts/ala/reset" [("X-Admin-Token", "wrong-token-wrong-token")] (object [])
+        rStatus r2 @?= 401
+        me <- whoAmI s (Just tok)
+        username me @?= Just "ala"
+        r3 <- post s "/api/v1/admin/accounts/nobody/reset" admin (object [])
+        rStatus r3 @?= 404
+    ]
+  where
+    keysOf (Object o) = map Key.toText (KeyMap.keys o)
+    keysOf _ = []
+
+-- The store -----------------------------------------------------------------------------
+
+storeTests :: TestTree
+storeTests =
+  testGroup
+    "the saved account store"
+    [ testCase "accounts and sessions survive a restart" $ do
+        dir <- freshDir "restart"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        now <- readIORef (sClock s)
+        (s2, logs) <- serverAt dir (keyOf 'a') (later 60 now)
+        assertBool "loaded" (any ("1 accounts loaded" `isInfixOf`) logs)
+        me <- whoAmI s2 (Just tok)
+        username me @?= Just "ala"
+        r <- loginNext s2 "ala" secret
+        rStatus r @?= 200
+    , testCase "files hold no plain secret, session token or reset code" $ do
+        dir <- freshDir "secrets"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        (_, tok2) <- createAccount s "ola"
+        rr <- post s "/api/v1/admin/accounts/ola/reset" admin (object [])
+        let code = encodeUtf8 (str "resetCode" (rBody rr))
+        files <- listDirectory (dir </> "accounts")
+        sort files @?= ["ala.json", "ola.json"]
+        raws <- mapM (BS.readFile . ((dir </> "accounts") </>)) files
+        forM_ raws $ \raw -> do
+          forM_ [secret, tok, tok2, code, encodeUtf8 (T.pack (show secret))] $ \needle ->
+            assertBool "no secret in the file" (not (needle `BS.isInfixOf` raw))
+          assertBool "no base32 secret" (not (BC.pack "secret\":\"G" `BS.isInfixOf` raw))
+    , testCase "a file with an unknown format or a wrong key is skipped, and its name stays taken" $ do
+        dir <- freshDir "skipped"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        _ <- createAccount s "ala"
+        BL.writeFile (dir </> "accounts" </> "zed.json") (encode (object ["format" .= (2 :: Int), "username" .= ("zed" :: Text)]))
+        (s2, logs) <- serverAt dir (keyOf 'b') t0
+        assertBool "two skipped" (length (filter ("skipped the account file" `isInfixOf`) logs) == 2)
+        forM_ ["ala", "zed"] $ \u -> do
+          (r, _) <- setup s2 u
+          rStatus r @?= 409
+        lst <- get s2 "/api/v1/admin/accounts" admin
+        field "accounts" (rBody lst) @?= Array mempty
+        -- the right key reads it again
+        (s3, _) <- serverAt dir (keyOf 'a') t0
+        lst3 <- get s3 "/api/v1/admin/accounts" admin
+        case field "accounts" (rBody lst3) of
+          Array rows -> length rows @?= 1
+          other -> assertFailure (show other)
+    ]

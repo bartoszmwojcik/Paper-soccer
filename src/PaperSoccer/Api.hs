@@ -148,6 +148,19 @@ data ApiError
   -- ^ a PvP join on a game that has a guest, or is over (E52, J2)
   | InviteExpiredError
   -- ^ a PvP join on an expired invite (E52, T1)
+  | BadUsername
+  -- ^ a username outside the limits (E53, L9): @400 bad-request@, reason
+  -- @username@
+  | BadCodeFormat
+  -- ^ a code that is not 6 digits (E53): @400 bad-request@, reason @code@
+  | BadContentType
+  -- ^ an account @POST@ without @Content-Type: application/json@ (E53, L13)
+  | BadCode
+  -- ^ a wrong, used or unknown code or reset code (E53, L6, L8)
+  | UsernameTaken
+  -- ^ the username has an account (E53, S4)
+  | TooManyAttempts Int
+  -- ^ the username is locked for this many seconds (E53, L7)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -165,6 +178,12 @@ errorStatus e = case e of
   NotStarted -> 409
   GameTaken -> 409
   InviteExpiredError -> 409
+  BadUsername -> 400
+  BadCodeFormat -> 400
+  BadContentType -> 400
+  BadCode -> 401
+  UsernameTaken -> 409
+  TooManyAttempts _ -> 429
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -577,7 +596,7 @@ matchJson m =
     r kind by win rule = object ["kind" .= kind, "by" .= seatText by, "winner" .= seatText win, "rule" .= rule]
 
 errorJson :: ApiError -> Value
-errorJson e = object ["error" .= object (["code" .= code, "message" .= message] <> reason)]
+errorJson e = object ["error" .= object (["code" .= code, "message" .= message] <> reason <> extra)]
   where
     (code, reason, message) = case e of
       BadRequest m -> ("bad-request" :: Text, [], m)
@@ -592,9 +611,18 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotStarted -> ("not-started", [], "the game starts when the other player joins")
       GameTaken -> ("game-taken", [], "this game already has two players, or is over")
       InviteExpiredError -> ("invite-expired", [], "the invite has expired: nobody joined within an hour")
+      BadUsername -> ("bad-request", ["reason" .= ("username" :: Text)], "a username is 3 to 20 characters a-z, 0-9, _ - or ., starting with a letter or a digit")
+      BadCodeFormat -> ("bad-request", ["reason" .= ("code" :: Text)], "a code is 6 digits")
+      BadContentType -> ("bad-request", ["reason" .= ("content-type" :: Text)], "this needs Content-Type: application/json")
+      BadCode -> ("bad-code", [], "wrong code")
+      UsernameTaken -> ("username-taken", [], "this username is taken")
+      TooManyAttempts _ -> ("too-many-attempts", [], "too many wrong codes; try again later")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
+    extra = case e of
+      TooManyAttempts secs -> ["retryAfter" .= secs]
+      _ -> []
     describe = T.pack . describePassError
     reasonText :: PassError -> Text
     reasonText r = case r of

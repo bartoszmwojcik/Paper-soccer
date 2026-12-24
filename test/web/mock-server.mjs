@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -30,6 +30,15 @@
 // path. Their history is canned (test/web/mock-admin.mjs). The mock reads the
 // X-Admin-Token and X-Browser-Id headers of every API request into /__mock/log.
 //
+// --accounts mimics `--accounts-key-file` (spec 2026-12-24-login-authenticator-code):
+// Config has `"accounts": true` and the account endpoints answer (GET
+// /api/v1/account, POST …/account/setup, …/confirm, …/login, …/logout, and with
+// --admin-token GET /api/v1/admin/accounts and POST …/accounts/{username}/reset).
+// Without it Config has `"accounts": false` and they answer 404, as the server
+// without the flag. Every setup gets the fixed secret and the known test codes
+// of test/web/mock-accounts.mjs (SECRET, TEST_CODES); every account POST needs
+// `Content-Type: application/json` (400 `bad-request`, reason `content-type`).
+//
 // Extra, mock-only endpoints (outside /api/, never used by the app):
 //   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
 //     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
@@ -50,6 +59,8 @@
 //   POST /__mock/pvp/{id}/expire → 200: the current limit (the invite, or the
 //     turn) passes now; the next request on the game ends it.
 //   POST /__mock/pvp/{id}/forget → 200: the game is gone (404), as after a restart.
+//   POST /__mock/account/expire-setups → 200 {"expired": n}: every pending account
+//     setup expires now, so its confirm answers 404 (with --accounts).
 //   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
 //     their connection (a network error in the browser).
 import { createServer } from "node:http";
@@ -58,6 +69,7 @@ import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { createAdmin } from "./mock-admin.mjs";
+import { createAccounts } from "./mock-accounts.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = normalize(join(here, "..", "..", "web"));
@@ -66,6 +78,7 @@ const PORT = Number(arg("port", process.env.PORT || 8787));
 const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
 const ADMIN_TOKEN = arg("admin-token", null);
+const ACCOUNTS = process.argv.includes("--accounts");
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -78,7 +91,8 @@ const CONFIG = {
     { id: "search-access", rank: 4, algorithm: "search", timeMs: 1000, evaluation: "goal-access" },
     { id: "search-learned-mlp", rank: 5, algorithm: "search", timeMs: 1000, evaluation: "learned" }
   ],
-  defaults: { size: "10x8", level: "ab2", first: "human" }
+  defaults: { size: "10x8", level: "ab2", first: "human" },
+  accounts: ACCOUNTS
 };
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
@@ -213,8 +227,8 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2",
   ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8" };
 
-function send(res, status, body) {
-  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+function send(res, status, body, cookie) {
+  res.writeHead(status, Object.assign({ "Content-Type": "application/json", "Cache-Control": "no-store" }, cookie ? { "Set-Cookie": cookie } : {}));
   res.end(JSON.stringify(body));
 }
 const fail = (res, status, code, message, reason) => send(res, status, { error: Object.assign({ code }, reason ? { reason } : {}, { message }) });
@@ -562,11 +576,37 @@ async function pvpMock(req, res, path) {
   return send(res, 200, pvpView(p, null));
 }
 
+/* ---------- Accounts (spec 2026-12-24-login-authenticator-code) ---------- */
+const accounts = createAccounts({ now: () => Date.now() });
+const sessionToken = (req) => {
+  const m = /(?:^|;\s*)ps_session=([^;]*)/.exec(req.headers.cookie || "");
+  return m && m[1] ? m[1] : null;
+};
+async function accountApi(req, res, path) {
+  if (!ACCOUNTS) return fail(res, 404, "not-found", "unknown API path");
+  let b = {};
+  if (req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) return fail(res, 400, "bad-request", "Content-Type must be application/json", "content-type");
+    try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    if (!b || typeof b !== "object") b = {};
+  }
+  const r = accounts.handle(req.method, path, b, sessionToken(req));
+  if (!r) return fail(res, 404, "not-found", "unknown API path");
+  return send(res, r.status, r.body, r.cookie);
+}
+
 /* ---------- Admin endpoints (spec 2026-12-07-admin-view) ---------- */
 let admin = null;
 function adminApi(req, res, path, query) {
   if (!ADMIN_TOKEN) return fail(res, 404, "not-found", "unknown API path");
   if (req.headers["x-admin-token"] !== ADMIN_TOKEN) return fail(res, 401, "unauthorized", "the admin token is missing or wrong");
+  if (path === "/api/v1/admin/accounts" || path.startsWith("/api/v1/admin/accounts/")) {
+    if (!ACCOUNTS) return fail(res, 404, "not-found", "unknown API path");
+    if (req.method === "GET" && path === "/api/v1/admin/accounts") { const r = accounts.adminList(); return send(res, r.status, r.body); }
+    const rm = req.method === "POST" && path.match(/^\/api\/v1\/admin\/accounts\/([^/]+)\/reset$/);
+    if (rm) { let u; try { u = decodeURIComponent(rm[1]); } catch { u = rm[1]; } const r = accounts.adminReset(u); return send(res, r.status, r.body); }
+    return fail(res, 404, "not-found", "unknown API path");
+  }
   if (req.method !== "GET") return fail(res, 404, "not-found", "unknown API path");
   if (!admin) admin = createAdmin({ newGame, applyPass, legal: (g) => g.M.legal(g.st), seeded, sizes: CONFIG.sizes, now: Date.now() });
   const reply = (r) => send(res, r.status, r.body);
@@ -579,6 +619,7 @@ function adminApi(req, res, path, query) {
 }
 
 async function api(req, res, path, query) {
+  if (path === "/api/v1/account" || path.startsWith("/api/v1/account/")) return accountApi(req, res, path);
   if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) return adminApi(req, res, path, query);
   if (path === "/api/v1/pvp" || path.startsWith("/api/v1/pvp/")) return pvpApi(req, res, path);
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
@@ -622,6 +663,7 @@ async function api(req, res, path, query) {
 async function mock(req, res, path) {
   if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
   if (req.method === "POST" && path.startsWith("/__mock/pvp/")) return pvpMock(req, res, path);
+  if (req.method === "POST" && path === "/__mock/account/expire-setups") return send(res, 200, { expired: accounts.expireSetups() });
   if (req.method === "POST" && path === "/__mock/drop") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     dropGets = Math.max(0, Number(b && b.count) || 0);

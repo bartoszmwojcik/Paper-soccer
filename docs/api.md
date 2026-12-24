@@ -63,9 +63,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 {
   "sizes":  [{"id": "10x8", "length": 10, "width": 8}, {"id": "8x8", "length": 8, "width": 8}],
   "levels": [{"id": "ab2", "rank": 1, "algorithm": "alpha-beta", "depth": 2}, …],
-  "defaults": {"size": "10x8", "level": "ab2", "first": "human"}
+  "defaults": {"size": "10x8", "level": "ab2", "first": "human"},
+  "accounts": false
 }
 ```
+
+- `accounts` (E53, additive) says whether this server has accounts and login ([Accounts and login](#accounts-and-login)).
 
 - `sizes` lists exactly the sizes R05 allows.
 - `levels` are ordered weakest first (R11). `rank` starts at 1.
@@ -408,9 +411,94 @@ Two optional headers, both added for the admin view (spec `.ai/specs/2026-12-07-
 
 No IP address, user agent or other request data is stored. On a PvP game the admin mark is set when the create **or** the join carries the admin token; the host's browser id is kept as `browser` and the guest's as `guestBrowser`. A game started by `POST /series/{id}/next` (and a match by `POST /match-series/{id}/next`) takes the admin mark and the browser id of its series, whatever headers `next` carries.
 
+## Accounts and login
+
+Added by E53 (spec `.ai/specs/2026-12-24-login-authenticator-code.md`, additive). Accounts exist only when the server is started with `--data-dir DIR` and `--accounts-key-file FILE` (`README.md`). Otherwise every `/api/v1/account…` and `/api/v1/admin/accounts…` path answers `404 not-found`, and Config has `"accounts": false`. Play never needs an account: no game, series, match or PvP request reads the session.
+
+An account is a username and the secret of an authenticator app (TOTP, RFC 6238: HMAC-SHA1, 6 digits, 30 s steps, one step of skew either way). There is no password and no email.
+
+### Endpoints
+
+| Method and path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/v1/account` | — | `200` Account, or `{"account": null}` | — |
+| `POST /api/v1/account/setup` | `{"username": "…", "resetCode": "…"}` (`resetCode` optional) | `200` Setup | `400` (`username`), `401 bad-code` (reset code), `409 username-taken`, `429 too-many-attempts` |
+| `POST /api/v1/account/confirm` | `{"setupId": "…", "code": "123456"}` | `201` Account + session cookie | `400` (`code`), `401 bad-code`, `404`, `409 username-taken` |
+| `POST /api/v1/account/login` | `{"username": "…", "code": "123456"}` | `200` Account + session cookie | `400` (`username`, `code`), `401 bad-code`, `429 too-many-attempts` |
+| `POST /api/v1/account/logout` | — (empty or `{}`) | `200 {"account": null}` + clearing cookie | — |
+| `GET /api/v1/admin/accounts` | — | `200 {"accounts": [AccountRow]}` | `401` |
+| `POST /api/v1/admin/accounts/{username}/reset` | — | `200` Reset | `401`, `404` |
+
+- Every account `POST` needs `Content-Type: application/json`. Without it the answer is `400 bad-request`, reason `content-type`.
+- A username is trimmed and lowercased, then must be 3–20 characters of `a–z 0–9 _ - .` starting with a letter or a digit. Otherwise the answer is `400 bad-request`, reason `username`.
+- A `code` is exactly 6 ASCII digits after trimming. Otherwise the answer is `400 bad-request`, reason `code`.
+
+### The session cookie
+
+- A successful `confirm` or `login` sets `ps_session=<token>; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`. The token is 43 base64url characters. It is in no JSON answer, and the server keeps only its SHA-256.
+- `GET /api/v1/account` is the **visit**. With a valid session it answers the Account, starts the session's 30 days again and sends the cookie again. A session with no visit for 30 days is ended.
+- With no cookie, the answer is `{"account": null}`. With an unknown or ended session, it is `{"account": null}` and a clearing cookie (`Max-Age=0`).
+- Logout ends this session only.
+- An account keeps at most 20 sessions; a 21st login drops the one seen longest ago.
+- `X-Admin-Token` and `X-Browser-Id` never log anyone in.
+
+### Setup, codes and the lock
+
+- `setup` keeps a pending setup in memory for 10 minutes (at most 1000; beyond that the oldest is dropped). Nothing is saved until `confirm` gets a correct code from the app.
+- Five wrong codes drop a pending setup. Two setups may name the same free username: the first confirmed wins.
+- A code is accepted once: only a time step after the account's last accepted one passes.
+- Wrong codes are counted per username, whether it exists or not. After the 5th failure in a row the username is locked: after failure *n* (n ≥ 5), for min(24 h, 15 min · 2^(n−5)). While locked, `login` and a reset-code `setup` answer `429` with code `too-many-attempts` and `retryAfter` (whole seconds) in the error object, without checking the code. A correct code ends the count. The counts are in memory, at most 10 000 names. A locked name is never dropped to make room: while the table is full of locks, a name not in it answers `429` too. A correct reset code works even while the name is locked.
+- An unknown username, a wrong or used code and an account waiting for its reset code all answer the same `401 bad-code`.
+
+### Shapes
+
+```json
+{"account": {"username": "ala", "createdAt": "2026-12-24T10:15:00.123Z"}}
+```
+
+**Setup** is the only answer that carries the secret:
+
+```json
+{"setupId": "9f3c1a7e5b2d4c609f3c1a7e5b2d4c60", "username": "ala",
+ "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+ "otpauth": "otpauth://totp/Paper%20soccer:ala?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Paper%20soccer&algorithm=SHA1&digits=6&period=30",
+ "qr": ["1111111010…", "…"], "expiresAt": "2026-12-24T10:25:00.123Z"}
+```
+
+- `secret` is RFC 4648 base32 without padding, from 20 random bytes. A client shows it in groups of 4.
+- `qr` is the QR code of `otpauth`: one string per row, top row first, `1` dark, without the quiet zone. The client draws a 4-module margin.
+
+**AccountRow** (admin):
+
+```json
+{"username": "ala", "state": "active", "createdAt": "…", "lastSeenAt": "…", "sessions": 2}
+```
+
+`state` is `active`, or `reset` while the account waits for its reset code. `lastSeenAt` is the latest visit among its sessions, or `null`.
+
+**Reset** (admin):
+
+```json
+{"username": "ala", "resetCode": "K7M2QXAB3D", "resetExpiresAt": "2026-12-31T10:15:00.123Z"}
+```
+
+- The reset ends every session of the account at once, drops its secret and lifts the username's lock.
+- The reset code (10 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`) is shown only in this answer and works once, for 7 days. The server keeps only its SHA-256.
+- The player sends it as `resetCode` with `setup`. Case, spaces and `-` are ignored. A `confirm` with a correct code then gives the account its new secret and logs in.
+- A `setup` without the reset code for an account in state `reset` answers `409 username-taken`. A later reset replaces the code.
+
+### New error codes
+
+| Status | `code` | When |
+|---|---|---|
+| `400` | `bad-request`, `reason: "username"`, `"code"` or `"content-type"` | as above |
+| `401` | `bad-code` | a wrong, used or unknown code or reset code, or an unknown username at login |
+| `409` | `username-taken` | the username has an account |
+| `429` | `too-many-attempts` (with `retryAfter`) | the username is locked |
+
 ## Admin view
 
-With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET` and every response carries `Cache-Control: no-store`, as every API response does.
+With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET`, except the account reset (`POST`, see [Accounts and login](#accounts-and-login)), and every response carries `Cache-Control: no-store`, as every API response does.
 
 The admin view reads the **history**: every game, series, match, bot series and PvP game this server recorded (with `--data-dir`, also those saved by earlier runs). The history never makes an entry playable: an entry of an earlier run answers `404` on the player endpoints.
 

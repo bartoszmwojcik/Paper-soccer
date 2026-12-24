@@ -1,5 +1,6 @@
 -- | @paper-soccer-server [--port N] [--host H] [--web DIR] [--creator]
--- [--data-dir DIR] [--admin-token-file FILE] [--book FILE] [--version]@
+-- [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE]
+-- [--book FILE] [--version]@
 --
 -- Serves the frontend in DIR (default @web@) and the game API
 -- (@docs/api.md@). The port also comes from the @PORT@ environment variable;
@@ -12,7 +13,11 @@
 -- endpoints (H10-H12). @--book FILE@ reads level 5's opening book
 -- ("PaperSoccer.Book", E50-S02) at start: in a book position level 5 plays
 -- the book's move. A missing or corrupt file logs a warning and level 5
--- plays without it. @--version@ prints the package version and exits.
+-- plays without it. @--accounts-key-file FILE@ (with @--data-dir@) turns
+-- accounts and login on (E53, spec
+-- @.ai/specs/2026-12-24-login-authenticator-code.md@, L1): the file holds the
+-- 64-hex-character key that encrypts the code secrets in @DIR/accounts@.
+-- @--version@ prints the package version and exits.
 module Main (main) where
 
 import Control.Concurrent (forkIO)
@@ -20,8 +25,10 @@ import Data.String (fromString)
 import Data.Time (getCurrentTime)
 import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
+import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (StoreConfig (..), app, bookThinker, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook)
+import PaperSoccer.Server (StoreConfig (..), app, bookThinker, loadAccountsKey, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts)
+import PaperSoccer.Totp (randomBytes)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (exitFailure, exitSuccess)
@@ -36,6 +43,7 @@ data Options = Options
   , optDataDir :: Maybe FilePath
   , optTokenFile :: Maybe FilePath
   , optBook :: Maybe FilePath
+  , optAccountsKey :: Maybe FilePath
   }
 
 parseArgs :: Options -> [String] -> Either String Options
@@ -48,10 +56,11 @@ parseArgs o args = case args of
   "--data-dir" : v : rest -> parseArgs o {optDataDir = Just v} rest
   "--admin-token-file" : v : rest -> parseArgs o {optTokenFile = Just v} rest
   "--book" : v : rest -> parseArgs o {optBook = Just v} rest
+  "--accounts-key-file" : v : rest -> parseArgs o {optAccountsKey = Just v} rest
   a : _ -> Left ("unknown or incomplete option: " <> a)
 
 usage :: String
-usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--book FILE] [--version]"
+usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE] [--book FILE] [--version]"
 
 -- | Stops the server before it listens (H5, H10).
 orDie :: Either String a -> IO a
@@ -60,7 +69,7 @@ orDie = either (\err -> hPutStrLn stderr ("paper-soccer-server: " <> err) >> exi
 main :: IO ()
 main = do
   envPort <- lookupEnv "PORT"
-  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing
+  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing Nothing
   args <- getArgs
   if "--version" `elem` args
     then putStrLn ("paper-soccer-server " <> showVersion version) >> exitSuccess
@@ -77,7 +86,17 @@ main = do
       mapM_ (const (forkIO (retentionLoop history))) (optDataDir o)
       (book, bookLog) <- startBook (optBook o)
       mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) bookLog
-      store <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
+      -- accounts need the data directory and the key (E53, L1)
+      accounts <- case (optAccountsKey o, optDataDir o) of
+        (Nothing, _) -> pure Nothing
+        (Just _, Nothing) -> orDie (Left "--accounts-key-file needs --data-dir")
+        (Just keyFile, Just dir) -> do
+          key <- loadAccountsKey keyFile >>= orDie
+          (ax, logs) <- openAccounts (AccountsConfig dir key getCurrentTime randomBytes) >>= orDie
+          mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) logs
+          pure (Just ax)
+      store0 <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
+      let store = maybe store0 (`withAccounts` store0) accounts
       -- PvP games past their time limits end within 30 s (E52, P23)
       _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
@@ -85,6 +104,7 @@ main = do
           <> (if optCreator o then ", creator mode on" else "")
           <> maybe "" (", history saved in " <>) (optDataDir o)
           <> maybe "" (const ", admin endpoints on") token
+          <> maybe "" (const ", accounts on") accounts
       -- a catalogue bot may think up to 60 s, past warp's default 30 s
       let timeoutS = if optCreator o then 90 else 30
       runSettings (setTimeout timeoutS (setHost (fromString (optHost o)) (setPort (optPort o) defaultSettings))) (app store (optWeb o))

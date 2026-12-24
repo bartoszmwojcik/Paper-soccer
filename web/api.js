@@ -5,11 +5,13 @@
 const BASE = "/api/v1";
 
 /** An API failure: `status` is the HTTP status (0 = no connection), `code` and
- * `reason` come from the Error body when the server sent one. */
+ * `reason` come from the Error body when the server sent one, and `retryAfter`
+ * (whole seconds) with `429 too-many-attempts`. */
 export class ApiError extends Error {
-  constructor(status, code, reason, message) {
+  constructor(status, code, reason, message, retryAfter) {
     super(message || code || "request failed");
     this.status = status; this.code = code || null; this.reason = reason || null;
+    this.retryAfter = typeof retryAfter === "number" && retryAfter >= 0 ? retryAfter : null;
   }
 }
 
@@ -77,7 +79,7 @@ async function call(method, path, body, extra) {
   try { data = await res.json(); } catch { /* empty or not JSON */ }
   if (!res.ok) {
     const err = data && data.error ? data.error : {};
-    throw new ApiError(res.status, err.code, err.reason, err.message);
+    throw new ApiError(res.status, err.code, err.reason, err.message, err.retryAfter);
   }
   return data;
 }
@@ -170,3 +172,25 @@ export async function joinPvp(id, nickname) {
 }
 export const pvpPass = (id, to) => call("POST", pvpPath(id) + "/passes", { to: { x: to.x, y: to.y } }, seatHeaders(id));
 export const pvpResign = (id) => call("POST", pvpPath(id) + "/resign", {}, seatHeaders(id));
+
+/* Accounts (spec 2026-12-24-login-authenticator-code, W1): a username and a
+ * 6-digit code from an authenticator app. The login is the `ps_session` cookie,
+ * which the server sets and clears; it travels on its own (same origin) and the
+ * page never reads it (it is HttpOnly). Every account POST sends a JSON body, so
+ * it carries Content-Type: application/json (L13). With accounts off (Config
+ * `accounts: false`) every path answers 404. */
+/** account() → {account: {username, createdAt}} or {account: null}; a visit (L11). */
+export const account = () => call("GET", "/account");
+/** setup(username, resetCode?) → Setup {setupId, username, secret, otpauth, qr, expiresAt}. */
+export const setup = (username, resetCode) => call("POST", "/account/setup", resetCode ? { username, resetCode } : { username });
+/** confirm(setupId, code) → {account} (201); the server sets the session cookie. */
+export const confirm = (setupId, code) => call("POST", "/account/confirm", { setupId, code });
+/** login(username, code) → {account}; the server sets the session cookie. */
+export const login = (username, code) => call("POST", "/account/login", { username, code });
+/** logout() → {account: null}; ends this device's login only (L12). */
+export const logout = () => call("POST", "/account/logout", {});
+/** adminAccounts() → {accounts: [AccountRow]} (S13). */
+export const adminAccounts = () => call("GET", "/admin/accounts", undefined, adminHeaders());
+/** adminReset(username) → {username, resetCode, resetExpiresAt} (S14). It sends
+ * `{}` so it carries Content-Type: application/json like every account POST. */
+export const adminReset = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reset", {}, adminHeaders());
