@@ -482,7 +482,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 {"username": "ala", "resetCode": "K7M2QXAB3D", "resetExpiresAt": "2026-12-31T10:15:00.123Z"}
 ```
 
-- The reset ends every session of the account at once and drops its secret.
+- The reset ends every session of the account at once, drops its secret and lifts the username's lock.
 - The reset code (10 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`) is shown only in this answer and works once, for 7 days. The server keeps only its SHA-256.
 - The player sends it as `resetCode` with `setup`. Case, spaces and `-` are ignored. A `confirm` with a correct code then gives the account its new secret and logs in.
 - A `setup` without the reset code for an account in state `reset` answers `409 username-taken`. A later reset replaces the code.

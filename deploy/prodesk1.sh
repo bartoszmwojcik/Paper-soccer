@@ -127,17 +127,18 @@ CADDY
     rm -f "$dir/caddy.pid"
   fi
   echo "==> starting Caddy on https://$LAN_IP:$HTTPS_PORT -> 127.0.0.1:$PORT (log: $dir/caddy.log)"
-  (cd "$dir" && setsid nohup "$bin" run --config "$dir/Caddyfile" --adapter caddyfile --pidfile "$dir/caddy.pid" \
-    > "$dir/caddy.log" 2>&1 < /dev/null &)
+  # every descriptor of the background job is redirected, so an `ssh … deploy.sh` returns
+  (cd "$dir" && exec setsid "$bin" run --config "$dir/Caddyfile" --adapter caddyfile --pidfile "$dir/caddy.pid") \
+    > "$dir/caddy.log" 2>&1 < /dev/null &
   # the root certificate appears once the first certificate is issued
   local root=$dir/data/pki/authorities/local/root.crt
   for _ in $(seq 1 80); do [ -f "$root" ] && break; sleep 0.25; done
   [ -f "$root" ] && cp -f "$root" "$dir/public/ca.crt"
   for _ in $(seq 1 40); do
-    curl -sS -o /dev/null --cacert "$dir/public/ca.crt" "https://$LAN_IP:$HTTPS_PORT/ca.crt" 2>/dev/null && break
+    curl -sS -m 5 -o /dev/null --cacert "$dir/public/ca.crt" "https://$LAN_IP:$HTTPS_PORT/ca.crt" 2>/dev/null && break
     sleep 0.25
   done
-  if curl -fsS -o /dev/null --cacert "$dir/public/ca.crt" "https://$LAN_IP:$HTTPS_PORT/ca.crt"; then
+  if curl -fsS -m 5 -o /dev/null --cacert "$dir/public/ca.crt" "https://$LAN_IP:$HTTPS_PORT/ca.crt"; then
     echo "==> OK: https://$LAN_IP:$HTTPS_PORT (root certificate: $dir/public/ca.crt)"
   else
     echo "Caddy did not answer on $HTTPS_PORT; log:" >&2

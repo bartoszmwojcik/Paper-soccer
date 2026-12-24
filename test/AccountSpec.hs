@@ -543,6 +543,17 @@ resetTests =
         replicateM_ 3 (setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code]))
         (l, _) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= code])
         rStatus l @?= 429
+    , testCase "the reset lifts the lock, so a locked-out player can use the reset code at once" $ do
+        s <- server "resetlock"
+        _ <- createAccount s "ala"
+        replicateM_ 6 (login s "ala" "000000")
+        locked <- login s "ala" "000000"
+        rStatus locked @?= 429
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        rStatus r @?= 200
+        c <- codeNow s secret2 >>= confirm s r
+        rStatus c @?= 201
     , testCase "the admin account paths need the admin token; a session cookie does not grant them" $ do
         s <- server "adminonly"
         (_, tok) <- createAccount s "ala"

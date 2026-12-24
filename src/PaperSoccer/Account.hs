@@ -575,8 +575,8 @@ listAccounts ax = do
     , let ss = aSessions a
     ]
 
--- | S14, L15: ends every session, drops the secret and answers a one-time
--- reset code.
+-- | S14, L15: ends every session, drops the secret, lifts the username's
+-- lock (L7) and answers a one-time reset code.
 resetAccount :: Accounts -> Text -> IO (Either AccError ResetInfo)
 resetAccount ax raw = case normalizeUsername raw of
   Nothing -> pure (Left NoSuchAccount)
@@ -587,5 +587,6 @@ resetAccount ax raw = case normalizeUsername raw of
       code <- newResetCode ax
       let expires = addUTCTime resetSeconds now
           a' = a {aSecret = Nothing, aSessions = [], aReset = Just (Reset (sha256Hex (encodeUtf8 code)) expires)}
-      st' <- commit ax st a' [] (map sHash (aSessions a))
+      -- the reset also lifts a lock (L7): the player starts again with the new code
+      st' <- commit ax (clearFails user st) a' [] (map sHash (aSessions a))
       pure (st', Right (ResetInfo user code expires))
