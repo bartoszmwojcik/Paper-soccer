@@ -1,7 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | Person against person (spec @.ai/specs/2026-12-24-person-vs-person.md@,
--- E52): two people on their own devices play one game by an invite link.
+-- E52): two people on their own devices play one game by an invite link or
+-- its six-character join code.
 -- This module is pure: the PvpGame record, the operations the endpoints
 -- perform on it, the time limits (Q23, P20-P23) and its JSON. The HTTP layer,
 -- the random ids and seat tokens, the locks and the sweep are in
@@ -20,6 +21,11 @@ module PaperSoccer.Pvp
   , pvpState
   , pvpStateText
   , seatOfRole
+    -- * Join codes
+  , codeAlphabet
+  , codeLength
+  , codeFromBytes
+  , normaliseCode
     -- * Seat tokens (P2)
   , tokenMatches
   , roleOf
@@ -51,7 +57,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bits (xor, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Char (isAlphaNum)
+import Data.Char (isAlphaNum, isSpace)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -83,6 +89,9 @@ data PvpState = Waiting | On | Over | Expired
 -- in a GET answer, never saved and never logged (P2).
 data PvpGame = PvpGame
   { pgId :: Text
+  , pgCode :: Text
+  -- ^ the join code ('codeAlphabet', 'codeLength'): shown and resolved only
+  -- while the game is @waiting@, never saved
   , pgSize :: Size
   , pgHost :: Text
   -- ^ the host's nickname
@@ -106,10 +115,11 @@ data PvpGame = PvpGame
   deriving (Eq, Show)
 
 -- | A new game in state @waiting@, created now by the host.
-newPvp :: Text -> ByteString -> UTCTime -> Size -> Text -> PvpGame
-newPvp gid token now s nick =
+newPvp :: Text -> Text -> ByteString -> UTCTime -> Size -> Text -> PvpGame
+newPvp gid jc token now s nick =
   PvpGame
     { pgId = gid
+    , pgCode = jc
     , pgSize = s
     , pgHost = nick
     , pgHostToken = token
@@ -145,6 +155,40 @@ seatOfRole g r = case (r, pgHostSeat g) of
   (_, Nothing) -> Nothing
   (Host, Just s) -> Just s
   (Guest, Just s) -> Just (other s)
+
+-- Join codes ------------------------------------------------------------------------
+
+-- | The characters of a join code: capital Latin letters and digits without
+-- the look-alikes I, L, O, 0 and 1 (31 characters).
+codeAlphabet :: String
+codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+-- | A join code has this many characters (31^6, about 887 million codes).
+codeLength :: Int
+codeLength = 6
+
+-- | A join code from random bytes, by rejection sampling: a byte of 248 or
+-- more (8 * 31) is skipped, any other picks @codeAlphabet !! (b `mod` 31)@,
+-- so every character is equally likely. 'Nothing' when the bytes give fewer
+-- than 'codeLength' characters.
+codeFromBytes :: ByteString -> Maybe Text
+codeFromBytes bytes
+  | length picked >= codeLength = Just (T.pack (take codeLength picked))
+  | otherwise = Nothing
+  where
+    n = length codeAlphabet
+    limit = 256 - 256 `mod` n
+    picked = [codeAlphabet !! (fromIntegral b `mod` n) | b <- BS.unpack bytes, fromIntegral b < limit]
+
+-- | A typed join code in its canonical form: whitespace and @-@ dropped
+-- (anywhere, so @k7m 2qx@ and @K7M-2QX@ work), upper-cased, then exactly
+-- 'codeLength' characters of 'codeAlphabet'; otherwise 'Nothing'.
+normaliseCode :: Text -> Maybe Text
+normaliseCode raw
+  | T.length t == codeLength && T.all (`elem` codeAlphabet) t = Just t
+  | otherwise = Nothing
+  where
+    t = T.toUpper (T.filter (\c -> not (isSpace c) && c /= '-') raw)
 
 -- Seat tokens -------------------------------------------------------------------------
 
@@ -355,6 +399,7 @@ pvpJson now you token g =
     , "passes" .= pvpPassesJson g
     , "result" .= pvpResultJson g
     , "now" .= formatTimeMs now
+    , "code" .= (if st == Waiting then String (pgCode g) else Null)
     , "inviteExpiresAt" .= (if st == Waiting then String (formatTimeMs (inviteExpiresAt g)) else Null)
     , "turnDeadline" .= (if st == On then String (formatTimeMs (turnDeadline g)) else Null)
     ]

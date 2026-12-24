@@ -29,7 +29,7 @@ import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
 import PaperSoccer.Api (pureThinker)
 import PaperSoccer.History (History, flush, openHistory, prepareDataDir)
-import PaperSoccer.Pvp (validNickname)
+import PaperSoccer.Pvp (codeAlphabet, codeFromBytes, codeLength, normaliseCode, validNickname)
 import PaperSoccer.Server (Store, StoreConfig (..), app, maxGames, newStoreFrom, sweepPvp)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
@@ -42,6 +42,7 @@ tests =
     "person vs person (E52)"
     [ createTests
     , joinTests
+    , codeTests
     , playTests
     , clockTests
     , historyTests
@@ -228,6 +229,92 @@ joinTests =
         _ <- resign a g (Just (tokenOf g))
         (c2, e2) <- join a h "Ela" []
         (c2, str "code" (field "error" e2)) @?= (409, "game-taken")
+    ]
+
+-- Join codes -------------------------------------------------------------------------------
+
+codeTests :: TestTree
+codeTests =
+  testGroup
+    "join codes"
+    [ testCase "the alphabet: 31 capitals and digits without I, L, O, 0, 1; codes are 6 long" $ do
+        length codeAlphabet @?= 31
+        length (nub codeAlphabet) @?= 31
+        forM_ ("ILO01" :: String) $ \c -> assertBool ("no " <> [c]) (c `notElem` codeAlphabet)
+        codeLength @?= 6
+    , testCase "codeFromBytes: rejection sampling skips bytes 248-255, the rest pick b mod 31" $ do
+        codeFromBytes (BS.pack [0, 1, 2, 3, 4, 5]) @?= Just "ABCDEF"
+        codeFromBytes (BS.pack [248, 255, 30, 31, 61, 62, 247, 250, 93]) @?= Just "9A9A9A"
+        codeFromBytes (BS.pack [0, 1, 2, 3, 4]) @?= Nothing
+        codeFromBytes (BS.pack (replicate 20 250)) @?= Nothing
+        -- every byte below 248 is accepted, each character exactly 8 times
+        let all' = map (\b -> codeFromBytes (BS.pack (replicate 6 b))) [0 .. 247]
+        length (filter (== Just "AAAAAA") all') @?= 8
+        sort (nub [T.head c | Just c <- all']) @?= sort codeAlphabet
+    , testCase "normaliseCode: whitespace and dashes dropped, upper-cased, 6 alphabet characters" $ do
+        normaliseCode "K7M2QX" @?= Just "K7M2QX"
+        normaliseCode "  k7m 2qx " @?= Just "K7M2QX"
+        normaliseCode "K7M-2QX" @?= Just "K7M2QX"
+        normaliseCode "k 7 m - 2 q x" @?= Just "K7M2QX"
+        normaliseCode "K7M2Q" @?= Nothing
+        normaliseCode "K7M2QXA" @?= Nothing
+        normaliseCode "K7M2Q0" @?= Nothing
+        normaliseCode "K7M2QI" @?= Nothing
+        normaliseCode "K7M2Q_" @?= Nothing
+        normaliseCode "" @?= Nothing
+    , testCase "create: a 6-character code while waiting, null once on; codes differ between games" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        let jc = str "code" h
+        T.length jc @?= 6
+        assertBool "alphabet" (T.all (`elem` codeAlphabet) jc)
+        (_, v) <- get a h Nothing
+        field "code" v @?= String jc
+        (_, g) <- join a h "Ola" []
+        field "code" g @?= Null
+        (_, v2) <- get a h Nothing
+        field "code" v2 @?= Null
+        gs <- replicateM 30 (snd <$> create a "Ala" [] Nothing)
+        length (nub (jc : map (str "code") gs)) @?= 31
+    , testCase "GET /pvp/code/{code}: the viewer's PvpGame, however the code is typed" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] (Just "8x8")
+        let jc = str "code" h
+        (_, view') <- get a h Nothing
+        forM_ [jc, T.toLower jc, T.take 3 jc <> "%20" <> T.drop 3 jc, T.take 3 jc <> "-" <> T.drop 3 jc] $ \typed -> do
+          (c, v) <- request a methodGet ("/api/v1/pvp/code/" <> typed) [] Nothing
+          (typed, c) @?= (typed, 200)
+          v @?= view'
+        (c, v) <- request a methodGet ("/api/v1/pvp/code/" <> jc) (seatHeader (Just (tokenOf h))) Nothing
+        (c, field "you" v, field "seatToken" v) @?= (200, Null, Null)
+        -- the code still leads to the usual join
+        (cj, g) <- join a v "Ola" []
+        (cj, str "state" g) @?= (200, "on")
+    , testCase "GET /pvp/code/{code}: unknown or malformed 404, joined or over 409 game-taken, expired 409 invite-expired" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (_, h) <- create a "Ala" [] Nothing
+        let unknown = if str "code" h == "AAAAAA" then "BBBBBB" else "AAAAAA"
+        forM_ [unknown, "nope", "K7M2Q0", "AAAAAAA"] $ \i -> do
+          (c, e) <- request a methodGet ("/api/v1/pvp/code/" <> i) [] Nothing
+          (i, c, code e) @?= (i, 404, "not-found")
+        let byCode jc = request a methodGet ("/api/v1/pvp/code/" <> jc) [] Nothing
+        _ <- join a h "Ola" []
+        (c1, e1) <- byCode (str "code" h)
+        (c1, code e1) @?= (409, "game-taken")
+        (_, r) <- create a "Ala" [] Nothing
+        (mover, _, h2) <- started a
+        _ <- resign a h2 (Just mover)
+        (c2, e2) <- byCode (str "code" h2)
+        (c2, code e2) @?= (409, "game-taken")
+        writeIORef clock (secondsAfter 3600 t0)
+        (c3, e3) <- byCode (str "code" r)
+        (c3, code e3) @?= (409, "invite-expired")
+    , testCase "a dropped game's code no longer resolves (P10)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (_, oldest) <- create a "Ala" [] Nothing
+        forM_ [1 .. maxGames] $ \_ -> create a "Ala" [] Nothing
+        (c, e) <- request a methodGet ("/api/v1/pvp/code/" <> str "code" oldest) [] Nothing
+        (c, code e) @?= (404, "not-found")
     ]
 
 -- Play (E52-S02) ---------------------------------------------------------------------------
