@@ -28,6 +28,7 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
 
 - 🤖 **Five bot levels.** Level 1 is friendly, level 4 guards the way into its own goal, and level 5 is the strongest bot of all, trained by playing itself. Can you beat them all?
 - 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
+- 👥 **Play a friend.** Pick "a person" as the opponent, send the invite link, and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
 - 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
 - 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
 - ⏪ **Replay** any finished game move by move (or pass by pass) and find the moment it slipped away.
@@ -77,7 +78,7 @@ Add `--creator` to turn on creator mode (keep it off on a public server).
 
 Two more flags turn on the admin view (games list, review and statistics):
 
-- `--data-dir DIR` saves every game, series and bot match as a JSON file under `DIR/entries/` and loads them back as history at start (they are never playable again). Entries are deleted three years after their last move. The server creates `DIR` when missing and stops if it cannot write there. **Keep `DIR` outside the deployed source tree** (for example not under `~/ps/src`, which a deploy replaces with `rsync --delete`). Without the flag nothing is written to disk.
+- `--data-dir DIR` saves every game, series, bot match and game between two people as a JSON file under `DIR/entries/` and loads them back as history at start (they are never playable again). Entries are deleted three years after their last move. The server creates `DIR` when missing and stops if it cannot write there. **Keep `DIR` outside the deployed source tree** (for example not under `~/ps/src`, which a deploy replaces with `rsync --delete`). Without the flag nothing is written to disk.
 - `--admin-token-file FILE` reads the admin token (at least 16 characters) from `FILE`; keep the file readable only by the server's account. Open the app once as `/#admin=<token>`: the browser keeps the token and the admin page uses it. Without the flag the admin endpoints do not exist. Replace the file and restart to revoke a token.
 
 ```bash
