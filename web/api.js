@@ -158,6 +158,10 @@ export async function newPvp(opts) {
   return g;
 }
 export const getPvp = (id) => call("GET", pvpPath(id), undefined, seatHeaders(id));
+/** pvpByCode(code) → the viewer's PvpGame of a waiting game by its 6-character
+ * join code (the server ignores spaces, dashes and case); 404 for an unknown
+ * code, 409 `invite-expired` or `game-taken`. */
+export const pvpByCode = (code) => call("GET", "/pvp/code/" + encodeURIComponent(code));
 /** joinPvp(id, nickname) → the guest's PvpGame; the seat is stored. */
 export async function joinPvp(id, nickname) {
   const g = await call("POST", pvpPath(id) + "/join", { nickname }, startHeaders());

@@ -105,6 +105,8 @@ data Games = Games
   , pvps :: Map Text (MVar PvpCell)
   , pvpOrder :: Seq Text
   -- ^ PvP games, dropped on the same rule (P10)
+  , pvpCodes :: Map Text Text
+  -- ^ the join code of every live PvP game, to its id; dropped with the game
   , gen :: SMGen
   }
 
@@ -206,7 +208,7 @@ newStoreMode creator think = do
 newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
-  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty g)
+  var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
   pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg))
 
 isCreator :: Store -> Bool
@@ -786,6 +788,16 @@ randomHex = do
   where
     hex2 b = let s = showHex b "" in if length s < 2 then '0' : s else s
 
+-- | A fresh join code candidate from the operating system's random source
+-- ('P.codeFromBytes': rejection sampling, no modulo bias). 16 bytes give 6
+-- characters except with a vanishing chance; then it reads again.
+randomCode :: IO Text
+randomCode = do
+  bytes <- withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` 16)
+  if BS.length bytes /= 16
+    then ioError (userError "short read from /dev/urandom")
+    else maybe randomCode pure (P.codeFromBytes bytes)
+
 seatToken :: Request -> Maybe ByteString
 seatToken req = lookup "X-Seat-Token" (requestHeaders req)
 
@@ -802,8 +814,20 @@ pvpApi store m path req = case path of
         meta <- newMarks store req
         now <- clock
         token <- randomHex
-        g <- createPvp store meta (\gid -> P.newPvp gid token now size nick)
+        g <- createPvp store meta (\gid jc -> P.newPvp gid jc token now size nick)
         pure (201, P.pvpJson now (Just Host) (Just token) g)
+  ["code", raw] | m == methodGet -> do
+    -- a typed join code resolves to its game while the invite is open
+    found <- case P.normaliseCode raw of
+      Nothing -> pure Nothing
+      Just jc -> Map.lookup jc . pvpCodes <$> readMVar (stVar store)
+    case found of
+      Nothing -> pure (notFound "no game with this code")
+      Just gid -> do
+        r <- withPvp store False gid $ \now c -> pure $ do
+          P.joinable (pcGame c)
+          Right (c, P.pvpJson now Nothing Nothing (pcGame c))
+        pure (either fromError (\v -> (200, v)) r)
   [gid] | m == methodGet -> do
     r <- withPvp store False gid $ \now c -> pure (Right (c, P.pvpJson now (P.roleOf (seatToken req) (pcGame c)) Nothing (pcGame c)))
     pure (either fromError (\v -> (200, v)) r)
@@ -844,16 +868,33 @@ pvpApi store m path req = case path of
   where
     clock = historyClock (stHistory store)
 
--- | Adds a PvP game with a fresh id; the oldest are dropped beyond
--- 'maxGames' (P10). It enters the history at once (H-PvP1).
-createPvp :: Store -> Meta -> (Text -> PvpGame) -> IO PvpGame
+-- | Adds a PvP game with a fresh id and a join code no live game holds
+-- (drawn again on a collision); the oldest games are dropped beyond
+-- 'maxGames' (P10), their codes with them. It enters the history at once
+-- (H-PvP1).
+createPvp :: Store -> Meta -> (Text -> Text -> PvpGame) -> IO PvpGame
 createPvp store meta mk = do
   gid <- decodeUtf8Lenient <$> randomHex
-  let cell0 = PvpCell (mk gid) meta Nothing
-  cell <- newMVar cell0
-  modifyMVar_ (stVar store) $ \st ->
-    let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (pvpOrder st) + 1 - maxGames)) (pvpOrder st)
-     in pure st {pvps = Map.insert gid cell (foldr Map.delete (pvps st) dropped), pvpOrder = kept |> gid}
+  let attempt = do
+        jc <- randomCode
+        let cell0 = PvpCell (mk gid jc) meta Nothing
+        cell <- newMVar cell0
+        added <- modifyMVar (stVar store) $ \st ->
+          if Map.member jc (pvpCodes st)
+            then pure (st, False)
+            else
+              let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (pvpOrder st) + 1 - maxGames)) (pvpOrder st)
+                  gone = toList dropped
+               in pure
+                    ( st
+                        { pvps = Map.insert gid cell (foldr Map.delete (pvps st) gone)
+                        , pvpOrder = kept |> gid
+                        , pvpCodes = Map.insert jc gid (Map.filter (`notElem` gone) (pvpCodes st))
+                        }
+                    , True
+                    )
+        if added then pure cell0 else attempt
+  cell0 <- attempt
   remember store (pvpEntry cell0)
   pure (pcGame cell0)
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -52,12 +52,23 @@
       <p class="t-soft" data-i18n="startIntro">Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.</p>
       <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
 
+      <!-- Person vs person (E52): a guest types the host's 6-character join code here instead of opening the link. -->
+      <fieldset class="choices join-code" id="join-code-box">
+        <legend><label for="join-code" data-i18n="joinCodeH">Dołącz kodem</label></legend>
+        <div class="pickers code-row">
+          <span class="picker code-input"><input type="text" id="join-code" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="go" placeholder="K7M 2QX" aria-describedby="join-code-hint join-code-warn"></span>
+          <button type="button" class="btn-doodle" id="btn-join-code" data-i18n="joinCodeBtn">Dołącz</button>
+        </div>
+        <p class="note" id="join-code-hint" data-i18n="joinCodeHint"></p>
+        <div class="warn" id="join-code-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="join-code-warn-msg"></span></div>
+      </fieldset>
+
       <!-- Person vs person (E52, W1): "człowiek" hides the bot's level, who starts and the series. -->
       <fieldset class="choices" id="opponent-choice">
         <legend data-i18n="opponentH">Przeciwnik</legend>
         <div class="opts">
           <label class="choice wide"><input type="radio" name="opponent" value="bot"><span class="face"><span class="name" data-i18n="oppBot">bot</span><span class="hint" data-i18n="oppBotHint">grasz z komputerem</span></span></label>
-          <label class="choice wide"><input type="radio" name="opponent" value="person"><span class="face"><span class="name" data-i18n="oppPerson">człowiek</span><span class="hint" data-i18n="oppPersonHint">zaproszenie linkiem, każdy na swoim urządzeniu</span></span></label>
+          <label class="choice wide"><input type="radio" name="opponent" value="person"><span class="face"><span class="name" data-i18n="oppPerson">człowiek</span><span class="hint" data-i18n="oppPersonHint">zaproszenie linkiem lub kodem, każdy na swoim urządzeniu</span></span></label>
         </div>
       </fieldset>
 
@@ -144,6 +155,8 @@
           <button type="button" class="btn-doodle" id="btn-share" data-i18n="share" hidden>Udostępnij</button>
         </div>
         <p class="note" id="copy-note" aria-live="polite" hidden></p>
+        <p class="t-soft invite-code-intro" data-i18n="inviteCodeIntro"></p>
+        <p class="invite-code"><span class="lbl" data-i18n="inviteCodeLbl">Kod gry</span><strong id="invite-code" class="code"></strong></p>
         <p class="turn" id="pvp-waiting"><span data-i18n="waitingOther">Czekam na drugiego gracza</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></p>
         <p class="note" id="invite-left"></p>
       </div>

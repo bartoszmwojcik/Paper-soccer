@@ -32,6 +32,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner appr
 | P8 | Login | None at any step (R20). Q20 stays open and does not block: no accounts exist yet, so no entry links to one (D47). | R20, Q20 |
 | P9 | The saved format | A new kind `pvp`, with `format` staying **1**. No existing kind changes a field, so no migration is needed. An older server meets an unknown kind, logs it and skips the file, which is its behaviour for any unknown kind. Tests cover both directions (H-PvP5). | BACKWARD_COMPATIBILITY.md, "Saved history entries" |
 | P10 | Live store limits | At most 1000 live PvP games, the oldest dropped, as for every other kind (D21). They live in memory only. After a restart a PvP game is history only, and `/pvp/{id}` answers `404`. | D21, D37 |
+| P11 | Can the guest join without the link? | Yes: every game also has a 6-character **join code** (`ABCDEFGHJKMNPQRSTUVWXYZ23456789`, no `I L O 0 1`, from `/dev/urandom` with rejection sampling, unique among live games). The host's waiting screen shows it (`K7M 2QX`); the guest types it under "Join with a code" on the start screen. `GET /api/v1/pvp/code/{code}` (spaces, `-` and case ignored) answers the viewer's PvpGame while `waiting`, `404` for an unknown code, `409 invite-expired` or `game-taken` otherwise; the join itself is unchanged. The code is in PvpGame (`code`) only while `waiting` and is never saved. | owner, 2026-12-24 ("joining only via a link is inhuman") |
 
 ### Q23 — idle players and unused invites (approved by the owner on 2026-12-24)
 
@@ -102,6 +103,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner appr
 |---|---|---|---|---|
 | `POST /api/v1/pvp` | [NewPvp](#newpvp) | `X-Admin-Token`, `X-Browser-Id` (optional) | `201` PvpGame with `seatToken` | `400` |
 | `GET /api/v1/pvp/{id}` | — | `X-Seat-Token` (optional) | `200` PvpGame | `404` |
+| `GET /api/v1/pvp/code/{code}` | — | — | `200` PvpGame, as for a viewer (P11) | `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `X-Admin-Token`, `X-Browser-Id` (optional) | `200` PvpGame with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `X-Seat-Token` | `200` PvpGame | `400`, `403`, `404`, `409` |
 | `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `X-Seat-Token` | `200` PvpGame | `403`, `404`, `409` |

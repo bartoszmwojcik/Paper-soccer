@@ -1028,6 +1028,9 @@ async function pvpHost(page, url) {
   expect(seat && seat.role === "host" && /^[0-9a-f]{32}$/.test(seat.token), "the host's seat token is stored as {role, token} under paper-soccer.pvp.<id> (P7)", seat);
   expect(await page.evaluate(() => localStorage.getItem("paper-soccer.nickname")) === "Ala", "the nickname is remembered in localStorage");
   expect(st.waiting && /^Zaproszenie wygaśnie za (59:[0-5]\d|60:00)\.$/.test(st.left), "it waits for the other player and counts down the hour of the invite", st.left);
+  const shownCode = await page.evaluate(() => { const el = document.getElementById("invite-code"); return el.offsetParent ? el.textContent : null; });
+  const apiCode = (await pvpGet(url, id, seat.token)).code;
+  expect(/^[A-HJKMNP-Z2-9]{6}$/.test(apiCode) && shownCode === apiCode.slice(0, 3) + " " + apiCode.slice(3), "the waiting screen also shows the 6-character join code, grouped 3 + 3", { shownCode, apiCode });
   await page.click("#btn-copy");
   st = await page.waitFor("the copy note", () => !document.getElementById("copy-note").hidden).then(() => page.evaluate(pvpState));
   expect(st.copyNote === "Skopiowano link." || /zaznaczony/.test(st.copyNote || ""), "Kopiuj copies the link (or selects it where the clipboard is refused)", st.copyNote);
@@ -1123,6 +1126,68 @@ async function pvpGuest(page, url) {
   expect(st.resultH === "Partia poddana" && st.verdict === "Wygrywa Ala — przegrywasz." && st.why === "Poddajesz partię.", "after a resignation the result names the winner and the ending (J4, J8)", st);
   const g = await pvpGet(url, id, host.body.seatToken);
   expect(g.result.kind === "resign" && g.result.by === g.guest.seat && g.result.winner === g.host.seat, "the server recorded the guest's resignation", g.result);
+}
+
+/* The join code: the start screen's "Dołącz kodem" field resolves a code to the join screen; wrong, taken and expired codes say why. */
+const codeState = () => {
+  const b = (id) => document.getElementById(id);
+  return { screen: b("app").dataset.screen, busy: document.body.dataset.busy, hash: location.hash, box: !!b("join-code-box").offsetParent, value: b("join-code").value,
+    warn: !b("join-code-warn").hidden ? b("join-code-warn-msg").textContent : null, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+const pressEnter = (page, id) => page.evaluate((i) => { const el = document.getElementById(i); el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }, id);
+async function pvpCode(page, url) {
+  console.log("person vs person: joining with the 6-character code");
+  const host = (await post(url, "api/v1/pvp", { nickname: "Ala", size: "8x8" })).body;
+  const code = host.code;
+  expect(/^[A-HJKMNP-Z2-9]{6}$/.test(code), "a new invite has a 6-character code without I, L, O, 0, 1", code);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  let st = await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled).then(() => page.evaluate(codeState));
+  expect(st.box, "the start screen offers Dołącz kodem whatever the opponent", st);
+  const attr = await page.evaluate(() => { const el = document.getElementById("join-code"); return [el.getAttribute("autocapitalize"), el.getAttribute("autocomplete"), el.getAttribute("inputmode"), el.maxLength]; });
+  expect(attr[0] === "characters" && attr[1] === "off" && attr[2] === "text" && attr[3] >= 7, "the code field suits a phone: capitals, no autocomplete, room for a space", attr);
+  await page.click("#btn-join-code");
+  st = await page.waitFor("the empty note", () => !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
+  expect(st.warn === "Wpisz kod gry: 6 liter i cyfr." && st.screen === "start", "an empty code asks for the code", st.warn);
+  const wrong = code === "AAAAAA" ? "BBBBBB" : "AAAAAA";
+  await typeInto(page, "join-code", wrong);
+  await pressEnter(page, "join-code");
+  st = await page.waitFor("the wrong-code note", () => /Nie ma gry/.test(document.getElementById("join-code-warn-msg").textContent) && !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
+  expect(st.screen === "start" && st.warn === "Nie ma gry z takim kodem. Sprawdź, czy dobrze go przepisujesz.", "Enter sends the code; an unknown one (404) says so and stays on the start screen", st);
+  await page.viewport(360, 780, true);
+  try {
+    st = await page.evaluate(codeState);
+    expect(st.overflow <= 0, "the start screen with the code field has no horizontal scroll at 360 px", st.overflow);
+    await page.shot("43-pvp-code-wrong-360");
+  } finally { await page.viewport(1280, 900, false); }
+  // typed in lower case with a space: upper-cased as typed, accepted by the server
+  await typeInto(page, "join-code", code.slice(0, 3).toLowerCase() + " " + code.slice(3).toLowerCase());
+  st = await page.evaluate(codeState);
+  expect(st.value === code.slice(0, 3) + " " + code.slice(3) && st.warn === null, "the field upper-cases as typed and clears the note", st);
+  await page.click("#btn-join-code");
+  const js = await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden).then(() => page.evaluate(pvpState));
+  expect(js.hash === "#join/" + host.id && js.joinText === "Ala zaprasza cię do gry na boisku 8\u00a0×\u00a08.", "a right code opens the usual join screen of that game (#join/<id>)", js);
+  await typeInto(page, "join-nickname", "Ola");
+  await page.click("#btn-join");
+  const gs = await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  const seat = await seatOf(page, host.id);
+  expect(gs.hash === "#pvp/" + host.id && seat && seat.role === "guest", "joining from the code takes the guest seat as by the link", { hash: gs.hash, seat });
+  // the same code once the game is on: taken
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await typeInto(page, "join-code", code);
+  await page.click("#btn-join-code");
+  st = await page.waitFor("the taken note", () => !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
+  expect(st.warn === "Ta gra jest już zajęta: ktoś inny dołączył albo gra się skończyła." && st.screen === "start", "a code of a game already on says it is taken (409 game-taken)", st.warn);
+  // an expired invite's code, in English
+  const late = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+  await post(url, "__mock/pvp/" + late.id + "/expire");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await typeInto(page, "join-code", late.code.slice(0, 3) + "-" + late.code.slice(3));
+  await page.click("#btn-join-code");
+  st = await page.waitFor("the expired note", () => !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
+  expect(st.warn === "This invite has expired: nobody joined within an hour. Ask for a new code." && st.screen === "start", "an expired invite's code says so (409 invite-expired), in English too", st.warn);
+  await page.evaluate(() => localStorage.setItem("paper-soccer.lang", "pl"));
 }
 
 /* T2 for the idle player: their own clock ran out; their next pass learns of the timeout. */
@@ -1277,6 +1342,7 @@ try {
   await pvpIdle(page, plain.url);
   await pvpOpponentResigns(page, plain.url);
   await pvpTaken(page, plain.url);
+  await pvpCode(page, plain.url);
   await pvpExpired(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");

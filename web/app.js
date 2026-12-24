@@ -21,7 +21,8 @@
  *
  * Person vs person (E52, spec 2026-12-24-person-vs-person): "Przeciwnik:
  * człowiek" creates an invite (POST /pvp); the host waits on #pvp/<id> with the
- * invite link, the guest opens #join/<id>. The seat token lives in localStorage
+ * invite link and the 6-character join code; the guest opens #join/<id>, or types
+ * the code under "Dołącz kodem" on the start screen (GET /pvp/code/<code> → #join/<id>). The seat token lives in localStorage
  * (api.js) and goes with every request of that game. The page polls GET
  * /pvp/<id> every 2 s only while it waits for a guest or for the other side's
  * move, never while the tab is hidden, and draws only the passes not drawn yet.
@@ -100,6 +101,7 @@ let rpScroll = false;              // scroll the current move-list entry into vi
 let pvp = null;                    // the last PvpGame the server sent
 let pvpId = null;                  // the PvP game of the current route, or null (no polling off its route)
 let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null;
+let joinCode = "", codeWarn = null, codeBusy = false;  // the start screen's "Dołącz kodem" field, its message, a lookup running
 let joinState = "loading", joinFor = null, joinWarn = null, pvpMsg = null, joinNick = stored("nickname") || "";
 let clockSkew = 0;                 // the server's clock minus this browser's (T4)
 const POLL_MS = 2000;
@@ -233,6 +235,12 @@ function renderStart() {
   if (nick.value !== setup.nickname && document.activeElement !== nick) nick.value = setup.nickname;
   $("nickname-warn").hidden = !nickWarn;
   if (nickWarn) $("nickname-warn-msg").textContent = s.warn[nickWarn] || s.warn.server;
+  const code = $("join-code");
+  if (code.value !== joinCode && document.activeElement !== code) code.value = joinCode;
+  $("btn-join-code").disabled = busy;
+  $("btn-join-code").textContent = busy && codeBusy ? s.joinCodeBusy : s.joinCodeBtn;
+  $("join-code-warn").hidden = !codeWarn;
+  if (codeWarn) $("join-code-warn-msg").textContent = s.codeWarn[codeWarn] || s.warn[codeWarn] || s.warn.server;
 }
 
 /* The creator sections (U2), only when the config lists the catalogue. */
@@ -981,6 +989,8 @@ const pvpMyTurn = (p) => p.state === "on" && !!p.turn && p.turn === myPvpSeat(p)
 const isPvpBoard = () => screen === "pvp-game" || screen === "pvp-result";
 const serverNow = () => Date.now() + clockSkew;
 const inviteLink = (id) => location.origin + location.pathname + "#join/" + id;
+/* The join code as shown: 3 + 3 characters ("K7M 2QX"); typed with or without the space, it works. */
+const groupCode = (c) => (c && c.length === 6 ? c.slice(0, 3) + " " + c.slice(3) : c || "");
 function fmtLeft(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
@@ -999,6 +1009,7 @@ function renderPvpWait() {
   $("pvp-wait-expired").hidden = !expired;
   const link = inviteLink(p.id), inp = $("invite-link");
   if (inp.value !== link) inp.value = link;
+  $("invite-code").textContent = groupCode(p.code);
   $("btn-share").hidden = typeof navigator.share !== "function";
   $("copy-note").hidden = !copyNote;
   $("copy-note").textContent = copyNote ? s[copyNote] : "";
@@ -1346,6 +1357,29 @@ function shareLink() {
   navigator.share({ title: s.title, text: s.inviteIntro, url: inviteLink(pvp.id) }).catch(() => { /* cancelled */ });
 }
 
+/* "Dołącz kodem" on the start screen: the code resolves to a waiting game,
+ * then the usual join screen #join/<id> asks for the nickname. */
+async function joinByCode() {
+  if (busy || screen !== "start") return;
+  const typed = joinCode.replace(/[\s-]/g, "");
+  if (!typed) { codeWarn = "empty"; renderAll(); $("join-code").focus(); return; }
+  busy = codeBusy = true; codeWarn = null; renderAll();
+  const my = epoch;
+  try {
+    const p = await api.pvpByCode(typed);
+    if (my !== epoch) return;
+    busy = codeBusy = false; joinCode = "";
+    go("join/" + p.id);
+  } catch (e) {
+    if (my !== epoch) return;
+    busy = codeBusy = false;
+    const c = e instanceof api.ApiError ? e.code : null;
+    codeWarn = e instanceof api.ApiError && e.status === 404 ? "unknown" : c === "invite-expired" ? "expired" : c === "game-taken" ? "taken" : failure(e);
+    renderAll();
+    $("join-code").focus();
+  }
+}
+
 /* #join/<id> (W2, W3): a browser holding a seat of it goes to #pvp/<id>. */
 async function routeJoin(id) {
   if (api.pvpSeat(id)) { history.replaceState(null, "", "#pvp/" + id); return routePvp(id); }
@@ -1503,6 +1537,13 @@ document.addEventListener("change", (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "nickname") setup.nickname = e.target.value;
   else if (e.target.id === "join-nickname") joinNick = e.target.value;
+  else if (e.target.id === "join-code") {
+    // upper-case as typed, keeping the caret where it was
+    const el = e.target, up = el.value.toUpperCase();
+    if (up !== el.value) { const a = el.selectionStart, b = el.selectionEnd; el.value = up; try { el.setSelectionRange(a, b); } catch { /* not a text input */ } }
+    joinCode = el.value;
+    if (codeWarn) { codeWarn = null; $("join-code-warn").hidden = true; }
+  }
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -1538,6 +1579,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-copy") copyLink();
   else if (b.id === "btn-share") shareLink();
   else if (b.id === "btn-join") joinNow();
+  else if (b.id === "btn-join-code") joinByCode();
   else if (b.id === "btn-pvp-resign") pvpResignNow();
   else if (b.id === "btn-pvp-new" || b.id === "btn-wait-start" || b.id === "btn-join-start") { if (b.id !== "btn-join-start") setup.opponent = "person"; startWarn = null; go("start"); }
 });
@@ -1546,7 +1588,11 @@ document.addEventListener("click", (e) => {
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); return; }
-  if (e.key === "Enter" && e.target && (e.target.id === "nickname" || e.target.id === "join-nickname")) { e.preventDefault(); if (e.target.id === "nickname") createInvite(); else joinNow(); return; }
+  if (e.key === "Enter" && e.target && (e.target.id === "nickname" || e.target.id === "join-nickname" || e.target.id === "join-code")) {
+    e.preventDefault();
+    if (e.target.id === "nickname") createInvite(); else if (e.target.id === "join-code") joinByCode(); else joinNow();
+    return;
+  }
   const act = REPLAY_KEYS[e.key];
   if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;

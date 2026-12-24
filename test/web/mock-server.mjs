@@ -40,7 +40,7 @@
 //     match series), as the server does after a restart, so it answers 404.
 //
 // Person vs person (spec 2026-12-24-person-vs-person, E52): POST /api/v1/pvp,
-// GET …/pvp/{id}, POST …/{id}/join, …/{id}/passes, …/{id}/resign, with seat
+// GET …/pvp/{id}, GET …/pvp/code/{code} (the 6-character join code), POST …/{id}/join, …/{id}/passes, …/{id}/resign, with seat
 // tokens (X-Seat-Token), the 1 h invite and the 10 min turn (Q23), enforced
 // before every answer on the game. Hooks that play "the other player":
 //   POST /__mock/pvp/{id}/join {"nickname": "Ola", "first": "host"|"guest"} → 200
@@ -418,9 +418,21 @@ function nickname(v) {
   const len = [...n].length;
   return len >= 1 && len <= 20 && /^[\p{L}\p{M}\p{N} _.'-]+$/u.test(n) && !n.includes("  ") ? n : null;
 }
+/* Join codes: 6 characters without the look-alikes I, L, O, 0, 1; unique among live games. */
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newCode() {
+  for (;;) {
+    const c = Array.from(randomBytes(6), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+    if (![...pvps.values()].some((p) => p.code === c)) return c;
+  }
+}
+const normaliseCode = (raw) => {
+  const c = raw.replace(/[\s-]/g, "").toUpperCase();
+  return c.length === 6 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null;
+};
 function newPvpGame(size, host) {
   const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1 });
-  return { id: randomBytes(16).toString("hex"), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
+  return { id: randomBytes(16).toString("hex"), code: newCode(), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
     guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS };
 }
 const seatOfRole = (p, role) => (role === "host" ? p.host.seat : role === "guest" && p.guest ? p.guest.seat : null);
@@ -445,6 +457,7 @@ function pvpView(p, role, token) {
     you: role, turn: st === "on" ? seatToMove(p) : null, inMove: st === "on" && g.inMove, ball: g.st.ball,
     legal: st === "on" && me && me === seatToMove(p) ? g.M.legal(g.st) : [],
     passes: g.passes, result: st === "expired" ? { kind: "invite-expired", by: null, winner: null, rule: null } : g.result,
+    code: st === "waiting" ? p.code : null,
     now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null
   };
   if (token) v.seatToken = token;
@@ -469,6 +482,17 @@ async function pvpApi(req, res, path) {
     const p = newPvpGame(size, nick);
     keep(pvps, p);
     return send(res, 201, pvpView(p, "host", p.host.token));
+  }
+  const cm = path.match(/^\/api\/v1\/pvp\/code\/([^/]+)$/);
+  if (cm && req.method === "GET") {
+    let raw; try { raw = decodeURIComponent(cm[1]); } catch { raw = ""; }
+    const c = normaliseCode(raw), p = c && [...pvps.values()].find((q) => q.code === c);
+    if (!p) return fail(res, 404, "not-found", "no game with this code");
+    enforce(p);
+    const st = pvpState(p);
+    if (st === "expired") return fail(res, 409, "invite-expired", "the invite has expired");
+    if (st !== "waiting") return fail(res, 409, "game-taken", "the game already has a guest");
+    return send(res, 200, pvpView(p, null));
   }
   const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/resign)?$/);
   const p = m && pvps.get(m[1]);

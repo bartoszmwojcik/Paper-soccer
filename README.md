@@ -28,7 +28,7 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
 
 - 🤖 **Five bot levels.** Level 1 is friendly, level 4 guards the way into its own goal, and level 5 is the strongest bot of all, trained by playing itself. Can you beat them all?
 - 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
-- 👥 **Play a friend.** Pick "a person" as the opponent, send the invite link, and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
+- 👥 **Play a friend.** Pick "a person" as the opponent, send the invite link or read out the 6-character game code (they type it under "Join with a code"), and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
 - 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
 - 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
 - ⏪ **Replay** any finished game move by move (or pass by pass) and find the moment it slipped away.

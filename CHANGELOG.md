@@ -9,6 +9,7 @@ section of the tagged version as the GitHub Release notes.
 
 ### Added
 - 🤝 **Person vs person** (E52): two people, each on their own device, play one game by an invite link, with a nickname each and no login. "Opponent: person" on the start screen creates the game and shows a link to send. The other person opens it, gives a nickname and the server draws who starts. The side waiting for a move polls every 2 s. An invite nobody joins expires after 1 hour. A player who doesn't pass within 10 minutes on their turn loses by timeout. New endpoints are under `/api/v1/pvp`; each pass and resignation carries its seat's secret token in `X-Seat-Token`.
+- 🔤 **Join with a code** (E52): besides the invite link, the host's waiting screen shows a 6-character game code (letters and digits without look-alikes such as O and 0, shown as `K7M 2QX`). The other person types it under "Join with a code" on the start screen instead of opening the link. A PvpGame has a new field `code` (while waiting, otherwise `null`), and the new endpoint `GET /api/v1/pvp/code/{code}` finds the waiting game by its code (`404` for an unknown code, `409 invite-expired` or `game-taken` otherwise).
 - Admin view: the new kind `pvp` (person vs person) in the list, its filter, the review with replay and the statistics (`totals.pvp`, `byKind.pvp`, `pvpEndings`, `averageMoves.pvp`). List items have a new field `players`. The saved history format stays 1, and existing files are read as before.
 
 ### Fixed

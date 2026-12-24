@@ -33,6 +33,7 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `POST /api/v1/match-series/{id}/next` | — | `200` [MatchSeries](#matchseries), the next match started and opened | `404`, `409` (`game-not-over`, `series-over`) |
 | `POST /api/v1/pvp` | [NewPvp](#newpvp) | `201` [PvpGame](#pvpgame) with `seatToken` | `400` |
 | `GET /api/v1/pvp/{id}` | — | `200` [PvpGame](#pvpgame) | `404` |
+| `GET /api/v1/pvp/code/{code}` | — | `200` [PvpGame](#pvpgame) of a `waiting` game | `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `200` [PvpGame](#pvpgame) with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `200` [PvpGame](#pvpgame) | `400`, `403`, `404`, `409` |
 | `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `200` [PvpGame](#pvpgame) | `403`, `404`, `409` |
@@ -44,7 +45,7 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 
 The three match endpoints and the three match-series endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path. The series endpoints (E05, spec `.ai/specs/2026-12-05-series-of-games.md`, added before the first release, additive) are described under [Series](#series).
 
-The five PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive) exist with creator mode on or off; see [PvpGame](#pvpgame) for their headers.
+The six PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive) exist with creator mode on or off; see [PvpGame](#pvpgame) for their headers.
 
 The four admin endpoints exist only when the server has an admin token (`--admin-token-file`); see [Admin view](#admin-view).
 
@@ -169,8 +170,8 @@ A single game reports no score. In a [series](#series) every game counts one win
 | `400` | `bad-request`, `reason: "nickname"` | a PvP create or join with a missing or invalid nickname ([PvpGame](#pvpgame), P6) |
 | `403` | `not-your-seat` | a PvP pass or resignation without a valid seat token |
 | `409` | `not-started` | a PvP pass or resignation before the guest joined |
-| `409` | `game-taken` | a PvP join on a game that has a guest, or that is over |
-| `409` | `invite-expired` | a PvP join on an expired invite |
+| `409` | `game-taken` | a PvP join, or a join code lookup, on a game that has a guest, or that is over |
+| `409` | `invite-expired` | a PvP join, or a join code lookup, on an expired invite |
 | `500` | `bot-no-move` | `next` on a match that is not over, when the bot plays no pass. It cannot happen while the engines agree (a legal pass always exists until the game ends); the match is left unchanged, so a client playing move after move stops |
 
 A rejected pass changes nothing (R02, negative).
@@ -292,9 +293,10 @@ Creator mode only. A best-of-3 or best-of-5 series between two catalogue bots (D
 
 ### PvpGame
 
-A game between two people, each on their own device, by an invite link (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive). A separate resource, so the Game fields `human`, `turn: "human" | "bot"` and `botMove` keep their meaning, as with a Match. No login is needed at any step (R20).
+A game between two people, each on their own device, by an invite link or a join code (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive). A separate resource, so the Game fields `human`, `turn: "human" | "bot"` and `botMove` keep their meaning, as with a Match. No login is needed at any step (R20).
 
 - The creator (the **host**) gets the game id and a secret **seat token**. The invite link holds the id only (`…/#join/<id>`). The second person (the **guest**) joins with the id and gets their own seat token. A link admits one guest only.
+- Instead of the link, the host can tell the guest the game's 6-character **join code** (`code`). The guest's client resolves it with `GET /api/v1/pvp/code/{code}` to the game (and its `id`), then joins by the id as above.
 - The server draws who moves first when the guest joins (P4). The seat `"first"` moves first and attacks the top goal, as in a Match.
 - The rules are exactly those of a game against a bot (R01–R07, R12), every pass checked by the readable engine (D04).
 - The side not to move polls `GET /api/v1/pvp/{id}` (every 2 s in the browser) to see the other side's passes. A GET does no thinking.
@@ -303,6 +305,7 @@ A game between two people, each on their own device, by an invite link (E52, spe
 |---|---|---|---|---|
 | `POST /api/v1/pvp` | [NewPvp](#newpvp) | `X-Admin-Token`, `X-Browser-Id` (optional) | `201` PvpGame with `seatToken` | `400` |
 | `GET /api/v1/pvp/{id}` | — | `X-Seat-Token` (optional) | `200` PvpGame | `404` |
+| `GET /api/v1/pvp/code/{code}` | — | — | `200` PvpGame, as for a viewer | `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `X-Admin-Token`, `X-Browser-Id` (optional) | `200` PvpGame with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `X-Seat-Token` | `200` PvpGame | `400`, `403`, `404`, `409` |
 | `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `X-Seat-Token` | `200` PvpGame | `403`, `404`, `409` |
@@ -315,6 +318,12 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 - A seat token is given only in the answer to the request that took that seat (create, join), as `seatToken`. It is never in a GET answer, never in the invite link, never logged and never saved in the history.
 - Every pass and resignation sends the token of the side making it in `X-Seat-Token`. The server compares it in constant time. A `GET` may send it too: the answer then says which seat the caller holds (`you`) and fills `legal` for the seat to move. A GET with a missing or unknown token is answered as for a viewer, never with an error.
 - Anyone holding the id can read the game, but nobody can act without a seat token.
+
+#### Join codes
+
+- Every new PvP game also gets a **join code**: 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (capital letters and digits without the look-alikes `I`, `L`, `O`, `0` and `1`), drawn from the operating system's random source with rejection sampling, so every character is equally likely. No two live games hold the same code; the code is forgotten when its game is dropped (P10).
+- The code is shown (`code`) and resolved only while the game is `waiting`; it is never saved in the history. It is meant to be read out or typed, not to be secret: it only finds the game, and the join still needs a nickname and admits one guest.
+- `GET /api/v1/pvp/code/{code}` normalises the code first: whitespace and `-` anywhere are dropped and letters upper-cased, so `k7m 2qx`, `K7M-2QX` and `K7M2QX` are the same code. It answers the PvpGame exactly as `GET /api/v1/pvp/{id}` answers a viewer (`you: null`, no seat token), so the client learns the `id` and can join. A code that is malformed or that no live game holds is `404 not-found`. As before any request on a PvP game, the time limits are applied first; then a game whose invite expired is `409 invite-expired`, and one that has a guest or is over `409 game-taken`.
 
 #### NewPvp
 
@@ -342,6 +351,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
   "legal": [],
   "passes": [{"from": {"x": 4, "y": 5}, "to": {"x": 4, "y": 4}, "by": "first", "move": 0, "bounce": false}],
   "result": null,
+  "code": null,
   "now": "2026-12-24T10:15:00.123Z",
   "inviteExpiresAt": null,
   "turnDeadline": "2026-12-24T10:25:00.123Z"
@@ -359,6 +369,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 | `legal` | filled only in an answer to the seat to move: a request carrying that seat's token, on that seat's turn, while the game is `on`. Every other answer has `legal: []`. The browser never computes legality |
 | `passes` | every pass, oldest first, the [Match](#match) pass shape (`by` is a seat) |
 | `result` | `null`, or a result with seats for `by` and `winner` (below) |
+| `code` | the [join code](#join-codes), 6 characters, while `waiting`; `null` otherwise (additive) |
 | `now`, `inviteExpiresAt`, `turnDeadline` | server times (UTC, ISO 8601 with milliseconds and `Z`). `inviteExpiresAt` is set only while `waiting`, and `turnDeadline` only while `on`; otherwise `null`. A client counts down from the server's `now`, not its own clock |
 | `seatToken` | only in the answers of create and join: the secret of the seat just taken. Absent from every other answer |
 
