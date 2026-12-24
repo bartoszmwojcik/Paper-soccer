@@ -38,6 +38,20 @@
 //     the request's adminToken and browserId headers, or null).
 //   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
 //     match series), as the server does after a restart, so it answers 404.
+//
+// Person vs person (spec 2026-12-24-person-vs-person, E52): POST /api/v1/pvp,
+// GET …/pvp/{id}, POST …/{id}/join, …/{id}/passes, …/{id}/resign, with seat
+// tokens (X-Seat-Token), the 1 h invite and the 10 min turn (Q23), enforced
+// before every answer on the game. Hooks that play "the other player":
+//   POST /__mock/pvp/{id}/join {"nickname": "Ola", "first": "host"|"guest"} → 200
+//     the guest's PvpGame with its seatToken; `first` forces the first mover.
+//   POST /__mock/pvp/{id}/move {"seat": "host"|"guest"} → 200: that seat (default:
+//     the seat to move) plays one complete move, random legal passes.
+//   POST /__mock/pvp/{id}/expire → 200: the current limit (the invite, or the
+//     turn) passes now; the next request on the game ends it.
+//   POST /__mock/pvp/{id}/forget → 200: the game is gone (404), as after a restart.
+//   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
+//     their connection (a network error in the browser).
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -392,6 +406,138 @@ async function mseriesApi(req, res, path) {
   return fail(res, 404, "not-found", "unknown API path");
 }
 
+/* ---------- Person vs person (E52) ---------- */
+const INVITE_MS = 60 * 60000, TURN_MS = 10 * 60000;
+const pvps = new Map();
+let dropGets = 0;
+const isoAt = (ms) => new Date(ms).toISOString();
+/* P6: trimmed, 1–20 code points, letters and digits of any script, space, - _ . ', no two spaces in a row. */
+function nickname(v) {
+  if (typeof v !== "string") return null;
+  const n = v.trim();
+  const len = [...n].length;
+  return len >= 1 && len <= 20 && /^[\p{L}\p{M}\p{N} _.'-]+$/u.test(n) && !n.includes("  ") ? n : null;
+}
+function newPvpGame(size, host) {
+  const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1 });
+  return { id: randomBytes(16).toString("hex"), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
+    guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS };
+}
+const seatOfRole = (p, role) => (role === "host" ? p.host.seat : role === "guest" && p.guest ? p.guest.seat : null);
+const roleOfToken = (p, tok) => (tok && tok === p.host.token ? "host" : tok && p.guest && tok === p.guest.token ? "guest" : null);
+const pvpState = (p) => (p.expiredAt ? "expired" : !p.guest ? "waiting" : p.g.result ? "over" : "on");
+const seatToMove = (p) => (p.g.toMove === 0 ? "first" : "second");
+/* P23: before any answer on the game, end it if a limit has passed. */
+function enforce(p) {
+  const now = Date.now(), st = pvpState(p);
+  if (st === "waiting" && now >= p.createdAt + p.inviteMs) p.expiredAt = now;
+  else if (st === "on" && now >= p.turnStart + p.turnMs) {
+    const idle = seatToMove(p);
+    p.g.result = { kind: "timeout", by: idle, winner: idle === "first" ? "second" : "first", rule: null };
+  }
+}
+function pvpView(p, role, token) {
+  const st = pvpState(p), g = p.g, now = Date.now();
+  const me = role ? seatOfRole(p, role) : null;
+  const v = {
+    id: p.id, size: p.size, state: st,
+    host: { nickname: p.host.nickname, seat: p.host.seat }, guest: p.guest ? { nickname: p.guest.nickname, seat: p.guest.seat } : null,
+    you: role, turn: st === "on" ? seatToMove(p) : null, inMove: st === "on" && g.inMove, ball: g.st.ball,
+    legal: st === "on" && me && me === seatToMove(p) ? g.M.legal(g.st) : [],
+    passes: g.passes, result: st === "expired" ? { kind: "invite-expired", by: null, winner: null, rule: null } : g.result,
+    now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null
+  };
+  if (token) v.seatToken = token;
+  return v;
+}
+function joinGuest(p, nick, first) {
+  p.guest = { nickname: nick, seat: null, token: randomBytes(16).toString("hex") };
+  const hostFirst = first === "host" ? true : first === "guest" ? false : rnd() < 0.5;
+  p.host.seat = hostFirst ? "first" : "second";
+  p.guest.seat = hostFirst ? "second" : "first";
+  p.turnStart = Date.now();
+}
+function pvpApply(p, to) { applyPass(p.g, to); p.turnStart = Date.now(); } // a bounce restarts the clock too (P21)
+
+async function pvpApi(req, res, path) {
+  if (req.method === "POST" && path === "/api/v1/pvp") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const size = CONFIG.sizes.find((z) => z.id === ((b && b.size) ?? CONFIG.defaults.size));
+    if (!size) return fail(res, 400, "bad-request", "unknown size");
+    const nick = nickname(b && b.nickname);
+    if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
+    const p = newPvpGame(size, nick);
+    keep(pvps, p);
+    return send(res, 201, pvpView(p, "host", p.host.token));
+  }
+  const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/resign)?$/);
+  const p = m && pvps.get(m[1]);
+  if (!m || !p) return fail(res, 404, "not-found", m ? "no such game" : "unknown API path");
+  enforce(p);
+  const role = roleOfToken(p, req.headers["x-seat-token"]);
+  if (!m[2] && req.method === "GET") {
+    if (dropGets > 0) { dropGets--; req.socket.destroy(); return; }
+    return send(res, 200, pvpView(p, role));
+  }
+  if (req.method !== "POST") return fail(res, 404, "not-found", "unknown API path");
+  let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+  const st = pvpState(p);
+  if (m[2] === "/join") {
+    const nick = nickname(b && b.nickname);
+    if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
+    if (st === "expired") return fail(res, 409, "invite-expired", "the invite has expired");
+    if (st !== "waiting") return fail(res, 409, "game-taken", "the game already has a guest");
+    joinGuest(p, nick);
+    return send(res, 200, pvpView(p, "guest", p.guest.token));
+  }
+  if (!role) return fail(res, 403, "not-your-seat", "a pass or resignation needs this game's seat token");
+  if (st === "waiting" || st === "expired") return fail(res, 409, "not-started", "the guest has not joined");
+  if (st === "over") return fail(res, 409, "game-over", "the game is over (R06)");
+  if (m[2] === "/resign") {
+    const by = seatOfRole(p, role);
+    p.g.result = { kind: "resign", by, winner: by === "first" ? "second" : "first", rule: null };
+    return send(res, 200, pvpView(p, role));
+  }
+  if (!b || !isPoint(b.to)) return fail(res, 400, "bad-request", "missing or malformed to");
+  if (seatOfRole(p, role) !== seatToMove(p)) return fail(res, 409, "not-your-turn", "the other seat is to move");
+  const why = p.g.M.reason(p.g.st, b.to);
+  if (why) return fail(res, 409, "illegal-pass", MESSAGES[why], why);
+  pvpApply(p, { x: b.to.x, y: b.to.y });
+  return send(res, 200, pvpView(p, role));
+}
+
+/* The mock-only hooks that act as "the other player" (see the header). */
+async function pvpMock(req, res, path) {
+  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget)$/);
+  const p = m && pvps.get(m[1]);
+  if (!p) return fail(res, 404, "not-found", "no such game");
+  let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+  enforce(p);
+  const st = pvpState(p);
+  if (m[2] === "forget") { pvps.delete(p.id); return send(res, 200, { forgotten: p.id }); }
+  if (m[2] === "expire") {
+    if (st === "waiting") p.createdAt = Date.now() - p.inviteMs;
+    else if (st === "on") p.turnStart = Date.now() - p.turnMs;
+    else return fail(res, 409, "game-over", "nothing to expire");
+    return send(res, 200, { state: st });
+  }
+  if (m[2] === "join") {
+    if (st !== "waiting") return fail(res, 409, st === "expired" ? "invite-expired" : "game-taken", "cannot join");
+    joinGuest(p, nickname(b && b.nickname) || "Ola", b && b.first);
+    return send(res, 200, pvpView(p, "guest", p.guest.token));
+  }
+  if (st !== "on") return fail(res, 409, "game-over", "the game is not on");
+  const seat = b && b.seat ? seatOfRole(p, b.seat) : seatToMove(p);
+  if (seat !== seatToMove(p)) return fail(res, 409, "not-your-turn", "that seat is not to move");
+  const g = p.g, mover = g.toMove;
+  while (!g.result && g.toMove === mover) {
+    const opts = g.M.legal(g.st), safe = opts.filter((q) => !g.M.goalOf(q));
+    const pool = safe.length ? safe : opts;
+    pvpApply(p, pool[Math.floor(rnd() * pool.length)]);
+  }
+  return send(res, 200, pvpView(p, null));
+}
+
 /* ---------- Admin endpoints (spec 2026-12-07-admin-view) ---------- */
 let admin = null;
 function adminApi(req, res, path, query) {
@@ -410,6 +556,7 @@ function adminApi(req, res, path, query) {
 
 async function api(req, res, path, query) {
   if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) return adminApi(req, res, path, query);
+  if (path === "/api/v1/pvp" || path.startsWith("/api/v1/pvp/")) return pvpApi(req, res, path);
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
   if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
@@ -450,6 +597,12 @@ async function api(req, res, path, query) {
 
 async function mock(req, res, path) {
   if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
+  if (req.method === "POST" && path.startsWith("/__mock/pvp/")) return pvpMock(req, res, path);
+  if (req.method === "POST" && path === "/__mock/drop") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    dropGets = Math.max(0, Number(b && b.count) || 0);
+    return send(res, 200, { drop: dropGets });
+  }
   if (req.method === "POST" && path === "/__mock/forget") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const gone = series.delete(b && b.series) || mseries.delete(b && b.series);
@@ -490,7 +643,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock.invalid"), path = url.pathname;
   res.on("finish", () => {
     if (path.startsWith("/api/")) {
-      log.push({ seq: ++logSeq, method: req.method, path, status: res.statusCode, adminToken: req.headers["x-admin-token"] ?? null, browserId: req.headers["x-browser-id"] ?? null });
+      log.push({ seq: ++logSeq, method: req.method, path, status: res.statusCode, adminToken: req.headers["x-admin-token"] ?? null, browserId: req.headers["x-browser-id"] ?? null, seatToken: req.headers["x-seat-token"] ?? null });
       if (log.length > 200) log.shift();
     }
   });

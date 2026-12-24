@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// ui.test.mjs — a dependency-free browser test of the start screen, creator mode
-// and the bot-vs-bot match screen (issue #90). Node 18+ and a Chrome or Chromium
+// ui.test.mjs — a dependency-free browser test of the start screen, creator mode,
+// the bot-vs-bot match screen (issue #90) and person vs person (E52: create, join,
+// a pass seen by polling, taken, expired, timeout and the result screen, through
+// the mock's /__mock/pvp hooks that play the other browser). Node 18+ and a Chrome or Chromium
 // binary; no npm package, no build step, nothing fetched from the network.
 //
 //   node test/web/ui.test.mjs [--shots <dir>] [--require] [--headed]
@@ -960,6 +962,280 @@ async function adminRefused(page, url) {
   await page.evaluate(() => localStorage.setItem("paper-soccer.lang", "pl"));
 }
 
+/* ---------- Person vs person (E52, spec 2026-12-24-person-vs-person) ---------- */
+const pvpState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  return {
+    screen: b("app").dataset.screen, busy: document.body.dataset.busy, hash: location.hash, subtitle: b("subtitle").textContent,
+    link: b("invite-link").value, left: b("invite-left").textContent, waiting: vis(b("pvp-waiting")), expired: vis(b("pvp-wait-expired")),
+    copyNote: vis(b("copy-note")) ? b("copy-note").textContent : null, waitH: b("pvp-wait-h").textContent,
+    turn: b("pvp-turn").textContent, explain: b("pvp-explain").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
+    legend: b("pvp-legend").textContent, legendPens: [...document.querySelectorAll("#pvp-legend strong.pen-word")].map((x) => x.className + ":" + x.textContent),
+    targets: document.querySelectorAll("#board .target").length, pens: document.querySelectorAll("#board .pens path").length,
+    moves: document.querySelectorAll("#moves li:not(.empty)").length, board: vis(b("board-col")),
+    net: vis(b("pvp-net")) || vis(b("pvp-wait-net")), resign: vis(b("btn-pvp-resign")),
+    joinH: b("pvp-join-h").textContent, joinText: b("pvp-join-text").textContent, joinForm: vis(b("pvp-join-form")), joinBack: vis(b("pvp-join-back")),
+    joinNick: b("join-nickname").value, joinWarn: vis(b("join-warn")) ? b("join-warn-msg").textContent : null,
+    resultH: b("pvp-result-h").textContent, verdict: b("pvp-result-verdict").textContent, why: b("pvp-result-why").textContent, replay: vis(b("replay")),
+    replayPos: b("replay-pos").textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+const post = (url, path, body, headers) => fetch(url + path, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers || {}), body: JSON.stringify(body || {}) })
+  .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+const pvpGet = (url, id, token) => fetch(url + "api/v1/pvp/" + id, { headers: token ? { "X-Seat-Token": token } : {} }).then((r) => r.json());
+const seatOf = (page, id) => page.evaluate((i) => JSON.parse(localStorage.getItem("paper-soccer.pvp." + i) || "null"), id);
+const typeInto = (page, id, v) => page.evaluate((i, x) => { const el = document.getElementById(i); el.focus(); el.value = x; el.dispatchEvent(new Event("input", { bubbles: true })); el.blur(); }, id, v);
+const idle = (page, what) => page.waitFor(what, () => document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* The player's own complete move: the first ring, again after each bounce, until the turn passes. */
+async function playMyMove(page) {
+  let st = await idle(page, "the player's turn");
+  for (let i = 0; i < 40 && st.screen === "pvp-game" && /^(Twój ruch|Odbicie)/.test(st.turn); i++) {
+    await page.click("#board .target");
+    st = await idle(page, "the pass answered");
+  }
+  return st;
+}
+
+/* S01 + S02 on the host's side: create, the waiting screen, a join seen by polling, passes, a lost connection, the other side's timeout. */
+async function pvpHost(page, url) {
+  console.log("person vs person: the host creates an invite and plays (E52-S01, S02, S03)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.evaluate(() => { localStorage.removeItem("paper-soccer.nickname"); });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  const vis = () => Object.fromEntries(["level-choice", "series-choice", "first-choice", "btn-start", "pvp-choice", "btn-invite"].map((id) => [id, !!document.getElementById(id).offsetParent]));
+  let v = await page.evaluate(vis);
+  expect(v["level-choice"] && v["btn-start"] && !v["pvp-choice"] && !v["btn-invite"], "by default the opponent is a bot: level and Zacznij grę show, no nickname", v);
+  await page.click("input[name=opponent][value=person]");
+  v = await page.evaluate(vis);
+  expect(!v["level-choice"] && !v["series-choice"] && !v["first-choice"] && !v["btn-start"] && v["pvp-choice"] && v["btn-invite"],
+    "Przeciwnik: człowiek hides level, who starts and series, and shows the nickname and Utwórz zaproszenie (W1)", v);
+  await page.shot("30-pvp-start");
+  const from = await lastSeq(url);
+  await typeInto(page, "nickname", "<b>Ala");
+  await page.click("#btn-invite");
+  const nw = await page.waitFor("the nickname note", () => !document.getElementById("nickname-warn").hidden && document.getElementById("nickname-warn-msg").textContent);
+  expect(/pseudonimu/.test(nw) && (await page.evaluate(() => document.getElementById("app").dataset.screen)) === "start", "a refused nickname shows the note under the field and stays on the start screen", nw);
+  await typeInto(page, "nickname", "Ala");
+  await page.click("#btn-invite");
+  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value).then(() => page.evaluate(pvpState));
+  const id = st.hash.replace(/^#pvp\//, "");
+  const origin = await page.evaluate(() => location.origin + location.pathname);
+  expect(/^[0-9a-f]{32}$/.test(id) && st.link === origin + "#join/" + id, "the waiting screen shows the invite link …/#join/<32-hex id> (C4)", { id, link: st.link });
+  const seat = await seatOf(page, id);
+  expect(seat && seat.role === "host" && /^[0-9a-f]{32}$/.test(seat.token), "the host's seat token is stored as {role, token} under paper-soccer.pvp.<id> (P7)", seat);
+  expect(await page.evaluate(() => localStorage.getItem("paper-soccer.nickname")) === "Ala", "the nickname is remembered in localStorage");
+  expect(st.waiting && /^Zaproszenie wygaśnie za (59:[0-5]\d|60:00)\.$/.test(st.left), "it waits for the other player and counts down the hour of the invite", st.left);
+  await page.click("#btn-copy");
+  st = await page.waitFor("the copy note", () => !document.getElementById("copy-note").hidden).then(() => page.evaluate(pvpState));
+  expect(st.copyNote === "Skopiowano link." || /zaznaczony/.test(st.copyNote || ""), "Kopiuj copies the link (or selects it where the clipboard is refused)", st.copyNote);
+  await pause(2600);
+  let log = await logSince(url, from);
+  const creates = log.filter((l) => l.method === "POST" && l.path === "/api/v1/pvp");
+  expect(creates.length === 2 && creates[0].status === 400 && creates[1].status === 201 && creates[1].browserId, "one refused and one created POST /pvp, with X-Browser-Id", creates);
+  const gets = log.filter((l) => l.method === "GET" && l.path === "/api/v1/pvp/" + id);
+  expect(gets.length >= 1 && gets.every((l) => l.seatToken === seat.token), "while waiting the page polls GET /pvp/<id> with X-Seat-Token (P5)", gets.length);
+  await page.viewport(360, 780, true);
+  try {
+    st = await page.evaluate(pvpState);
+    expect(st.overflow <= 0, "the waiting screen has no horizontal scroll at 360 px", st.overflow);
+    await page.shot("31-pvp-waiting-360");
+  } finally { await page.viewport(1280, 900, false); }
+
+  // The guest joins (the hook plays the other browser); the host moves first.
+  const guest = await post(url, "__mock/pvp/" + id + "/join", { nickname: "Ola", first: "host" });
+  st = await page.waitFor("the game after the join", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  expect(/^Twój ruch/.test(st.turn) && st.targets > 0, "the host's next poll sees the game on: Twój ruch, with the server's legal rings (J1, J6)", st);
+  expect(/Ala \(ty\)/.test(st.legend) && /Ola/.test(st.legend) && st.legendPens.join() === "pen-word p0:Ala,pen-word p1:Ola", "both nicknames show, each in its seat's pen colour (J7)", st.legendPens);
+  expect(/^Na ten ruch zostało ci (9:5\d|10:00)\.$/.test(st.clock), "the player to move sees the time left of the 10 minutes", st.clock);
+  expect(st.subtitle === "Ala kontra Ola · boisko 10\u00a0×\u00a08", "the header names both players", st.subtitle);
+  await page.shot("32-pvp-your-turn");
+  let mark = await lastSeq(url);
+  await pause(2400);
+  log = await logSince(url, mark);
+  expect(!log.some((l) => l.method === "GET" && l.path === "/api/v1/pvp/" + id), "on its own turn the page does not poll (W4)", log.length);
+
+  st = await playMyMove(page);
+  expect(/^Ruch: Ola/.test(st.turn) && st.targets === 0 && /Czekam na ruch: Ola/.test(st.explain), "after the move it is Ola's turn: no rings, waiting", st);
+  const afterMine = st.pens;
+  await post(url, "__mock/pvp/" + id + "/move", { seat: "guest" });
+  st = await page.waitFor("Ola's move drawn by polling", () => /^(Twój ruch|Odbicie)/.test(document.getElementById("pvp-turn").textContent) && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  let g = await pvpGet(url, id, seat.token);
+  expect(st.pens === g.passes.length && st.pens > afterMine && /^Ola: \d+ podani/.test(st.explain), "the other side's passes, seen by polling, are drawn and described (J7, W5)", { pens: st.pens, server: g.passes.length, explain: st.explain });
+  await page.shot("33-pvp-after-poll");
+
+  // A lost connection while waiting: the note shows, then goes when a poll gets through (W4).
+  st = await playMyMove(page);
+  await post(url, "__mock/drop", { count: 2 });
+  st = await page.waitFor("the connection note", () => !document.getElementById("pvp-net").hidden).then(() => page.evaluate(pvpState));
+  expect(st.net && st.screen === "pvp-game" && /^Ruch: Ola/.test(st.turn), "a failed poll keeps the screen and says Brak połączenia — próbuję ponownie", st);
+  await page.shot("34-pvp-connection-lost");
+  st = await page.waitFor("the note to go", () => document.getElementById("pvp-net").hidden).then(() => page.evaluate(pvpState));
+  expect(!st.net, "the next poll that gets through clears the note", st.net);
+
+  // Ola does not move for 10 minutes: she loses by timeout, seen on the next poll (T2).
+  await post(url, "__mock/pvp/" + id + "/expire");
+  st = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "pvp-result" && !document.getElementById("replay").hidden).then(() => page.evaluate(pvpState));
+  expect(st.resultH === "Koniec czasu" && st.verdict === "Wygrywa Ala — to ty!" && /^Ola nie wykonuje ruchu w ciągu 10 minut/.test(st.why),
+    "the result: Koniec czasu, the winner's nickname, how it ended (J8, P22)", st);
+  expect(st.replay && /^ruch \d+ \/ \d+/.test(st.replayPos), "the result has the replay controls (D14–D16)", st.replayPos);
+  await page.shot("35-pvp-result-timeout");
+  mark = await lastSeq(url);
+  await pause(2400);
+  log = await logSince(url, mark);
+  expect(!log.some((l) => l.path === "/api/v1/pvp/" + id), "polling stops once the game is over", log.length);
+  // The guest's browser sees the same ending.
+  g = await pvpGet(url, id, guest.body.seatToken);
+  expect(g.state === "over" && g.result.kind === "timeout" && g.result.by === "second" && g.you === "guest", "the server ended it as timeout by the idle seat", g.result);
+  await page.click("#btn-pvp-new");
+  const back = await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start" && {
+    person: document.querySelector("input[name=opponent][value=person]").checked, nick: document.getElementById("nickname").value });
+  expect(back.person && back.nick === "Ala", "Nowa gra goes back to the start screen with człowiek still selected (J8)", back);
+  return id;
+}
+
+/* S02 on the guest's side: the join screen, joining, #join of an own seat, resignation and its result. */
+async function pvpGuest(page, url) {
+  console.log("person vs person: the guest joins by the link and resigns (E52-S02)");
+  const host = await post(url, "api/v1/pvp", { nickname: "Ala", size: "8x8" });
+  const id = host.body.id;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + id);
+  let st = await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinText === "Ala zaprasza cię do gry na boisku 8\u00a0×\u00a08." && st.joinNick === "Ala" && !st.board, "the join screen: <host> zaprasza cię do gry na boisku 8 × 8, the remembered nickname (W3)", st);
+  await page.shot("36-pvp-join");
+  await typeInto(page, "join-nickname", "Ola");
+  await page.click("#btn-join");
+  st = await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  const seat = await seatOf(page, id);
+  expect(st.hash === "#pvp/" + id && seat && seat.role === "guest" && /^[0-9a-f]{32}$/.test(seat.token), "Dołącz takes the guest seat, stores its token and opens #pvp/<id>", { hash: st.hash, seat });
+  if (/^Ruch: Ala/.test(st.turn)) {
+    await post(url, "__mock/pvp/" + id + "/move", { seat: "host" });
+    st = await page.waitFor("the guest's turn", () => /^(Twój ruch|Odbicie)/.test(document.getElementById("pvp-turn").textContent) && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  }
+  expect(/^Twój ruch/.test(st.turn) && st.targets > 0 && /Ola \(ty\)/.test(st.legend), "the guest plays with the server's rings and is marked (ty)", st);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + id);
+  st = await page.waitFor("the redirect", (h) => location.hash === h && document.getElementById("app").dataset.screen === "pvp-game", "#pvp/" + id).then(() => page.evaluate(pvpState));
+  expect(st.hash === "#pvp/" + id, "a browser holding a seat that opens #join/<id> goes to #pvp/<id> (W2)", st.hash);
+  await page.click("#btn-pvp-resign");
+  st = await page.waitFor("the result", () => document.getElementById("app").dataset.screen === "pvp-result").then(() => page.evaluate(pvpState));
+  expect(st.resultH === "Partia poddana" && st.verdict === "Wygrywa Ala — przegrywasz." && st.why === "Poddajesz partię.", "after a resignation the result names the winner and the ending (J4, J8)", st);
+  const g = await pvpGet(url, id, host.body.seatToken);
+  expect(g.result.kind === "resign" && g.result.by === g.guest.seat && g.result.winner === g.host.seat, "the server recorded the guest's resignation", g.result);
+}
+
+/* T2 for the idle player: their own clock ran out; their next pass learns of the timeout. */
+async function pvpIdle(page, url) {
+  console.log("person vs person: the idle player loses on time (E52-S03)");
+  const host = await post(url, "api/v1/pvp", { nickname: "Ala" });
+  const id = host.body.id;
+  await post(url, "__mock/pvp/" + id + "/join", { nickname: "Ola", first: "host" });
+  await page.evaluate((i, tok) => localStorage.setItem("paper-soccer.pvp." + i, JSON.stringify({ role: "host", token: tok })), id, host.body.seatToken);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + id);
+  let st = await page.waitFor("the host's turn", () => document.getElementById("app").dataset.screen === "pvp-game" && document.querySelectorAll("#board .target").length > 0).then(() => page.evaluate(pvpState));
+  await post(url, "__mock/pvp/" + id + "/expire");
+  await page.click("#board .target");
+  st = await page.waitFor("the result", () => document.getElementById("app").dataset.screen === "pvp-result").then(() => page.evaluate(pvpState));
+  expect(st.resultH === "Koniec czasu" && st.verdict === "Wygrywa Ola — przegrywasz." && /^Nie wykonujesz ruchu w ciągu 10 minut/.test(st.why), "the idle player sees the loss on time with the winner's nickname", st);
+  await page.shot("37-pvp-timeout-idle");
+}
+
+/* J2, J9: a taken link, and a join that comes too late. */
+async function pvpTaken(page, url) {
+  console.log("person vs person: a taken link (J2, J9)");
+  const a = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body.id;
+  await post(url, "__mock/pvp/" + a + "/join", { nickname: "Ola" });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + a);
+  let st = await page.waitFor("the taken note", () => !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinH === "Ta gra jest już zajęta" && !st.joinForm && !st.board && st.joinBack, "a third browser is told the game is taken, with no board and a way to the start screen (J9)", st);
+  await page.shot("38-pvp-taken");
+  await page.click("#btn-join-start");
+  await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start");
+  const b = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body.id;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + b);
+  await page.waitFor("the join form", () => !document.getElementById("pvp-join-form").hidden);
+  await post(url, "__mock/pvp/" + b + "/join", { nickname: "Zed" });
+  await typeInto(page, "join-nickname", "Ola");
+  await page.click("#btn-join");
+  st = await page.waitFor("the taken note", () => !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinH === "Ta gra jest już zajęta" && (await seatOf(page, b)) === null, "a join answered 409 game-taken shows the taken note and stores no seat (J2)", st.joinH);
+}
+
+/* T1: an expired invite (the link, and the host's waiting screen with a new invite), and a game that is gone (404). */
+async function pvpExpired(page, url) {
+  console.log("person vs person: expired invites and a gone game (E52-S03, T1)");
+  const a = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body.id;
+  await post(url, "__mock/pvp/" + a + "/expire");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + a);
+  let st = await page.waitFor("the expired note", () => !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinH === "Zaproszenie wygasło" && !st.joinForm, "opening an expired invite says the invite has expired (T1)", st.joinH);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/0123456789abcdef0123456789abcdef");
+  st = await page.waitFor("the gone note", () => !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinH === "Nie ma takiej gry", "an unknown game id (404) says there is no such game", st.joinH);
+  // The host's own invite expires while it waits.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled || !document.getElementById("btn-invite").disabled);
+  await page.click("input[name=opponent][value=person]");
+  await typeInto(page, "nickname", "Ala");
+  await page.click("#btn-invite");
+  st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait").then(() => page.evaluate(pvpState));
+  const first = st.hash.replace(/^#pvp\//, "");
+  await post(url, "__mock/pvp/" + first + "/expire");
+  st = await page.waitFor("the expired waiting screen", () => !document.getElementById("pvp-wait-expired").hidden).then(() => page.evaluate(pvpState));
+  expect(st.expired && st.waitH === "Zaproszenie wygasło" && !st.waiting, "the host's waiting screen says the invite expired and offers a new one (T1)", st);
+  await page.shot("39-pvp-invite-expired");
+  await page.click("#btn-new-invite");
+  st = await page.waitFor("a new invite", (old) => document.getElementById("app").dataset.screen === "pvp-wait" && location.hash !== "#pvp/" + old && !document.getElementById("pvp-waiting").hidden, first).then(() => page.evaluate(pvpState));
+  const second = st.hash.replace(/^#pvp\//, "");
+  expect(/^[0-9a-f]{32}$/.test(second) && second !== first && st.link.endsWith("#join/" + second), "Nowe zaproszenie creates another invite with its own link", { first, second });
+  await post(url, "__mock/pvp/" + second + "/forget");
+  st = await page.waitFor("the gone note", () => document.getElementById("app").dataset.screen === "pvp-join" && !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
+  expect(st.joinH === "Nie ma takiej gry", "a game the server forgot (a restart) answers 404 and the page says the game is gone", st.joinH);
+}
+
+/* W7: the admin page lists, filters, reviews and counts pvp entries. */
+async function adminPvp(page, url) {
+  console.log("admin view: person vs person entries (E52-S04, W7)");
+  await page.goto(url + "admin.html?lang=pl&still=1#list");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0 && document.body.dataset.busy === "false");
+  const opts = await page.evaluate(() => [...document.querySelectorAll("#filter-kind option")].map((o) => o.value + ":" + o.textContent));
+  expect(opts.includes("pvp:człowiek – człowiek"), "the kind filter offers człowiek – człowiek", opts);
+  await setSelect(page, "filter-kind", "pvp");
+  const rows = await page.waitFor("pvp rows", () => document.body.dataset.busy === "false" && document.querySelectorAll("#entries tr.entry").length > 0 &&
+    [...document.querySelectorAll("#entries tr.entry")].every((r) => r.dataset.kind === "pvp") && [...document.querySelectorAll("#entries tr.entry")].map((r) => r.textContent));
+  const api = await page.evaluate(adminGet, url, "entries?kind=pvp&hideAdmin=1", ADMIN_TOKEN);
+  expect(rows.length === api.total && api.entries.every((e) => e.kind === "pvp" && Array.isArray(e.players)), "the filter leaves the pvp entries, each with players", rows.length);
+  expect(rows.some((r) => r.includes("Ola – Ala")) && rows.some((r) => r.includes("Łucja – (czeka na gościa)")) && rows.some((r) => /na czas/.test(r)),
+    "rows name both players, a waiting invite, and the endings (timeout: na czas)", rows);
+  await page.shot("40-admin-pvp-list");
+  await page.click("#entries tr[data-kind=pvp][data-state=over] .open-entry");
+  const rv = await page.waitFor("the pvp review", () => !document.getElementById("view-review").hidden && document.getElementById("review-h").textContent.startsWith("człowiek – człowiek") && {
+    h: document.getElementById("review-h").textContent, legend: document.getElementById("review-legend").textContent, pens: document.querySelectorAll("#board .pens path").length,
+    facts: document.getElementById("review-facts").textContent, id: location.hash.split("/")[2] });
+  const d = await page.evaluate(adminGet, url, "entries/pvp/" + rv.id, ADMIN_TOKEN);
+  const firstNick = d.hostSeat === "first" ? d.host : d.guest, secondNick = d.hostSeat === "first" ? d.guest : d.host;
+  expect(rv.h.startsWith("człowiek – człowiek") && rv.legend.indexOf(firstNick) < rv.legend.indexOf(secondNick) && rv.pens === d.passes.length,
+    "the review shows the replay and the nicknames by seat (H-PvP4)", rv);
+  await page.shot("41-admin-pvp-review");
+  await setSelect(page, "filter-kind", "");
+  await page.click("#tab-stats");
+  const st = await page.waitFor("the statistics", () => document.querySelectorAll("#stats-grid table").length > 0 && (() => {
+    const rows = {};
+    document.querySelectorAll("#stats-grid table").forEach((tb) => tb.querySelectorAll("tr").forEach((tr) => { rows[tb.caption.textContent + "|" + tr.querySelector("th").textContent] = tr.querySelector(".num").textContent; }));
+    return rows;
+  })());
+  const s = await page.evaluate(adminGet, url, "stats?hideAdmin=1", ADMIN_TOKEN);
+  const E = "Jak skończyły się gry człowiek – człowiek|";
+  expect(st["Razem|gry człowiek – człowiek"] === String(s.totals.pvp) && st["Gry według rodzaju|gry człowiek – człowiek"] === String(s.byKind.pvp),
+    "the statistics show totals.pvp and byKind.pvp", st);
+  expect(st[E + "na czas"] === String(s.pvpEndings.timeout) && st[E + "zaproszenie wygasło"] === String(s.pvpEndings.inviteExpired) && st[E + "gol lub brak ruchu"] === String(s.pvpEndings.won),
+    "the pvp endings show (H-PvP5)", st);
+  expect(Object.values(s.pvpEndings).reduce((a, b) => a + b, 0) === s.totals.pvp && st["Średnia długość w ruchach (zakończone)|gry człowiek – człowiek"] !== undefined, "the pvp endings add up to totals.pvp, and the average shows", s.pvpEndings);
+  await page.shot("42-admin-pvp-stats");
+  await page.goto(url + "admin.html?lang=pl&still=1#list");
+}
+
 /* ---------- Main ---------- */
 const bin = findChrome();
 if (!bin) {
@@ -980,6 +1256,11 @@ try {
   await resignedReplay(page, plain.url);
   await seriesGame(page, plain.url);
   await seriesLost(page, plain.url);
+  await pvpHost(page, plain.url);
+  await pvpGuest(page, plain.url);
+  await pvpIdle(page, plain.url);
+  await pvpTaken(page, plain.url);
+  await pvpExpired(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
   await creatorMatchSeries(page, creator.url, "ab-trap:4", "ab:3");
@@ -989,6 +1270,7 @@ try {
   await adminList(page, plain.url);
   await adminReview(page, plain.url);
   await adminStats(page, plain.url);
+  await adminPvp(page, plain.url);
   await adminLogout(page, plain.url);
   await adminRefused(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
