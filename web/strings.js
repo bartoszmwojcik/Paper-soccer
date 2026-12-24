@@ -184,6 +184,52 @@ export const STR = {
       const h = { goal: "Gol!", "own-goal": "Gol samobójczy", stuck: "Bez ruchu", resign: "Partia poddana", timeout: "Koniec czasu", "invite-expired": "Zaproszenie wygasło" }[kind] || kind;
       return [h, verdict, why];
     },
+    /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
+    accountLogin: "Zaloguj się", accountLogout: "Wyloguj",
+    accountAs: "Zalogowano jako",
+    accountH: "Konto",
+    accountIntro: "Do gry konto nie jest potrzebne. Logujesz się nazwą i 6-cyfrowym kodem z aplikacji uwierzytelniającej na telefonie: bez hasła i bez e-maila.",
+    loginH: "Zaloguj się",
+    usernameLbl: "Nazwa użytkownika",
+    usernameHint: "3–20 znaków: litery a–z, cyfry oraz _ - . (na początku litera lub cyfra).",
+    codeLbl: "Kod z aplikacji",
+    codeHint: "6 cyfr, które pokazuje teraz aplikacja uwierzytelniająca.",
+    loginBtn: "Zaloguj się", loggingIn: "Sprawdzam kod…",
+    createH: "Załóż konto",
+    createIntro: "Wybierz nazwę. Potem dodasz konto do aplikacji uwierzytelniającej i wpiszesz kod, który pokaże.",
+    haveReset: "Mam kod resetu", noReset: "Nie mam kodu resetu",
+    resetLbl: "Kod resetu",
+    resetHint: "10 znaków od administratora. Z nim ustawisz aplikację od nowa dla tej samej nazwy.",
+    nextBtn: "Dalej", preparing: "Przygotowuję…",
+    setupH: "Dodaj konto do aplikacji",
+    setupFor: "Konto:",
+    setupScan: "Zeskanuj ten kod aplikacją uwierzytelniającą (np. Google Authenticator, Microsoft Authenticator, Aegis) albo wpisz w niej klucz. Potem wpisz 6-cyfrowy kod, który pokaże aplikacja.",
+    qrLabel: (u) => "Kod QR, który dodaje konto " + u + " do aplikacji uwierzytelniającej",
+    addToApp: "Dodaj do aplikacji uwierzytelniającej",
+    addToAppHint: "Na telefonie z aplikacją wystarczy dotknąć.",
+    setupKeyLbl: "Klucz",
+    keyCopied: "Skopiowano klucz.", keyCopyFailed: "Nie udało się skopiować — klucz jest zaznaczony, skopiuj go ręcznie.",
+    confirmBtn: "Potwierdź", confirming: "Sprawdzam kod…",
+    startOver: "Zacznij od nowa",
+    loggedInText: "Na tym urządzeniu logowanie trwa, dopóki zaglądasz tu choć raz na 30 dni.",
+    duration: (sec) => {
+      if (sec < 60) return Math.max(1, sec) + " s";
+      const min = Math.ceil(sec / 60);
+      if (min < 60) return min + " min";
+      const h = Math.floor(min / 60), m = min % 60;
+      return h + " godz." + (m ? " " + m + " min" : "");
+    },
+    accountWarn: {
+      username: "Nazwa: 3–20 znaków, litery a–z, cyfry oraz _ - . , na początku litera lub cyfra.",
+      code: "Kod to dokładnie 6 cyfr.",
+      badCode: "Zły kod.",
+      badReset: "Zły albo wygasły kod resetu.",
+      taken: "Ta nazwa jest już zajęta. Wybierz inną.",
+      tooMany: (time) => "Za dużo prób; spróbuj ponownie za " + time + ".",
+      expired: "Ten kod QR wygasł albo serwer go już nie zna. Zacznij od nowa.",
+      busy: "Serwer ma teraz za dużo zakładanych kont. Spróbuj za chwilę.",
+      off: "Ten serwer nie ma teraz kont."
+    },
     /* Admin view (spec 2026-12-07-admin-view, C3–C5). */
     adminLink: "Admin",
     admin: {
@@ -194,6 +240,23 @@ export const STR = {
       noAdmin: "Ten serwer nie ma widoku administratora (uruchomiono go bez --admin-token-file).",
       loading: "Wczytuję…",
       tabList: "Lista", tabStats: "Statystyki", hideMine: "Ukryj moje gry",
+      tabAccounts: "Konta",
+      accounts: {
+        intro: "Konta graczy. Reset kończy wszystkie logowania konta i unieważnia jego klucz; gracz ustawi aplikację od nowa kodem resetu.",
+        col: { username: "Nazwa", state: "Stan", createdAt: "Założone", lastSeenAt: "Ostatnia wizyta", sessions: "Logowania", action: "" },
+        state: { active: "aktywne", reset: "czeka na kod resetu" },
+        empty: "Nie ma jeszcze kont.",
+        reset: "Resetuj", resetLabel: (u) => "Resetuj konto " + u,
+        confirmH: "Zresetować konto?",
+        confirmText: (u) => "Wszystkie logowania konta " + u + " skończą się od razu, a kody ze starego klucza przestaną działać.",
+        confirmBtn: "Resetuj konto", cancel: "Anuluj", resetting: "Resetuję…",
+        codeH: "Kod resetu",
+        codeFor: (u) => "Konto " + u,
+        codeNote: "Daj ten kod graczowi; działa przez 7 dni.",
+        codeOnce: "Kod widać tylko teraz: po zamknięciu nie da się go już pokazać.",
+        codeUntil: (when) => "Ważny do " + when + ".",
+        close: "Zamknij"
+      },
       memoryOnly: "Historia nie jest zapisywana na dysku: widać tylko to, co serwer pamięta od startu.",
       filterKind: "Rodzaj", filterState: "Stan", any: "wszystkie",
       kind: { game: "gra", series: "seria", match: "mecz botów", "match-series": "seria botów", pvp: "człowiek – człowiek" },
@@ -409,6 +472,52 @@ export const STR = {
       const h = { goal: "Goal!", "own-goal": "Own goal", stuck: "No move left", resign: "Resigned", timeout: "Time's up", "invite-expired": "The invite has expired" }[kind] || kind;
       return [h, verdict, why];
     },
+    /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
+    accountLogin: "Log in", accountLogout: "Log out",
+    accountAs: "Logged in as",
+    accountH: "Account",
+    accountIntro: "You don't need an account to play. You log in with a username and a 6-digit code from an authenticator app on your phone: no password and no email.",
+    loginH: "Log in",
+    usernameLbl: "Username",
+    usernameHint: "3–20 characters: letters a–z, digits and _ - . (starting with a letter or a digit).",
+    codeLbl: "Code from the app",
+    codeHint: "The 6 digits your authenticator app shows now.",
+    loginBtn: "Log in", loggingIn: "Checking the code…",
+    createH: "Create an account",
+    createIntro: "Pick a username. Then you add the account to an authenticator app and type the code it shows.",
+    haveReset: "I have a reset code", noReset: "I have no reset code",
+    resetLbl: "Reset code",
+    resetHint: "The 10 characters from the administrator. With it you set up the app again for the same username.",
+    nextBtn: "Next", preparing: "Preparing…",
+    setupH: "Add the account to your app",
+    setupFor: "Account:",
+    setupScan: "Scan this code with an authenticator app (for example Google Authenticator, Microsoft Authenticator or Aegis), or type the key into it. Then enter the 6-digit code the app shows.",
+    qrLabel: (u) => "QR code that adds the account " + u + " to an authenticator app",
+    addToApp: "Add to the authenticator app",
+    addToAppHint: "On the phone with the app, just tap it.",
+    setupKeyLbl: "Setup key",
+    keyCopied: "Key copied.", keyCopyFailed: "Could not copy — the key is selected, copy it by hand.",
+    confirmBtn: "Confirm", confirming: "Checking the code…",
+    startOver: "Start again",
+    loggedInText: "On this device the login lasts as long as you visit at least once every 30 days.",
+    duration: (sec) => {
+      if (sec < 60) return Math.max(1, sec) + " s";
+      const min = Math.ceil(sec / 60);
+      if (min < 60) return min + " min";
+      const h = Math.floor(min / 60), m = min % 60;
+      return h + " h" + (m ? " " + m + " min" : "");
+    },
+    accountWarn: {
+      username: "Username: 3–20 characters, letters a–z, digits and _ - . , starting with a letter or a digit.",
+      code: "The code is exactly 6 digits.",
+      badCode: "Wrong code.",
+      badReset: "Wrong or expired reset code.",
+      taken: "That username is taken. Pick another one.",
+      tooMany: (time) => "Too many tries; try again in " + time + ".",
+      expired: "This QR code has expired or the server no longer knows it. Start again.",
+      busy: "The server has too many accounts being set up right now. Try again in a moment.",
+      off: "This server has no accounts right now."
+    },
     adminLink: "Admin",
     admin: {
       title: "Admin — Paper Soccer", heading: "Admin view", back: "← Back to the game", logout: "Log out",
@@ -418,6 +527,23 @@ export const STR = {
       noAdmin: "This server has no admin view (it was started without --admin-token-file).",
       loading: "Loading…",
       tabList: "List", tabStats: "Statistics", hideMine: "Hide my games",
+      tabAccounts: "Accounts",
+      accounts: {
+        intro: "The players' accounts. A reset ends every login of the account and voids its key; the player sets up the app again with a reset code.",
+        col: { username: "Username", state: "State", createdAt: "Created", lastSeenAt: "Last visit", sessions: "Logins", action: "" },
+        state: { active: "active", reset: "waiting for the reset code" },
+        empty: "No accounts yet.",
+        reset: "Reset", resetLabel: (u) => "Reset the account " + u,
+        confirmH: "Reset the account?",
+        confirmText: (u) => "Every login of the account " + u + " ends at once, and codes from the old key stop working.",
+        confirmBtn: "Reset the account", cancel: "Cancel", resetting: "Resetting…",
+        codeH: "Reset code",
+        codeFor: (u) => "Account " + u,
+        codeNote: "Give this code to the player; it works for 7 days.",
+        codeOnce: "The code shows only now: once closed it cannot be shown again.",
+        codeUntil: (when) => "Valid until " + when + ".",
+        close: "Close"
+      },
       memoryOnly: "History is not saved to disk: only what the server holds since it started shows here.",
       filterKind: "Kind", filterState: "State", any: "all",
       kind: { game: "game", series: "series", match: "bot match", "match-series": "bot series", pvp: "person vs person" },

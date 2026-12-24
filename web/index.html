@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, the account screen, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -27,6 +27,8 @@
         <p class="subtitle" id="subtitle"></p>
         <!-- A series (E05): the score so far, on the game, result and match screens. -->
         <p class="series-bar" id="series-bar" aria-live="polite" hidden></p>
+        <!-- Accounts (E53, W2): only when the config says accounts: true. -->
+        <p class="account-bar" id="account-bar" hidden></p>
       </div>
       <details class="settings" id="settings">
         <summary data-i18n="settings">Ustawienia</summary>
@@ -140,6 +142,77 @@
 
       <!-- Admin view (C3): only in a browser holding the admin token. -->
       <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
+    </section>
+
+    <!-- ===== Screen: the account, log in and create an account (E53, W3). No password and no email field. ===== -->
+    <section class="screen main start-form" id="account" data-screen="account" aria-labelledby="account-h" hidden>
+      <h2 class="t-title" id="account-h" data-i18n="accountH">Konto</h2>
+      <p class="t-soft" id="account-intro" data-i18n="accountIntro"></p>
+
+      <!-- Already logged in on this device. -->
+      <div id="account-in" hidden>
+        <p class="account-who" id="account-in-who"></p>
+        <p class="note" data-i18n="loggedInText"></p>
+        <div class="actions">
+          <button type="button" class="btn-doodle" id="btn-account-out" data-i18n="accountLogout">Wyloguj</button>
+          <button type="button" class="btn-doodle" id="btn-account-start" data-i18n="toStart">Na stronę startową</button>
+        </div>
+      </div>
+
+      <div id="account-forms">
+        <!-- Log in (S8). -->
+        <section class="account-part" id="login-part" aria-labelledby="login-h">
+          <h3 class="t-heading" id="login-h" data-i18n="loginH">Zaloguj się</h3>
+          <form id="login-form" novalidate>
+            <div class="pickers">
+              <label class="picker"><span class="lbl" data-i18n="usernameLbl">Nazwa użytkownika</span><input type="text" id="login-username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" enterkeyhint="next"></label>
+              <label class="picker code-field"><span class="lbl" data-i18n="codeLbl">Kod z aplikacji</span><input type="text" id="login-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" spellcheck="false" enterkeyhint="go" aria-describedby="login-code-hint login-warn"></label>
+            </div>
+            <p class="note" id="login-code-hint" data-i18n="codeHint"></p>
+            <div class="warn" id="login-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="login-warn-msg"></span></div>
+            <div class="actions"><button type="submit" class="btn-sticky" id="btn-login" data-i18n="loginBtn">Zaloguj się</button></div>
+          </form>
+        </section>
+
+        <!-- Create an account (S2, S3), or set the app up again with a reset code (S15). -->
+        <section class="account-part" id="create-part" aria-labelledby="create-h">
+          <h3 class="t-heading" id="create-h" data-i18n="createH">Załóż konto</h3>
+          <form id="create-form" novalidate>
+            <p class="t-soft" data-i18n="createIntro"></p>
+            <div class="pickers">
+              <label class="picker"><span class="lbl" data-i18n="usernameLbl">Nazwa użytkownika</span><input type="text" id="create-username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40" aria-describedby="create-username-hint create-warn"></label>
+              <label class="picker" id="create-reset-box" hidden><span class="lbl" data-i18n="resetLbl">Kod resetu</span><input type="text" id="create-reset" name="reset-code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="16" aria-describedby="create-reset-hint create-warn"></label>
+            </div>
+            <p class="note" id="create-username-hint" data-i18n="usernameHint"></p>
+            <p class="note" id="create-reset-hint" data-i18n="resetHint" hidden></p>
+            <p class="account-toggle"><button type="button" class="link-btn" id="btn-reset-toggle" aria-controls="create-reset-box" aria-expanded="false" data-i18n="haveReset">Mam kod resetu</button></p>
+            <div class="warn" id="create-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="create-warn-msg"></span></div>
+            <div class="actions"><button type="submit" class="btn-sticky" id="btn-next" data-i18n="nextBtn">Dalej</button></div>
+          </form>
+
+          <!-- The setup (S2): the QR code, the key in groups of 4, the otpauth link, then the code (S3). -->
+          <div id="setup-step" hidden>
+            <p class="t-heading" id="setup-h" data-i18n="setupH">Dodaj konto do aplikacji</p>
+            <p id="setup-for"></p>
+            <p data-i18n="setupScan"></p>
+            <svg class="qr" id="setup-qr" role="img"></svg>
+            <p class="actions"><a class="btn-doodle" id="setup-link" data-i18n="addToApp">Dodaj do aplikacji uwierzytelniającej</a></p>
+            <p class="note" data-i18n="addToAppHint"></p>
+            <p class="setup-key"><span class="lbl" id="setup-key-lbl" data-i18n="setupKeyLbl">Klucz</span><code class="key" id="setup-key" aria-labelledby="setup-key-lbl"></code><button type="button" class="btn-doodle" id="btn-copy-key" data-i18n="copy">Kopiuj</button></p>
+            <p class="note" id="key-note" aria-live="polite" hidden></p>
+            <form id="confirm-form" novalidate>
+              <div class="pickers">
+                <label class="picker code-field"><span class="lbl" data-i18n="codeLbl">Kod z aplikacji</span><input type="text" id="setup-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" spellcheck="false" enterkeyhint="done" aria-describedby="confirm-warn"></label>
+              </div>
+              <div class="warn" id="confirm-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="confirm-warn-msg"></span></div>
+              <div class="actions">
+                <button type="submit" class="btn-sticky" id="btn-confirm" data-i18n="confirmBtn">Potwierdź</button>
+                <button type="button" class="btn-doodle" id="btn-setup-again" data-i18n="startOver">Zacznij od nowa</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
     </section>
 
     <!-- ===== Screen: person vs person, waiting for the guest (E52, C4) ===== -->
