@@ -708,6 +708,11 @@ async function seriesGame(page, url) {
     st = await page.waitFor("a best-of-5 game", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false" && !document.getElementById("series-bar").hidden)
       .then(() => page.evaluate(seriesState));
     expect(st.bar === "Seria do 3 wygranych · gra 1 · Ty 0 : 0 bot" && st.overflow <= 0, "best of 5 at 360 px: Seria do 3 wygranych · gra 1, no horizontal scroll", st);
+    const sb = await page.evaluate(() => {
+      const b = document.getElementById("series-bar"), r = b.getBoundingClientRect(), s = b.parentElement.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), lineLeft: Math.round(s.left), lineRight: Math.round(s.right), clipped: b.scrollWidth > b.clientWidth + 1 };
+    });
+    expect(!sb.clipped && sb.left >= sb.lineLeft - 1 && sb.right <= sb.lineRight + 1 && sb.right - sb.left > 150, "at 360 px the series score is shown whole on the compact header line (§ G)", sb);
     await page.shot("15-series-game-360");
   } finally { await page.viewport(1280, 900, false); }
 }

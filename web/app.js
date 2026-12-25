@@ -1739,7 +1739,8 @@ function renderCorner() {
   current("menu-account", screen === "account");
 }
 
-/* The account menu (§ F): Esc or a tap outside closes it and focus returns to the button; arrows move between items. */
+/* The account menu (§ F): Esc closes it and focus returns to the button; a tap outside closes it and focus stays
+ * where the user tapped; arrows move between items. */
 const menuItems = () => [...$("account-menu").querySelectorAll("[role=menuitem]")];
 function openMenu(focusLast) {
   if (!me) return;

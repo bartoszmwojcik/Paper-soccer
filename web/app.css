@@ -368,15 +368,15 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
   #btn-account .account-name { max-width: 6.5rem; }
 }
 
-/* Compact phone game header (E57, § G): below 600 px, on the board screens, the corner row and one
- * subtitle line (ellipsised) with the series bar after it, so the whole board fits on screen. */
+/* Compact phone game header (E57, § G): below 600 px, on the board screens, the corner row and then one
+ * full-width subtitle line, so the whole board fits on screen. The series score comes first on that line
+ * and never shrinks; only the subtitle after it is ellipsised. */
 @media (max-width: 599px) {
-  .app:not(.is-start) .sub-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; font-size: var(--size-small); }
-  .app:not(.is-start) .sub-line .series-bar { font-family: var(--font-text); font-size: var(--size-small); }
-  .app:not(.is-start) .sub-line .subtitle:not(:empty) + .series-bar::before { content: " · "; font-weight: 400; }
-  .app:not(.is-start) .masthead { flex-direction: row; align-items: center; gap: var(--space-2); }
-  .app:not(.is-start) .corner { order: 2; align-self: center; }
-  .app:not(.is-start) .brand-col { flex: 1 1 auto; }
+  .app:not(.is-start) .sub-line { flex-wrap: nowrap; gap: 0; margin: 0; font-size: var(--size-small); white-space: nowrap; min-width: 0; }
+  .app:not(.is-start) .sub-line .series-bar { order: -1; flex: none; font-family: var(--font-text); font-size: var(--size-small); }
+  .app:not(.is-start) .sub-line:has(.subtitle:not(:empty)) .series-bar::after { content: "\00a0· "; font-weight: 400; }
+  .app:not(.is-start) .sub-line .subtitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .app:not(.is-start) .masthead { gap: var(--space-1); }
   .app:not(.is-start) { row-gap: var(--space-2); padding-top: var(--space-2); }
 }
 
