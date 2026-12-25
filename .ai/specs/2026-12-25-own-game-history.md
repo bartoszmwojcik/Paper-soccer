@@ -4,12 +4,12 @@ Extends: `docs/api.md` (the Account shape, the own-history endpoints, the admin 
 Design authority: `.ai/specs/product-brief.md` (Key flows › Login and own history; D14–D16, D40, D47, D48, R19, N14, N15, Q20, Q22, Q24)
 Builds on: `.ai/specs/2026-12-24-login-authenticator-code.md` (E53: accounts, the `ps_session` cookie)
 Epic: E54 (#307): E54-S01 (#315), E54-S02 (#316)
-Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved assumptions (section "Resolved assumptions") are defaults the owner can override.
+Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs person in the history is the owner's choice (2026-12-25, H5, H14–H16). The resolved assumptions (section "Resolved assumptions") are defaults the owner can override.
 
 ## 📝 TLDR
 
 - **The box (S01).** A logged-in player's account screen shows "I want to store my games for future review", unticked until they tick it (D40). It is saved in the account file (`storeGames`).
-- **What enters the history.** A game against a bot, or a series against a bot, enters the player's own history when it **starts** while the request carries a valid session of an account with the box ticked (R19). The entry is marked with the account's username (`account`). Games started while unticked, or without login, are never marked, and nothing marks them later (D48, N14). Unticking keeps what is already marked.
+- **What enters the history.** A game against a bot, a series against a bot, or a person-vs-person game (each seat on its own; the owner, 2026-12-25) enters the player's own history when it **starts** while the request carries a valid session of an account with the box ticked (R19). The entry is marked with the account's username (`account`). Games started while unticked, or without login, are never marked, and nothing marks them later (D48, N14). Unticking keeps what is already marked.
 - **The list and the replay (S02).** `#history` lists the player's own games and series newest first (date, the bot level, the board size, the result, the moves). Opening one shows it read-only with the replay controls of a finished game (D14–D16): the move list, step by move or pass, keys and auto-play.
 - **Only that player.** The history endpoints live under `/api/v1/account/history` and answer only for the session's own account. Another account's entry and an unknown one answer the same `404`; no session answers `401`. No admin token is involved (R19).
 - **The admin view saves every game as before.** Its entries gain an `account` field, set only when the box was ticked (D47). The saved entry format stays `1`: `account` is an optional field, omitted when there is none, so old files read as before and an older server reads new files (tested both ways).
@@ -28,13 +28,16 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 | H2 | When does a game enter the history? | When it **starts**: `POST /api/v1/games` (a single game) or `POST /api/v1/series` (a series and its first game) whose request carries a `ps_session` cookie of a valid session (E53 L10–L11) of an account with `storeGames` true. The new entry's meta gets `account = username`. Each later game of a series (`POST /series/{id}/next`) is marked only when its series is marked **and** that request carries a valid session of the same account, with its box still ticked at that moment (so a series left open after logging out, or played on under another login, adds nothing more; N14). The box's state later in the game does not matter. | R19, D48 |
 | H3 | Reading the session at a game start | A read-only lookup: it never extends the 30 days (E53 L11: only `GET /account` is a visit), never sets or clears a cookie, and a missing, unknown or ended session simply means "not logged in". The game start answers exactly as before (S7 of E53). | E53 L11, S7 |
 | H4 | Unticking and re-ticking | Unticking stops marking new games; marked entries stay. Games started while unticked are never marked, even after re-ticking (D48). There is no backfill by browser id or otherwise (Q22, proposed: no). | D40, D48, Q22 |
-| H5 | Which kinds? | `game` and `series` (games against a bot). Not person vs person (Q20), and not bot matches or bot series (creator mode, not a player's own play). | Q20; epic scope |
+| H5 | Which kinds? | `game` and `series` (games against a bot), and **`pvp`** (person vs person; the owner's choice, 2026-12-25, which answers Q20's history half). Not bot matches or bot series (creator mode, not a player's own play). | owner, 2026-12-25 (Q20); epic scope |
 | H6 | What does the list show? | The top-level own entries (single games and series), newest start first, in the EntryList item shape: `startedAt`, `level`, `size`, `state`, `result`/`winner`, `moves`, and for a series `bestOf`, `score`, `games`. Paging by `offset`/`limit` as the admin list (default 100, at most 500). | S02 criterion 1 |
 | H7 | What does opening one show? | The EntryDetail shape (passes included). For a series, its `items` are only the games marked with the same account (H2), oldest first. | S02 criterion 2; D14–D16 |
 | H8 | Who may read it? | Only the session's own account: an entry is served only when its `account` equals the session's username. A not-logged-in request answers `401 unauthorized`; an entry of another account, an unmarked entry, an unknown id and a kind outside H5 all answer the same `404 not-found`. The admin token and the browser id grant nothing here, and a session cookie grants nothing on the admin paths (unchanged). | R19; S02 criteria 4–5 |
 | H9 | Does the admin view change? | It saves and lists every entry as before. The list item and EntryDetail gain `account` (`null` without a mark), and the admin view shows it beside the browser id. That is the account link D47 allows only with the box ticked, which H2 guarantees. | D40, D47 |
 | H10 | How is the outcome checked (A12)? | AccountRow (admin) gains `storeGames` and `historyGames` (the count of the account's top-level own entries). The account file gains `historyOpens`, a plain counter of entries opened by that account (`GET …/history/{kind}/{id}` answering `200`); AccountRow shows it. No time, entry id or request data is kept with it (N15). | epic "Expected outcome"; N15 |
 | H11 | A reset or a renamed account | An admin reset (E53 L15) keeps the username, so the history stays the account's, and `storeGames` keeps its value. Usernames never change, so there is nothing to rename. | E53 L15 |
+| H14 | Marking a PvP game | Each seat is marked on its own, with the box read at that seat's request (H2, H3): the **host** at `POST /api/v1/pvp` (the entry's `account`), the **guest** at `POST /api/v1/pvp/{id}/join` (the new `guestAccount` of the pvp entry). A logged-out or unticked seat leaves its mark empty; the other seat's mark is unaffected. A seat token never marks anything. | owner, 2026-12-25; R19, D48 |
+| H15 | Which PvP games show | A pvp entry is own for an account when its `account` or its `guestAccount` is that username, and only once the guest has joined (an invite nobody took is not a game; `invite-expired` entries never show). Both players may each have it in their own history; each sees only that it is theirs, never the other's account (only the nickname they played under, which the game already showed). | owner, 2026-12-25; R19, N15 |
+| H16 | Whose side | The own list item and EntryDetail of a pvp entry gain `you`: `"first"` or `"second"`, the seat of the reading account (the host's when the same account holds both). The client draws the board from that seat, as the live PvP game does, and names the other player by nickname. | Q20 ("does the other player's nickname show there": yes) |
 | H12 | Accounts off | Without `--accounts-key-file` nothing changes: no entry is ever marked, the history paths answer `404` as every `/account` path does, and the admin view's `account` is always `null`. | E53 L1 |
 | H13 | Retention and deletion | Own entries are ordinary saved entries: the three-year retention (D36, V10) removes them as any other. Deleting an account, and whether that removes its history, waits for Q24. | D36, Q24 |
 
@@ -57,6 +60,9 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 - **R10** An empty history says "No saved games yet." and, while the box is unticked, adds "Tick 'I want to store my games for future review' on your account screen." with a link to `#account`.
 - **R11** Not logged in, `#history` shows the login prompt of `#account` instead of the list. With accounts off there is no "My games" and `#history` falls back to the start screen.
 - **R12** The server refuses another account's entry and every request without a session (H8); no admin endpoint or token is used by these screens, and the admin view is unchanged apart from H9's `account` field.
+- **R14** A PvP game started (host) or joined (guest) while logged in with the box ticked enters that player's history once the guest has joined (H14, H15). Each seat is judged on its own: a host who ticked and a guest who did not gives the host an entry and the guest none.
+- **R15** The list shows a PvP row as "vs {other nickname}" with the board size, the result from the player's side ("Won", "Lost", "Resigned", "Lost on time", "Won on time", "Unfinished") and the moves. Opening it shows the replay from the player's seat, the pens named by nickname (H16).
+- **R16** Another account, including the other player of that game, never reads an entry through someone else's mark: the guest's history serves the entry only by `guestAccount`, the host's only by `account` (H8, H15).
 - **R13** Every new text exists in PL and EN (`web/strings.js`); level names, usernames and every server string are HTML-escaped (`esc`).
 
 ## Wire format (additive, `docs/api.md`)
@@ -71,7 +77,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 
 - As every `/account` path, these exist only with accounts on (E53 L1).
 - They read the session like `GET /account` without being a visit: they do not extend the session and send no cookie (H3). `POST /store-games` needs `Content-Type: application/json` (E53 L13).
-- `kind` is `game` or `series`; any other value is `404`.
+- `kind` is `game`, `series` or `pvp`; any other value is `404`.
 
 ### Shapes
 
@@ -81,6 +87,9 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 
 // EntryList item and EntryDetail, admin and own history (gain account)
 {"kind": "game", "id": "…", "account": "ala", …}
+
+// own pvp item and EntryDetail (gain you; the admin pvp item and detail gain guestAccount)
+{"kind": "pvp", "id": "…", "players": ["ala", "ola"], "you": "second", …}
 
 // AccountRow, admin (gains storeGames, historyGames, historyOpens)
 {"username": "ala", "state": "active", "createdAt": "…", "lastSeenAt": "…", "sessions": 2,
@@ -95,6 +104,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 - `format` stays `1`. The common fields gain an optional `account` (a username), written only when the entry is marked; an unmarked entry is written exactly as before (no `account` key), so its bytes do not change.
 - Reading: a missing `account` or `null` is no mark.
 - **Migration, both ways (R7):** an E53 server reading a new file ignores `account` (aeson ignores unknown keys) and never rewrites a loaded file (loaded entries are history only, V4); a new server reads every old file unchanged. `test/HistorySpec.hs` keeps the existing byte-for-byte fixtures and adds: an old file per kind reads with no mark and re-encodes to the same bytes; a marked game and a marked series round-trip; a marked file decoded by the format-1 field set without `account` (the older reader) gives the same entry minus the mark.
+- A `pvp` entry gains an optional `guestAccount` (the guest's username), under the same rule: written only when set, read as optional, `format` still 1. The `pvp` fixtures of `test/HistorySpec.hs` keep their bytes, and a pvp entry with both marks round-trips.
 - The file holds the username only, nothing else of the account or the request (N15).
 
 ## Saved account store (`DIR/accounts/`)
@@ -108,6 +118,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 - **W2** The header: "Logged in as {username} · My games · Log out" (R8). The `#account` screen, logged in: the box and its line (R1).
 - **W3** `#history` and `#history/{kind}/{id}` (R8–R11), on the design system's existing list, board and replay components. The replay uses `web/replay.js`; the replay controls and the move list are those of the result screen, read-only.
 - **W4** The admin view shows `account` in an entry's detail and, when set, in its list row (H9), and the Accounts panel shows `storeGames`, `historyGames` and `historyOpens` (H10).
+- **W6** PvP rows and the PvP review (R15): "vs {nickname}", the board turned to the player's seat (`you`), the pens and the result card named by nickname, the replay as for a game. `mock-server.mjs` marks PvP seats per H14 and its mock opponent hooks; `ui.test.mjs` covers a PvP row and its replay, and a game where only the host ticked.
 - **W5** `test/web/mock-accounts.mjs` (with `mock-server.mjs` and `mock-admin.mjs`) serve the new endpoints and fields; `test/web/ui.test.mjs` covers: the box on the account screen and its toggle, "My games" in the header, a list with a game and a series, opening a game with the replay (step, jump, end), a series' tabs, the empty history with and without the box, `#history` logged out, and nothing new with `accounts: false`.
 
 ## 📝 Acceptance
@@ -132,7 +143,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 |---|---|---|---|
 | A1 | When the box is read (H2) | at each game's start; a series' later games also need the series marked | owner comment on the spec PR |
 | A2 | Backfill of older games (Q22) | none, by browser id or otherwise | owner |
-| A3 | Kinds in the history (H5) | games and series against a bot; not PvP (Q20), not bot matches | owner |
+| A3 | Kinds in the history (H5) | games and series against a bot, and PvP games (**the owner's choice, 2026-12-25**); not bot matches | owner |
 | A4 | The admin link (H9) | `account` on admin entries, set only when the box was ticked | owner (D47 allows it) |
 | A5 | Measuring A12 (H10) | per-account counts of own entries and of opens, no timestamps | owner |
 | A6 | Unfinished games | listed, marked "Unfinished", and open like any other | owner |
@@ -150,6 +161,9 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). The resolved a
 ### Phase 3 — Client (`web/app.js`, `api.js`, `strings.js`, `app.css`, `admin.js`, `test/web/*`)
 5. The box on `#account`, "My games" in the header, `#history` list and the read-only replay screen (W1–W3).
 6. The admin view's `account` and the Accounts panel counts (W4); mock server and UI tests (W5).
+
+### Phase 3b — Person vs person (owner, 2026-12-25)
+8. `guestAccount` on pvp entries, marking at create and join (H14), own list/detail with `you` (H15, H16), tests in `HistorySpec`, `AccountSpec` (and `PvpSpec` unchanged); the client's PvP row and review (W6).
 
 ### Phase 4 — Integration
 7. The browser check on the real server, the `CHANGELOG.md` entry.
