@@ -29,7 +29,8 @@ import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
 import PaperSoccer.Api (pureThinker)
 import PaperSoccer.History (History, flush, openHistory, prepareDataDir)
-import PaperSoccer.Pvp (codeAlphabet, codeFromBytes, codeLength, normaliseCode, validNickname)
+import PaperSoccer.Pvp (codeAlphabet, codeFromBytes, codeLength, normaliseCode, validLinkBase, validNickname)
+import PaperSoccer.QrCode qualified as Qr
 import PaperSoccer.Server (Store, StoreConfig (..), app, maxGames, newStoreFrom, sweepPvp)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
@@ -47,6 +48,7 @@ tests =
     , clockTests
     , historyTests
     , compatTests
+    , inviteQrTests
     ]
 
 -- Fixed times and marks -----------------------------------------------------------------
@@ -652,6 +654,114 @@ compatTests =
         c4 @?= 201
         keys ms @?= sort ["id", "bestOf", "size", "bots", "seed", "score", "games", "winner", "match"]
     ]
+
+-- The invite QR code (E58-S03-T01) ------------------------------------------------------------
+
+inviteQrTests :: TestTree
+inviteQrTests =
+  testGroup
+    "invite QR code: linkBase on NewPvp, qr on the host's waiting game (E58)"
+    [ testCase "the host's 201 and the host's GET carry qr: the QR code of linkBase#k/code, rows of 0/1, no quiet zone" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (c, h) <- createWith a [("nickname", String "Ala"), ("linkBase", String base)]
+        c @?= 201
+        let expected = fmap (map String . Qr.toRows) (Qr.encode (encodeUtf8 (base <> "#k/" <> str "code" h)))
+        assertBool "the expected text encodes" (expected /= Nothing)
+        Just (field "qr" h) @?= fmap toJSONList expected
+        let rows = [r | String r <- arr "qr" h]
+        assertBool "only 0 and 1" (all (T.all (`elem` ("01" :: String))) rows)
+        -- a square matrix of a version 1-10 symbol (21..57 modules), with the
+        -- finder pattern's dark corner at the top left (no quiet zone)
+        assertBool "square" (all ((== length rows) . T.length) rows && length rows >= 21 && length rows <= 57)
+        T.take 7 (firstText rows) @?= "1111111"
+        -- the host's GET returns it again (a reload keeps the QR code)
+        (_, vh) <- get a h (Just (tokenOf h))
+        field "qr" vh @?= field "qr" h
+        -- a different code, a different QR code
+        (_, h2) <- createWith a [("nickname", String "Ala"), ("linkBase", String base)]
+        assertBool "differs per code" (field "qr" h2 /= field "qr" h)
+    , testCase "no qr without linkBase, for a viewer, by code, for the guest, after the join, after the expiry" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (_, plain) <- create a "Ala" [] Nothing
+        noQr "create without linkBase" plain
+        (_, plainGet) <- get a plain (Just (tokenOf plain))
+        noQr "host GET without linkBase" plainGet
+        (_, h) <- createWith a [("nickname", String "Ala"), ("linkBase", String base)]
+        assertBool "host has qr" (KeyMap.member "qr" (asObject h))
+        (_, viewer) <- get a h Nothing
+        noQr "viewer" viewer
+        (_, wrong) <- get a h (Just "0123456789abcdef0123456789abcdef")
+        noQr "a token that is no seat's" wrong
+        (_, byCode) <- request a methodGet ("/api/v1/pvp/code/" <> str "code" h) (seatHeader (Just (tokenOf h))) Nothing
+        noQr "GET /pvp/code with the host's token" byCode
+        (cj, g) <- join a h "Ola" []
+        cj @?= 200
+        noQr "the guest's join answer" g
+        (_, gg) <- get a h (Just (tokenOf g))
+        noQr "the guest's GET" gg
+        (_, hg) <- get a h (Just (tokenOf h))
+        str "state" hg @?= "on"
+        noQr "the host after the join" hg
+        -- an invite nobody took expires: no qr either
+        (_, h3) <- createWith a [("nickname", String "Ala"), ("linkBase", String base)]
+        writeIORef clock (secondsAfter 3600 t0)
+        (_, e3) <- get a h3 (Just (tokenOf h3))
+        str "state" e3 @?= "expired"
+        noQr "expired" e3
+    , testCase "the admin never sees linkBase or qr" $ do
+        (a, _, _, _) <- server True Nothing (Just adminToken)
+        (_, h) <- createWith a [("nickname", String "Ala"), ("linkBase", String base)]
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        (_, d) <- admin a ("/api/v1/admin/entries/pvp/" <> str "id" h)
+        forM_ [l, d] $ \v -> do
+          let shown = encode v
+          assertBool "no linkBase" (not (BS.isInfixOf "linkBase" (BL.toStrict shown)))
+          assertBool "no base address" (not (BS.isInfixOf (encodeUtf8 base) (BL.toStrict shown)))
+          assertBool "no qr" (not (BS.isInfixOf "\"qr\"" (BL.toStrict shown)))
+    , testCase "a linkBase that breaks the rules is 400 bad-request, reason linkBase, and creates nothing" $ do
+        (a, _, _, _) <- server True Nothing (Just adminToken)
+        forM_ badLinkBases $ \lb -> do
+          (c, e) <- createWith a [("nickname", String "Ala"), ("linkBase", lb)]
+          (lb, c, str "code" (field "error" e), str "reason" (field "error" e)) @?= (lb, 400, "bad-request", "linkBase")
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        num "total" l @?= 0
+        -- the limits themselves are allowed
+        let longest = "https://" <> T.replicate 192 "a"
+        T.length longest @?= 200
+        (c, h) <- createWith a [("nickname", String "Ala"), ("linkBase", String longest)]
+        c @?= 201
+        assertBool "a 200-character linkBase still gets a qr" (KeyMap.member "qr" (asObject h))
+        (c2, _) <- createWith a [("nickname", String "Ala"), ("linkBase", String "http://localhost:8090/")]
+        c2 @?= 201
+    , testCase "validLinkBase: the rules" $ do
+        validLinkBase base @?= Just base
+        validLinkBase "http://x" @?= Just "http://x"
+        validLinkBase "https://example.com/gra/?a=1" @?= Just "https://example.com/gra/?a=1"
+        forM_ [t | String t <- badLinkBases] $ \t -> (t, validLinkBase t) @?= (t, Nothing)
+    ]
+  where
+    base = "https://pilkarzyki.example/" :: Text
+    createWith a kvs = request a methodPost "/api/v1/pvp" [] (Just (Object (KeyMap.fromList [(Key.fromText k, v) | (k, v) <- kvs])))
+    noQr what v = assertBool ("no qr: " <> what) (not (KeyMap.member "qr" (asObject v)))
+    firstText (r : _) = r
+    firstText [] = ""
+    badLinkBases =
+      [ String "pilkarzyki.example/"
+      , String "ftp://pilkarzyki.example/"
+      , String "HTTPS://pilkarzyki.example/"
+      , String ""
+      , String "https://pilkarzyki.example/#k/"
+      , String "https://pilkarzyki .example/"
+      , String "https://pilkarzyki.example/\t"
+      , String "https://pilkarzyki.example/\n"
+      , String "https://pilkarzyki.example/\DEL"
+      , String "https://pilkarzyki.example/\x85"
+      , String ("https://" <> T.replicate 193 "a")
+      , Number 1
+      , Bool True
+      , Null
+      , toJSONList [String "https://pilkarzyki.example/"]
+      ]
 
 keys :: Value -> [Text]
 keys = sort . map Key.toText . KeyMap.keys . asObject

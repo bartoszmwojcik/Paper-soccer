@@ -171,6 +171,7 @@ A single game reports no score. In a [series](#series) every game counts one win
 | `409` | `game-not-over` | `next` on a series whose current game or match is still on |
 | `409` | `series-over` | `next` on a decided series (R14) |
 | `400` | `bad-request`, `reason: "nickname"` | a PvP create or join with a missing or invalid nickname ([PvpGame](#pvpgame), P6) |
+| `400` | `bad-request`, `reason: "linkBase"` | a PvP create with an invalid `linkBase` ([NewPvp](#newpvp), E58) |
 | `403` | `not-your-seat` | a PvP pass or resignation without a valid seat token |
 | `409` | `not-started` | a PvP pass or resignation before the guest joined |
 | `409` | `game-taken` | a PvP join, or a join code lookup, on a game that has a guest, or that is over |
@@ -331,12 +332,13 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 #### NewPvp
 
 ```json
-{"size": "10x8", "nickname": "Ala"}
+{"size": "10x8", "nickname": "Ala", "linkBase": "https://pilkarzyki.example/"}
 ```
 
 - `size` is optional (the Config default). An unknown size is `400 bad-request`.
 - `nickname` is required (P6). Surrounding whitespace is trimmed. The result is 1–20 characters (Unicode code points): letters and digits of any script, space, `-`, `_`, `.` and `'`, with no two spaces in a row. Anything else, or a missing nickname, is `400 bad-request` with `reason: "nickname"`, and nothing is created. Two players may give the same nickname.
 - The join body `{"nickname": "…"}` follows the same rule.
+- `linkBase` is optional (E58, additive): the page address the host's client is served from, so the server can draw the QR code of the short invite link `linkBase#k/code` (`qr` below); the server cannot derive its public address behind a proxy. It is a string of at most 200 characters (Unicode code points), starting `http://` or `https://`, with no `#`, no whitespace and no control characters. Anything else (another type, `null` included) is `400 bad-request` with `reason: "linkBase"`, and nothing is created. Without it the game is created exactly as before. `linkBase` lives with the live game in memory only: it is never saved in the history, never in any answer and never shown to the guest or the admin.
 
 #### The PvpGame object
 
@@ -375,6 +377,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 | `code` | the [join code](#join-codes), 6 characters, while `waiting`; `null` otherwise (additive) |
 | `now`, `inviteExpiresAt`, `turnDeadline` | server times (UTC, ISO 8601 with milliseconds and `Z`). `inviteExpiresAt` is set only while `waiting`, and `turnDeadline` only while `on`; otherwise `null`. A client counts down from the server's `now`, not its own clock |
 | `seatToken` | only in the answers of create and join: the secret of the seat just taken. Absent from every other answer |
+| `qr` | the QR code of the short invite link `linkBase + "#k/" + code` (E58, additive), in the shape of account setup's [`qr`](#accounts-and-login): one string per row, top row first, `1` dark, without the quiet zone (the client draws a 4-module margin). Present only when the game is `waiting`, the request carried the host's seat token (`you: "host"`, the `201` answer to create included, so a reload keeps it) and the game was created with a `linkBase`. Absent otherwise: never in a viewer's or the guest's answer, never in `GET /pvp/code/{code}`, and absent if the link does not fit a version 10 QR code (possible only for a `linkBase` with many non-ASCII characters) |
 
 The result kinds of a PvpGame:
 

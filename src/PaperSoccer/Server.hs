@@ -1075,12 +1075,12 @@ pvpApi store m path req = case path of
     body <- readJson req
     case body >>= P.parseNewPvp of
       Left e -> pure (fromError e)
-      Right (size, nick) -> do
+      Right (size, nick, linkBase) -> do
         -- the host's seat is marked by the create's own session (H14)
         meta <- playerMarks store req
         now <- clock
         token <- randomHex
-        g <- createPvp store meta (\gid jc -> P.newPvp gid jc token now size nick)
+        g <- createPvp store meta (\gid jc -> P.newPvp gid jc token now size nick linkBase)
         pure (201, P.pvpJson now (Just Host) (Just token) g)
   ["code", raw] | m == methodGet -> do
     -- a typed join code resolves to its game while the invite is open

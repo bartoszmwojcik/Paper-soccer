@@ -43,6 +43,8 @@ module PaperSoccer.Pvp
     -- * Nicknames and bodies (P6)
   , validNickname
   , parseNewPvp
+  , validLinkBase
+  , inviteLink
   , parseJoin
     -- * JSON
   , pvpJson
@@ -57,14 +59,16 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bits (xor, (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
-import Data.Char (isAlphaNum, isSpace)
+import Data.Char (isAlphaNum, isControl, isSpace)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import PaperSoccer.Api (ApiError (..), SeatPass (..), parseSizeField)
 import PaperSoccer.Board
 import PaperSoccer.History (formatTimeMs, truncateMs)
+import PaperSoccer.QrCode qualified as Qr
 import PaperSoccer.Readable qualified as R
 
 -- | Who holds a seat: the person who created the game, or the one who joined.
@@ -111,12 +115,17 @@ data PvpGame = PvpGame
   , pgTurnSince :: UTCTime
   -- ^ when the clock of the side to move started: the join, or the latest
   -- accepted pass (a bounce restarts it, P21)
+  , pgLinkBase :: Maybe Text
+  -- ^ the page address the host's client sent ('validLinkBase', E58): the
+  -- invite link is @linkBase#k/code@. Kept with the live game only: never
+  -- saved and never shown to the guest or the admin
   }
   deriving (Eq, Show)
 
--- | A new game in state @waiting@, created now by the host.
-newPvp :: Text -> Text -> ByteString -> UTCTime -> Size -> Text -> PvpGame
-newPvp gid jc token now s nick =
+-- | A new game in state @waiting@, created now by the host, with the
+-- host's optional @linkBase@ (E58).
+newPvp :: Text -> Text -> ByteString -> UTCTime -> Size -> Text -> Maybe Text -> PvpGame
+newPvp gid jc token now s nick lb =
   PvpGame
     { pgId = gid
     , pgCode = jc
@@ -133,6 +142,7 @@ newPvp gid jc token now s nick =
     , pgCreatedAt = truncateMs now
     , pgJoinedAt = Nothing
     , pgTurnSince = truncateMs now
+    , pgLinkBase = lb
     }
 
 pvpState :: PvpGame -> PvpState
@@ -322,9 +332,26 @@ nicknameOf v = case field "nickname" v of
   Just (String t) | Just n <- validNickname t -> Right n
   _ -> Left BadNickname
 
--- | The NewPvp body (C1, C3): @size@ optional, @nickname@ required.
-parseNewPvp :: Maybe Value -> Either ApiError (Size, Text)
-parseNewPvp (Just v@(Object _)) = (,) <$> parseSizeField v <*> nicknameOf v
+-- | A @linkBase@ by E58: at most 200 code points, starting @http://@ or
+-- @https://@, with no @#@, no whitespace and no control characters.
+validLinkBase :: Text -> Maybe Text
+validLinkBase t
+  | T.length t <= 200
+      && ("http://" `T.isPrefixOf` t || "https://" `T.isPrefixOf` t)
+      && T.all (\c -> c /= '#' && not (isSpace c) && not (isControl c)) t =
+      Just t
+  | otherwise = Nothing
+
+linkBaseOf :: Value -> Either ApiError (Maybe Text)
+linkBaseOf v = case field "linkBase" v of
+  Nothing -> Right Nothing
+  Just (String t) | Just lb <- validLinkBase t -> Right (Just lb)
+  Just _ -> Left BadLinkBase
+
+-- | The NewPvp body (C1, C3, E58): @size@ optional, @nickname@ required,
+-- @linkBase@ optional.
+parseNewPvp :: Maybe Value -> Either ApiError (Size, Text, Maybe Text)
+parseNewPvp (Just v@(Object _)) = (,,) <$> parseSizeField v <*> nicknameOf v <*> linkBaseOf v
 parseNewPvp Nothing = Left BadNickname
 parseNewPvp (Just _) = Left (BadRequest "the body must be a JSON object")
 
@@ -380,6 +407,11 @@ pvpResultJson g = case pgEnd g of
     result :: Text -> Value -> Value -> Value -> Value
     result kind by win rule = object ["kind" .= kind, "by" .= by, "winner" .= win, "rule" .= rule]
 
+-- | The short invite link of a game with a @linkBase@: @linkBase#k/code@
+-- (E58).
+inviteLink :: PvpGame -> Maybe Text
+inviteLink g = (\lb -> lb <> "#k/" <> pgCode g) <$> pgLinkBase g
+
 -- | The PvpGame object as seen at @now@ by @you@ (the role whose token the
 -- request carried, or 'Nothing' for a viewer). @token@ is the seat token to
 -- send back, only in the answers of create and join (P2).
@@ -404,6 +436,8 @@ pvpJson now you token g =
     , "turnDeadline" .= (if st == On then String (formatTimeMs (turnDeadline g)) else Null)
     ]
       <> ["seatToken" .= T.pack (map (toEnum . fromIntegral) (BS.unpack t)) | Just t <- [token]]
+      -- the QR code of the invite link, only for the host while waiting (E58)
+      <> ["qr" .= Qr.toRows rows | st == Waiting, you == Just Host, Just l <- [inviteLink g], Just rows <- [Qr.encode (encodeUtf8 l)]]
   where
     st = pvpState g
     pos = pgPosition g
