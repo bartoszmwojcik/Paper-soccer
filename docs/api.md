@@ -413,7 +413,7 @@ No IP address, user agent or other request data is stored. On a PvP game the adm
 
 ## Accounts and login
 
-Added by E53 (spec `.ai/specs/2026-12-24-login-authenticator-code.md`, additive). Accounts exist only when the server is started with `--data-dir DIR` and `--accounts-key-file FILE` (`README.md`). Otherwise every `/api/v1/account…` and `/api/v1/admin/accounts…` path answers `404 not-found`, and Config has `"accounts": false`. Play never needs an account. Since E54 a game or series start reads the session only to put the game in the player's [own history](#own-history), without being a visit, and answers exactly as without it; no match or PvP request reads it.
+Added by E53 (spec `.ai/specs/2026-12-24-login-authenticator-code.md`, additive). Accounts exist only when the server is started with `--data-dir DIR` and `--accounts-key-file FILE` (`README.md`). Otherwise every `/api/v1/account…` and `/api/v1/admin/accounts…` path answers `404 not-found`, and Config has `"accounts": false`. Play never needs an account. Since E54 a game or series start, and a PvP create or join, reads the session only to put the game in the player's [own history](#own-history), without being a visit, and answers exactly as without it; no match request and no other PvP request reads it.
 
 An account is a username and the secret of an authenticator app (TOTP, RFC 6238: HMAC-SHA1, 6 digits, 30 s steps, one step of skew either way). There is no password and no email.
 
@@ -480,7 +480,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
  "storeGames": true, "historyGames": 14, "historyOpens": 5}
 ```
 
-`state` is `active`, or `reset` while the account waits for its reset code. `lastSeenAt` is the latest visit among its sessions, or `null`. Additive since E54: `storeGames` is the account's box, `historyGames` the number of its top-level own entries (single games and series), `historyOpens` how many times it opened one of them (`GET /account/history/{kind}/{id}` answering `200`); no time or entry id is kept with the count.
+`state` is `active`, or `reset` while the account waits for its reset code. `lastSeenAt` is the latest visit among its sessions, or `null`. Additive since E54: `storeGames` is the account's box, `historyGames` the number of its top-level own entries (single games, series and joined PvP games; a PvP game counts for each account that holds a seat in it), `historyOpens` how many times it opened one of them (`GET /account/history/{kind}/{id}` answering `200`); no time or entry id is kept with the count.
 
 **Reset** (admin):
 
@@ -495,14 +495,21 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 
 ### Own history
 
-Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logged-in player keeps their own games against a bot for review.
+Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logged-in player keeps their own games against a bot, and their person-vs-person games, for review.
 
 - **The box.** `POST /api/v1/account/store-games` with `{"on": true}` ticks it, `{"on": false}` unticks it; the answer is the Account. It needs `Content-Type: application/json` (otherwise `400`, reason `content-type`) and a valid session (otherwise `401 unauthorized`). A body without a boolean `on` is `400 bad-request`, reason `on`. The box is saved with the account and is `false` for every account until ticked.
-- **What enters it.** A single game (`POST /games`) or a series and its first game (`POST /series`) enters the own history when it **starts** while the request carries the `ps_session` cookie of a valid session of an account with the box ticked: its history entry gets `account` = the username. Each later game of a series (`POST /series/{id}/next`) enters it only when its series did **and** the request carries a valid session of that same account, with its box still ticked: a series left open after logging out, or played on under another login, adds nothing more. Games started unticked or without a session never enter it, and nothing marks them later; unticking keeps what is in it. PvP games, matches and bot series never enter it.
+- **What enters it.** A single game (`POST /games`) or a series and its first game (`POST /series`) enters the own history when it **starts** while the request carries the `ps_session` cookie of a valid session of an account with the box ticked: its history entry gets `account` = the username. Each later game of a series (`POST /series/{id}/next`) enters it only when its series did **and** the request carries a valid session of that same account, with its box still ticked: a series left open after logging out, or played on under another login, adds nothing more. Games started unticked or without a session never enter it, and nothing marks them later; unticking keeps what is in it. Matches and bot series never enter it.
+- **PvP games.** Each seat is marked on its own, by its own request: the host at `POST /api/v1/pvp` (the entry's `account`), the guest at `POST /api/v1/pvp/{id}/join` (the entry's `guestAccount`), each when that request carries a valid session of an account with the box ticked. A logged-out or unticked seat leaves its mark empty without touching the other's; a seat token (`X-Seat-Token`) never marks anything, and no later PvP request reads the session. A pvp entry is in an account's own history when its `account` or its `guestAccount` is that username, and only once the guest has joined: an invite nobody took, `invite-expired` included, never shows.
 - **No visit.** The game start reads the session without being a visit: it never extends the 30 days, never sets or clears a cookie, and answers exactly as without the cookie. The three paths above read the session the same way: no cookie is ever sent, and the 30 days do not start again.
-- **The list.** `GET /api/v1/account/history` is an [EntryList](#entrylist) of the session's own top-level entries (single games and series), newest `startedAt` first, ties by id. Only `offset` (default 0) and `limit` (default 100, at most 500) are read, as on the admin list; any other parameter is ignored, a malformed `offset` or `limit` is `400`.
-- **The detail.** `GET /api/v1/account/history/{kind}/{id}`, `kind` `game` or `series`, is the entry's [EntryDetail](#entrydetail). A series' `items` are only its games in the same account's history, oldest first. An answer `200` counts one open (`historyOpens` in AccountRow).
-- **Only that player.** An entry is served only when its `account` is the session's username. Without a valid session every path answers `401 unauthorized` (for `store-games`, after the `Content-Type` check, which answers `400` first); another account's entry, an unmarked entry, an unknown id and any `kind` but `game` or `series` all answer the same `404 not-found`. The admin token and the browser id grant nothing here, and a session cookie grants nothing on the admin paths.
+- **The list.** `GET /api/v1/account/history` is an [EntryList](#entrylist) of the session's own top-level entries (single games, series and joined PvP games), newest `startedAt` first, ties by id. Only `offset` (default 0) and `limit` (default 100, at most 500) are read, as on the admin list; any other parameter is ignored, a malformed `offset` or `limit` is `400`.
+- **The detail.** `GET /api/v1/account/history/{kind}/{id}`, `kind` `game`, `series` or `pvp`, is the entry's [EntryDetail](#entrydetail). A series' `items` are only its games in the same account's history, oldest first. An answer `200` counts one open (`historyOpens` in AccountRow).
+- **Only that player.** An entry is served only when its `account` is the session's username (for `pvp`, its `account` or its `guestAccount`, once the guest has joined). Without a valid session every path answers `401 unauthorized` (for `store-games`, after the `Content-Type` check, which answers `400` first); another account's entry, an unmarked entry, an unknown id, a pvp invite nobody joined and any `kind` but `game`, `series` or `pvp` all answer the same `404 not-found`. The admin token and the browser id grant nothing here, and a session cookie grants nothing on the admin paths.
+- **Whose side (pvp).** An own pvp list item and EntryDetail carry `you`: `"first"` or `"second"`, the seat of the reading account (the host's seat when the same account holds both). Their `account` is the reading account's own username, and they never carry `guestAccount` or any other trace of the other player's account: the other player shows only by the nickname in `players`, `host` and `guest`, as the game showed it.
+
+```json
+{"kind": "pvp", "id": "…", "players": ["Ola", "Ala"], "account": "ala", "you": "second", …}
+```
+
 - With accounts off, these paths answer `404` like every `/account` path, and no entry is ever marked.
 
 ### New error codes
@@ -544,7 +551,7 @@ The list holds top-level entries only: single games, series, single matches, bot
     {"kind": "pvp", "id": "9f3c1a7e5b2d4c609f3c1a7e5b2d4c60", "startedAt": "2026-12-24T10:14:00.000Z", "lastMoveAt": "2026-12-24T10:20:31.500Z",
      "size": "10x8", "level": null, "bots": null, "starter": "Ola", "state": "over",
      "result": {"kind": "goal", "by": "first", "winner": "first", "rule": "R04"}, "winner": "Ola",
-     "moves": 17, "bestOf": null, "score": null, "games": 1, "admin": false, "players": ["Ola", "Ala"], "account": null}
+     "moves": 17, "bestOf": null, "score": null, "games": 1, "admin": false, "players": ["Ola", "Ala"], "account": null, "guestAccount": null}
   ]
 }
 ```
@@ -566,7 +573,9 @@ The list holds top-level entries only: single games, series, single matches, bot
 | `bestOf`, `score` | a series: `bestOf` and `{"human": n, "bot": n}`; a bot series: `bestOf` and `[n, n]` (indexes into `bots`); `null` for single entries |
 | `games` | the number of games (1 for a single entry) |
 | `admin` | the admin mark |
-| `account` | the username whose [own history](#own-history) the entry is in, set only when the player had the box ticked at its start; `null` otherwise (additive, E54) |
+| `account` | the username whose [own history](#own-history) the entry is in, set only when the player had the box ticked at its start (for `pvp`, the host at the create); `null` otherwise (additive, E54). In the own history it is the reading account's username |
+| `guestAccount` | `pvp` only, admin view only: the guest's username when the guest had the box ticked at the join; `null` otherwise. Absent on every other kind and in the own history (additive, E54) |
+| `you` | `pvp` only, own history only: the reading account's seat, `"first"` or `"second"` (additive, E54) |
 
 The browser id is never shown.
 
