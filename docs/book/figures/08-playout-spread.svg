@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" font-family="Helvetica, Arial, sans-serif" font-size="12">
+<rect width="640" height="300" fill="white"/>
+<text x="190.0" y="18" text-anchor="middle" font-weight="bold">early positions (100)</text>
+<line x1="60" y1="230.0" x2="320" y2="230.0" stroke="#ddd"/>
+<text x="54" y="234.0" text-anchor="end">0%</text>
+<line x1="60" y1="190.0" x2="320" y2="190.0" stroke="#ddd"/>
+<text x="54" y="194.0" text-anchor="end">10%</text>
+<line x1="60" y1="150.0" x2="320" y2="150.0" stroke="#ddd"/>
+<text x="54" y="154.0" text-anchor="end">20%</text>
+<line x1="60" y1="110.0" x2="320" y2="110.0" stroke="#ddd"/>
+<text x="54" y="114.0" text-anchor="end">30%</text>
+<line x1="60" y1="70.0" x2="320" y2="70.0" stroke="#ddd"/>
+<text x="54" y="74.0" text-anchor="end">40%</text>
+<line x1="60" y1="30.0" x2="320" y2="30.0" stroke="#ddd"/>
+<text x="54" y="34.0" text-anchor="end">50%</text>
+<rect x="61.0" y="230.0" width="24.0" height="0.0" fill="#3b6ea5"/>
+<rect x="87.0" y="230.0" width="24.0" height="0.0" fill="#3b6ea5"/>
+<rect x="113.0" y="194.0" width="24.0" height="36.0" fill="#3b6ea5"/>
+<rect x="139.0" y="182.0" width="24.0" height="48.0" fill="#3b6ea5"/>
+<rect x="165.0" y="146.0" width="24.0" height="84.0" fill="#3b6ea5"/>
+<rect x="191.0" y="122.0" width="24.0" height="108.0" fill="#3b6ea5"/>
+<rect x="217.0" y="178.0" width="24.0" height="52.0" fill="#3b6ea5"/>
+<rect x="243.0" y="194.0" width="24.0" height="36.0" fill="#3b6ea5"/>
+<rect x="269.0" y="218.0" width="24.0" height="12.0" fill="#3b6ea5"/>
+<rect x="295.0" y="206.0" width="24.0" height="24.0" fill="#3b6ea5"/>
+<text x="60.0" y="246" text-anchor="middle">0.0</text>
+<text x="112.0" y="246" text-anchor="middle">0.2</text>
+<text x="164.0" y="246" text-anchor="middle">0.4</text>
+<text x="216.0" y="246" text-anchor="middle">0.6</text>
+<text x="268.0" y="246" text-anchor="middle">0.8</text>
+<text x="320.0" y="246" text-anchor="middle">1.0</text>
+<text x="190.0" y="264" text-anchor="middle">win rate of the side to move (24 playouts)</text>
+<line x1="190.0" y1="30" x2="190.0" y2="230" stroke="#555" stroke-dasharray="4 3"/>
+<text x="510.0" y="18" text-anchor="middle" font-weight="bold">late positions (50)</text>
+<line x1="380" y1="230.0" x2="640" y2="230.0" stroke="#ddd"/>
+<line x1="380" y1="190.0" x2="640" y2="190.0" stroke="#ddd"/>
+<line x1="380" y1="150.0" x2="640" y2="150.0" stroke="#ddd"/>
+<line x1="380" y1="110.0" x2="640" y2="110.0" stroke="#ddd"/>
+<line x1="380" y1="70.0" x2="640" y2="70.0" stroke="#ddd"/>
+<line x1="380" y1="30.0" x2="640" y2="30.0" stroke="#ddd"/>
+<rect x="381.0" y="166.0" width="24.0" height="64.0" fill="#c0504d"/>
+<rect x="407.0" y="222.0" width="24.0" height="8.0" fill="#c0504d"/>
+<rect x="433.0" y="174.0" width="24.0" height="56.00000000000001" fill="#c0504d"/>
+<rect x="459.0" y="214.0" width="24.0" height="16.0" fill="#c0504d"/>
+<rect x="485.0" y="198.0" width="24.0" height="32.0" fill="#c0504d"/>
+<rect x="511.0" y="206.0" width="24.0" height="24.0" fill="#c0504d"/>
+<rect x="537.0" y="230.0" width="24.0" height="0.0" fill="#c0504d"/>
+<rect x="563.0" y="174.0" width="24.0" height="56.00000000000001" fill="#c0504d"/>
+<rect x="589.0" y="198.0" width="24.0" height="32.0" fill="#c0504d"/>
+<rect x="615.0" y="117.99999999999999" width="24.0" height="112.00000000000001" fill="#c0504d"/>
+<text x="380.0" y="246" text-anchor="middle">0.0</text>
+<text x="432.0" y="246" text-anchor="middle">0.2</text>
+<text x="484.0" y="246" text-anchor="middle">0.4</text>
+<text x="536.0" y="246" text-anchor="middle">0.6</text>
+<text x="588.0" y="246" text-anchor="middle">0.8</text>
+<text x="640.0" y="246" text-anchor="middle">1.0</text>
+<text x="510.0" y="264" text-anchor="middle">win rate of the side to move (24 playouts)</text>
+<line x1="510.0" y1="30" x2="510.0" y2="230" stroke="#555" stroke-dasharray="4 3"/>
+<text x="14" y="130.0" transform="rotate(-90 14 130.0)" text-anchor="middle">share of positions</text>
+</svg>
