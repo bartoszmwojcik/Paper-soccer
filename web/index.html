@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, the account screen, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, the account screen, own history, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -148,12 +148,21 @@
     <!-- ===== Screen: the account, log in and create an account (E53, W3). No password and no email field. ===== -->
     <section class="screen main start-form" id="account" data-screen="account" aria-labelledby="account-h" hidden>
       <h2 class="t-title" id="account-h" data-i18n="accountH">Konto</h2>
+      <!-- #history while logged out (E54, R11): this screen's login prompt, with a word why. -->
+      <p class="account-why" id="account-history-note" data-i18n="historyLoginNote" hidden></p>
       <p class="t-soft" id="account-intro" data-i18n="accountIntro"></p>
 
       <!-- Already logged in on this device. -->
       <div id="account-in" hidden>
         <p class="account-who" id="account-in-who"></p>
         <p class="note" data-i18n="loggedInText"></p>
+        <!-- Own history (E54, R1): the player's consent to store their games, unticked until ticked. -->
+        <div class="store-games" id="store-games-box">
+          <label class="check"><input type="checkbox" id="store-games" aria-describedby="store-games-note store-games-saved"> <span data-i18n="storeGamesLbl">Chcę zapisywać swoje gry do późniejszego przeglądu</span></label>
+          <p class="note" id="store-games-note" data-i18n="storeGamesNote"></p>
+          <p class="note" id="store-games-saved" aria-live="polite" hidden></p>
+          <div class="warn" id="store-games-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="store-games-warn-msg"></span></div>
+        </div>
         <div class="actions">
           <button type="button" class="btn-doodle" id="btn-account-out" data-i18n="accountLogout">Wyloguj</button>
           <button type="button" class="btn-doodle" id="btn-account-start" data-i18n="toStart">Na stronę startową</button>
@@ -213,6 +222,23 @@
             </form>
           </div>
         </section>
+      </div>
+    </section>
+
+    <!-- ===== Screen: own history, the list (E54, R8, R10, R11). Only the session's own entries; no admin token. ===== -->
+    <section class="screen main start-form" id="history" data-screen="history" aria-labelledby="history-h" hidden>
+      <h2 class="t-title" id="history-h" data-i18n="historyH">Moje gry</h2>
+      <p class="t-soft" data-i18n="historyIntro"></p>
+      <div class="warn" id="history-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="history-warn-msg"></span></div>
+      <ol class="history-list" id="history-list" aria-labelledby="history-h"></ol>
+      <div id="history-empty" hidden>
+        <p class="history-empty" data-i18n="historyEmpty">Nie masz jeszcze zapisanych gier.</p>
+        <p class="note" id="history-tick" hidden></p>
+      </div>
+      <p class="note" id="history-shown" aria-live="polite"></p>
+      <div class="actions">
+        <button type="button" class="btn-doodle" id="btn-history-more" data-i18n="historyMore" hidden>Więcej</button>
+        <button type="button" class="btn-doodle" id="btn-history-start" data-i18n="toStart">Na stronę startową</button>
       </div>
     </section>
 
@@ -375,6 +401,26 @@
         <button type="button" class="btn-sticky" id="btn-next-match" data-i18n="nextMatch" hidden>Następny mecz</button>
         <button type="button" class="btn-sticky" id="btn-new-series" data-i18n="newSeries" hidden>Nowa seria</button>
         <button type="button" class="btn-doodle" id="btn-match-change" data-i18n="change">Zmień ustawienia</button>
+      </div>
+    </section>
+
+    <!-- ===== Screen: own history, one entry read-only (E54, R9): the board, the move list and the replay bar of the result screen. ===== -->
+    <section class="side screen" id="own" data-screen="own" aria-live="polite" hidden>
+      <p class="series-line" id="own-series" hidden></p>
+      <p class="own-bestof" id="own-bestof" hidden></p>
+      <div class="own-tabs" id="own-tabs" role="group" hidden></div>
+      <div class="result-card" id="own-result-card">
+        <h2 class="t-title" id="own-result-h"></h2>
+        <p class="verdict" id="own-result-verdict"></p>
+        <p id="own-result-why"></p>
+        <p class="replay-note" id="own-result-replay" hidden></p>
+        <dl id="own-result-facts"></dl>
+      </div>
+      <div class="warn" id="own-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="own-warn-msg"></span></div>
+      <p class="note" data-i18n="ownReadOnly"></p>
+      <ul class="legend" id="own-legend"></ul>
+      <div class="actions">
+        <a class="btn-sticky" id="btn-own-back" href="#history" data-i18n="ownBack">Wróć do moich gier</a>
       </div>
     </section>
 
