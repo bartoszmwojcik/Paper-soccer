@@ -247,6 +247,7 @@ function renderStart() {
   $("btn-invite").textContent = busy && person ? s.creatingInvite : s.createInvite;
   const nick = $("nickname");
   if (nick.value !== setup.nickname && document.activeElement !== nick) nick.value = setup.nickname;
+  renderPlayingAs("nickname");
   $("nickname-warn").hidden = !nickWarn;
   if (nickWarn) $("nickname-warn-msg").textContent = s.warn[nickWarn] || s.warn.server;
   const code = $("join-code");
@@ -1045,6 +1046,7 @@ function renderPvpJoin() {
   if (joinState !== "form") return;
   const nick = $("join-nickname");
   if (nick.value !== joinNick && document.activeElement !== nick) nick.value = joinNick;
+  renderPlayingAs("join");
   $("btn-join").disabled = busy;
   $("btn-join").textContent = busy ? s.joining : s.join;
   $("join-warn").hidden = !joinWarn;
@@ -1335,16 +1337,28 @@ async function pvpResignNow() {
   }
 }
 
+/* Logged in (E53), a person-vs-person game takes the username as the nickname: the
+ * nickname field and its hint hide and "Grasz jako {username}" shows instead. A
+ * username (L9) is always a valid nickname. The nickname typed when logged out stays
+ * remembered for the next game without a login. */
+const loginNick = () => (accountsOn() && me ? me.username : null);
+function renderPlayingAs(pre) {
+  const u = loginNick();
+  $(pre + "-pick").hidden = !!u;
+  $(pre + "-hint").hidden = !!u;
+  $(pre + "-as").hidden = !u;
+  $(pre + "-as").innerHTML = u ? esc(t().playingAs) + " <strong class=\"account-name\">" + esc(u) + "</strong>" : "";
+}
+
 /* "Utwórz zaproszenie" (C1, W1); also "Nowe zaproszenie" on an expired invite (T1). */
 async function createInvite() {
   if (!config || busy) return;
   closeReplay();
   busy = true; nickWarn = null; startWarn = null; copyNote = null; renderAll();
   try {
-    const p = await api.newPvp({ size: setup.size, nickname: setup.nickname });
+    const p = await api.newPvp({ size: setup.size, nickname: loginNick() || setup.nickname });
     busy = false;
-    setup.nickname = joinNick = p.host.nickname;
-    store("nickname", p.host.nickname);
+    if (!loginNick()) { setup.nickname = joinNick = p.host.nickname; store("nickname", p.host.nickname); }
     history.pushState(null, "", "#pvp/" + p.id);
     ++epoch; stopPoll(); pvpWarn = null; pvpNet = false;
     await applyPvp(p, true);
@@ -1420,11 +1434,13 @@ async function joinNow() {
   const id = joinFor.id;
   busy = true; joinWarn = null; renderAll();
   try {
-    const p = await api.joinPvp(id, joinNick);
+    const p = await api.joinPvp(id, loginNick() || joinNick);
     busy = false;
-    joinNick = p.guest ? p.guest.nickname : joinNick;
-    store("nickname", joinNick);
-    if (!setup.nickname) setup.nickname = joinNick;
+    if (!loginNick()) {
+      joinNick = p.guest ? p.guest.nickname : joinNick;
+      store("nickname", joinNick);
+      if (!setup.nickname) setup.nickname = joinNick;
+    }
     history.replaceState(null, "", "#pvp/" + id);
     ++epoch; stopPoll(); pvpWarn = null; pvpNet = false;
     await applyPvp(p, true);
@@ -1643,7 +1659,8 @@ async function doLogout() {
   try { await api.logout(); me = null; } catch { await loadAccount(); return; }
   meKnown = true;
   resetAccountForms();
-  if (screen === "account") renderAll(); else renderAccountBar();
+  // the start and join screens show the nickname field again (no login, no username)
+  if (screen === "account" || screen === "start" || screen === "pvp-join") renderAll(); else renderAccountBar();
 }
 
 /* ---------- Routes ---------- */
@@ -1780,7 +1797,7 @@ document.addEventListener("click", (e) => {
   else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.id === "btn-invite") createInvite();
-  else if (b.id === "btn-new-invite" && pvp) { setup.opponent = "person"; setup.size = pvp.size.id; setup.nickname = pvp.host.nickname; createInvite(); }
+  else if (b.id === "btn-new-invite" && pvp) { setup.opponent = "person"; setup.size = pvp.size.id; if (!loginNick()) setup.nickname = pvp.host.nickname; createInvite(); }
   else if (b.id === "btn-copy") copyLink();
   else if (b.id === "btn-share") shareLink();
   else if (b.id === "btn-join") joinNow();

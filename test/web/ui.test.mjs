@@ -1414,6 +1414,34 @@ async function accountsCreate(page, url) {
   expect(s === "Zalogowano jako ala · Wyloguj", "in Polish: \"Zalogowano jako ala · Wyloguj\"", s);
 }
 
+async function accountsPvpNick(page, url) {
+  console.log("accounts: logged in, person vs person takes the username as the nickname (no nickname field)");
+  await page.goto(url + "?lang=pl&still=1#start");
+  await page.evaluate(() => { localStorage.setItem("paper-soccer.nickname", "Zed"); });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("logged in", () => /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent) && !document.getElementById("btn-start").disabled);
+  await page.click("input[name=opponent][value=person]");
+  const form = (pre) => ({ pick: !!document.getElementById(pre + "-pick").offsetParent, hint: !!document.getElementById(pre + "-hint").offsetParent,
+    as: document.getElementById(pre + "-as").offsetParent ? document.getElementById(pre + "-as").textContent : null });
+  let f = await page.evaluate(form, "nickname");
+  expect(!f.pick && !f.hint && f.as === "Grasz jako ala", "logged in, the host sees \"Grasz jako ala\" instead of the nickname field", f);
+  await page.click("#btn-invite");
+  await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value);
+  const id = (await page.evaluate(() => location.hash)).replace(/^#pvp\//, "");
+  const seat = await seatOf(page, id);
+  const g = await pvpGet(url, id, seat.token);
+  expect(g.host.nickname === "ala", "the invite carries the username as the host's nickname", g.host);
+  expect(await page.evaluate(() => localStorage.getItem("paper-soccer.nickname")) === "Zed", "the nickname remembered for games without a login is kept");
+  const host = (await post(url, "api/v1/pvp", { nickname: "Ola", size: "8x8" })).body;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + host.id);
+  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
+  f = await page.evaluate(form, "join");
+  expect(!f.pick && !f.hint && f.as === "Grasz jako ala", "logged in, the guest sees \"Grasz jako ala\" instead of the nickname field", f);
+  await page.click("#btn-join");
+  const st = await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  expect(/ala \(ty\)/.test(st.legend) && /Ola/.test(st.legend), "the guest joins as ala", st.legend);
+}
+
 async function accountsLogout(page, url) {
   console.log("accounts: log out, a taken username, log in, a used code (S4, S8, S10, S11)");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
@@ -1662,6 +1690,7 @@ try {
   await adminLogout(page, plain.url);
   await adminRefused(page, plain.url);
   await accountsCreate(page, acct.url);
+  await accountsPvpNick(page, acct.url);
   await accountsLogout(page, acct.url);
   await accountsLockout(page, acct.url);
   await accountsExpired(page, acct.url);

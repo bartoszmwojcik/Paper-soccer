@@ -113,8 +113,9 @@
 
       <fieldset class="choices" id="pvp-choice" hidden>
         <legend><label for="nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
-        <div class="pickers"><span class="picker"><input type="text" id="nickname" autocomplete="nickname" spellcheck="false" aria-describedby="nickname-hint nickname-warn"></span></div>
+        <div class="pickers" id="nickname-pick"><span class="picker"><input type="text" id="nickname" autocomplete="nickname" spellcheck="false" aria-describedby="nickname-hint nickname-warn"></span></div>
         <p class="note" id="nickname-hint" data-i18n="nicknameHint"></p>
+        <p id="nickname-as" hidden></p>
         <div class="warn" id="nickname-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="nickname-warn-msg"></span></div>
       </fieldset>
 
@@ -250,8 +251,9 @@
       <div id="pvp-join-form" hidden>
         <fieldset class="choices">
           <legend><label for="join-nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
-          <div class="pickers"><span class="picker"><input type="text" id="join-nickname" autocomplete="nickname" spellcheck="false" aria-describedby="join-hint join-warn"></span></div>
+          <div class="pickers" id="join-pick"><span class="picker"><input type="text" id="join-nickname" autocomplete="nickname" spellcheck="false" aria-describedby="join-hint join-warn"></span></div>
           <p class="note" id="join-hint" data-i18n="nicknameHint"></p>
+          <p id="join-as" hidden></p>
           <div class="warn" id="join-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="join-warn-msg"></span></div>
         </fieldset>
         <div class="actions">
