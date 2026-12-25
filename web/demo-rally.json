@@ -1,0 +1,84 @@
+{
+ "about": "Recorded demo rally for the front page (E55-S03). 'size' is the size id as in the API (10x8). The ball starts at the centre (x = width/2, y = length/2 = 4,5). 'passes' lists the points the ball reaches, in order; x and y are grid coordinates exactly as in docs/api.md (y = -1 is the top goal). 'seat' is 0 for the first player (blue pen) and 1 for the second (red pen), as the 'seat' board.js draws with; 'bounce' is true when the ball landed on a used point or the edge, so the same seat passes again. A pass goes from the previous pass's point (or the centre) to this one. The rally ends with seat 0 scoring in the top goal. test/DemoRallySpec.hs replays it through both engines.",
+ "size": "10x8",
+ "passes": [
+  {
+   "x": 3,
+   "y": 4,
+   "seat": 0,
+   "bounce": false
+  },
+  {
+   "x": 4,
+   "y": 4,
+   "seat": 1,
+   "bounce": false
+  },
+  {
+   "x": 4,
+   "y": 3,
+   "seat": 0,
+   "bounce": false
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "seat": 1,
+   "bounce": false
+  },
+  {
+   "x": 6,
+   "y": 3,
+   "seat": 0,
+   "bounce": false
+  },
+  {
+   "x": 7,
+   "y": 2,
+   "seat": 1,
+   "bounce": false
+  },
+  {
+   "x": 8,
+   "y": 1,
+   "seat": 0,
+   "bounce": true
+  },
+  {
+   "x": 7,
+   "y": 0,
+   "seat": 0,
+   "bounce": true
+  },
+  {
+   "x": 6,
+   "y": 1,
+   "seat": 0,
+   "bounce": false
+  },
+  {
+   "x": 5,
+   "y": 2,
+   "seat": 1,
+   "bounce": false
+  },
+  {
+   "x": 4,
+   "y": 1,
+   "seat": 0,
+   "bounce": false
+  },
+  {
+   "x": 4,
+   "y": 0,
+   "seat": 1,
+   "bounce": false
+  },
+  {
+   "x": 5,
+   "y": -1,
+   "seat": 0,
+   "bounce": false
+  }
+ ]
+}
