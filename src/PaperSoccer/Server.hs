@@ -272,13 +272,20 @@ newMarks store req = do
 playerMarks :: Store -> Request -> IO Meta
 playerMarks store req = do
   m <- newMarks store req
-  case stAccounts store of
-    Nothing -> pure m
-    Just ax -> do
-      found <- sessionUser ax (requestSession req)
-      pure $ case found of
-        Just a | paStoreGames a -> m {mAccount = Just (paUsername a)}
-        _ -> m
+  u <- tickedUser store req
+  pure m {mAccount = u}
+
+-- | The username of the request's valid session when its account has the
+-- box ticked (E54, H2, H3); 'Nothing' without accounts, a session or the
+-- box. Only read: no visit, no cookie. A PvP seat token plays no part.
+tickedUser :: Store -> Request -> IO (Maybe Text)
+tickedUser store req = case stAccounts store of
+  Nothing -> pure Nothing
+  Just ax -> do
+    found <- sessionUser ax (requestSession req)
+    pure $ case found of
+      Just a | paStoreGames a -> Just (paUsername a)
+      _ -> Nothing
 
 -- | The marks of a game or match a series starts: the series' admin mark
 -- and browser id (H2), started now; never an account.
@@ -600,7 +607,8 @@ ownStoreGames ax req
 
 -- | @GET /account/history@ and @/account/history/{kind}/{id}@ (E54, H6-H8):
 -- the session's own entries only; another account's, an unmarked or an
--- unknown entry, and any kind but @game@ or @series@, answer the same @404@.
+-- unknown entry, a pvp game the guest never joined, and any kind but
+-- @game@, @series@ or @pvp@, answer the same @404@.
 -- Not a visit (H3).
 ownHistoryApi :: Store -> Accounts -> [Text] -> Request -> IO (Int, Value)
 ownHistoryApi store ax rest req = do
@@ -1009,15 +1017,17 @@ mimeType p = case takeExtension p of
 -- Person against person (E52) -------------------------------------------------------
 
 -- | A live PvP game with its history marks: the host's start request in the
--- meta, the guest's browser id from the join (H-PvP2).
+-- meta (with the host's account mark, E54 H14), the guest's browser id and
+-- account mark from the join (H-PvP2, H14).
 data PvpCell = PvpCell
   { pcGame :: !PvpGame
   , pcMeta :: !Meta
   , pcGuestBrowser :: !(Maybe Text)
+  , pcGuestAccount :: !(Maybe Text)
   }
 
 pvpEntry :: PvpCell -> Entry
-pvpEntry (PvpCell g m gb) =
+pvpEntry (PvpCell g m gb ga) =
   Entry (pgId g) m . BPvp $
     PvpDoc
       { pdSize = pgSize g
@@ -1028,6 +1038,7 @@ pvpEntry (PvpCell g m gb) =
       , pdJoinedAt = pgJoinedAt g
       , pdPasses = P.pvpPassesJson g
       , pdResult = P.pvpResultJson g
+      , pdGuestAccount = ga
       }
 
 -- | 128 bits from the operating system's random source as 32 lowercase hex
@@ -1065,7 +1076,8 @@ pvpApi store m path req = case path of
     case body >>= P.parseNewPvp of
       Left e -> pure (fromError e)
       Right (size, nick) -> do
-        meta <- newMarks store req
+        -- the host's seat is marked by the create's own session (H14)
+        meta <- playerMarks store req
         now <- clock
         token <- randomHex
         g <- createPvp store meta (\gid jc -> P.newPvp gid jc token now size nick)
@@ -1087,6 +1099,8 @@ pvpApi store m path req = case path of
     pure (either fromError (\v -> (200, v)) r)
   [gid, "join"] | m == methodPost -> do
     body <- readJson req
+    -- the guest's seat is marked by the join's own session (H14)
+    guestAccount <- tickedUser store req
     token <- randomHex
     coin <- modifyMVar (stVar store) $ \st -> let (w, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w .&. 1 == 0)
     r <- withPvp store True gid $ \now c -> case P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
@@ -1098,6 +1112,7 @@ pvpApi store m path req = case path of
                 { pcGame = g'
                 , pcMeta = meta {mAdmin = mAdmin meta || isAdmin store req}
                 , pcGuestBrowser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
+                , pcGuestAccount = guestAccount
                 }
         pure (Right (c', P.pvpJson now (Just Guest) (Just token) g'))
     pure (either fromError (\v -> (200, v)) r)
@@ -1131,7 +1146,7 @@ createPvp store meta mk = do
   gid <- decodeUtf8Lenient <$> randomHex
   let attempt = do
         jc <- randomCode
-        let cell0 = PvpCell (mk gid jc) meta Nothing
+        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing
         cell <- newMVar cell0
         added <- modifyMVar (stVar store) $ \st ->
           if Map.member jc (pvpCodes st)

@@ -723,6 +723,33 @@ withoutId :: Value -> Value
 withoutId (Object o) = Object (KeyMap.delete "id" o)
 withoutId v = v
 
+-- | A PvP game: created with the host's headers (nickname Kasia), joined
+-- with the guest's (nickname Basia); answers the create and the join.
+pvpGame :: Srv -> [(HeaderName, ByteString)] -> [(HeaderName, ByteString)] -> IO (Resp, Resp)
+pvpGame s hostHs guestHs = do
+  h <- post s "/api/v1/pvp" hostHs (object ["nickname" .= ("Kasia" :: Text)])
+  rStatus h @?= 201
+  g <- post s ("/api/v1/pvp/" <> idOf h <> "/join") guestHs (object ["nickname" .= ("Basia" :: Text)])
+  rStatus g @?= 200
+  pure (h, g)
+
+-- | The seats of a join answer.
+hostSeat, guestSeat :: Resp -> Value
+hostSeat = field "seat" . field "host" . rBody
+guestSeat = field "seat" . field "guest" . rBody
+
+-- | An entry's item in the account's own list.
+ownItem :: Srv -> ByteString -> Text -> IO Value
+ownItem s tok i = do
+  r <- ownList s tok
+  case [x | x <- items "entries" (rBody r), str "id" x == i] of
+    (x : _) -> pure x
+    [] -> assertFailure ("not in the own list: " <> T.unpack i) >> pure Null
+
+hasKey :: Text -> Value -> Bool
+hasKey k (Object o) = KeyMap.member (Key.fromText k) o
+hasKey _ _ = False
+
 ownTests :: TestTree
 ownTests =
   testGroup
@@ -1012,15 +1039,113 @@ ownTests =
         rStatus c @?= 201
         storeOf c @?= Bool True
         ownIds <$> ownList s2 (fromMaybe "" (cookieToken c)) >>= (@?= [idOf a])
-    , testCase "PvP games and bot matches are never marked (H5)" $ do
-        s <- server "pvpnever"
-        (_, tok) <- createAccount s "ala"
-        _ <- storeGames s tok True
-        p <- post s "/api/v1/pvp" (withCookie tok) (object ["nickname" .= ("Ala" :: Text)])
-        rStatus p @?= 201
-        ownIds <$> ownList s tok >>= (@?= [])
-        r <- get s "/api/v1/admin/entries?kind=pvp" admin
-        map (field "account") (items "entries" (rBody r)) @?= [Null]
+    , testCase "PvP, host ticked and guest unticked: only the host has it, with you its seat; the other way round only the guest (R14, H14, H16)" $ do
+        s <- server "pvp-host"
+        (_, tokA) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        _ <- storeGames s tokA True
+        (h, g) <- pvpGame s (withCookie tokA) (withCookie tokO)
+        let pid = idOf h
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        ownIds <$> ownList s tokO >>= (@?= [])
+        item <- ownItem s tokA pid
+        field "kind" item @?= String "pvp"
+        field "you" item @?= hostSeat g
+        field "account" item @?= String "ala"
+        assertBool "no guestAccount in the own item" (not (hasKey "guestAccount" item))
+        d <- get s ("/api/v1/account/history/pvp/" <> pid) (withCookie tokA)
+        rStatus d @?= 200
+        field "you" (rBody d) @?= hostSeat g
+        field "players" (rBody d) @?= field "players" item
+        dO <- get s ("/api/v1/account/history/pvp/" <> pid) (withCookie tokO)
+        (rStatus dO, errCode dO) @?= (404, "not-found")
+        ai <- adminItem s pid
+        (field "account" ai, field "guestAccount" ai) @?= (String "ala", Null)
+        rowA <- adminRow s "ala"
+        rowO <- adminRow s "ola"
+        (int "historyGames" rowA, int "historyGames" rowO) @?= (Just 1, Just 0)
+        -- the other way round: the host unticked, the guest ticked
+        _ <- storeGames s tokA False
+        _ <- storeGames s tokO True
+        advance s 1
+        (h2, g2) <- pvpGame s (withCookie tokA) (withCookie tokO)
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        ownIds <$> ownList s tokO >>= (@?= [idOf h2])
+        itemO <- ownItem s tokO (idOf h2)
+        field "you" itemO @?= guestSeat g2
+        field "account" itemO @?= String "ola"
+        ai2 <- adminItem s (idOf h2)
+        (field "account" ai2, field "guestAccount" ai2) @?= (Null, String "ola")
+    , testCase "PvP, both ticked: both have it, each with their own you and never the other's account; a third account 404; a seat token marks nothing (R14-R16, H15)" $ do
+        s <- server "pvp-both"
+        (_, tokA) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        (_, tokE) <- createAccount s "ewa"
+        forM_ [tokA, tokO, tokE] $ \t -> storeGames s t True
+        (h, g) <- pvpGame s (withCookie tokA) (withCookie tokO)
+        let pid = idOf h
+            detailPath = "/api/v1/account/history/pvp/" <> pid
+        -- the guest resigns with its seat token while ewa's cookie rides along: no mark
+        rr <- post s ("/api/v1/pvp/" <> pid <> "/resign") (("X-Seat-Token", encodeUtf8 (str "seatToken" (rBody g))) : withCookie tokE) (object [])
+        rStatus rr @?= 200
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        ownIds <$> ownList s tokO >>= (@?= [pid])
+        ownIds <$> ownList s tokE >>= (@?= [])
+        itemA <- ownItem s tokA pid
+        itemO <- ownItem s tokO pid
+        (field "you" itemA, field "you" itemO) @?= (hostSeat g, guestSeat g)
+        assertBool "the seats differ" (field "you" itemA /= field "you" itemO)
+        (field "account" itemA, field "account" itemO) @?= (String "ala", String "ola")
+        dA <- get s detailPath (withCookie tokA)
+        dO <- get s detailPath (withCookie tokO)
+        (rStatus dA, rStatus dO) @?= (200, 200)
+        (field "you" (rBody dA), field "you" (rBody dO)) @?= (hostSeat g, guestSeat g)
+        -- the nicknames show, the other player's username never does
+        forM_ [(itemA, "ola"), (rBody dA, "ola"), (itemO, "ala"), (rBody dO, "ala")] $ \(v, other) -> do
+          assertBool "no guestAccount in an own view" (not (hasKey "guestAccount" v))
+          assertBool ("the other account leaks: " <> show v) (not (BS.isInfixOf ("\"" <> other <> "\"") (BL.toStrict (encode v))))
+        field "players" itemA @?= field "players" itemO
+        dE <- get s detailPath (withCookie tokE)
+        (rStatus dE, errCode dE) @?= (404, "not-found")
+        ai <- adminItem s pid
+        (field "account" ai, field "guestAccount" ai) @?= (String "ala", String "ola")
+        ad <- get s ("/api/v1/admin/entries/pvp/" <> pid) admin
+        rStatus ad @?= 200
+        (field "account" (rBody ad), field "guestAccount" (rBody ad)) @?= (String "ala", String "ola")
+        rows <- mapM (adminRow s) ["ala", "ola", "ewa"]
+        map (int "historyGames") rows @?= [Just 1, Just 1, Just 0]
+        -- the same account in both seats: one entry, the host's seat
+        advance s 1
+        (h2, g2) <- pvpGame s (withCookie tokE) (withCookie tokE)
+        ownIds <$> ownList s tokE >>= (@?= [idOf h2])
+        itemE <- ownItem s tokE (idOf h2)
+        field "you" itemE @?= hostSeat g2
+        int "historyGames" <$> adminRow s "ewa" >>= (@?= Just 1)
+    , testCase "PvP: no cookie on create and join marks nothing; an invite nobody took never shows, expired or not (H14, H15)" $ do
+        s <- server "pvp-none"
+        (_, tokA) <- createAccount s "ala"
+        _ <- storeGames s tokA True
+        (h, _) <- pvpGame s [] []
+        ai <- adminItem s (idOf h)
+        (field "account" ai, field "guestAccount" ai) @?= (Null, Null)
+        ownIds <$> ownList s tokA >>= (@?= [])
+        -- ticked, but nobody joins
+        advance s 1
+        w <- post s "/api/v1/pvp" (withCookie tokA) (object ["nickname" .= ("Kasia" :: Text)])
+        rStatus w @?= 201
+        field "account" <$> adminItem s (idOf w) >>= (@?= String "ala")
+        ownIds <$> ownList s tokA >>= (@?= [])
+        dw <- get s ("/api/v1/account/history/pvp/" <> idOf w) (withCookie tokA)
+        rStatus dw @?= 404
+        -- the invite expires: still nothing
+        advance s 86400
+        e <- get s ("/api/v1/pvp/" <> idOf w) []
+        rStatus e @?= 200
+        str "kind" (field "result" (rBody e)) @?= "invite-expired"
+        ownIds <$> ownList s tokA >>= (@?= [])
+        de <- get s ("/api/v1/account/history/pvp/" <> idOf w) (withCookie tokA)
+        rStatus de @?= 404
+        int "historyGames" <$> adminRow s "ala" >>= (@?= Just 0)
     ]
   where
     num' k v = int k v
