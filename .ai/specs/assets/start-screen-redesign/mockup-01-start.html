@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — start</title>
+<link rel="stylesheet" href="../../../../web/fonts.css"><link rel="stylesheet" href="../../../../web/tokens.css"><style>
+/* Mockup only — a sketch of the proposed screens on the real notebook tokens. Not product code. */
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--ink); font-family: var(--font-text); font-size: var(--size-body); line-height: var(--leading);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, transparent calc(var(--mx) - 2px), var(--margin-line) calc(var(--mx) - 2px), var(--margin-line) var(--mx), transparent var(--mx)),
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: 100% 100%, var(--cell) var(--cell), var(--cell) var(--cell);
+  --mx: 7rem;
+}
+.hand { font-family: var(--font-hand); }
+.top { display: flex; justify-content: space-between; align-items: center; padding: 14px 32px 0 calc(var(--mx) + 24px); }
+.top .brand { font-family: var(--font-hand); font-size: 1.7rem; font-weight: 700; }
+.tools { display: flex; gap: 8px; align-items: center; }
+.tool { border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); padding: 4px 12px; font: inherit; font-size: 1rem; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+.tool.seg span { padding: 0 4px; } .tool.seg .on { background: var(--selected-fill); border-radius: 6px; }
+.tool svg { width: 20px; height: 20px; }
+.wrap { padding: 10px 32px 40px calc(var(--mx) + 24px); }
+.hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; max-width: 1120px; }
+h1 { font-family: var(--font-hand); font-size: 4rem; line-height: 1; margin: 0 0 8px; }
+.pitch { font-size: 1.35rem; margin: 0 0 22px; color: var(--ink); }
+.pitch b { color: var(--pen-blue); }
+.doors { display: grid; gap: 14px; }
+.door { display: flex; justify-content: space-between; align-items: center; gap: 16px; text-align: left; border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); padding: 14px 20px; font: inherit; box-shadow: 2px 3px 0 var(--shadow); }
+.door .t { font-family: var(--font-hand); font-size: 2rem; font-weight: 700; line-height: 1.05; display: block; }
+.door .h { color: var(--ink-soft); font-size: 1.05rem; }
+.door.primary { background: var(--sticky); border-color: var(--sticky-edge); transform: rotate(-0.6deg); }
+.arrow { font-family: var(--font-hand); font-size: 2.2rem; }
+.join { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; padding: 10px 0 0; border-top: 1.5px dashed var(--ink-soft); }
+.join .l { font-size: 1.1rem; }
+.code-in { font-family: ui-monospace, monospace; font-size: 1.4rem; letter-spacing: .2em; width: 12ch; white-space: nowrap; padding: 6px 10px; border: 2px solid var(--ink); background: #fff; border-radius: 4px; color: #999; }
+.btn { border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); padding: 6px 16px; font: inherit; }
+.sheet { position: relative; background: var(--paper-sheet); box-shadow: 0 6px 18px var(--shadow); padding: 18px 18px 10px; transform: rotate(1.2deg); max-width: 430px; justify-self: center; }
+.sheet::before, .sheet::after { content: ""; position: absolute; top: -10px; width: 86px; height: 22px; background: var(--tape); }
+.sheet::before { left: 18px; transform: rotate(-4deg); } .sheet::after { right: 18px; transform: rotate(5deg); }
+.sheet svg { display: block; width: 100%; height: auto; }
+.cap { text-align: center; font-family: var(--font-hand); font-size: 1.35rem; margin-top: 4px; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; max-width: 1120px; margin-top: 34px; }
+.note { background: var(--paper-sheet); border: 1.5px solid var(--grid); padding: 12px 14px; box-shadow: 1px 2px 0 var(--shadow); }
+.note .n { font-family: var(--font-hand); font-size: 1.7rem; color: var(--pen-blue); font-weight: 700; margin-right: 6px; }
+.menu { position: absolute; right: 32px; top: 60px; background: var(--paper-sheet); border: 2px solid var(--ink); border-radius: 6px; padding: 6px 0; min-width: 200px; box-shadow: 2px 4px 0 var(--shadow); font-size: 1.1rem; }
+.menu div { padding: 8px 16px; } .menu hr { border: 0; border-top: 1.5px dashed var(--ink-soft); margin: 4px 0; } .menu .out { color: var(--pen-red); }
+/* Phone */
+body.phone { --mx: 1.4rem; --cell: var(--cell-phone); }
+.phone .top { padding: 10px 12px 0 calc(var(--mx) + 10px); }
+.phone .top .brand { display: none; }
+.phone .wrap { padding: 4px 12px 24px calc(var(--mx) + 10px); }
+.phone .hero { grid-template-columns: 1fr; gap: 14px; }
+.phone h1 { font-size: 2.7rem; }
+.phone .pitch { font-size: 1.15rem; margin-bottom: 4px; }
+.phone .sheet { max-width: 100%; padding: 10px 10px 4px; transform: rotate(0.8deg); }
+.phone .door .t { font-size: 1.65rem; } .phone .door { padding: 12px 14px; }
+.phone .how { grid-template-columns: 1fr; gap: 10px; margin-top: 18px; }
+/* Setup step */
+.step { max-width: 560px; }
+.back { font-size: 1.1rem; text-decoration: underline; }
+h2 { font-family: var(--font-hand); font-size: 2.4rem; margin: 6px 0 10px; }
+.grp { margin: 14px 0; } .grp .lbl { font-family: var(--font-hand); font-size: 1.6rem; display: block; margin-bottom: 4px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); padding: 6px 14px; min-width: 48px; min-height: 44px; text-align: center; font: inherit; }
+.chip.on { background: var(--selected-fill); font-weight: 700; }
+.ends { display: flex; justify-content: space-between; max-width: 300px; color: var(--ink-soft); font-size: .95rem; }
+.small { font-size: 1rem; color: var(--ink-soft); }
+.go { background: var(--sticky); border: 2px solid var(--sticky-edge); padding: 10px 28px; font-family: var(--font-hand); font-size: 1.9rem; font-weight: 700; box-shadow: 2px 3px 0 var(--shadow); transform: rotate(-1deg); }
+.pitchrow { margin-top: 22px; padding-top: 10px; border-top: 1.5px dashed var(--ink-soft); }
+/* Invite */
+.inv { display: grid; grid-template-columns: auto 1fr; gap: 40px; align-items: start; max-width: 1000px; }
+.qr { background: #fff; padding: 14px; border: 2px solid var(--ink); }
+.bigcode { font-family: ui-monospace, monospace; font-size: 3.4rem; font-weight: 700; letter-spacing: .12em; margin: 0; }
+.short { font-size: 1.3rem; color: var(--pen-blue); text-decoration: underline; }
+.acts { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.acts .btn.main { background: var(--sticky); border-color: var(--sticky-edge); }
+.phone .inv { grid-template-columns: 1fr; gap: 14px; }
+.phone .bigcode { font-size: 2.8rem; }
+
+</style>
+</head><body>
+<script>if (location.search.includes("phone")) document.body.classList.add("phone");</script>
+<header class="top">
+  <span class="brand"></span>
+  <div class="tools">
+    <span class="tool seg" aria-label="Język"><span class="on">PL</span><span>EN</span></span>
+    <span class="tool" aria-label="Motyw: noc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+    <span class="tool" id="acct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><b>bartek</b> ▾</span>
+  </div>
+</header>
+<div class="menu" id="menu" hidden><div>Moje gry</div><div>Konto</div><hr><div class="out">Wyloguj</div></div>
+<script>if (location.search.includes("menu")) document.getElementById("menu").hidden = false;</script>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h1>Piłkarzyki na kartce</h1>
+      <p class="pitch">Szkolna gra z zeszytu w kratkę. Rysujcie kreski na zmianę, <b>odbijajcie piłkę</b> od band i starych linii, wbij ją do bramki rywala.</p>
+      <div class="sheet mobile-only" id="sheet-phone" hidden></div>
+      <div class="doors">
+        <button class="door primary"><span><span class="t">Zagraj z botem</span><span class="h">5 poziomów, od spokojnego do mistrza</span></span><span class="arrow">→</span></button>
+        <button class="door"><span><span class="t">Zagraj z kimś</span><span class="h">wyślij zaproszenie, każdy gra na swoim urządzeniu</span></span><span class="arrow">→</span></button>
+        <div class="join"><span class="l">Masz kod od znajomego?</span><span class="code-in">K7M 2QX</span><button class="btn">Dołącz</button></div>
+      </div>
+    </div>
+    <div class="sheet" id="sheet-desk"></div>
+  </section>
+  <section class="how">
+    <div class="note"><span class="n">1</span>Na swój ruch rysujesz jedną kreskę do sąsiedniego punktu, także na ukos.</div>
+    <div class="note"><span class="n">2</span>Trafisz w punkt, przez który już szła kreska, albo w bandę? Odbijasz się i rysujesz dalej.</div>
+    <div class="note"><span class="n">3</span>Wygrywa, kto wbije piłkę do bramki rywala. Kto utknie bez ruchu, przegrywa.</div>
+  </section>
+</main>
+<script>
+// A static sketch of a short rally on a 8 x 10 pitch (mockup only; the real demo would replay a recorded game with board.js).
+const U = 30, P = 24, W = 8, H = 10;
+const X = (x) => P + x * U, Y = (y) => P + 12 + y * U;
+const blue = [[4,5,4,4],[4,4,5,3],[5,3,5,2],[3,4,2,3],[2,3,3,2],[3,2,4,1]];
+const red = [[4,5,3,4],[5,2,4,2],[4,2,3,2]];
+let s = `<svg viewBox="0 0 ${W*U+2*P} ${H*U+2*P+24}" xmlns="http://www.w3.org/2000/svg">`;
+for (let x = 0; x <= W; x++) for (let y = 0; y <= H; y++) s += `<circle cx="${X(x)}" cy="${Y(y)}" r="1.3" fill="var(--grid)"/>`;
+s += `<rect x="${X(3)}" y="${Y(-1)}" width="${2*U}" height="${U}" fill="none" stroke="var(--ink)" stroke-width="2.4"/>`;
+s += `<rect x="${X(3)}" y="${Y(H)}" width="${2*U}" height="${U}" fill="none" stroke="var(--ink)" stroke-width="2.4"/>`;
+s += `<rect x="${X(0)}" y="${Y(0)}" width="${W*U}" height="${H*U}" fill="none" stroke="var(--ink)" stroke-width="2.4"/>`;
+for (const [a,b,c,d] of red) s += `<line x1="${X(a)}" y1="${Y(b)}" x2="${X(c)}" y2="${Y(d)}" stroke="var(--pen-red)" stroke-width="1.6" stroke-linecap="round"/>`;
+for (const [a,b,c,d] of blue) s += `<line x1="${X(a)}" y1="${Y(b)}" x2="${X(c)}" y2="${Y(d)}" stroke="var(--pen-blue)" stroke-width="4" stroke-linecap="round"/>`;
+s += `<line x1="${X(4)}" y1="${Y(1)}" x2="${X(4)}" y2="${Y(0)}" stroke="var(--pen-blue)" stroke-width="4" stroke-dasharray="3 7" stroke-linecap="round"/>`;
+s += `<circle cx="${X(4)}" cy="${Y(1)}" r="7.5" fill="var(--ink)"/>`;
+s += `<text x="${X(4)}" y="${Y(-1)-6}" text-anchor="middle" font-family="Caveat" font-size="20">bramka bota</text></svg>`;
+const phone = document.body.classList.contains("phone");
+const host = document.getElementById(phone ? "sheet-phone" : "sheet-desk");
+host.innerHTML = s + `<div class="cap">i jeszcze jedno odbicie… gol!</div>`;
+host.hidden = false;
+if (phone) { document.getElementById("sheet-desk").remove(); host.querySelector("svg").style.maxHeight = "150px"; }
+</script>
+</body></html>
