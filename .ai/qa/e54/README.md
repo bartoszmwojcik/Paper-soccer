@@ -17,8 +17,13 @@ the name says 360 (360 × 780, mobile).
 | `66-history-series-360.png` | a series at 360 px, in Polish |
 | `67-admin-accounts-history.png` | the admin Accounts tab with storeGames, historyGames, historyOpens (W4) |
 | `68-history-logged-out.png` | `#history` logged out: the login prompt (R11) |
+| `74-history-pvp-row.png` | the list with three PvP rows from ala's side: "vs <i>Zed</i>" (escaped) "Resigned", "vs Kuba" "Lost on time" (joined as the guest), "vs Ola" "Won" (hosted); the game joined unticked and the invites nobody took are absent (R14, R15, H15) |
+| `75-history-pvp-review.png` | `#history/pvp/<id>` from the guest's (second) seat: the board turned, "you score here" / "Kuba scores here", the PvP card "Time's up · Kuba wins — you lose.", first and second by nickname, the replay bar (R15, H16) |
+| `76-history-pvp-360.png` | the same review at 360 px, in Polish ("Koniec czasu", "Wygrywa Kuba — przegrywasz.") |
 
-Not covered here: the browser check on the real server (spec Acceptance), which needs the backend of E54.
+Shots 60–68 were retaken on 2026-12-25 with the PvP extension (W6): the list's intro and the box's saved note now mention games against a person. 74–76 are the PvP rows and review, on the mock (`mock-server.mjs` marks each PvP seat per H14; its `/__mock/pvp/new` and `/__mock/pvp/{id}/join` hooks play the other browser, with or without a marked account).
+
+Not covered here: the browser check on the real server (spec Acceptance), which needs the backend of E54 (for PvP: of Phase 3b).
 
 ## Real server (accounts on), 2026-12-25
 
