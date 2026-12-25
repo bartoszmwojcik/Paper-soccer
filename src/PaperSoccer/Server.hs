@@ -288,14 +288,19 @@ inherited store m = do
   pure (newMeta now (mAdmin m) (mBrowser m))
 
 -- | The marks of a game of a series against a bot: 'inherited', and the
--- series' account only while that account's box is still ticked (E54, H2).
-seriesGameMarks :: Store -> Meta -> IO Meta
-seriesGameMarks store m = do
+-- series' account only when the request carries a valid session of that
+-- same account and its box is still ticked (E54, H2). A series left open on
+-- a device after logging out, or played on by someone else, adds nothing
+-- more to the history (N14). The session is only read (H3).
+seriesGameMarks :: Store -> Request -> Meta -> IO Meta
+seriesGameMarks store req m = do
   gm <- inherited store m
   case (stAccounts store, mAccount m) of
     (Just ax, Just u) -> do
-      on <- storesGames ax u
-      pure (if on then gm {mAccount = Just u} else gm)
+      found <- sessionUser ax (requestSession req)
+      pure $ case found of
+        Just a | paUsername a == u, paStoreGames a -> gm {mAccount = Just u}
+        _ -> gm
     _ -> pure gm
 
 -- | The meta after an update: the latest pass's time when passes were added.
@@ -689,7 +694,7 @@ seriesApi store m path req = case path of
       Left e -> pure (fromError e)
       Right ns -> do
         meta <- playerMarks store req
-        r <- createSeries store meta ns
+        r <- createSeries store req meta ns
         pure (either fromError (\v -> (201, v)) r)
   ["series", sid] | m == methodGet -> do
     r <- withSeries store False sid $ \sr -> fmap (\gs -> (sr, seriesJson (lvRecord sr) (map lvRecord gs) [])) <$> seriesGames store (lvRecord sr)
@@ -704,7 +709,7 @@ seriesApi store m path req = case path of
           | any (isNothing . gameWinner) gs -> pure (Left GameNotOver)
           | otherwise -> do
               let i = length gs
-              gm <- seriesGameMarks store meta
+              gm <- seriesGameMarks store req meta
               (g, b) <- create store (Just (srId sr, i)) gm (seriesGame sr i)
               let sr' = sr {srGames = srGames sr <> [grId (lvRecord g)]}
                   meta' = meta {mLastMoveAt = latestMove (map lvMeta (lgs <> [g]))}
@@ -720,15 +725,15 @@ seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst 
 
 -- | Adds a series and starts its first game, the starting side drawn at
 -- random (R15). The game inherits the series' marks (H2).
-createSeries :: Store -> Meta -> NewSeries -> IO (Either ApiError Value)
-createSeries store meta ns = do
+createSeries :: Store -> Request -> Meta -> NewSeries -> IO (Either ApiError Value)
+createSeries store req meta ns = do
   let var = stVar store
   (sid, humanFirst) <- modifyMVar var $ \st -> do
     let (w, g1) = nextWord64 (gen st)
         (coin, g2) = nextWord64 g1
     pure (st {gen = g2}, (T.pack (pad16 (showHex w "")), coin .&. 1 == 0))
   let sr0 = SeriesRecord sid (nsBestOf ns) (nsSize ns) (nsLevel ns) humanFirst []
-  gm <- seriesGameMarks store meta
+  gm <- seriesGameMarks store req meta
   (g, b) <- create store (Just (sid, 0)) gm (seriesGame sr0 0)
   let sr = sr0 {srGames = [grId (lvRecord g)]}
       live = Live sr meta {mLastMoveAt = mLastMoveAt (lvMeta g)}

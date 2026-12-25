@@ -68,7 +68,7 @@
 // /api/v1/account/store-games {"on": bool} ticks the box; a game (POST /games) or
 // a series (POST /series) started with a session of a ticked account is marked
 // with its username, and a series' later game (POST /series/{id}/next) only while
-// the series is marked and the box is still ticked (H2). GET /api/v1/account/history
+// the series is marked and the same account's session, box still ticked, asks (H2). GET /api/v1/account/history
 // lists them (EntryList, newest first) and …/history/{game|series}/{id} gives one
 // (EntryDetail; a series' items are only the account's games), 401 without a
 // session and the same 404 for anything not the account's own (H8).
@@ -318,12 +318,13 @@ function seriesView(se, bot) {
     games: gs.map((g) => ({ id: g.id, human: g.human === 0 ? "first" : "second", winner: g.result ? g.result.winner : null })),
     winner: w < 0 ? null : w === 0 ? "human" : "bot", game: view(gs[gs.length - 1], bot) };
 }
-function seriesGame(se) {
+function seriesGame(se, req) {
   const i = se.games.length, human = i % 2 === 0 ? se.first0 : (se.first0 === "human" ? "bot" : "human");
   const g = newGame(se.size, se.level, human);
   g.seriesRef = { id: se.id, index: i };
-  // E54 (H2): a game of a marked series is marked only while that account's box is still ticked.
-  g.account = se.account && accounts.stores(se.account) ? se.account : null;
+  // E54 (H2): a game of a marked series is marked only with a session of that same
+  // account whose box is still ticked (no cookie, or another login, marks nothing).
+  g.account = se.account && startMark(req) === se.account ? se.account : null;
   g.admin = se.admin;
   remember(g);
   se.games.push(g.id);
@@ -390,7 +391,7 @@ async function seriesApi(req, res, path) {
     const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [],
       startedAt: Date.now(), account: startMark(req), admin: isAdmin(req) };
     keep(series, se);
-    const bm = seriesGame(se);
+    const bm = seriesGame(se, req);
     return send(res, 201, seriesView(se, bm));
   }
   const m = path.match(/^\/api\/v1\/series\/([^/]+)(\/next)?$/);
@@ -401,7 +402,7 @@ async function seriesApi(req, res, path) {
     const cur = seriesView(se);
     if (cur.winner) return fail(res, 409, "series-over", "the series is decided (R14)");
     if (!cur.game.result) return fail(res, 409, "game-not-over", "the current game is still on");
-    const bm = seriesGame(se);
+    const bm = seriesGame(se, req);
     return send(res, 200, seriesView(se, bm));
   }
   return fail(res, 404, "not-found", "unknown API path");

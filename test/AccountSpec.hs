@@ -672,14 +672,14 @@ startSeries s hs = do
   rStatus r @?= 201
   pure r
 
--- | Resigns the series' current game and starts the next one; answers the
--- series.
-nextGame :: Srv -> Resp -> IO Resp
-nextGame s sr = do
+-- | Resigns the series' current game and starts the next one with the given
+-- headers (the cookie, or none); answers the series.
+nextGame :: Srv -> [(HeaderName, ByteString)] -> Resp -> IO Resp
+nextGame s hs sr = do
   let gid = str "id" (field "game" (rBody sr))
   rg <- post s ("/api/v1/games/" <> gid <> "/resign") [] (object [])
   rStatus rg @?= 200
-  r <- post s ("/api/v1/series/" <> str "id" (rBody sr) <> "/next") [] (object [])
+  r <- post s ("/api/v1/series/" <> str "id" (rBody sr) <> "/next") hs (object [])
   rStatus r @?= 200
   pure r
 
@@ -827,9 +827,9 @@ ownTests =
         (_, tok) <- createAccount s "ala"
         _ <- storeGames s tok True
         s1 <- startSeries s (withCookie tok)
-        s1b <- nextGame s s1
+        s1b <- nextGame s (withCookie tok) s1
         _ <- storeGames s tok False
-        s1c <- nextGame s s1b
+        s1c <- nextGame s (withCookie tok) s1b
         (g1, g2, g3) <- case seriesGameIds s1c of
           [x, y, z] -> pure (x, y, z)
           other -> assertFailure (show other) >> pure ("", "", "")
@@ -848,7 +848,7 @@ ownTests =
         -- a series started unticked stays unmarked after ticking (D48)
         s2 <- startSeries s (withCookie tok)
         _ <- storeGames s tok True
-        s2b <- nextGame s s2
+        s2b <- nextGame s (withCookie tok) s2
         length (seriesGameIds s2b) @?= 2
         ownIds <$> ownList s tok >>= (@?= [idOf s1])
         d2 <- get s ("/api/v1/admin/entries/series/" <> idOf s2) admin
@@ -955,6 +955,46 @@ ownTests =
         (field "storeGames" row, field "historyGames" row, field "historyOpens" row) @?= (Bool True, Number 2, Number 3)
         rowO <- adminRow s "ola"
         (field "storeGames" rowO, field "historyGames" rowO, field "historyOpens" rowO) @?= (Bool False, Number 0, Number 0)
+    , testCase "a series' next game is marked only with the same account's session (H2, N14)" $ do
+        s <- server "series-session"
+        (_, tok) <- createAccount s "ala"
+        (_, tokB) <- createAccount s "ola"
+        _ <- storeGames s tok True
+        _ <- storeGames s tokB True
+        -- best of 5: three resigned games decide it, so each series has three games
+        s1 <- startSeries s (withCookie tok)
+        -- logged out on this device (no cookie), then someone else logged in on it
+        s1b <- nextGame s [] s1
+        s1c <- nextGame s (withCookie tokB) s1b
+        d1 <- get s ("/api/v1/admin/entries/series/" <> idOf s1) admin
+        map (str "account") (items "items" (rBody d1)) @?= ["ala", "", ""]
+        -- another login in between, then Ala again
+        s2 <- startSeries s (withCookie tok)
+        s2b <- nextGame s (withCookie tokB) s2
+        s2c <- nextGame s (withCookie tok) s2b
+        (g1, g3) <- case seriesGameIds s2c of
+          [x, _, z] -> pure (x, z)
+          other -> assertFailure (show other) >> pure ("", "")
+        d2 <- get s ("/api/v1/admin/entries/series/" <> idOf s2) admin
+        map (str "account") (items "items" (rBody d2)) @?= ["ala", "", "ala"]
+        own <- get s ("/api/v1/account/history/series/" <> idOf s2) (withCookie tok)
+        map (str "id") (items "items" (rBody own)) @?= [g1, g3]
+        length (seriesGameIds s1c) @?= 3
+        ownIds <$> ownList s tokB >>= (@?= [])
+    , testCase "the open counter is written at most once an hour; memory keeps every open (H10, L2)" $ do
+        dir <- freshDir "opens-throttle"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        a <- startGame s (withCookie tok)
+        forM_ [1 :: Int .. 3] $ \_ -> get s ("/api/v1/account/history/game/" <> idOf a) (withCookie tok)
+        row <- adminRow s "ala"
+        field "historyOpens" row @?= Number 3
+        flush (sHistory s)
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        row2 <- adminRow s2 "ala"
+        -- only the first open of the hour reached the file
+        field "historyOpens" row2 @?= Number 1
     , testCase "the open counter survives a restart; the history stays the account's after a reset (H11)" $ do
         dir <- freshDir "opens"
         (s, _) <- serverAt dir (keyOf 'a') t0

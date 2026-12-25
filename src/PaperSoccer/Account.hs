@@ -176,6 +176,8 @@ data St = St
   , stPending :: !(Map Text Pending)
   , stPendingOrder :: !(Seq Text)
   , stFails :: !(Map Text Fails)
+  , stOpensSaved :: !(Map Text UTCTime)
+  -- ^ when each account's open counter was last written by 'countOpen' (H10)
   }
 
 -- | What the store is made of: the data directory (the store lives in
@@ -288,7 +290,7 @@ openAccounts cfg = do
           broken = Set.fromList [s | Left (s, _) <- loaded]
           logs = ["skipped the account file " <> e <> "; the username stays taken" | Left (_, e) <- loaded]
           bySession = Map.fromList [(sHash s, aUser a) | a <- Map.elems accounts, s <- aSessions a]
-      var <- newMVar (St accounts broken bySession Map.empty Seq.empty Map.empty)
+      var <- newMVar (St accounts broken bySession Map.empty Seq.empty Map.empty Map.empty)
       pure (Right (Accounts cfg var, logs <> [show (Map.size accounts) <> " accounts loaded from " <> dir]))
 
 writeAccount :: Accounts -> Account -> IO ()
@@ -688,10 +690,20 @@ setStoreGames ax (Just token) on = modifyMVar (axVar ax) $ \st -> do
 storesGames :: Accounts -> Text -> IO Bool
 storesGames ax user = maybe False aStoreGames . Map.lookup user . stAccounts <$> readMVar (axVar ax)
 
--- | Counts one own entry opened by the account (H10) and saves it.
+-- | Counts one own entry opened by the account (H10). The count is written
+-- at most once an hour per account, as a visit is (L11), so a client
+-- opening entries in a loop does not rewrite the file each time; any other
+-- write of the account carries the count in memory, and a crash loses at
+-- most an hour of opens.
 countOpen :: Accounts -> Text -> IO ()
 countOpen ax user = modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
   Nothing -> pure (st, ())
   Just a -> do
-    st' <- commit ax st a {aHistoryOpens = aHistoryOpens a + 1} [] []
-    pure (st', ())
+    now <- now' ax
+    let a' = a {aHistoryOpens = aHistoryOpens a + 1}
+        due = maybe True (\t -> diffUTCTime now t >= saveSeenSeconds) (Map.lookup user (stOpensSaved st))
+    if due
+      then do
+        st' <- commit ax st a' [] []
+        pure (st' {stOpensSaved = Map.insert user now (stOpensSaved st')}, ())
+      else pure (st {stAccounts = Map.insert user a' (stAccounts st)}, ())

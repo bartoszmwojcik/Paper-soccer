@@ -830,6 +830,7 @@ ownTests =
     [ testCase "R7 up: an old file of each kind reads with no mark and re-encodes to the same bytes" $ do
         forM_ (zip goldenFiles goldenEntries) $ \(bytes, e) -> do
           decoded <- either assertFailure pure (eitherDecode bytes >>= decodeEntry)
+          decoded @?= e
           mAccount (eMeta decoded) @?= Nothing
           encode (encodeEntry decoded) @?= bytes
         -- null is no mark too

@@ -1858,7 +1858,7 @@ function ownDetail(d) {
  * screen. Not logged in: the account screen's login prompt. */
 async function routeHistory(kind, id) {
   busy = false;
-  if (!accountsOn()) { show("start"); return; }
+  if (!accountsOn()) { history.replaceState(null, "", "#start"); show("start"); return; }
   const my = epoch;
   if (!meKnown && accountReady) { await accountReady; if (my !== epoch) return; }
   if (!me) { acc.forHistory = true; show("account"); return; }
