@@ -63,12 +63,21 @@
 //     setup expires now, so its confirm answers 404 (with --accounts).
 //   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
 //     their connection (a network error in the browser).
+//
+// Own history (spec 2026-12-25-own-game-history, E54; with --accounts): POST
+// /api/v1/account/store-games {"on": bool} ticks the box; a game (POST /games) or
+// a series (POST /series) started with a session of a ticked account is marked
+// with its username, and a series' later game (POST /series/{id}/next) only while
+// the series is marked and the box is still ticked (H2). GET /api/v1/account/history
+// lists them (EntryList, newest first) and …/history/{game|series}/{id} gives one
+// (EntryDetail; a series' items are only the account's games), 401 without a
+// session and the same 404 for anything not the account's own (H8).
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { createAdmin } from "./mock-admin.mjs";
+import { createAdmin, gameEntry, listItem } from "./mock-admin.mjs";
 import { createAccounts } from "./mock-accounts.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -145,7 +154,7 @@ function newGame(size, level, first) {
   return {
     id: randomBytes(8).toString("hex"), size, level, human: first === "human" ? 0 : 1, M,
     st: { ball: { x: size.width / 2, y: size.length / 2 }, used: new Set(), touched: new Set() },
-    toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null
+    toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null, startedAt: Date.now(), lastAt: null, account: null
   };
 }
 const sideName = (g, seat) => (g.match ? (seat === 0 ? "first" : "second") : seat === g.human ? "human" : "bot");
@@ -313,9 +322,14 @@ function seriesGame(se) {
   const i = se.games.length, human = i % 2 === 0 ? se.first0 : (se.first0 === "human" ? "bot" : "human");
   const g = newGame(se.size, se.level, human);
   g.seriesRef = { id: se.id, index: i };
+  // E54 (H2): a game of a marked series is marked only while that account's box is still ticked.
+  g.account = se.account && accounts.stores(se.account) ? se.account : null;
+  g.admin = se.admin;
   remember(g);
   se.games.push(g.id);
-  return botMove(g);
+  const bm = botMove(g);
+  if (bm.length) g.lastAt = Date.now();
+  return bm;
 }
 
 /* A bot series: score, `first` and `winner` are indexes into `bots`. */
@@ -373,7 +387,8 @@ async function seriesApi(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const s = b && typeof b === "object" ? setupFrom(Object.assign({}, b, { first: "human" })) : null;
     if (!s || (b.bestOf !== 3 && b.bestOf !== 5)) return fail(res, 400, "bad-request", "bestOf must be 3 or 5; unknown size or level");
-    const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [] };
+    const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [],
+      startedAt: Date.now(), account: startMark(req), admin: isAdmin(req) };
     keep(series, se);
     const bm = seriesGame(se);
     return send(res, 201, seriesView(se, bm));
@@ -577,13 +592,60 @@ async function pvpMock(req, res, path) {
 }
 
 /* ---------- Accounts (spec 2026-12-24-login-authenticator-code) ---------- */
-const accounts = createAccounts({ now: () => Date.now() });
+const accounts = createAccounts({ now: () => Date.now(), historyGames: (u) => ownTop(u).length });
 const sessionToken = (req) => {
   const m = /(?:^|;\s*)ps_session=([^;]*)/.exec(req.headers.cookie || "");
   return m && m[1] ? m[1] : null;
 };
-async function accountApi(req, res, path) {
+const isAdmin = (req) => !!ADMIN_TOKEN && req.headers["x-admin-token"] === ADMIN_TOKEN;
+
+/* ---------- Own history (spec 2026-12-25-own-game-history, E54) ---------- */
+/* H2, H3: a game or series started with a valid session of an account whose box
+ * is ticked is marked with its username; the lookup is read-only (no visit). */
+const startMark = (req) => (ACCOUNTS ? accounts.markFor(sessionToken(req)) : null);
+const isoOf = (ms) => (ms ? new Date(ms).toISOString() : null);
+const ownGame = (g) => gameEntry(g, { startedAt: isoOf(g.startedAt), lastMoveAt: isoOf(g.lastAt), state: g.result ? "over" : "on", admin: g.admin, series: g.seriesRef || null, account: g.account });
+/* A series of account `u` as an EntryDetail: its items are only u's own games (H7); the score is the series'. */
+function ownSeries(se, u) {
+  const items = se.games.map((id) => games.get(id)).filter((g) => g && g.account === u).map(ownGame);
+  const sv = seriesView(se);
+  const last = items.map((x) => x.lastMoveAt).filter(Boolean).sort().pop() || null;
+  return { kind: "series", id: se.id, startedAt: isoOf(se.startedAt), lastMoveAt: last, size: se.size, level: se.level, bots: null,
+    starter: items.length ? items[0].starter : null, state: sv.winner ? "over" : "on", result: null, winner: sv.winner,
+    moves: items.reduce((n, x) => n + x.moves, 0), bestOf: se.bestOf, score: sv.score, games: items.length, admin: !!se.admin, account: u, items };
+}
+/* The top-level own entries of `u` (H5, H6): single games and series, newest start first. */
+function ownTop(u) {
+  const out = [];
+  for (const g of games.values()) if (u && g.account === u && !g.seriesRef) out.push(ownGame(g));
+  for (const se of series.values()) if (u && se.account === u && se.games.every((id) => games.has(id))) out.push(ownSeries(se, u));
+  return out.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : a.id < b.id ? -1 : 1));
+}
+/* GET /api/v1/account/history and …/history/{kind}/{id} (H8): only the session's own account; not a visit. */
+function historyApi(req, res, path, query) {
+  if (req.method !== "GET") return fail(res, 404, "not-found", "unknown API path");
+  const u = accounts.sessionUser(sessionToken(req));
+  if (!u) return fail(res, 401, "unauthorized", "no valid session");
+  if (path === "/api/v1/account/history") {
+    const nat = (v, def) => (v === null ? def : /^\d+$/.test(v) ? Number(v) : NaN);
+    const offset = nat(query.get("offset"), 0), limit = nat(query.get("limit"), 100);
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return fail(res, 400, "bad-request", "offset and limit are whole numbers, limit 1–500");
+    const all = ownTop(u);
+    return send(res, 200, { total: all.length, entries: all.slice(offset, offset + limit).map(listItem) });
+  }
+  const m = path.match(/^\/api\/v1\/account\/history\/([^/]+)\/([^/]+)$/);
+  let e = null;
+  if (m && m[1] === "game") { const g = games.get(m[2]); if (g && g.account === u && !g.seriesRef) e = ownGame(g); }
+  else if (m && m[1] === "series") { const se = series.get(m[2]); if (se && se.account === u && se.games.every((id) => games.has(id))) e = ownSeries(se, u); }
+  // Another account's entry, an unmarked one, an unknown id and another kind: the same 404.
+  if (!e) return fail(res, 404, "not-found", "no such entry");
+  accounts.countOpen(u);
+  return send(res, 200, e);
+}
+
+async function accountApi(req, res, path, query) {
   if (!ACCOUNTS) return fail(res, 404, "not-found", "unknown API path");
+  if (path === "/api/v1/account/history" || path.startsWith("/api/v1/account/history/")) return historyApi(req, res, path, query);
   let b = {};
   if (req.method === "POST") {
     if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) return fail(res, 400, "bad-request", "Content-Type must be application/json", "content-type");
@@ -619,7 +681,7 @@ function adminApi(req, res, path, query) {
 }
 
 async function api(req, res, path, query) {
-  if (path === "/api/v1/account" || path.startsWith("/api/v1/account/")) return accountApi(req, res, path);
+  if (path === "/api/v1/account" || path.startsWith("/api/v1/account/")) return accountApi(req, res, path, query);
   if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) return adminApi(req, res, path, query);
   if (path === "/api/v1/pvp" || path.startsWith("/api/v1/pvp/")) return pvpApi(req, res, path);
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
@@ -632,8 +694,10 @@ async function api(req, res, path, query) {
     const s = b && typeof b === "object" ? setupFrom(b) : null;
     if (!s) return fail(res, 400, "bad-request", "unknown size, level or first");
     const g = newGame(s.size, s.level.id, s.first);
+    g.account = startMark(req); g.admin = isAdmin(req);
     remember(g);
     const bm = botMove(g);
+    if (bm.length) g.lastAt = Date.now();
     return send(res, 201, view(g, bm));
   }
   if (m) {
@@ -643,6 +707,7 @@ async function api(req, res, path, query) {
     if (m[2] === "/resign" && req.method === "POST") {
       if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
       g.result = { kind: "resign", by: "human", winner: "bot", rule: null };
+      g.lastAt = Date.now();
       return send(res, 200, view(g));
     }
     if (m[2] === "/passes" && req.method === "POST") {
@@ -653,6 +718,7 @@ async function api(req, res, path, query) {
       const why = g.M.reason(g.st, b.to);
       if (why) return fail(res, 409, "illegal-pass", MESSAGES[why], why);
       applyPass(g, { x: b.to.x, y: b.to.y });
+      g.lastAt = Date.now();
       const bm = !g.result && g.toMove !== g.human ? botMove(g) : [];
       return send(res, 200, view(g, bm));
     }
