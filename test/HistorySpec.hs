@@ -43,6 +43,7 @@ tests =
     , adminTests
     , marksTests
     , pvpTests
+    , ownTests
     ]
 
 -- Fixed times -------------------------------------------------------------------------
@@ -199,14 +200,14 @@ fixedSet =
         , (True, gameE "g4" (minutes 11 t0) (Just (minutes 20 t0)) False (Just "b1") "ab2" First 2 Null (Just ("s1", 1)))
         , (False, gameE "g5" (minutes (-3 * 24 * 60) t0) (Just (minutes (-3 * 24 * 60 + 5) t0)) False Nothing "ab2" First 3 Null Nothing)
         , (True, gameE "g6" (minutes (-40) t0) (Just (minutes (-31) t0)) False Nothing "ab2" First 0 Null Nothing)
-        , (True, Entry "s1" (Meta (minutes (-10) t0) Nothing False (Just "b1")) (BSeries (SeriesDoc 3 Size10x8 "ab2" False ["g3", "g4"])))
-        , (True, Entry "m1" (Meta (minutes 1 t0) (Just (minutes 2 t0)) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 29) (goalSeat "second") Nothing)))
+        , (True, Entry "s1" (Meta (minutes (-10) t0) Nothing False (Just "b1") Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" False ["g3", "g4"])))
+        , (True, Entry "m1" (Meta (minutes 1 t0) (Just (minutes 2 t0)) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 29) (goalSeat "second") Nothing)))
         ]
     ]
 
 gameE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Text -> Player -> Int -> Value -> Maybe (Text, Int) -> Entry
 gameE i start lastMove adm browser level human lastMoveIx result tag =
-  Entry i (Meta start lastMove adm browser) . BGame $
+  Entry i (Meta start lastMove adm browser Nothing) . BGame $
     GameDoc Size10x8 level human (passesTo lastMoveIx) (result == resigned) result tag
 
 -- | Passes whose last one belongs to move @n@.
@@ -229,9 +230,9 @@ sampleEntries :: [Entry]
 sampleEntries =
   [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 3 (goal "bot") (Just ("00000000000000b1", 2))
   , gameE "00000000000000a2" t0 Nothing False Nothing "search-access" First (-1) Null Nothing
-  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 5) Null (Just ("00000000000000b2", 0))))
-  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
-  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff")) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 5) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
   ]
 
 -- Saved history over a directory ------------------------------------------------------------
@@ -621,16 +622,16 @@ goldenFiles =
 goldenEntries :: [Entry]
 goldenEntries =
   [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 1 (goal "bot") (Just ("00000000000000b1", 2))
-  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 0) Null (Just ("00000000000000b2", 0))))
-  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
-  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff")) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 0) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
   ]
 
 -- | A PvP entry: id, start, last pass, admin, host browser, host seat (none
 -- while waiting), guest browser, last move index, result.
 pvpE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Maybe Player -> Maybe Text -> Int -> Value -> Entry
 pvpE i start lastMove adm browser hostSeat guestBrowser lastMoveIx result =
-  Entry i (Meta start lastMove adm browser) . BPvp $
+  Entry i (Meta start lastMove adm browser Nothing) . BPvp $
     PvpDoc
       { pdSize = Size10x8
       , pdHost = "Ala"
@@ -783,4 +784,113 @@ pvpTests =
         field "browsers" v @?= Number 4
         -- hideAdmin leaves out p2
         num "pvp" (field "totals" (stats now True both)) @?= 8
+    ]
+
+-- Own history (E54, spec .ai/specs/2026-12-25-own-game-history.md) -------------------------
+
+-- | An entry marked with the account.
+marked :: Text -> Entry -> Entry
+marked u e = e {eMeta = (eMeta e) {mAccount = Just u}}
+
+-- | The reader before E54: the format-1 field set, without @account@.
+olderReader :: Value -> Either String Entry
+olderReader (Object o) = decodeEntry (Object (KeyMap.delete "account" o))
+olderReader v = decodeEntry v
+
+unmark :: Entry -> Entry
+unmark e = e {eMeta = (eMeta e) {mAccount = Nothing}}
+
+-- | o1 ala's single game, o2 ala's series of o3 (ala) and o4 (started after
+-- ala unticked: not marked), o5 ola's game, o6 an unmarked game, o7 ala's
+-- game in an unmarked series s9 (cannot happen on the server, but a series
+-- child never lists on its own), m9 a match and v9 a pvp entry carrying
+-- ala's mark (kinds outside H5).
+ownSet :: Map.Map Key Summary
+ownSet =
+  Map.fromList
+    [ (entryKey e, summarize True e)
+    | e <-
+        [ marked "ala" (gameE "o1" (minutes 1 t0) (Just (minutes 2 t0)) False Nothing "ab2" First 5 (goal "human") Nothing)
+        , marked "ala" (Entry "o2" (Meta (minutes 3 t0) Nothing False Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab4" True ["o3", "o4"])))
+        , marked "ala" (gameE "o3" (minutes 3 t0) (Just (minutes 4 t0)) False Nothing "ab4" First 3 (goal "bot") (Just ("o2", 0)))
+        , gameE "o4" (minutes 5 t0) (Just (minutes 6 t0)) False Nothing "ab4" Second 2 Null (Just ("o2", 1))
+        , marked "ola" (gameE "o5" (minutes 7 t0) Nothing False Nothing "ab2" First (-1) Null Nothing)
+        , gameE "o6" (minutes 8 t0) Nothing False Nothing "ab2" First (-1) Null Nothing
+        , Entry "s9" (Meta (minutes 9 t0) Nothing False Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" True ["o7"]))
+        , marked "ala" (gameE "o7" (minutes 9 t0) Nothing False Nothing "ab2" First (-1) Null (Just ("s9", 0)))
+        , marked "ala" (Entry "m9" (Meta (minutes 10 t0) Nothing False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 3) Null Nothing)))
+        , marked "ala" (pvpE "v9" (minutes 11 t0) Nothing False Nothing Nothing Nothing (-1) Null)
+        ]
+    ]
+
+ownTests :: TestTree
+ownTests =
+  testGroup
+    "own history (E54)"
+    [ testCase "R7 up: an old file of each kind reads with no mark and re-encodes to the same bytes" $ do
+        forM_ (zip goldenFiles goldenEntries) $ \(bytes, e) -> do
+          decoded <- either assertFailure pure (eitherDecode bytes >>= decodeEntry)
+          mAccount (eMeta decoded) @?= Nothing
+          encode (encodeEntry decoded) @?= bytes
+        -- null is no mark too
+        (decodeEntry (setField "account" Null (encodeEntry (firstOf goldenEntries))) >>= pure . mAccount . eMeta) @?= Right Nothing
+    , testCase "R7: a marked game and a marked series round-trip; account is written only when set; format stays 1" $ do
+        forM_ [marked "ala" (firstOf goldenEntries), marked "ala" (goldenEntries !! 2)] $ \e -> do
+          let v = encodeEntry e
+          field "account" v @?= String "ala"
+          field "format" v @?= Number 1
+          (eitherDecode (encode v) >>= decodeEntry) @?= Right e
+        forM_ goldenEntries $ \e -> assertBool "no account key" (not (KeyMap.member "account" (asObject (encodeEntry e))))
+    , testCase "R7 down: the older reader (format 1 without account) reads a marked file as the entry minus the mark" $ do
+        forM_ (map (marked "ala") goldenEntries) $ \e -> do
+          let v = encodeEntry e
+          (eitherDecode (encode v) >>= olderReader) @?= Right (unmark e)
+          -- and a key it does not know is ignored, as aeson ignores unknown keys
+          decodeEntry (setField "someLaterField" (Number 1) v) @?= Right e
+    , testCase "the admin list and detail carry account: the username when marked, null otherwise (H9)" $ do
+        let now = minutes 30 t0
+            l = entryList now defaultListQuery ownSet
+            byId i = firstOf [x | x <- arrOf "entries" l, str "id" x == i]
+        field "account" (byId "o1") @?= String "ala"
+        field "account" (byId "o6") @?= Null
+        field "account" (byId "s9") @?= Null
+        forM_ (arrOf "entries" (entryList now defaultListQuery fixedSet)) $ \x -> field "account" x @?= Null
+    , testCase "the own list: the account's top-level games and series only, newest first, paged (H5, H6)" $ do
+        let now = minutes 30 t0
+            ids u q = map (str "id") (arrOf "entries" (ownEntryList now u q ownSet))
+        ids "ala" defaultListQuery @?= ["o2", "o1"]
+        num "total" (ownEntryList now "ala" defaultListQuery ownSet) @?= 2
+        ids "ola" defaultListQuery @?= ["o5"]
+        ids "nobody" defaultListQuery @?= []
+        ids "ala" defaultListQuery {lqOffset = 1} @?= ["o1"]
+        ids "ala" defaultListQuery {lqLimit = 1} @?= ["o2"]
+        num "total" (ownEntryList now "ala" defaultListQuery {lqLimit = 1} ownSet) @?= 2
+        -- the item is the admin's EntryList item
+        let item = firstOf (arrOf "entries" (ownEntryList now "ala" defaultListQuery ownSet))
+            adminItem = firstOf [x | x <- arrOf "entries" (entryList now defaultListQuery ownSet), str "id" x == "o2"]
+        item @?= adminItem
+        num "games" item @?= 2
+        Map.toList (ownEntryCounts ownSet) @?= [("ala", 2), ("ola", 1)]
+    , testCase "the own query: offset and limit as the admin list, other parameters ignored" $ do
+        parseOwnQuery [] @?= Right defaultListQuery
+        parseOwnQuery [("offset", Just "2"), ("limit", Just "900"), ("kind", Just "pvp"), ("hideAdmin", Just "x")] @?= Right defaultListQuery {lqOffset = 2, lqLimit = 500}
+        assertBool "bad offset" (isLeft (parseOwnQuery [("offset", Just "-1")]))
+        assertBool "bad limit" (isLeft (parseOwnQuery [("limit", Just "x")]))
+    , testCase "the own detail: only the account's game or series; a series keeps only the account's games (H7, H8)" $ do
+        let now = minutes 30 t0
+            fulls = Map.map suEntry ownSet
+            detail u k = ownEntryDetail now u ownSet fulls k
+        d <- maybe (assertFailure "no detail") pure (detail "ala" (KSeries, "o2"))
+        map (str "id") (arrOf "items" d) @?= ["o3"]
+        field "account" d @?= String "ala"
+        -- the admin detail keeps both games
+        map (str "id") (arrOf "items" (fromMaybe Null (entryDetail now ownSet fulls (KSeries, "o2")))) @?= ["o3", "o4"]
+        fmap (str "id") (detail "ala" (KGame, "o1")) @?= Just "o1"
+        detail "ola" (KGame, "o1") @?= Nothing
+        detail "ala" (KGame, "o5") @?= Nothing
+        detail "ala" (KGame, "o6") @?= Nothing
+        detail "ala" (KSeries, "s9") @?= Nothing
+        detail "ala" (KMatch, "m9") @?= Nothing
+        detail "ala" (KPvp, "v9") @?= Nothing
+        detail "ala" (KGame, "unknown") @?= Nothing
     ]
