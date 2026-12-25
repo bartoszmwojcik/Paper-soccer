@@ -1398,7 +1398,7 @@ async function accountsCreate(page, url) {
   await fill(page, "setup-code", ACC_CODES[0]);
   await page.click("#btn-confirm");
   s = await page.waitFor("logged in on the start screen", () => document.getElementById("app").dataset.screen === "start" && /Logged in as/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
-  expect(s.bar === "Logged in as ala · Log out" && s.hash === "#start", "a correct code logs in: \"Logged in as ala · Log out\" on the start screen", s);
+  expect(s.bar === "Logged in as ala · My games · Log out" && s.hash === "#start", "a correct code logs in: \"Logged in as ala · My games · Log out\" on the start screen", s);
   const ck = await page.evaluate(() => document.cookie);
   expect(!/ps_session/.test(ck), "the session cookie is not readable by the page (HttpOnly)", ck);
   await page.shot("52-account-logged-in");
@@ -1407,11 +1407,11 @@ async function accountsCreate(page, url) {
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
   s = await page.waitFor("the login after a reload", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
   calls = await page.evaluate(accountCalls, url, seq);
-  expect(s.bar === "Logged in as ala · Log out" && calls.length === 1 && calls[0].method === "GET" && calls[0].status === 200, "after a reload GET /account answers the account and the header keeps it", calls);
+  expect(s.bar === "Logged in as ala · My games · Log out" && calls.length === 1 && calls[0].method === "GET" && calls[0].status === 200, "after a reload GET /account answers the account and the header keeps it", calls);
   // Polish
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
   s = await page.waitFor("the Polish header", () => /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent) && document.getElementById("account-bar").textContent.replace(/\s+/g, " ").trim());
-  expect(s === "Zalogowano jako ala · Wyloguj", "in Polish: \"Zalogowano jako ala · Wyloguj\"", s);
+  expect(s === "Zalogowano jako ala · Moje gry · Wyloguj", "in Polish: \"Zalogowano jako ala · Moje gry · Wyloguj\"", s);
 }
 
 async function accountsPvpNick(page, url) {
@@ -1470,7 +1470,7 @@ async function accountsLogout(page, url) {
   await fill(page, "login-code", ACC_CODES[1]);
   await page.click("#btn-login");
   s = await page.waitFor("logged in again", () => document.getElementById("app").dataset.screen === "start" && /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
-  expect(s.bar === "Logged in as ala · Log out" && s.hash === "#start", "username + a fresh code logs in and returns to the start screen (S8, W3)", s);
+  expect(s.bar === "Logged in as ala · My games · Log out" && s.hash === "#start", "username + a fresh code logs in and returns to the start screen (S8, W3)", s);
   // #account while logged in shows the login and Log out
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
   s = await page.waitFor("the logged-in account screen", () => !document.getElementById("account-in").hidden && document.getElementById("account-in-who").textContent);
@@ -1599,6 +1599,236 @@ async function accountsResetSetup(page, url, resetCode) {
   expect(!!s && list.accounts.find((a) => a.username === "ala").state === "active", "confirm makes the account active again and logs in (S15)", list.accounts);
 }
 
+/* ---------- Own history (E54, spec 2026-12-25-own-game-history, W5) ---------- */
+const histState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const box = b("store-games");
+  return {
+    hash: location.hash, screen: b("app").dataset.screen, busy: document.body.dataset.busy,
+    bar: vis(b("account-bar")) ? b("account-bar").textContent.replace(/\s+/g, " ").trim() : null,
+    myGames: vis(b("history-link")) ? b("history-link").getAttribute("href") : null,
+    box: vis(box) ? { checked: box.checked, disabled: box.disabled, label: box.closest("label").textContent.trim(), note: b("store-games-note").textContent,
+      saved: vis(b("store-games-saved")) ? b("store-games-saved").textContent : null } : null,
+    rows: [...document.querySelectorAll("#history-list .history-row")].map((li) => ({ kind: li.dataset.kind, id: li.dataset.id, outcome: li.dataset.outcome,
+      href: li.querySelector("a").getAttribute("href"), when: li.querySelector(".h-when").textContent, what: li.querySelector(".h-what").textContent,
+      result: li.querySelector(".h-result").textContent.replace(/\s+/g, " ").trim(), moves: li.querySelector(".h-moves").textContent })),
+    empty: vis(b("history-empty")) ? b("history-empty").querySelector(".history-empty").textContent : null,
+    tick: vis(b("history-tick")) ? { text: b("history-tick").textContent.replace(/\s+/g, " ").trim(), href: b("history-tick").querySelector("a").getAttribute("href") } : null,
+    warn: vis(b("history-warn")) ? b("history-warn-msg").textContent : null,
+    loginNote: vis(b("account-history-note")) ? b("account-history-note").textContent : null, loginForm: vis(b("login-form")),
+    own: vis(b("own")), tabs: [...document.querySelectorAll("#own-tabs .own-tab")].map((t) => t.textContent.replace(/\s+/g, " ").trim() + "|" + t.getAttribute("aria-pressed")),
+    series: vis(b("own-series")) ? b("own-series").textContent + " · " + b("own-bestof").textContent : null, ownH: vis(b("own-result-h")) ? b("own-result-h").textContent : null,
+    back: vis(b("btn-own-back")) ? b("btn-own-back").getAttribute("href") : null, targets: document.querySelectorAll("#board .target").length,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+/* In the page (its cookie goes along): a game's human passes by the first legal point, at most `n` moves, then a resignation if it is still on. */
+const playOut = async (u, id, n) => {
+  const j = (r) => r.json();
+  let g = await fetch(u + "api/v1/games/" + id).then(j);
+  for (let i = 0; i < n && !g.result && g.turn === "human"; i++) {
+    g = await fetch(u + "api/v1/games/" + id + "/passes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: g.legal[0] }) }).then(j);
+  }
+  if (!g.result) g = await fetch(u + "api/v1/games/" + id + "/resign", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then(j);
+  return g;
+};
+const inPage = async (u, method, path, body) => {
+  const r = await fetch(u + path, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body || {}) : undefined });
+  return { status: r.status, body: await r.json() };
+};
+/* The box toggled by a real click, and its saved state. */
+async function toggleBox(page, want) {
+  await page.click("#store-games");
+  return page.waitFor("the box saved", (w) => { const el = document.getElementById("store-games"); return !el.disabled && el.checked === w && !document.getElementById("store-games-saved").hidden && document.getElementById("store-games-saved").textContent !== "Saving…"; }, want)
+    .then(() => page.evaluate(histState));
+}
+
+async function ownHistory(page, url) {
+  console.log("own history (E54, W5): the box, My games, the list, the read-only replay, a series' games, the empty list");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  let s = await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(histState));
+  expect(s.bar === "Logged in as ala · My games · Log out" && s.myGames === "#history", "the header reads \"Logged in as ala · My games · Log out\"; My games opens #history (R8, W2)", s);
+  // Empty, the box unticked (R10)
+  const seq0 = await page.evaluate(lastSeq, url);
+  await page.click("#history-link");
+  s = await page.waitFor("the empty list", () => document.getElementById("app").dataset.screen === "history" && !document.getElementById("history-empty").hidden).then(() => page.evaluate(histState));
+  expect(s.hash === "#history" && s.empty === "No saved games yet." && s.rows.length === 0, "an empty history says \"No saved games yet.\" (R10)", s);
+  expect(s.tick && /^Tick “I want to store my games for future review” on your account screen\.$/.test(s.tick.text) && s.tick.href === "#account",
+    "while the box is unticked it says where to tick it, with a link to #account (R10)", s.tick);
+  const calls0 = await page.evaluate(logSince, url, seq0);
+  expect(calls0.some((l) => l.method === "GET" && l.path === "/api/v1/account/history" && l.status === 200) && calls0.every((l) => l.adminToken === null),
+    "the list is GET /api/v1/account/history, without an admin token (R12)", calls0.map((l) => l.path));
+  await page.shot("60-history-empty-unticked");
+  // The box (R1)
+  await page.click("#history-tick a");
+  s = await page.waitFor("the account screen with the box", () => document.getElementById("app").dataset.screen === "account" && !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && !s.box.checked && s.box.label === "I want to store my games for future review" && s.box.note === "Only you see these games. Unticking stops new games from being saved; saved ones stay.",
+    "logged in, #account shows the unticked box and its line (R1)", s.box);
+  const seq1 = await page.evaluate(lastSeq, url);
+  s = await toggleBox(page, true);
+  const tick = (await page.evaluate(logSince, url, seq1)).filter((l) => l.path === "/api/v1/account/store-games");
+  expect(s.box.checked && /^Saved: new games/.test(s.box.saved) && tick.length === 1 && tick[0].method === "POST" && tick[0].status === 200,
+    "ticking posts /account/store-games and shows the saved state (R1)", { box: s.box, tick });
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === true, "the server keeps storeGames: true", acc.body);
+  await page.shot("61-account-box-ticked");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the box after a reload", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box.checked && !s.box.saved, "after a reload the box shows the saved state, ticked", s.box);
+  // Empty, the box ticked: no hint
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history");
+  s = await page.waitFor("the empty list", () => !document.getElementById("history-empty").hidden).then(() => page.evaluate(histState));
+  expect(s.empty === "No saved games yet." && !s.tick, "with the box ticked the empty history has no hint to tick it (R10)", s);
+  // Game A: started on the start screen while ticked
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled && /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  await page.click("input[name=size][value=\"8x8\"]");
+  await page.click("input[name=first][value=human]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
+  const idA = (await page.evaluate(() => location.hash)).replace(/^#game\//, "");
+  const gA = await page.evaluate(playOut, url, idA, 4);
+  // Untick → game B, tick → series C (H2, R3)
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the box", () => !!document.getElementById("store-games").offsetParent);
+  s = await toggleBox(page, false);
+  expect(!s.box.checked && /^Saved: new games will not be stored/.test(s.box.saved), "unticking saves storeGames: false and says saved games stay", s.box.saved);
+  const gB = (await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "10x8", level: "ab2", first: "human" })).body;
+  await page.evaluate(playOut, url, gB.id, 1);
+  s = await toggleBox(page, true);
+  const seC = (await page.evaluate(inPage, url, "POST", "api/v1/series", { bestOf: 5, size: "10x8", level: "ab4" })).body;
+  await page.evaluate(playOut, url, seC.game.id, 2);
+  const next2 = (await page.evaluate(inPage, url, "POST", "api/v1/series/" + seC.id + "/next")).body;
+  await page.evaluate(playOut, url, next2.game.id, 2);
+  // Untick: the series' next game is not stored (H2), then tick again
+  s = await toggleBox(page, false);
+  const next3 = (await page.evaluate(inPage, url, "POST", "api/v1/series/" + seC.id + "/next")).body;
+  await page.evaluate(playOut, url, next3.game.id, 0);
+  s = await toggleBox(page, true);
+  // The list (R8): newest first, A and C only
+  await page.click("#history-link");
+  s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 0).then(() => page.evaluate(histState));
+  expect(s.rows.length === 2 && s.rows[0].kind === "series" && s.rows[0].id === seC.id && s.rows[1].kind === "game" && s.rows[1].id === idA && !s.rows.some((r) => r.id === gB.id),
+    "the list holds the game and the series started while ticked, newest first, and not the one started unticked (R3, R8)", s.rows.map((r) => r.kind + ":" + r.id));
+  const rowA = s.rows[1], rowC = s.rows[0], movesA = gA.passes.length ? gA.passes[gA.passes.length - 1].move + 1 : 0;
+  const outOf = (g) => (!g.result ? "Unfinished" : g.result.kind === "resign" ? "Resigned" : g.result.winner === "human" ? "Won" : "Lost");
+  const outA = outOf(gA);
+  const det = await page.evaluate(inPage, url, "GET", "api/v1/account/history/series/" + seC.id);
+  const outC = det.body.winner === "human" ? "Won" : det.body.winner === "bot" ? "Lost" : "Unfinished";
+  expect(/\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}/.test(rowA.when) && rowA.what === "Level 1 · 8 × 8" && rowA.result === outA && rowA.moves === movesA + (movesA === 1 ? " move" : " moves") && rowA.href === "#history/game/" + idA,
+    "a game row shows the local date and time, the level, the board, the result and the moves (R8)", rowA);
+  expect(rowC.what === "Series, best of 5 · Level 2 · 10 × 8" && rowC.result === outC + " You " + det.body.score.human + " : " + det.body.score.bot + " bot",
+    "a series row shows \"Series, best of 5\" with its score (R8)", rowC);
+  await page.shot("62-history-list");
+  // Open game A (R9): read-only, the replay of a finished game
+  const seq2 = await page.evaluate(lastSeq, url);
+  await page.click("#history-list .history-row[data-kind=game] a");
+  let r = await page.waitFor("the review", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
+  s = await page.evaluate(histState);
+  const totalA = gA.passes.length, m = /^move (\d+) \/ (\d+)/.exec(r.pos);
+  expect(s.hash === "#history/game/" + idA && r.bar && m && Number(m[1]) === movesA && Number(m[2]) === movesA && r.pens === totalA && r.next && r.last,
+    "opening a row shows the board at its final position with the replay bar (R9)", { pos: r.pos, pens: r.pens, totalA });
+  expect(s.targets === 0 && r.jumps === movesA && s.back === "#history" && s.ownH, "read-only: no target on the board, every move a jump button, and \"Back to my games\" (R9)", { targets: s.targets, jumps: r.jumps, back: s.back });
+  await page.shot("63-history-game");
+  await page.click("#rp-prev");
+  r = await page.evaluate(replayState);
+  expect(r.pens < totalA && !r.next, "◀ steps back", r);
+  await page.click("#moves li:nth-child(1) .move-jump");
+  r = await page.evaluate(replayState);
+  expect(r.current === 0 && r.pos.startsWith("move 1 / ") && r.later === movesA - 1, "a move-list click jumps to the position after that move", r);
+  await page.key("Home");
+  r = await page.evaluate(replayState);
+  expect(r.pens === 0, "Home shows the empty board", r);
+  await page.key("ArrowRight");
+  r = await page.evaluate(replayState);
+  expect(r.pos.startsWith("move 1 / "), "→ steps one move", r.pos);
+  await page.key("End");
+  r = await page.evaluate(replayState);
+  expect(r.pens === totalA && r.last, "End shows the final position", r);
+  await page.click("#replay [data-speed=fast]");
+  await page.click("#rp-play");
+  r = await page.waitFor("auto-play to the end", () => document.getElementById("rp-play").getAttribute("aria-pressed") === "false" && document.getElementById("rp-last").disabled).then(() => page.evaluate(replayState));
+  expect(r.pens === totalA, "⏯ auto-plays to the end", r);
+  const calls2 = await page.evaluate(logSince, url, seq2);
+  expect(calls2.length === 1 && calls2[0].path === "/api/v1/account/history/game/" + idA && calls2[0].status === 200 && calls2[0].adminToken === null,
+    "opening sends one GET /account/history/game/<id>; stepping sends nothing and nothing can make a move (R9, R12)", calls2.map((l) => l.method + " " + l.path));
+  await page.click("#btn-own-back");
+  s = await page.waitFor("the list again", () => document.getElementById("app").dataset.screen === "history" && document.querySelectorAll("#history-list .history-row").length === 2).then(() => page.evaluate(histState));
+  expect(s.hash === "#history", "\"Back to my games\" returns to the list (R9)", s.hash);
+  // Series C (R9): its own games as buttons
+  await page.click("#history-list .history-row[data-kind=series] a");
+  s = await page.waitFor("the series", () => document.getElementById("app").dataset.screen === "own" && document.querySelectorAll("#own-tabs .own-tab").length > 0).then(() => page.evaluate(histState));
+  expect(det.body.items.length === 2 && det.body.items.every((it) => it.account === "ala"), "the series' detail holds only the games stored while ticked (H2, H7)", det.body.items.length);
+  const sc = det.body.score;
+  expect(JSON.stringify(s.tabs) === JSON.stringify(det.body.items.map((it, i) => "Game " + (i + 1) + " · " + outOf(it) + "|" + (i === 1))) && (s.series || "").includes(det.body.winner === "bot" ? sc.bot + " : " + sc.human : sc.human + " : " + sc.bot) && /best of 5$/.test(s.series || ""),
+    "a series shows its games as \"Game 1\", \"Game 2\", the latest open, and the series score (R9)", { tabs: s.tabs, series: s.series });
+  await page.shot("64-history-series");
+  await page.click("#own-tabs .own-tab[data-game=\"0\"]");
+  r = await page.evaluate(replayState);
+  s = await page.evaluate(histState);
+  expect(s.tabs[0].endsWith("|true") && r.pens === det.body.items[0].passes.length && r.next, "Game 1 shows that game at its final position", { tabs: s.tabs, pens: r.pens });
+  // A wrong id: the same 404 as another account's entry (H8)
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history/game/" + gB.id);
+  s = await page.waitFor("the list with a note", () => document.getElementById("app").dataset.screen === "history" && !document.getElementById("history-warn").hidden).then(() => page.evaluate(histState));
+  expect(s.warn === "This game is not in your history." && s.hash === "#history", "a game not stored (or another account's) opens the list with \"This game is not in your history.\" (R12)", s);
+  // Phone (360 px)
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
+    s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length === 2).then(() => page.evaluate(histState));
+    expect(s.overflow <= 0 && s.bar === "Zalogowano jako ala · Moje gry · Wyloguj" && s.rows[1].result === { Resigned: "Poddana", Won: "Wygrana", Lost: "Przegrana" }[outA],
+      "at 360 px, in Polish, the list has no horizontal scroll (\"Moje gry\", \"Poddana\")", { overflow: s.overflow, bar: s.bar, result: s.rows[1].result });
+    await page.shot("65-history-list-360");
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/series/" + seC.id);
+    s = await page.waitFor("the series", () => document.querySelectorAll("#own-tabs .own-tab").length === 2).then(() => page.evaluate(histState));
+    expect(s.overflow <= 0 && s.tabs[0].startsWith("Gra 1"), "at 360 px the review of a series has no horizontal scroll (\"Gra 1\")", s.overflow);
+    await page.shot("66-history-series-360");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  // The admin view (W4): the box and the counts per account, the account on an entry
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1#accounts");
+  const row = await page.waitFor("the accounts table", () => { const tr = document.querySelector("#accounts tr.account-row[data-username=ala]"); return tr && [...tr.cells].map((c) => c.textContent); });
+  const head = await page.evaluate(() => [...document.querySelectorAll("#accounts-head th")].map((h) => h.textContent));
+  const api = (await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((x) => x.json()), url, ADMIN_TOKEN)).accounts.find((a) => a.username === "ala");
+  expect(head.slice(5, 8).join("|") === "Stores games|Games in history|History opens" && row[5] === "yes" && row[6] === "2" && row[7] === String(api.historyOpens) && api.historyOpens >= 4,
+    "the admin Accounts panel shows storeGames, historyGames and historyOpens (H10, W4)", { head, row, api });
+  await page.shot("67-admin-accounts-history");
+  await page.goto(url + "admin.html?lang=en&still=1#list");
+  const tag = await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0 && [...document.querySelectorAll("#entries .entry-account")].map((x) => x.textContent));
+  expect(tag.length === 1 && tag[0] === "account: ola", "the admin list names the account of the one marked entry, and no other (H9, W4)", tag);
+  await page.click("#entries .entry-account");
+  const fact = await page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.getElementById("review-facts").textContent.includes("Player account") &&
+    [...document.querySelectorAll("#review-facts dt")].map((d) => d.textContent + "=" + d.nextElementSibling.textContent).find((x) => x.startsWith("Player account")));
+  expect(fact === "Player account=ola", "the admin review shows the entry's account (H9, W4)", fact);
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+}
+
+/* #history logged out (R11): the login prompt, then back to the list after logging in. */
+async function ownHistoryLoggedOut(page, url) {
+  console.log("own history logged out (E54, R11): #history shows the login prompt");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history");
+  await page.waitFor("the list", () => document.getElementById("app").dataset.screen === "history" && document.querySelectorAll("#history-list .history-row").length === 2);
+  await page.click("#btn-account-logout");
+  let s = await page.waitFor("the login prompt", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden).then(() => page.evaluate(histState));
+  expect(s.hash === "#history" && s.loginNote === "Log in to see your stored games." && s.loginForm && s.rows.length === 0 && s.bar === "Log in",
+    "Log out on #history shows the login prompt in place of the list, and nothing of the list stays (R11)", s);
+  const seq = await page.evaluate(lastSeq, url);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history");
+  s = await page.waitFor("the login prompt", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden).then(() => page.evaluate(histState));
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path.startsWith("/api/v1/account/history"));
+  expect(s.loginNote && s.loginForm && calls.length === 0, "opened logged out, #history shows the login prompt and asks nothing of the history (R11)", { s, calls });
+  const direct = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(direct.status === 401 && direct.body.error.code === "unauthorized", "the history answers 401 without a session (H8)", direct);
+  await page.shot("68-history-logged-out");
+  await fill(page, "login-username", "ala");
+  await fill(page, "login-code", ACC_CODES[3]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the list after the login", () => document.getElementById("app").dataset.screen === "history" && document.querySelectorAll("#history-list .history-row").length === 2).then(() => page.evaluate(histState));
+  expect(s.hash === "#history" && s.rows.length === 2, "logging in from there returns to the list", s.hash);
+}
+
 async function accountsPhone(page, url) {
   console.log("accounts at 360 px: the account screen and the setup have no horizontal scroll");
   await page.viewport(360, 780, true);
@@ -1639,6 +1869,11 @@ async function accountsOff(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
   const scr = await page.waitFor("a screen", () => document.body.dataset.busy === "false" && document.getElementById("app").dataset.screen);
   expect(scr === "start", "#account opens the start screen", scr);
+  // Own history (E54, R11): no "Moje gry", and #history is the start screen.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
+  const hs = await page.waitFor("a screen", () => document.body.dataset.busy === "false" && document.getElementById("app").dataset.screen &&
+    { screen: document.getElementById("app").dataset.screen, link: !!document.getElementById("history-link"), text: /Moje gry/.test(document.querySelector(".masthead").innerText) });
+  expect(hs.screen === "start" && !hs.link && !hs.text, "with accounts off there is no \"Moje gry\" and #history opens the start screen (R11)", hs);
   const calls = (await page.evaluate(logSince, url, from)).filter((l) => l.path.startsWith("/api/v1/account"));
   expect(calls.length === 0, "no request goes to /api/v1/account", calls);
   await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
@@ -1696,6 +1931,8 @@ try {
   await accountsExpired(page, acct.url);
   const resetCode = await accountsAdminReset(page, acct.url);
   await accountsResetSetup(page, acct.url, resetCode);
+  await ownHistory(page, acct.url);
+  await ownHistoryLoggedOut(page, acct.url);
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);

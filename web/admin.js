@@ -19,6 +19,10 @@
  * confirmation, in a dialog that shows the returned reset code once; closing it
  * forgets the code. Usernames are escaped like every other text here.
  *
+ * Own history (E54, H9–H10): an entry stored by a player with the box ticked
+ * names its `account` in its list row and its facts; the Accounts tab shows each
+ * account's box, its number of own entries and how often it opened one.
+ *
  * Routes (location.hash): #list, #stats, #entry/<kind>/<id>, #accounts.
  * Query: ?lang=pl|en &theme=light|dark &still=1 (no pen animation, no pauses).
  */
@@ -188,7 +192,9 @@ function renderList() {
   else $("entries").innerHTML = list.entries.map((e) => {
     const kind = A().kind[e.kind] || e.kind;
     return "<tr class=\"entry" + (e.admin ? " is-mine" : "") + "\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-state=\"" + esc(e.state) + "\">" +
-      "<td><button type=\"button\" class=\"open-entry\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" aria-label=\"" + esc(A().openEntry(kind, fmtTime(e.startedAt))) + "\">" + esc(kind) + "</button></td>" +
+      "<td><button type=\"button\" class=\"open-entry\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" aria-label=\"" + esc(A().openEntry(kind, fmtTime(e.startedAt))) + "\">" + esc(kind) + "</button>" +
+        // E54 (H9): the account whose own history holds the entry, only when it has one.
+        (e.account ? "<span class=\"entry-account\">" + esc(A().accountTag(e.account)) + "</span>" : "") + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.startedAt)) + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.lastMoveAt)) + "</td>" +
       "<td class=\"nowrap\">" + esc(sizeText(e.size)) + "</td>" +
@@ -304,7 +310,10 @@ function renderReview() {
     facts.push([a.facts.seed, item.seed]);
     if (item.opening) facts.push([a.facts.opening, s.openingFact(item.opening)]);
   }
-  facts.push([a.facts.admin, item.admin ? a.yes : a.no], [a.facts.id, item.id]);
+  facts.push([a.facts.admin, item.admin ? a.yes : a.no]);
+  // E54 (H9): the player's account, set only for a game stored with the box ticked.
+  const acct = item.account || (review.detail && review.detail.account) || null;
+  facts.push([a.facts.account, acct || "—"], [a.facts.id, item.id]);
   $("review-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
   renderLegend(item);
   renderBoard(item);
@@ -495,10 +504,11 @@ function renderStats() {
 /* ---------- Accounts (E53, S13, S14) ---------- */
 function renderAccounts() {
   const a = A().accounts, c = a.col;
-  $("accounts-head").innerHTML = [c.username, c.state, c.createdAt, c.lastSeenAt, c.sessions, c.action]
+  $("accounts-head").innerHTML = [c.username, c.state, c.createdAt, c.lastSeenAt, c.sessions, c.storeGames, c.historyGames, c.historyOpens, c.action]
     .map((h) => "<th scope=\"col\">" + esc(h) + "</th>").join("");
-  if (!accts.loaded) { $("accounts").innerHTML = "<tr><td colspan=\"6\" class=\"t-soft\">" + esc(A().loading) + "</td></tr>"; return; }
-  if (!accts.rows.length) { $("accounts").innerHTML = "<tr><td colspan=\"6\" class=\"t-soft\">" + esc(a.empty) + "</td></tr>"; return; }
+  if (!accts.loaded) { $("accounts").innerHTML = "<tr><td colspan=\"9\" class=\"t-soft\">" + esc(A().loading) + "</td></tr>"; return; }
+  if (!accts.rows.length) { $("accounts").innerHTML = "<tr><td colspan=\"9\" class=\"t-soft\">" + esc(a.empty) + "</td></tr>"; return; }
+  const num = (v) => (typeof v === "number" ? v : "—");
   $("accounts").innerHTML = accts.rows.map((r) =>
     "<tr class=\"account-row\" data-username=\"" + esc(r.username) + "\">" +
     "<td class=\"bot-id\">" + esc(r.username) + "</td>" +
@@ -506,6 +516,10 @@ function renderAccounts() {
     "<td class=\"time\">" + esc(fmtTime(r.createdAt)) + "</td>" +
     "<td class=\"time\">" + esc(fmtTime(r.lastSeenAt)) + "</td>" +
     "<td class=\"num\">" + esc(r.sessions) + "</td>" +
+    // E54 (H10): the box, the account's own entries and how often it opened one.
+    "<td class=\"store-games\">" + esc(r.storeGames === true ? A().yes : A().no) + "</td>" +
+    "<td class=\"num history-games\">" + esc(num(r.historyGames)) + "</td>" +
+    "<td class=\"num history-opens\">" + esc(num(r.historyOpens)) + "</td>" +
     "<td><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button></td></tr>").join("");
 }
 async function loadAccounts() {

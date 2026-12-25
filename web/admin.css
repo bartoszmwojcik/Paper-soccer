@@ -79,3 +79,5 @@
 .admin-dialog .t-title { margin-bottom: var(--space-3); }
 .admin-dialog .verdict { font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; }
 .reset-code .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 2.2rem; letter-spacing: 0.12em; user-select: all; overflow-wrap: anywhere; }
+/* E54 (H9): the account an entry belongs to, under its kind in the list. */
+.entry-account { display: block; font-size: 0.9em; color: var(--ink-soft); overflow-wrap: anywhere; }

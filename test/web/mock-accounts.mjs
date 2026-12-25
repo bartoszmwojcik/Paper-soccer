@@ -17,8 +17,14 @@
 // 10 minutes and its five tries, the reset code's 7 days and `username-taken`
 // follow the spec.
 //
-//   createAccounts({ now }) → { handle(method, path, body, token) → {status, body, cookie?} | null,
-//                               adminList(), adminReset(username), expireSetups() }
+//   createAccounts({ now, historyGames }) → { handle(method, path, body, token) → {status, body, cookie?} | null,
+//                               adminList(), adminReset(username), expireSetups(),
+//                               sessionUser(token), markFor(token), stores(username), countOpen(username) }
+// Own history (spec 2026-12-25-own-game-history, E54): every account has the box
+// `storeGames` (false until POST /api/v1/account/store-games {"on": true}) and a
+// counter `historyOpens`; `historyGames(username)` (from mock-server.mjs) counts
+// its own entries for the admin AccountRow. markFor/stores/sessionUser are the
+// read-only session lookups the game start and the history endpoints use (H2, H3).
 // `now()` gives the time in ms. A 5th wrong code in a row is still answered 401;
 // from then on every try is 429 until the lock ends (L7).
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -69,7 +75,7 @@ function fakeQr(text) {
   return m.map((r) => r.join(""));
 }
 
-export function createAccounts({ now }) {
+export function createAccounts({ now, historyGames = () => 0 }) {
   const accounts = new Map();      // username → {username, createdAt, state, used: Set, lastStep, sessions: Map(token → {createdAt, lastSeenAt}), reset: {code, expiresAt} | null}
   const pending = new Map();       // setupId → {username, expiresAt, tries, reset: bool}
   const failures = new Map();      // username → {n, until}
@@ -77,7 +83,7 @@ export function createAccounts({ now }) {
 
   const err = (status, code, message, extra) => ({ status, body: { error: Object.assign({ code }, extra && extra.reason ? { reason: extra.reason } : {}, { message }, extra && extra.retryAfter !== undefined ? { retryAfter: extra.retryAfter } : {}) } });
   const bad = (reason) => err(400, "bad-request", "malformed " + reason, { reason });
-  const accountBody = (a) => ({ account: { username: a.username, createdAt: a.createdAt } });
+  const accountBody = (a) => ({ account: { username: a.username, createdAt: a.createdAt, storeGames: a.storeGames === true } });
   const setCookie = (token) => COOKIE + "=" + token + "; Max-Age=" + (SESSION_DAYS * DAY / 1000) + "; Path=/; HttpOnly; Secure; SameSite=Lax";
   const clearCookie = COOKIE + "=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
 
@@ -166,7 +172,8 @@ export function createAccounts({ now }) {
       return err(401, "bad-code", "wrong code");
     }
     pending.delete(b.setupId);
-    const rec = a || { username: p.username, createdAt: iso(now()), sessions: new Map() };
+    // E54 (H1, H11): a new account starts unticked; a reset keeps the box and the opens.
+    const rec = a || { username: p.username, createdAt: iso(now()), sessions: new Map(), storeGames: false, historyOpens: 0 };
     Object.assign(rec, { state: "active", used: p.used, lastStep: p.lastStep, reset: null });
     accounts.set(rec.username, rec);
     failures.delete(rec.username);
@@ -194,6 +201,15 @@ export function createAccounts({ now }) {
       return { status: 200, body: accountBody(cur.a), cookie: setCookie(token) };
     }
     if (method !== "POST") return null;
+    if (path === "/api/v1/account/store-games") {
+      // E54 (R1, H1): a valid session only; not a visit, so no cookie is sent (H3).
+      const u = sessionUser(token);
+      if (!u) return err(401, "unauthorized", "no valid session");
+      if (typeof b.on !== "boolean") return bad("on");
+      const a = accounts.get(u);
+      a.storeGames = b.on;
+      return { status: 200, body: accountBody(a) };
+    }
     if (path === "/api/v1/account/setup") return setup(b);
     if (path === "/api/v1/account/confirm") return confirm(b);
     if (path === "/api/v1/account/login") return login(b);
@@ -209,7 +225,8 @@ export function createAccounts({ now }) {
   function adminList() {
     const rows = [...accounts.values()].sort((x, y) => (x.username < y.username ? -1 : 1)).map((a) => {
       const seen = [...a.sessions.values()].map((s) => s.lastSeenAt);
-      return { username: a.username, state: a.state, createdAt: a.createdAt, lastSeenAt: seen.length ? iso(Math.max(...seen)) : null, sessions: a.sessions.size };
+      return { username: a.username, state: a.state, createdAt: a.createdAt, lastSeenAt: seen.length ? iso(Math.max(...seen)) : null, sessions: a.sessions.size,
+        storeGames: a.storeGames === true, historyGames: historyGames(a.username), historyOpens: a.historyOpens || 0 };
     });
     return { status: 200, body: { accounts: rows } };
   }
@@ -227,5 +244,19 @@ export function createAccounts({ now }) {
   /* Mock only: every pending setup expires now (POST /__mock/account/expire-setups). */
   function expireSetups() { const n = pending.size; pending.clear(); return n; }
 
-  return { handle, adminList, adminReset, expireSetups };
+  /* E54 (H3): the username of a cookie's valid session, read only: it never
+   * extends the session, never sets or clears a cookie; null when none. */
+  function sessionUser(token) {
+    const u = token && tokenOwner.get(token), a = u && accounts.get(u), s = a && a.sessions.get(token);
+    if (!s || now() - s.lastSeenAt >= SESSION_DAYS * DAY) return null;
+    return a.state === "active" ? a.username : null;
+  }
+  /* E54 (H2): the username to mark a game started with this cookie, or null. */
+  const markFor = (token) => { const u = sessionUser(token); return u && accounts.get(u).storeGames === true ? u : null; };
+  /* E54 (H2): is the box of account `u` ticked now (a series' later games)? */
+  const stores = (u) => { const a = u && accounts.get(u); return !!(a && a.storeGames === true); };
+  /* E54 (H10): one more own entry opened by `u`. */
+  function countOpen(u) { const a = accounts.get(u); if (a) a.historyOpens = (a.historyOpens || 0) + 1; }
+
+  return { handle, adminList, adminReset, expireSetups, sessionUser, markFor, stores, countOpen };
 }

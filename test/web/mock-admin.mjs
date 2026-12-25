@@ -6,7 +6,8 @@
 //
 // DEV / TEST TOOL ONLY. The history is canned: games played on the mock are not
 // added to it. The shapes are the spec's EntryList, EntryDetail and Stats; the
-// browser id of an entry is kept off the wire (H4: never in the list).
+// browser id of an entry is kept off the wire (H4: never in the list). Every
+// entry has `account` (E54, H9): null, except one canned game of "ola".
 //
 //   createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) → { list(query), detail(kind, id), stats(query) }
 // Each returns { status, body } (400 for a malformed query, 404 for an unknown entry).
@@ -15,6 +16,32 @@ const KINDS = ["game", "series", "match", "match-series", "pvp"];
 const STATES = ["on", "over", "abandoned"];
 const MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString();
+
+/* ---------- Entry shapes, shared with the own-history endpoints of mock-server.mjs (E54) ---------- */
+const hidden = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: false });
+const movesOf = (passes) => (passes.length ? passes[passes.length - 1].move + 1 : 0);
+const lastAt = (startedAt, passes) => (passes.length ? iso(Date.parse(startedAt) + passes.length * 4100 + 123) : null);
+/** A game against a bot as an EntryDetail. `o`: {startedAt, state?, admin?, browser?, series?, account?}; `account`
+ * is the username of an own-history entry (spec 2026-12-25-own-game-history, H2), else null. */
+export function gameEntry(g, o) {
+  const passes = g.passes.map((p) => ({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }));
+  const e = {
+    kind: "game", id: g.id, startedAt: o.startedAt, lastMoveAt: o.lastMoveAt !== undefined ? o.lastMoveAt : lastAt(o.startedAt, passes), size: g.size, level: g.level, bots: null,
+    starter: g.human === 0 ? "human" : "bot", state: g.result ? "over" : o.state || "abandoned", result: g.result,
+    winner: g.result ? g.result.winner : null, moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin, account: o.account || null,
+    human: g.human === 0 ? "first" : "second", passes, series: o.series || null
+  };
+  return hidden(e, "browser", o.browser || null);
+}
+const DETAIL_ONLY = ["human", "passes", "series", "items", "first", "second", "seed", "opening", "host", "guest", "hostSeat", "joinedAt"];
+/** An EntryDetail as an EntryList item: no passes, no items, the size by its id. */
+export function listItem(e) {
+  const o = {};
+  for (const [k, v] of Object.entries(e)) if (!DETAIL_ONLY.includes(k)) o[k] = v;
+  o.size = e.size.id;
+  o.players = e.players || null;
+  return o;
+}
 
 export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   const r = seeded(20261207);
@@ -34,27 +61,13 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     }
     return g;
   }
-  const hidden = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: false });
-  const movesOf = (passes) => (passes.length ? passes[passes.length - 1].move + 1 : 0);
-  const lastAt = (startedAt, passes) => (passes.length ? iso(Date.parse(startedAt) + passes.length * 4100 + 123) : null);
-
-  function gameEntry(g, o) {
-    const passes = g.passes.map((p) => ({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }));
-    const e = {
-      kind: "game", id: g.id, startedAt: o.startedAt, lastMoveAt: lastAt(o.startedAt, passes), size: g.size, level: g.level, bots: null,
-      starter: g.human === 0 ? "human" : "bot", state: g.result ? "over" : o.state || "abandoned", result: g.result,
-      winner: g.result ? g.result.winner : null, moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin,
-      human: g.human === 0 ? "first" : "second", passes, series: o.series || null
-    };
-    return hidden(e, "browser", o.browser || null);
-  }
   function matchEntry(g, o) {
     const passes = g.passes.map((p) => Object.assign({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }, p.opening ? { opening: true } : {}));
     const e = {
       kind: "match", id: g.id, startedAt: o.startedAt, lastMoveAt: lastAt(o.startedAt, passes), size: g.size, level: null, bots: [o.first, o.second],
       starter: o.first, state: g.result ? "over" : o.state || "abandoned", result: g.result,
       winner: g.result ? (g.result.winner === "first" ? o.first : o.second) : null, moves: movesOf(passes), bestOf: null, score: null, games: 1,
-      admin: !!o.admin, first: o.first, second: o.second, seed: o.seed, opening: o.opening || 0, passes, series: o.series || null
+      admin: !!o.admin, account: null, first: o.first, second: o.second, seed: o.seed, opening: o.opening || 0, passes, series: o.series || null
     };
     return hidden(e, "browser", o.browser || null);
   }
@@ -68,7 +81,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
       kind: "pvp", id: hex(32), startedAt: o.startedAt, lastMoveAt: lastAt(o.startedAt, passes), size: g.size, level: null, bots: null,
       players: joined ? [nick("first"), nick("second")] : [o.host, null], starter: nick("first"),
       state: result ? "over" : o.state, result, winner: result && result.winner ? nick(result.winner) : null,
-      moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin,
+      moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin, account: null,
       host: o.host, guest: o.guest, hostSeat: joined ? o.hostSeat : null, joinedAt: joined ? iso(Date.parse(o.startedAt) + 30000) : null, passes
     };
     hidden(e, "guestBrowser", o.guestBrowser || null);
@@ -83,7 +96,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     for (let i = 0; i < o.bestOf && score.human < target && score.bot < target; i++) {
       const human = (i % 2 === 0) === o.humanFirst ? "human" : "bot";
       const g = play(newGame(o.size, o.level, human), o.cut && i === o.cut.game ? o.cut.passes : 400);
-      const it = gameEntry(g, { startedAt: iso(t), admin: o.admin, browser: o.browser, state: o.state, series: { id, index: i } });
+      const it = gameEntry(g, { startedAt: iso(t), admin: o.admin, browser: o.browser, state: o.state, series: { id, index: i }, account: o.account });
       items.push(it);
       if (!g.result) break;
       score[g.result.winner]++;
@@ -93,7 +106,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     const e = {
       kind: "series", id, startedAt: o.startedAt, lastMoveAt: items.map((x) => x.lastMoveAt).reduce(later, null), size: o.size, level: o.level, bots: null,
       starter: items[0].starter, state: w ? "over" : items[items.length - 1].state === "over" ? o.state || "abandoned" : items[items.length - 1].state,
-      result: null, winner: w, moves: items.reduce((n, x) => n + x.moves, 0), bestOf: o.bestOf, score, games: items.length, admin: !!o.admin, items
+      result: null, winner: w, moves: items.reduce((n, x) => n + x.moves, 0), bestOf: o.bestOf, score, games: items.length, admin: !!o.admin, account: o.account || null, items
     };
     return hidden(e, "browser", o.browser || null);
   }
@@ -114,7 +127,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     const e = {
       kind: "match-series", id, startedAt: o.startedAt, lastMoveAt: items.map((x) => x.lastMoveAt).reduce(later, null), size: o.size, level: null, bots: o.bots,
       starter: o.bots[o.firstBot], state: w !== null ? "over" : "abandoned", result: null, winner: w === null ? null : o.bots[w],
-      moves: items.reduce((n, x) => n + x.moves, 0), bestOf: o.bestOf, score, games: items.length, admin: !!o.admin, items
+      moves: items.reduce((n, x) => n + x.moves, 0), bestOf: o.bestOf, score, games: items.length, admin: !!o.admin, account: null, items
     };
     return hidden(e, "browser", o.browser || null);
   }
@@ -124,7 +137,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   const ago = (min) => iso(now - min * MIN + 123);
   const single = (size, level, first, o, max) => { const g = play(newGame(size, level, first), max || 400); if (o.resign) g.result = { kind: "resign", by: "human", winner: "bot", rule: null }; return gameEntry(g, o); };
   top.push(single(big, "ab2", "human", { startedAt: ago(12), browser: BROWSERS[0], state: "on" }, 14));                 // still on
-  top.push(single(big, "search-access", "bot", { startedAt: ago(20), browser: BROWSERS[1] }));
+  top.push(single(big, "search-access", "bot", { startedAt: ago(20), browser: BROWSERS[1], account: "ola" }));        // in the own history of "ola" (E54, H9)
   top.push(single(small, "ab4", "human", { startedAt: ago(33), browser: BROWSERS[2], resign: true }, 9));                 // resigned
   top.push(single(big, "ab2", "human", { startedAt: ago(41), admin: true, browser: ADMIN_BROWSER }));                    // the admin's own
   top.push(single(big, "ab-retreat4", "bot", { startedAt: ago(300), browser: null, state: "abandoned" }, 8));             // abandoned, no browser id
@@ -153,14 +166,6 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   for (const e of top) { byKey.set(e.kind + "/" + e.id, e); for (const it of e.items || []) byKey.set(it.kind + "/" + it.id, it); }
 
   /* ---------- Queries ---------- */
-  const DETAIL_ONLY = ["human", "passes", "series", "items", "first", "second", "seed", "opening", "host", "guest", "hostSeat", "joinedAt"];
-  const listItem = (e) => {
-    const o = {};
-    for (const [k, v] of Object.entries(e)) if (!DETAIL_ONLY.includes(k)) o[k] = v;
-    o.size = e.size.id;
-    o.players = e.players || null;
-    return o;
-  };
   const bad = (message) => ({ status: 400, body: { error: { code: "bad-request", message } } });
   const flag = (q, name) => { const v = q.get(name); return v === null ? { ok: true, on: false } : v === "1" || v === "0" ? { ok: true, on: v === "1" } : { ok: false }; };
   const nat = (v, def) => (v === null ? def : /^\d+$/.test(v) ? Number(v) : NaN);

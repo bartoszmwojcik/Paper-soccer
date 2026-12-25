@@ -189,6 +189,15 @@ export const confirm = (setupId, code) => call("POST", "/account/confirm", { set
 export const login = (username, code) => call("POST", "/account/login", { username, code });
 /** logout() → {account: null}; ends this device's login only (L12). */
 export const logout = () => call("POST", "/account/logout", {});
+/* Own history (spec 2026-12-25-own-game-history, W1): only for the session's own
+ * account; no admin token and no browser id grant anything here (H8). The two
+ * reads are not a visit (H3). */
+/** storeGames(on) → {account} with the saved `storeGames` (R1); 401 without a login. */
+export const storeGames = (on) => call("POST", "/account/store-games", { on: !!on });
+/** ownHistory(offset, limit) → EntryList of the own games and series, newest first (H6); 401 without a login. */
+export const ownHistory = (offset, limit) => call("GET", "/account/history" + query({ offset, limit }));
+/** ownEntry(kind, id) → EntryDetail (H7); 401 without a login, 404 for anything not the account's own. */
+export const ownEntry = (kind, id) => call("GET", "/account/history/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id));
 /** adminAccounts() → {accounts: [AccountRow]} (S13). */
 export const adminAccounts = () => call("GET", "/admin/accounts", undefined, adminHeaders());
 /** adminReset(username) → {username, resetCode, resetExpiresAt} (S14). It sends
