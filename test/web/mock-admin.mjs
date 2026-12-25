@@ -7,7 +7,9 @@
 // DEV / TEST TOOL ONLY. The history is canned: games played on the mock are not
 // added to it. The shapes are the spec's EntryList, EntryDetail and Stats; the
 // browser id of an entry is kept off the wire (H4: never in the list). Every
-// entry has `account` (E54, H9): null, except one canned game of "ola".
+// entry has `account` (E54, H9): null, except one canned game of "ola"; a pvp
+// entry also has `guestAccount` (H14): null, except the canned game Ben O'Neil
+// joined as "ben".
 //
 //   createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) → { list(query), detail(kind, id), stats(query) }
 // Each returns { status, body } (400 for a malformed query, 404 for an unknown entry).
@@ -31,6 +33,27 @@ export function gameEntry(g, o) {
     winner: g.result ? g.result.winner : null, moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin, account: o.account || null,
     human: g.human === 0 ? "first" : "second", passes, series: o.series || null
   };
+  return hidden(e, "browser", o.browser || null);
+}
+/** A person-vs-person game as an EntryDetail: passes by seat; `players` is [first, second] by nickname, or
+ * [host, null] while waiting. `o`: {id, size, startedAt, lastMoveAt?, result, state, host, guest, hostSeat, admin?,
+ * account?, guestAccount?, you?, browser?, guestBrowser?}. `account` and `guestAccount` are the host's and the guest's
+ * own-history marks (spec 2026-12-25-own-game-history, H14), else null; `you` ("first" | "second", the reading
+ * account's seat, H16) is set only on an own-history entry. */
+export function pvpDetail(gamePasses, o) {
+  const passes = gamePasses.map((p) => ({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }));
+  const joined = o.guest !== null;
+  const nick = (seat) => (!joined ? null : seat === o.hostSeat ? o.host : o.guest);
+  const result = o.result || null;
+  const e = {
+    kind: "pvp", id: o.id, startedAt: o.startedAt, lastMoveAt: o.lastMoveAt !== undefined ? o.lastMoveAt : lastAt(o.startedAt, passes), size: o.size, level: null, bots: null,
+    players: joined ? [nick("first"), nick("second")] : [o.host, null], starter: nick("first"),
+    state: result ? "over" : o.state, result, winner: result && result.winner ? nick(result.winner) : null,
+    moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin, account: o.account || null, guestAccount: o.guestAccount || null,
+    host: o.host, guest: o.guest, hostSeat: joined ? o.hostSeat : null, joinedAt: joined ? o.joinedAt || iso(Date.parse(o.startedAt) + 30000) : null, passes
+  };
+  if (o.you) e.you = o.you;
+  hidden(e, "guestBrowser", o.guestBrowser || null);
   return hidden(e, "browser", o.browser || null);
 }
 const DETAIL_ONLY = ["human", "passes", "series", "items", "first", "second", "seed", "opening", "host", "guest", "hostSeat", "joinedAt"];
@@ -71,22 +94,8 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     };
     return hidden(e, "browser", o.browser || null);
   }
-  /* A PvP game: passes by seat; `players` is [first, second] by nickname, or [host, null] while waiting. */
-  function pvpEntry(g, o) {
-    const passes = g.passes.map((p) => ({ from: p.from, to: p.to, by: p.by, move: p.move, bounce: p.bounce }));
-    const joined = o.guest !== null;
-    const nick = (seat) => (!joined ? null : seat === o.hostSeat ? o.host : o.guest);
-    const result = o.result || g.result;
-    const e = {
-      kind: "pvp", id: hex(32), startedAt: o.startedAt, lastMoveAt: lastAt(o.startedAt, passes), size: g.size, level: null, bots: null,
-      players: joined ? [nick("first"), nick("second")] : [o.host, null], starter: nick("first"),
-      state: result ? "over" : o.state, result, winner: result && result.winner ? nick(result.winner) : null,
-      moves: movesOf(passes), bestOf: null, score: null, games: 1, admin: !!o.admin, account: null,
-      host: o.host, guest: o.guest, hostSeat: joined ? o.hostSeat : null, joinedAt: joined ? iso(Date.parse(o.startedAt) + 30000) : null, passes
-    };
-    hidden(e, "guestBrowser", o.guestBrowser || null);
-    return hidden(e, "browser", o.browser || null);
-  }
+  /* A PvP game of the canned history (see pvpDetail). */
+  const pvpEntry = (g, o) => pvpDetail(g.passes, Object.assign({ id: hex(32), size: g.size }, o, { result: o.result || g.result }));
   const later = (a, b) => (a && (!b || a > b) ? a : b);
   const activity = (e) => e.lastMoveAt || e.startedAt;
 
@@ -150,7 +159,7 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   // Person vs person (E52): a decided game, a resignation, a timeout, an expired invite, one on (the admin joined it) and one abandoned.
   const duel = (size, max) => play(Object.assign(newGame(size, null, "bot"), { match: true, human: -1 }), max);
   top.push(pvpEntry(duel(big, 400), { startedAt: ago(15), host: "Ala", guest: "Ola", hostSeat: "second", browser: BROWSERS[0], guestBrowser: BROWSERS[4] }));
-  top.push(pvpEntry(duel(small, 12), { startedAt: ago(28), host: "Zażółć", guest: "Ben O'Neil", hostSeat: "first", browser: BROWSERS[1], guestBrowser: BROWSERS[2],
+  top.push(pvpEntry(duel(small, 12), { startedAt: ago(28), host: "Zażółć", guest: "Ben O'Neil", hostSeat: "first", browser: BROWSERS[1], guestBrowser: BROWSERS[2], guestAccount: "ben",
     result: { kind: "resign", by: "second", winner: "first", rule: null } }));
   top.push(pvpEntry(duel(big, 7), { startedAt: ago(48), host: "Ola", guest: "Ala", hostSeat: "first", browser: BROWSERS[4], guestBrowser: BROWSERS[0],
     result: { kind: "timeout", by: "second", winner: "first", rule: null } }));

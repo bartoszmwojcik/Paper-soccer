@@ -52,8 +52,17 @@
 // GET …/pvp/{id}, GET …/pvp/code/{code} (the 6-character join code), POST …/{id}/join, …/{id}/passes, …/{id}/resign, with seat
 // tokens (X-Seat-Token), the 1 h invite and the 10 min turn (Q23), enforced
 // before every answer on the game. Hooks that play "the other player":
-//   POST /__mock/pvp/{id}/join {"nickname": "Ola", "first": "host"|"guest"} → 200
-//     the guest's PvpGame with its seatToken; `first` forces the first mover.
+//   POST /__mock/pvp/new {"nickname": "Kuba", "size": "8x8", "first": "host"|"guest", "account": "kuba"}
+//     → 201 the host's PvpGame with its seatToken, created by "the other browser";
+//     `first` forces the first mover at the join, `account` marks the host seat as a
+//     session of that account with the box ticked would (E54, H14).
+//   POST /__mock/pvp/{id}/join {"nickname": "Ola", "first": "host"|"guest", "account": "ola"} → 200
+//     the guest's PvpGame with its seatToken; `first` forces the first mover;
+//     `account` marks the guest seat as a ticked session of that account would
+//     (without it the guest joins unmarked, as logged out or unticked).
+//     With "raw": true either hook takes the nickname as given (no P6 check), so a
+//     test can show that the page escapes it.
+//   POST /__mock/pvp/{id}/marks → 200 {"account", "guestAccount"}: the game's two marks.
 //   POST /__mock/pvp/{id}/move {"seat": "host"|"guest"} → 200: that seat (default:
 //     the seat to move) plays one complete move, random legal passes.
 //   POST /__mock/pvp/{id}/expire → 200: the current limit (the invite, or the
@@ -71,13 +80,17 @@
 // the series is marked and the same account's session, box still ticked, asks (H2). GET /api/v1/account/history
 // lists them (EntryList, newest first) and …/history/{game|series}/{id} gives one
 // (EntryDetail; a series' items are only the account's games), 401 without a
-// session and the same 404 for anything not the account's own (H8).
+// session and the same 404 for anything not the account's own (H8). PvP (H14–H16):
+// POST /api/v1/pvp marks the host seat and POST …/pvp/{id}/join the guest seat, each
+// with its own request's ticked session; a game is in an account's history by
+// either mark once the guest joined (never an invite nobody took or an expired
+// one), as …/history/pvp/{id}, with `you` the reading account's seat.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
-import { createAdmin, gameEntry, listItem } from "./mock-admin.mjs";
+import { createAdmin, gameEntry, listItem, pvpDetail } from "./mock-admin.mjs";
 import { createAccounts } from "./mock-accounts.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -460,10 +473,10 @@ const normaliseCode = (raw) => {
   const c = raw.replace(/[\s-]/g, "").toUpperCase();
   return c.length === 6 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null;
 };
-function newPvpGame(size, host) {
+function newPvpGame(size, host, account) {
   const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1 });
   return { id: randomBytes(16).toString("hex"), code: newCode(), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
-    guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS };
+    guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS, account: account || null, guestAccount: null, first: null, joinedAt: null, lastAt: null };
 }
 const seatOfRole = (p, role) => (role === "host" ? p.host.seat : role === "guest" && p.guest ? p.guest.seat : null);
 const roleOfToken = (p, tok) => (tok && tok === p.host.token ? "host" : tok && p.guest && tok === p.guest.token ? "guest" : null);
@@ -493,14 +506,16 @@ function pvpView(p, role, token) {
   if (token) v.seatToken = token;
   return v;
 }
-function joinGuest(p, nick, first) {
+function joinGuest(p, nick, first, account) {
   p.guest = { nickname: nick, seat: null, token: randomBytes(16).toString("hex") };
+  p.guestAccount = account || null;
+  p.joinedAt = Date.now();
   const hostFirst = first === "host" ? true : first === "guest" ? false : rnd() < 0.5;
   p.host.seat = hostFirst ? "first" : "second";
   p.guest.seat = hostFirst ? "second" : "first";
   p.turnStart = Date.now();
 }
-function pvpApply(p, to) { applyPass(p.g, to); p.turnStart = Date.now(); } // a bounce restarts the clock too (P21)
+function pvpApply(p, to) { applyPass(p.g, to); p.turnStart = p.lastAt = Date.now(); } // a bounce restarts the clock too (P21)
 
 async function pvpApi(req, res, path) {
   if (req.method === "POST" && path === "/api/v1/pvp") {
@@ -509,7 +524,7 @@ async function pvpApi(req, res, path) {
     if (!size) return fail(res, 400, "bad-request", "unknown size");
     const nick = nickname(b && b.nickname);
     if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
-    const p = newPvpGame(size, nick);
+    const p = newPvpGame(size, nick, startMark(req));
     keep(pvps, p);
     return send(res, 201, pvpView(p, "host", p.host.token));
   }
@@ -541,7 +556,7 @@ async function pvpApi(req, res, path) {
     if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
     if (st === "expired") return fail(res, 409, "invite-expired", "the invite has expired");
     if (st !== "waiting") return fail(res, 409, "game-taken", "the game already has a guest");
-    joinGuest(p, nick);
+    joinGuest(p, nick, p.first, startMark(req));
     return send(res, 200, pvpView(p, "guest", p.guest.token));
   }
   if (!role) return fail(res, 403, "not-your-seat", "a pass or resignation needs this game's seat token");
@@ -561,14 +576,25 @@ async function pvpApi(req, res, path) {
 }
 
 /* The mock-only hooks that act as "the other player" (see the header). */
+const hookNick = (b, def) => (b && b.raw && typeof b.nickname === "string" && b.nickname ? b.nickname : nickname(b && b.nickname) || def);
 async function pvpMock(req, res, path) {
-  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget)$/);
+  if (path === "/__mock/pvp/new") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const size = CONFIG.sizes.find((z) => z.id === ((b && b.size) ?? CONFIG.defaults.size));
+    if (!size) return fail(res, 400, "bad-request", "unknown size");
+    const p = newPvpGame(size, hookNick(b, "Kuba"), b && typeof b.account === "string" ? b.account : null);
+    p.first = b && (b.first === "host" || b.first === "guest") ? b.first : null;
+    keep(pvps, p);
+    return send(res, 201, pvpView(p, "host", p.host.token));
+  }
+  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget|marks)$/);
   const p = m && pvps.get(m[1]);
   if (!p) return fail(res, 404, "not-found", "no such game");
   let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
   enforce(p);
   const st = pvpState(p);
   if (m[2] === "forget") { pvps.delete(p.id); return send(res, 200, { forgotten: p.id }); }
+  if (m[2] === "marks") return send(res, 200, { account: p.account, guestAccount: p.guestAccount });
   if (m[2] === "expire") {
     if (st === "waiting") p.createdAt = Date.now() - p.inviteMs;
     else if (st === "on") p.turnStart = Date.now() - p.turnMs;
@@ -577,7 +603,7 @@ async function pvpMock(req, res, path) {
   }
   if (m[2] === "join") {
     if (st !== "waiting") return fail(res, 409, st === "expired" ? "invite-expired" : "game-taken", "cannot join");
-    joinGuest(p, nickname(b && b.nickname) || "Ola", b && b.first);
+    joinGuest(p, hookNick(b, "Ola"), (b && b.first) || p.first, b && typeof b.account === "string" ? b.account : null);
     return send(res, 200, pvpView(p, "guest", p.guest.token));
   }
   if (st !== "on") return fail(res, 409, "game-over", "the game is not on");
@@ -615,9 +641,20 @@ function ownSeries(se, u) {
     starter: items.length ? items[0].starter : null, state: sv.winner ? "over" : "on", result: null, winner: sv.winner,
     moves: items.reduce((n, x) => n + x.moves, 0), bestOf: se.bestOf, score: sv.score, games: items.length, admin: !!se.admin, account: u, items };
 }
-/* The top-level own entries of `u` (H5, H6): single games and series, newest start first. */
+/* A PvP game in the history of `u` (H15): by its host mark or its guest mark, once
+ * the guest joined; `you` is u's seat, the host's when u holds both (H16). */
+function ownPvp(p, u) {
+  if (!u || !p.guest || p.expiredAt || (p.account !== u && p.guestAccount !== u)) return null;
+  enforce(p);
+  const r = p.g.result;
+  return pvpDetail(p.g.passes, { id: p.id, size: p.size, startedAt: isoOf(p.createdAt), lastMoveAt: isoOf(p.lastAt), joinedAt: isoOf(p.joinedAt), result: r, state: r ? "over" : "on",
+    host: p.host.nickname, guest: p.guest.nickname, hostSeat: p.host.seat, admin: false, account: p.account, guestAccount: p.guestAccount,
+    you: p.account === u ? p.host.seat : p.guest.seat });
+}
+/* The top-level own entries of `u` (H5, H6): single games, series and PvP games, newest start first. */
 function ownTop(u) {
   const out = [];
+  for (const p of pvps.values()) { const e = ownPvp(p, u); if (e) out.push(e); }
   for (const g of games.values()) if (u && g.account === u && !g.seriesRef) out.push(ownGame(g));
   for (const se of series.values()) if (u && se.account === u && se.games.every((id) => games.has(id))) out.push(ownSeries(se, u));
   return out.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : a.id < b.id ? -1 : 1));
@@ -637,6 +674,7 @@ function historyApi(req, res, path, query) {
   const m = path.match(/^\/api\/v1\/account\/history\/([^/]+)\/([^/]+)$/);
   let e = null;
   if (m && m[1] === "game") { const g = games.get(m[2]); if (g && g.account === u && !g.seriesRef) e = ownGame(g); }
+  else if (m && m[1] === "pvp") { const p = pvps.get(m[2]); if (p) e = ownPvp(p, u); }
   else if (m && m[1] === "series") { const se = series.get(m[2]); if (se && se.account === u && se.games.every((id) => games.has(id))) e = ownSeries(se, u); }
   // Another account's entry, an unmarked one, an unknown id and another kind: the same 404.
   if (!e) return fail(res, 404, "not-found", "no such entry");
