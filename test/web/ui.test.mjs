@@ -1660,6 +1660,14 @@ async function ownHistory(page, url) {
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
   let s = await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(histState));
   expect(s.bar === "Logged in as ala · My games · Log out" && s.myGames === "#history", "the header reads \"Logged in as ala · My games · Log out\"; My games opens #history (R8, W2)", s);
+  // The username in the header opens #account, where the box is (R1)
+  const me = await page.evaluate(() => { const l = document.getElementById("account-me-link"); return l ? { href: l.getAttribute("href"), text: l.textContent } : null; });
+  expect(me && me.href === "#account" && me.text === "ala", "the username in the header is a link to #account", me);
+  await page.click("#account-me-link");
+  const boxShown = await page.waitFor("the account screen with the box", () => document.getElementById("app").dataset.screen === "account" && !!document.getElementById("store-games").offsetParent);
+  expect(!!boxShown, "clicking the username opens the account screen with the box");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent));
   // Empty, the box unticked (R10)
   const seq0 = await page.evaluate(lastSeq, url);
   await page.click("#history-link");
