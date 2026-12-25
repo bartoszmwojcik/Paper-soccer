@@ -265,12 +265,38 @@ newMarks store req = do
   now <- historyClock (stHistory store)
   pure (newMeta now (isAdmin store req) (lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId))
 
+-- | The marks of a game or series against a bot started by a player (E54,
+-- H2, H3): 'newMarks', and the account's username when the request carries
+-- a valid session of an account with the box ticked. The session is only
+-- read: no visit, no cookie, and without one the start is as before.
+playerMarks :: Store -> Request -> IO Meta
+playerMarks store req = do
+  m <- newMarks store req
+  case stAccounts store of
+    Nothing -> pure m
+    Just ax -> do
+      found <- sessionUser ax (requestSession req)
+      pure $ case found of
+        Just a | paStoreGames a -> m {mAccount = Just (paUsername a)}
+        _ -> m
+
 -- | The marks of a game or match a series starts: the series' admin mark
--- and browser id (H2), started now.
+-- and browser id (H2), started now; never an account.
 inherited :: Store -> Meta -> IO Meta
 inherited store m = do
   now <- historyClock (stHistory store)
   pure (newMeta now (mAdmin m) (mBrowser m))
+
+-- | The marks of a game of a series against a bot: 'inherited', and the
+-- series' account only while that account's box is still ticked (E54, H2).
+seriesGameMarks :: Store -> Meta -> IO Meta
+seriesGameMarks store m = do
+  gm <- inherited store m
+  case (stAccounts store, mAccount m) of
+    (Just ax, Just u) -> do
+      on <- storesGames ax u
+      pure (if on then gm {mAccount = Just u} else gm)
+    _ -> pure gm
 
 -- | The meta after an update: the latest pass's time when passes were added.
 touched :: Store -> Int -> Int -> Meta -> IO Meta
@@ -349,7 +375,7 @@ app :: Store -> FilePath -> Application
 app store webDir req respond = case pathInfo req of
   "api" : "v1" : "account" : rest
     | Just ax <- stAccounts store ->
-        accountApi ax (requestMethod req) rest req >>= \(code, v, hs) -> respond (jsonResponseWith hs code v)
+        accountApi store ax (requestMethod req) rest req >>= \(code, v, hs) -> respond (jsonResponseWith hs code v)
   "api" : "v1" : rest -> api store (requestMethod req) rest req >>= respond . uncurry jsonResponse
   "api" : _ -> respond (uncurry jsonResponse (notFound "unknown API path"))
   segments
@@ -380,7 +406,7 @@ api store m path req = case path of
     case body >>= parseNewGameWith (levelResolver store) of
       Left e -> pure (fromError e)
       Right ng -> do
-        meta <- newMarks store req
+        meta <- playerMarks store req
         (g, botMove) <- create store Nothing meta ng
         pure (201, gameJson (lvRecord g) botMove)
   ["games", gid] | m == methodGet -> do
@@ -416,7 +442,7 @@ adminApi store token m path req
   | not (maybe False (tokenMatches token) (lookup "X-Admin-Token" (requestHeaders req))) = pure (fromError Unauthorized)
   | "accounts" : rest <- path = case stAccounts store of
       Nothing -> pure (notFound "unknown API path")
-      Just ax -> adminAccountsApi ax m rest
+      Just ax -> adminAccountsApi store ax m rest
   | m /= methodGet = pure (notFound "unknown API path")
   | otherwise = sweepPvp store >> case path of
       ["session"] -> pure (200, object ["admin" .= True, "dataDir" .= historyOnDisk h])
@@ -485,7 +511,15 @@ jsonContent req = case lookup hContentType (requestHeaders req) of
     toLowerAscii c = if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c
 
 accountJson :: PublicAccount -> Value
-accountJson a = object ["account" .= object ["username" .= paUsername a, "createdAt" .= formatTimeMs (paCreatedAt a)]]
+accountJson a =
+  object
+    [ "account"
+        .= object
+          [ "username" .= paUsername a
+          , "createdAt" .= formatTimeMs (paCreatedAt a)
+          , "storeGames" .= paStoreGames a
+          ]
+    ]
 
 noAccount :: Value
 noAccount = object ["account" .= Null]
@@ -506,9 +540,10 @@ textField k (Just v) = case jsonField k v of
   _ -> Nothing
 textField _ Nothing = Nothing
 
--- | The Account resource (spec E53, @/api/v1/account@), with accounts on.
-accountApi :: Accounts -> Method -> [Text] -> Request -> IO (Int, Value, ResponseHeaders)
-accountApi ax m path req = case path of
+-- | The Account resource (spec E53, @/api/v1/account@), with accounts on,
+-- and the own history (spec E54: @store-games@, @history@).
+accountApi :: Store -> Accounts -> Method -> [Text] -> Request -> IO (Int, Value, ResponseHeaders)
+accountApi store ax m path req = case path of
   [] | m == methodGet -> do
     (found, clear) <- visitSession ax (requestSession req)
     pure $ case found of
@@ -522,6 +557,8 @@ accountApi ax m path req = case path of
         case body of
           Left e -> pure (plain (fromError e))
           Right b -> post op b
+  ["store-games"] | m == methodPost -> plain <$> ownStoreGames ax req
+  "history" : rest | m == methodGet -> plain <$> ownHistoryApi store ax rest req
   _ -> pure (plain (notFound "unknown API path"))
   where
     plain (c, v) = (c, v, [])
@@ -540,6 +577,52 @@ accountApi ax m path req = case path of
         logoutSession ax (requestSession req)
         pure (200, noAccount, [clearCookie])
 
+-- | @POST /account/store-games@ (E54, R1): ticks or unticks the box. Not a
+-- visit: no cookie is sent and the session's 30 days do not start again (H3).
+ownStoreGames :: Accounts -> Request -> IO (Int, Value)
+ownStoreGames ax req
+  | not (jsonContent req) = pure (fromError BadContentType)
+  | otherwise = do
+      body <- readJson req
+      case body of
+        Right (Just (Object o)) | Just (Bool on) <- KeyMap.lookup "on" o -> do
+          r <- setStoreGames ax (requestSession req) on
+          pure (maybe (fromError NotLoggedIn) (\a -> (200, accountJson a)) r)
+        _ -> do
+          -- no session answers 401 before a bad body does
+          known <- sessionUser ax (requestSession req)
+          pure (fromError (maybe NotLoggedIn (const BadStoreGames) known))
+
+-- | @GET /account/history@ and @/account/history/{kind}/{id}@ (E54, H6-H8):
+-- the session's own entries only; another account's, an unmarked or an
+-- unknown entry, and any kind but @game@ or @series@, answer the same @404@.
+-- Not a visit (H3).
+ownHistoryApi :: Store -> Accounts -> [Text] -> Request -> IO (Int, Value)
+ownHistoryApi store ax rest req = do
+  found <- sessionUser ax (requestSession req)
+  case found of
+    Nothing -> pure (fromError NotLoggedIn)
+    Just a -> do
+      let user = paUsername a
+      case rest of
+        [] -> case parseOwnQuery (queryString req) of
+          Left e -> pure (fromError (BadRequest e))
+          Right q -> do
+            now <- historyClock h
+            (\sums -> (200, ownEntryList now user q sums)) <$> summaries h
+        [k, i]
+          | Just kind <- parseKind k, kind `elem` ownKinds -> do
+              d <- fetchOwnDetail h user (kind, i)
+              case d of
+                Nothing -> pure noEntry
+                Just v -> do
+                  countOpen ax user
+                  pure (200, v)
+        _ -> pure noEntry
+  where
+    h = stHistory store
+    noEntry = notFound "no such entry"
+
 setupJson :: SetupInfo -> Value
 setupJson si =
   object
@@ -554,10 +637,11 @@ setupJson si =
     uri = otpauthUri (siUsername si) (siSecret si)
 
 -- | The admin's accounts (S13, S14), behind the admin token.
-adminAccountsApi :: Accounts -> Method -> [Text] -> IO (Int, Value)
-adminAccountsApi ax m path = case path of
+adminAccountsApi :: Store -> Accounts -> Method -> [Text] -> IO (Int, Value)
+adminAccountsApi store ax m path = case path of
   [] | m == methodGet -> do
-    rows <- listAccounts ax
+    counts <- ownEntryCounts <$> summaries (stHistory store)
+    rows <- listAccounts ax (\u -> Map.findWithDefault 0 u counts)
     pure (200, object ["accounts" .= map rowJson rows])
   [u, "reset"] | m == methodPost -> do
     r <- resetAccount ax u
@@ -573,6 +657,9 @@ adminAccountsApi ax m path = case path of
         , "createdAt" .= formatTimeMs (arCreatedAt r)
         , "lastSeenAt" .= fmap formatTimeMs (arLastSeenAt r)
         , "sessions" .= arSessions r
+        , "storeGames" .= arStoreGames r
+        , "historyGames" .= arHistoryGames r
+        , "historyOpens" .= arHistoryOpens r
         ]
 
 -- | The Match resource (spec M1-M4), creator mode only.
@@ -601,7 +688,7 @@ seriesApi store m path req = case path of
     case body >>= parseNewSeries (levelResolver store) of
       Left e -> pure (fromError e)
       Right ns -> do
-        meta <- newMarks store req
+        meta <- playerMarks store req
         r <- createSeries store meta ns
         pure (either fromError (\v -> (201, v)) r)
   ["series", sid] | m == methodGet -> do
@@ -617,7 +704,7 @@ seriesApi store m path req = case path of
           | any (isNothing . gameWinner) gs -> pure (Left GameNotOver)
           | otherwise -> do
               let i = length gs
-              gm <- inherited store meta
+              gm <- seriesGameMarks store meta
               (g, b) <- create store (Just (srId sr, i)) gm (seriesGame sr i)
               let sr' = sr {srGames = srGames sr <> [grId (lvRecord g)]}
                   meta' = meta {mLastMoveAt = latestMove (map lvMeta (lgs <> [g]))}
@@ -641,7 +728,7 @@ createSeries store meta ns = do
         (coin, g2) = nextWord64 g1
     pure (st {gen = g2}, (T.pack (pad16 (showHex w "")), coin .&. 1 == 0))
   let sr0 = SeriesRecord sid (nsBestOf ns) (nsSize ns) (nsLevel ns) humanFirst []
-  gm <- inherited store meta
+  gm <- seriesGameMarks store meta
   (g, b) <- create store (Just (sid, 0)) gm (seriesGame sr0 0)
   let sr = sr0 {srGames = [grId (lvRecord g)]}
       live = Live sr meta {mLastMoveAt = mLastMoveAt (lvMeta g)}

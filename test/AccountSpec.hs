@@ -28,7 +28,7 @@ import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
 import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.Api (pureThinker)
-import PaperSoccer.History (openHistory, prepareDataDir)
+import PaperSoccer.History (History, flush, openHistory, prepareDataDir)
 import PaperSoccer.Server (StoreConfig (..), app, newStoreFrom, withAccounts)
 import PaperSoccer.Totp (AccountsKey, base32Decode, parseAccountsKey, totpAt)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
@@ -46,6 +46,7 @@ tests =
     , sessionTests
     , resetTests
     , storeTests
+    , ownTests
     ]
 
 -- Fixed times, keys and the server ------------------------------------------------------
@@ -68,6 +69,7 @@ adminToken = "admin-token-for-the-accounts-tests"
 data Srv = Srv
   { sApp :: Application
   , sClock :: IORef UTCTime
+  , sHistory :: History
   }
 
 freshDir :: String -> IO FilePath
@@ -95,7 +97,7 @@ serverAt dir key start = do
   (ax, logs) <- either (\e -> assertFailure e >> undefined) pure r
   web <- (</> "paper-soccer-account-test-web") <$> getTemporaryDirectory
   createDirectoryIfMissing True web
-  pure (Srv (app (withAccounts ax store) web) clock, logs)
+  pure (Srv (app (withAccounts ax store) web) clock h, logs)
 
 server :: String -> IO Srv
 server name = do
@@ -232,7 +234,7 @@ offTests =
         let a = app store web
         cfg <- request a methodGet "/api/v1/config" [] Nothing
         field "accounts" (rBody cfg) @?= Bool False
-        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout")] $ \(m, p) -> do
+        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout"), (methodPost, "/api/v1/account/store-games"), (methodGet, "/api/v1/account/history"), (methodGet, "/api/v1/account/history/game/0000000000000000")] $ \(m, p) -> do
           r <- request a m p json (Just (object ["username" .= ("ala" :: Text)]))
           rStatus r @?= 404
         r1 <- request a methodGet "/api/v1/admin/accounts" admin Nothing
@@ -515,7 +517,7 @@ resetTests =
               [] -> assertFailure "no rows" >> pure Null
             str "state" ala @?= "active"
             int "sessions" ala @?= Just 2
-            keysOf ala @?= ["createdAt", "lastSeenAt", "sessions", "state", "username"]
+            keysOf ala @?= ["createdAt", "historyGames", "historyOpens", "lastSeenAt", "sessions", "state", "storeGames", "username"]
           other -> assertFailure (show other)
         rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
         rStatus rr @?= 200
@@ -650,3 +652,336 @@ storeTests =
           Array rows -> length rows @?= 1
           other -> assertFailure (show other)
     ]
+
+-- Own history (E54, spec .ai/specs/2026-12-25-own-game-history.md) -------------------------
+
+storeGames :: Srv -> ByteString -> Bool -> IO Resp
+storeGames s tok on = post s "/api/v1/account/store-games" (withCookie tok) (object ["on" .= on])
+
+-- | Starts a single game (the human first, so the answer is deterministic
+-- with the pure thinker) and answers it.
+startGame :: Srv -> [(HeaderName, ByteString)] -> IO Resp
+startGame s hs = do
+  r <- post s "/api/v1/games" hs (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text)])
+  rStatus r @?= 201
+  pure r
+
+startSeries :: Srv -> [(HeaderName, ByteString)] -> IO Resp
+startSeries s hs = do
+  r <- post s "/api/v1/series" hs (object ["bestOf" .= (5 :: Int), "size" .= ("8x8" :: Text)])
+  rStatus r @?= 201
+  pure r
+
+-- | Resigns the series' current game and starts the next one; answers the
+-- series.
+nextGame :: Srv -> Resp -> IO Resp
+nextGame s sr = do
+  let gid = str "id" (field "game" (rBody sr))
+  rg <- post s ("/api/v1/games/" <> gid <> "/resign") [] (object [])
+  rStatus rg @?= 200
+  r <- post s ("/api/v1/series/" <> str "id" (rBody sr) <> "/next") [] (object [])
+  rStatus r @?= 200
+  pure r
+
+idOf :: Resp -> Text
+idOf = str "id" . rBody
+
+seriesGameIds :: Resp -> [Text]
+seriesGameIds r = map (str "id") (items "games" (rBody r))
+
+items :: Text -> Value -> [Value]
+items k v = case field k v of
+  Array xs -> foldr (:) [] xs
+  _ -> []
+
+ownList :: Srv -> ByteString -> IO Resp
+ownList s tok = get s "/api/v1/account/history" (withCookie tok)
+
+ownIds :: Resp -> [Text]
+ownIds = map (str "id") . items "entries" . rBody
+
+-- | The admin's list item of an entry.
+adminItem :: Srv -> Text -> IO Value
+adminItem s i = do
+  r <- get s "/api/v1/admin/entries" admin
+  case [x | x <- items "entries" (rBody r), str "id" x == i] of
+    (x : _) -> pure x
+    [] -> assertFailure ("not in the admin list: " <> T.unpack i) >> pure Null
+
+adminRow :: Srv -> Text -> IO Value
+adminRow s u = do
+  r <- get s "/api/v1/admin/accounts" admin
+  case [x | x <- items "accounts" (rBody r), str "username" x == u] of
+    (x : _) -> pure x
+    [] -> assertFailure ("no row " <> T.unpack u) >> pure Null
+
+storeOf :: Resp -> Value
+storeOf = field "storeGames" . field "account" . rBody
+
+-- | The body without its id (random per game).
+withoutId :: Value -> Value
+withoutId (Object o) = Object (KeyMap.delete "id" o)
+withoutId v = v
+
+ownTests :: TestTree
+ownTests =
+  testGroup
+    "own history (E54)"
+    [ testCase "the box starts unticked, is saved, and survives a restart (H1)" $ do
+        dir <- freshDir "box"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        me <- whoAmI s (Just tok)
+        storeOf me @?= Bool False
+        raw <- BL.readFile (dir </> "accounts" </> "ala.json")
+        let file = fromMaybe Null (decode raw)
+        (field "storeGames" file, field "historyOpens" file, field "format" file) @?= (Bool False, Number 0, Number 1)
+        on <- storeGames s tok True
+        rStatus on @?= 200
+        storeOf on @?= Bool True
+        username on @?= Just "ala"
+        setCookies on @?= []
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        me2 <- whoAmI s2 (Just tok)
+        storeOf me2 @?= Bool True
+        off <- storeGames s2 tok False
+        storeOf off @?= Bool False
+        (s3, _) <- serverAt dir (keyOf 'a') (later 120 t0)
+        whoAmI s3 (Just tok) >>= (@?= Bool False) . storeOf
+    , testCase "an E53 account file without storeGames and historyOpens reads unticked with no opens; it is otherwise the same account" $ do
+        dir <- freshDir "e53file"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        let path = dir </> "accounts" </> "ala.json"
+        raw <- BL.readFile path
+        full <- maybe (assertFailure "not JSON" >> pure KeyMap.empty) pure (decode raw)
+        let e53 = KeyMap.delete "storeGames" (KeyMap.delete "historyOpens" full)
+        BL.writeFile path (encode (Object e53))
+        (s2, logs) <- serverAt dir (keyOf 'a') (later 60 t0)
+        assertBool "loaded" (any ("1 accounts loaded" `isInfixOf`) logs)
+        me <- whoAmI s2 (Just tok)
+        username me @?= Just "ala"
+        storeOf me @?= Bool False
+        str "createdAt" (field "account" (rBody me)) @?= "2026-12-24T10:15:00.123Z"
+        row <- adminRow s2 "ala"
+        (field "storeGames" row, field "historyOpens" row, field "historyGames" row) @?= (Bool False, Number 0, Number 0)
+        r <- loginNext s2 "ala" secret
+        rStatus r @?= 200
+        -- the new server writes both fields back
+        _ <- storeGames s2 tok True
+        file <- fromMaybe Null . decode <$> BL.readFile path
+        (field "storeGames" file, field "historyOpens" file) @?= (Bool True, Number 0)
+    , testCase "store-games: Content-Type json, a boolean on, a session; never a cookie" $ do
+        s <- server "storegames"
+        (_, tok) <- createAccount s "ala"
+        nc <- request (sApp s) methodPost "/api/v1/account/store-games" (withCookie tok) (Just (object ["on" .= True]))
+        (rStatus nc, errReason nc) @?= (400, "content-type")
+        forM_ [object ["on" .= ("yes" :: Text)], object [], object ["on" .= (1 :: Int)], toJSONList' [Bool True]] $ \b -> do
+          r <- post s "/api/v1/account/store-games" (withCookie tok) b
+          (rStatus r, errCode r, errReason r) @?= (400, "bad-request", "on")
+        bad <- request (sApp s) methodPost "/api/v1/account/store-games" (json <> withCookie tok) Nothing
+        (rStatus bad, errReason bad) @?= (400, "on")
+        anon <- post s "/api/v1/account/store-games" [] (object ["on" .= True])
+        (rStatus anon, errCode anon) @?= (401, "unauthorized")
+        unknown <- storeGames s (BC.replicate 43 'x') True
+        (rStatus unknown, setCookies unknown) @?= (401, [])
+        adm <- post s "/api/v1/account/store-games" admin (object ["on" .= True])
+        rStatus adm @?= 401
+        whoAmI s (Just tok) >>= (@?= Bool False) . storeOf
+    , testCase "R3: tick, game A; untick, game B; tick, game C: the history holds A and C only (R2-R4, R6)" $ do
+        s <- server "abc"
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        a <- startGame s (withCookie tok)
+        advance s 1
+        _ <- storeGames s tok False
+        b <- startGame s (withCookie tok)
+        advance s 1
+        _ <- storeGames s tok True
+        c <- startGame s (withCookie tok)
+        l <- ownList s tok
+        rStatus l @?= 200
+        setCookies l @?= []
+        ownIds l @?= [idOf c, idOf a]
+        int "total" (rBody l) @?= Just 2
+        forM_ (items "entries" (rBody l)) $ \x -> str "account" x @?= "ala"
+        -- the admin view saves every game; account only on the marked ones (H9)
+        ia <- adminItem s (idOf a)
+        ib <- adminItem s (idOf b)
+        field "account" ia @?= String "ala"
+        field "account" ib @?= Null
+        -- unticking keeps what is marked (R4)
+        _ <- storeGames s tok False
+        ownIds <$> ownList s tok >>= (@?= [idOf c, idOf a])
+        -- the detail of an own game, passes included
+        d <- get s ("/api/v1/account/history/game/" <> idOf a) (withCookie tok)
+        rStatus d @?= 200
+        setCookies d @?= []
+        (str "id" (rBody d), str "account" (rBody d)) @?= (idOf a, "ala")
+        assertBool "passes" (field "passes" (rBody d) /= Null)
+        dB <- get s ("/api/v1/account/history/game/" <> idOf b) (withCookie tok)
+        (rStatus dB, errCode dB) @?= (404, "not-found")
+    , testCase "a series and its next games: marked while the box stays ticked; a series started unticked is never marked (H2)" $ do
+        s <- server "series"
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        s1 <- startSeries s (withCookie tok)
+        s1b <- nextGame s s1
+        _ <- storeGames s tok False
+        s1c <- nextGame s s1b
+        (g1, g2, g3) <- case seriesGameIds s1c of
+          [x, y, z] -> pure (x, y, z)
+          other -> assertFailure (show other) >> pure ("", "", "")
+        l <- ownList s tok
+        ownIds l @?= [idOf s1]
+        let row = case items "entries" (rBody l) of
+              (x : _) -> x
+              [] -> Null
+        (str "kind" row, num' "bestOf" row, num' "games" row) @?= ("series", Just 5, Just 3)
+        d <- get s ("/api/v1/account/history/series/" <> idOf s1) (withCookie tok)
+        rStatus d @?= 200
+        map (str "id") (items "items" (rBody d)) @?= [g1, g2]
+        adminDetail <- get s ("/api/v1/admin/entries/series/" <> idOf s1) admin
+        map (str "id") (items "items" (rBody adminDetail)) @?= [g1, g2, g3]
+        map (str "account") (items "items" (rBody adminDetail)) @?= ["ala", "ala", ""]
+        -- a series started unticked stays unmarked after ticking (D48)
+        s2 <- startSeries s (withCookie tok)
+        _ <- storeGames s tok True
+        s2b <- nextGame s s2
+        length (seriesGameIds s2b) @?= 2
+        ownIds <$> ownList s tok >>= (@?= [idOf s1])
+        d2 <- get s ("/api/v1/admin/entries/series/" <> idOf s2) admin
+        map (field "account") (items "items" (rBody d2)) @?= [Null, Null]
+        field "account" (rBody d2) @?= Null
+        -- a series started without a cookie is not marked either
+        s3 <- startSeries s []
+        ownIds <$> ownList s tok >>= (@?= [idOf s1])
+        field "account" <$> adminItem s (idOf s3) >>= (@?= Null)
+    , testCase "R5: no cookie, an unknown or an ended session mark nothing, and the game start answers as before (H3)" $ do
+        s <- server "nocookie"
+        (_, tok) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        _ <- storeGames s tok True
+        plain <- startGame s []
+        marked' <- startGame s (withCookie tok)
+        unknown <- startGame s (withCookie (BC.replicate 43 'x'))
+        unticked <- startGame s (withCookie tokO)
+        forM_ [marked', unknown, unticked] $ \r -> do
+          withoutId (rBody r) @?= withoutId (rBody plain)
+          rHeaders r @?= rHeaders plain
+          setCookies r @?= []
+        ownIds <$> ownList s tok >>= (@?= [idOf marked'])
+        ownIds <$> ownList s tokO >>= (@?= [])
+        forM_ [plain, unknown, unticked] $ \r -> field "account" <$> adminItem s (idOf r) >>= (@?= Null)
+        -- 30 days without a visit end the session: a start then is not marked
+        advance s (30 * day + 1)
+        ended <- startGame s (withCookie tok)
+        setCookies ended @?= []
+        field "account" <$> adminItem s (idOf ended) >>= (@?= Null)
+        l <- ownList s tok
+        rStatus l @?= 401
+    , testCase "the history paths read the session without a visit: no cookie, and the 30 days do not start again (H3)" $ do
+        s <- server "readonly"
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (withCookie tok)
+        advance s (29 * day)
+        forM_ ["/api/v1/account/history", "/api/v1/account/history/game/" <> idOf g] $ \p -> do
+          r <- get s p (withCookie tok)
+          (rStatus r, setCookies r) @?= (200, [])
+        r <- storeGames s tok False
+        (rStatus r, setCookies r) @?= (200, [])
+        _ <- startGame s (withCookie tok)
+        advance s (day + 1)
+        -- the last visit was the login, 30 days ago
+        me <- whoAmI s (Just tok)
+        field "account" (rBody me) @?= Null
+        l <- ownList s tok
+        rStatus l @?= 401
+    , testCase "H8: 401 without a session; another account's, an unmarked, an unknown entry and other kinds all 404" $ do
+        s <- server "h8"
+        (_, tok) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        _ <- storeGames s tok True
+        _ <- storeGames s tokO True
+        a <- startGame s (withCookie tok)
+        o <- startGame s (withCookie tokO)
+        u <- startGame s []
+        advance s 1
+        sr <- startSeries s (withCookie tok)
+        let sGame = str "id" (field "game" (rBody sr))
+            detail k i = "/api/v1/account/history/" <> k <> "/" <> i
+        forM_ ["/api/v1/account/history", detail "game" (idOf a), detail "game" "nope", detail "pvp" (idOf a)] $ \p -> do
+          forM_ [[], admin, [("X-Browser-Id", "0123456789abcdef0123456789abcdef")], withCookie (BC.replicate 43 'x')] $ \hs -> do
+            r <- get s p hs
+            (rStatus r, errCode r) @?= (401, "unauthorized")
+            setCookies r @?= []
+        forM_ [detail "game" (idOf o), detail "game" (idOf u), detail "game" "0000000000000000", detail "match" (idOf a), detail "pvp" (idOf a), detail "match-series" (idOf sr), detail "series" (idOf a), detail "game" (idOf sr), detail "game" (idOf a) <> "/more"] $ \p -> do
+          r <- get s p (withCookie tok)
+          (rStatus r, errCode r) @?= (404, "not-found")
+        -- the account's own entries open; a series' game is the account's too
+        forM_ [detail "game" (idOf a), detail "series" (idOf sr), detail "game" sGame] $ \p -> do
+          r <- get s p (withCookie tok)
+          rStatus r @?= 200
+        -- the other account sees only its own
+        ownIds <$> ownList s tokO >>= (@?= [idOf o])
+        r <- get s (detail "game" (idOf a)) (withCookie tokO)
+        rStatus r @?= 404
+        -- bad paging is 400 for a logged-in player
+        bad <- get s "/api/v1/account/history?offset=-1" (withCookie tok)
+        rStatus bad @?= 400
+        paged <- get s "/api/v1/account/history?offset=1&limit=1" (withCookie tok)
+        (ownIds paged, int "total" (rBody paged)) @?= ([idOf a], Just 2)
+        -- a session cookie grants nothing on the admin paths (unchanged)
+        adm <- get s "/api/v1/admin/entries" (withCookie tok)
+        rStatus adm @?= 401
+    , testCase "H10: AccountRow carries storeGames, historyGames and historyOpens; opens count only answered entries" $ do
+        s <- server "counts"
+        (_, tok) <- createAccount s "ala"
+        _ <- createAccount s "ola"
+        _ <- storeGames s tok True
+        a <- startGame s (withCookie tok)
+        sr <- startSeries s (withCookie tok)
+        _ <- startGame s []
+        row0 <- adminRow s "ala"
+        (field "storeGames" row0, field "historyGames" row0, field "historyOpens" row0) @?= (Bool True, Number 2, Number 0)
+        forM_ ["/api/v1/account/history/game/" <> idOf a, "/api/v1/account/history/series/" <> idOf sr, "/api/v1/account/history/game/" <> idOf a] $ \p -> do
+          r <- get s p (withCookie tok)
+          rStatus r @?= 200
+        _ <- ownList s tok
+        _ <- get s "/api/v1/account/history/game/nope" (withCookie tok)
+        row <- adminRow s "ala"
+        (field "storeGames" row, field "historyGames" row, field "historyOpens" row) @?= (Bool True, Number 2, Number 3)
+        rowO <- adminRow s "ola"
+        (field "storeGames" rowO, field "historyGames" rowO, field "historyOpens" rowO) @?= (Bool False, Number 0, Number 0)
+    , testCase "the open counter survives a restart; the history stays the account's after a reset (H11)" $ do
+        dir <- freshDir "opens"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        a <- startGame s (withCookie tok)
+        _ <- get s ("/api/v1/account/history/game/" <> idOf a) (withCookie tok)
+        flush (sHistory s)
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        row <- adminRow s2 "ala"
+        (field "storeGames" row, field "historyGames" row, field "historyOpens" row) @?= (Bool True, Number 1, Number 1)
+        rr <- post s2 "/api/v1/admin/accounts/ala/reset" admin (object [])
+        (r, secret2) <- setupWith s2 (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        c <- codeNow s2 secret2 >>= confirm s2 r
+        rStatus c @?= 201
+        storeOf c @?= Bool True
+        ownIds <$> ownList s2 (fromMaybe "" (cookieToken c)) >>= (@?= [idOf a])
+    , testCase "PvP games and bot matches are never marked (H5)" $ do
+        s <- server "pvpnever"
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        p <- post s "/api/v1/pvp" (withCookie tok) (object ["nickname" .= ("Ala" :: Text)])
+        rStatus p @?= 201
+        ownIds <$> ownList s tok >>= (@?= [])
+        r <- get s "/api/v1/admin/entries?kind=pvp" admin
+        map (field "account") (items "entries" (rBody r)) @?= [Null]
+    ]
+  where
+    num' k v = int k v
+    toJSONList' xs = Array (foldr (\x acc -> pure x <> acc) mempty xs)
