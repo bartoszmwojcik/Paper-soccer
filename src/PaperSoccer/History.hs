@@ -71,6 +71,13 @@ module PaperSoccer.History
   , parseHideAdmin
   , entryList
   , entryDetail
+    -- * Own history (E54, pure)
+  , ownKinds
+  , parseOwnQuery
+  , ownEntryList
+  , ownEntryDetail
+  , ownEntryCounts
+  , fetchOwnDetail
   , stats
   ) where
 
@@ -78,7 +85,7 @@ import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.STM
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_, forever, unless, void, when)
-import Data.Aeson (Value (..), eitherDecode, encode, object, (.:), (.=))
+import Data.Aeson (Value (..), eitherDecode, encode, object, (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair, Parser, parseEither, withObject)
@@ -125,19 +132,23 @@ parseKind t = lookup t [(kindText k, k) | k <- [minBound .. maxBound]]
 type Key = (Kind, Text)
 
 -- | What every entry carries besides its play (H1, H2, H13): the start, the
--- latest pass, the admin mark and the browser id. Times are kept to the
+-- latest pass, the admin mark, the browser id and, since E54, the account
+-- whose own history it is in (spec @.ai/specs/2026-12-25-own-game-history.md@,
+-- H2: set only when the player ticked the box). Times are kept to the
 -- millisecond, as they are saved.
 data Meta = Meta
   { mStartedAt :: UTCTime
   , mLastMoveAt :: Maybe UTCTime
   , mAdmin :: Bool
   , mBrowser :: Maybe Text
+  , mAccount :: Maybe Text
+  -- ^ the username of the own history the entry is in (E54, H2), if any
   }
   deriving (Eq, Show)
 
--- | A new entry's marks, started now.
+-- | A new entry's marks, started now, in nobody's own history.
 newMeta :: UTCTime -> Bool -> Maybe Text -> Meta
-newMeta now admin browser = Meta (truncateMs now) Nothing admin browser
+newMeta now admin browser = Meta (truncateMs now) Nothing admin browser Nothing
 
 -- | A full snapshot of one entry: the saved document (H6).
 data Entry = Entry
@@ -263,10 +274,13 @@ sizeId = T.pack . sizeName
 sizeObject :: Size -> Value
 sizeObject s = object ["id" .= sizeId s, "length" .= sizeLength s, "width" .= sizeWidth s]
 
+-- | The saved document. @account@ is written only for a marked entry (E54),
+-- so an unmarked one keeps exactly the bytes it had before.
 encodeEntry :: Entry -> Value
-encodeEntry e = object (common <> specific)
+encodeEntry e = object (common <> owner <> specific)
   where
     m = eMeta e
+    owner = maybe [] (\u -> ["account" .= u]) (mAccount m)
     common =
       [ "format" .= savedFormat
       , "kind" .= kindText (entryKind e)
@@ -335,7 +349,9 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
   lastMove <- o .: "lastMoveAt" >>= maybe (pure Nothing) (fmap Just . time)
   admin <- o .: "admin"
   browser <- o .: "browser"
-  let meta = Meta started lastMove admin browser
+  -- optional since E54: missing or null is no mark
+  account <- o .:? "account"
+  let meta = Meta started lastMove admin browser account
   body <- case kind of
     KGame ->
       fmap BGame $
@@ -598,6 +614,19 @@ fetchDetail h key = do
       now <- hClock h
       pure (entryDetail now sums fulls key)
 
+-- | The own EntryDetail of an entry ('ownEntryDetail'); 'Nothing' for an
+-- unknown entry or one that is not in that account's own history.
+fetchOwnDetail :: History -> Text -> Key -> IO (Maybe Value)
+fetchOwnDetail h user key = do
+  sums <- summaries h
+  case Map.lookup key sums of
+    Just s | fst key `elem` ownKinds, ownedBy user s -> do
+      let keys = key : map summaryKey (filter (ownedBy user) (children sums s))
+      fulls <- Map.fromList . catMaybes <$> mapM (\k -> fmap (\e -> (k, e)) <$> fetchEntry h k) keys
+      now <- hClock h
+      pure (ownEntryDetail now user sums fulls key)
+    _ -> pure Nothing
+
 -- Retention ------------------------------------------------------------------------
 
 -- | An entry is expired when its last activity is three calendar years old
@@ -637,7 +666,7 @@ expiredKeys now sums = concat [ks | ks <- Map.elems groups, expired now (maximum
   where
     groups = Map.fromListWith (<>) [(rootOf s, [summaryKey s]) | s <- Map.elems sums]
     activity k = maybe (mStartedAt (meta k)) id (mLastMoveAt (meta k))
-    meta k = maybe (Meta now Nothing False Nothing) (eMeta . suEntry) (Map.lookup k sums)
+    meta k = maybe (Meta now Nothing False Nothing Nothing) (eMeta . suEntry) (Map.lookup k sums)
     rootOf s = case parentKey s of
       Just p | Map.member p sums -> p
       _ -> summaryKey s
@@ -837,6 +866,7 @@ listPairs now sums s =
   , "games" .= gamesCount
   , "admin" .= mAdmin m
   , "players" .= players
+  , "account" .= mAccount m
   ]
   where
     players = case eBody e of
@@ -928,6 +958,16 @@ visible hideAdmin s = not (hideAdmin && mAdmin (summaryMeta s))
 -- | The EntryList (top-level entries only, newest start first, ties by id).
 entryList :: UTCTime -> ListQuery -> Map Key Summary -> Value
 entryList now q sums =
+  listOf now q sums $ \s ->
+    topLevel s
+      && visible (lqHideAdmin q) s
+      && maybe True (== entryKind (suEntry s)) (lqKind q)
+      && maybe True (== entryState now sums s) (lqState q)
+
+-- | The EntryList of the summaries that pass the filter, newest start
+-- first (ties by id), paged by the query's offset and limit.
+listOf :: UTCTime -> ListQuery -> Map Key Summary -> (Summary -> Bool) -> Value
+listOf now q sums keep =
   object
     [ "total" .= length matching
     , "entries" .= map (object . listPairs now sums) (take (lqLimit q) (drop (lqOffset q) matching))
@@ -935,19 +975,18 @@ entryList now q sums =
   where
     matching =
       sortBy (comparing (Down . mStartedAt . summaryMeta) <> comparing (eId . suEntry))
-        [ s
-        | s <- Map.elems sums
-        , topLevel s
-        , visible (lqHideAdmin q) s
-        , maybe True (== entryKind (suEntry s)) (lqKind q)
-        , maybe True (== entryState now sums s) (lqState q)
-        ]
+        (filter keep (Map.elems sums))
 
 -- | The EntryDetail of an entry, from the summaries and the full entries
 -- fetched for it and its games. A game whose full entry is missing is left
 -- out of its series.
 entryDetail :: UTCTime -> Map Key Summary -> Map Key Entry -> Key -> Maybe Value
-entryDetail now sums fulls key = do
+entryDetail now sums fulls = detailWith now sums fulls (const True)
+
+-- | 'entryDetail' with a series' (or bot series') items limited to the games
+-- that pass the filter.
+detailWith :: UTCTime -> Map Key Summary -> Map Key Entry -> (Summary -> Bool) -> Key -> Maybe Value
+detailWith now sums fulls keepItem key = do
   s <- Map.lookup key sums
   full <- Map.lookup key fulls
   pure (detailOf s full)
@@ -982,8 +1021,54 @@ entryDetail now sums fulls key = do
       [ detailOf c full
       | i <- ids
       , Just c <- [Map.lookup (k, i) sums]
+      , keepItem c
       , Just full <- [Map.lookup (k, i) fulls]
       ]
+
+-- Own history (E54) --------------------------------------------------------------------
+
+-- | The kinds an own history holds (H5): games and series against a bot.
+ownKinds :: [Kind]
+ownKinds = [KGame, KSeries]
+
+-- | The own-history query (H6): only @offset@ and @limit@, read as the admin
+-- list reads them (default 100, at most 500); every other parameter is
+-- ignored.
+parseOwnQuery :: [(ByteString, Maybe ByteString)] -> Either Text ListQuery
+parseOwnQuery q = parseListQuery [p | p@(k, _) <- q, k `elem` ["offset", "limit"]]
+
+ownedBy :: Text -> Summary -> Bool
+ownedBy user s = mAccount (summaryMeta s) == Just user
+
+-- | An own history's top-level entry: a single game or a series, marked with
+-- the account.
+ownTop :: Text -> Summary -> Bool
+ownTop user s = ownedBy user s && topLevel s && entryKind (suEntry s) `elem` ownKinds
+
+-- | The EntryList of one account's own history (H6): its top-level games and
+-- series, newest start first, paged as the admin list.
+ownEntryList :: UTCTime -> Text -> ListQuery -> Map Key Summary -> Value
+ownEntryList now user q sums = listOf now q sums (ownTop user)
+
+-- | The EntryDetail of an own entry (H7, H8): 'Nothing' unless the entry is
+-- a game or a series marked with the account. A series' items are only its
+-- games marked with the same account.
+ownEntryDetail :: UTCTime -> Text -> Map Key Summary -> Map Key Entry -> Key -> Maybe Value
+ownEntryDetail now user sums fulls key = do
+  s <- Map.lookup key sums
+  if fst key `elem` ownKinds && ownedBy user s
+    then detailWith now sums fulls (ownedBy user) key
+    else Nothing
+
+-- | The count of top-level own entries per account (H10, @historyGames@).
+ownEntryCounts :: Map Key Summary -> Map Text Int
+ownEntryCounts sums =
+  Map.fromListWith (+)
+    [ (u, 1)
+    | s <- Map.elems sums
+    , Just u <- [mAccount (summaryMeta s)]
+    , ownTop u s
+    ]
 
 -- Statistics -------------------------------------------------------------------------
 

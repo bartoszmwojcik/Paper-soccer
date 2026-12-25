@@ -29,6 +29,11 @@ module PaperSoccer.Account
   , logoutSession
   , listAccounts
   , resetAccount
+    -- * Own history (E54)
+  , sessionUser
+  , setStoreGames
+  , storesGames
+  , countOpen
     -- * Limits
   , sessionSeconds
   , maxSessions
@@ -141,6 +146,10 @@ data Account = Account
   , aLastStep :: !Word64
   , aSessions :: ![Session]
   , aReset :: !(Maybe Reset)
+  , aStoreGames :: !Bool
+  -- ^ the box "I want to store my games for future review" (E54, H1)
+  , aHistoryOpens :: !Int
+  -- ^ own entries opened by this account (E54, H10); nothing else is kept
   }
 
 data Pending = Pending
@@ -197,6 +206,8 @@ data AccError
 data PublicAccount = PublicAccount
   { paUsername :: Text
   , paCreatedAt :: UTCTime
+  , paStoreGames :: Bool
+  -- ^ the own-history box (E54, H1)
   }
   deriving (Eq, Show)
 
@@ -215,6 +226,10 @@ data AccountRow = AccountRow
   , arCreatedAt :: UTCTime
   , arLastSeenAt :: Maybe UTCTime
   , arSessions :: Int
+  , arStoreGames :: Bool
+  , arHistoryGames :: Int
+  -- ^ the top-level own entries (E54, H10)
+  , arHistoryOpens :: Int
   }
   deriving (Eq, Show)
 
@@ -302,6 +317,8 @@ encodeAccount a =
     , "lastStep" .= aLastStep a
     , "sessions" .= [object ["hash" .= sHash s, "createdAt" .= formatTimeMs (sCreated s), "lastSeenAt" .= formatTimeMs (sSeen s)] | s <- aSessions a]
     , "reset" .= fmap (\r -> object ["hash" .= rHash r, "expiresAt" .= formatTimeMs (rExpires r)]) (aReset a)
+    , "storeGames" .= aStoreGames a
+    , "historyOpens" .= aHistoryOpens a
     ]
 
 stateOf :: Account -> Text
@@ -330,7 +347,10 @@ decodeAccount key raw = do
         seen <- s .: "lastSeenAt" >>= time
         Session <$> s .: "hash" <*> (s .: "createdAt" >>= time) <*> pure seen <*> pure seen))
       reset <- o .:? "reset" >>= traverse (withObject "reset" (\r -> Reset <$> r .: "hash" <*> (r .: "expiresAt" >>= time)))
-      pure (Account user created secret lastStep sessions reset)
+      -- optional since E54: an E53 file reads as unticked, with no opens
+      storeGames <- fromMaybe False <$> o .:? "storeGames"
+      opens <- fromMaybe 0 <$> o .:? "historyOpens"
+      pure (Account user created secret lastStep sessions reset storeGames opens)
 
 -- Helpers ---------------------------------------------------------------------------
 
@@ -452,7 +472,7 @@ commit ax st a added removed = do
       }
 
 publicOf :: Account -> PublicAccount
-publicOf a = PublicAccount (aUser a) (aCreated a)
+publicOf a = PublicAccount (aUser a) (aCreated a) (aStoreGames a)
 
 -- | A secret no account has, so an unknown username costs the same work
 -- as a known one (L8).
@@ -519,7 +539,7 @@ confirmSetup ax sid codeText = case validCodeText codeText of
             Just sealed -> case pReset p of
               Nothing
                 | taken st' user -> pure (st', Left UsernameTaken)
-                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing) []
+                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing False 0) []
               Just rh -> case Map.lookup user (stAccounts st') of
                 Just a
                   | Just r <- aReset a
@@ -600,13 +620,14 @@ logoutSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
       pure (st', ())
 
 -- | S13: every account, sorted by username, with no secret or hash; only
--- live sessions count.
-listAccounts :: Accounts -> IO [AccountRow]
-listAccounts ax = do
+-- live sessions count. The function gives an account's own entries (E54,
+-- H10), which the history knows.
+listAccounts :: Accounts -> (Text -> Int) -> IO [AccountRow]
+listAccounts ax ownEntries = do
   st <- readMVar (axVar ax)
   now <- now' ax
   pure
-    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss)
+    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss) (aStoreGames a) (ownEntries (aUser a)) (aHistoryOpens a)
     | a <- Map.elems (stAccounts st)
     , let ss = filter (\x -> diffUTCTime now (sSeen x) < sessionSeconds) (aSessions a)
     ]
@@ -626,3 +647,51 @@ resetAccount ax raw = case normalizeUsername raw of
       -- the reset also lifts a lock (L7): the player starts again with the new code
       st' <- commit ax (clearFails user st) a' [] (map sHash (aSessions a))
       pure (st', Right (ResetInfo user code expires))
+
+-- Own history (E54) -------------------------------------------------------------------
+
+-- | The account of a valid session, read only (E54, H3): it is not a visit,
+-- so the 30 days do not start again and nothing is written. A missing,
+-- unknown or ended session is 'Nothing'.
+sessionUser :: Accounts -> Maybe Text -> IO (Maybe PublicAccount)
+sessionUser _ Nothing = pure Nothing
+sessionUser ax (Just token) = do
+  st <- readMVar (axVar ax)
+  now <- now' ax
+  pure (publicOf <$> liveAccount st now token)
+
+-- | The account of a session that has not ended.
+liveAccount :: St -> UTCTime -> Text -> Maybe Account
+liveAccount st now token = do
+  let h = tokenHash token
+  a <- Map.lookup h (stBySession st) >>= (`Map.lookup` stAccounts st)
+  case filter ((== h) . sHash) (aSessions a) of
+    (s : _) | diffUTCTime now (sSeen s) < sessionSeconds -> Just a
+    _ -> Nothing
+
+-- | Ticks or unticks the box of a valid session's account (E54, H1, R1) and
+-- saves it; not a visit (H3). 'Nothing' without a valid session.
+setStoreGames :: Accounts -> Maybe Text -> Bool -> IO (Maybe PublicAccount)
+setStoreGames _ Nothing _ = pure Nothing
+setStoreGames ax (Just token) on = modifyMVar (axVar ax) $ \st -> do
+  now <- now' ax
+  case liveAccount st now token of
+    Nothing -> pure (st, Nothing)
+    Just a
+      | aStoreGames a == on -> pure (st, Just (publicOf a))
+      | otherwise -> do
+          let a' = a {aStoreGames = on}
+          st' <- commit ax st a' [] []
+          pure (st', Just (publicOf a'))
+
+-- | Whether the account has the box ticked now (H2: a series' later games).
+storesGames :: Accounts -> Text -> IO Bool
+storesGames ax user = maybe False aStoreGames . Map.lookup user . stAccounts <$> readMVar (axVar ax)
+
+-- | Counts one own entry opened by the account (H10) and saves it.
+countOpen :: Accounts -> Text -> IO ()
+countOpen ax user = modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
+  Nothing -> pure (st, ())
+  Just a -> do
+    st' <- commit ax st a {aHistoryOpens = aHistoryOpens a + 1} [] []
+    pure (st', ())

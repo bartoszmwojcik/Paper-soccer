@@ -161,6 +161,12 @@ data ApiError
   -- ^ the username has an account (E53, S4)
   | TooManyAttempts Int
   -- ^ the username is locked for this many seconds (E53, L7)
+  | NotLoggedIn
+  -- ^ an own-history path without a valid session (E54, H8): @401
+  -- unauthorized@
+  | BadStoreGames
+  -- ^ a store-games body without a boolean @on@ (E54): @400 bad-request@,
+  -- reason @on@
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -184,6 +190,8 @@ errorStatus e = case e of
   BadCode -> 401
   UsernameTaken -> 409
   TooManyAttempts _ -> 429
+  NotLoggedIn -> 401
+  BadStoreGames -> 400
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -617,6 +625,8 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       BadCode -> ("bad-code", [], "wrong code")
       UsernameTaken -> ("username-taken", [], "this username is taken")
       TooManyAttempts _ -> ("too-many-attempts", [], "too many wrong codes; try again later")
+      NotLoggedIn -> ("unauthorized", [], "this needs a login (the ps_session cookie)")
+      BadStoreGames -> ("bad-request", ["reason" .= ("on" :: Text)], "expected {\"on\": true or false}")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
