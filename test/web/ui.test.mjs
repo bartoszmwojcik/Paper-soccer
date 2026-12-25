@@ -201,7 +201,7 @@ async function openPage(chrome) {
     writeFileSync(join(SHOTS, name + ".png"), Buffer.from(data, "base64"));
   }
   /* A real key press (Input.dispatchKeyEvent), optionally with Shift. */
-  const KEYS = { ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35 };
+  const KEYS = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, Home: 36, End: 35, Escape: 27 };
   async function key(name, shift) {
     const k = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], nativeVirtualKeyCode: KEYS[name], modifiers: shift ? 8 : 0 };
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
@@ -291,23 +291,107 @@ const ADMIN_TOKEN = "test-admin-token-0123456789+ok";
 const apiCount = (url) => fetch(url + "__mock/log").then((r) => r.json()).then((l) => l.length);
 
 /* ---------- Scenarios ---------- */
+/* The front page (E55-S01, § A): the pitch, two cards, the code row and three rule notes, no setup choices. */
+const frontState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+  return {
+    screen: b("app").dataset.screen, title: vis(b("front-h")) ? b("front-h").textContent : null,
+    pitch: document.querySelector(".front-pitch").textContent,
+    cards: ["card-bot", "card-person"].filter((id) => vis(b(id))).map((id) => b(id).querySelector(".door-t").textContent),
+    hint: b("card-bot-hint").textContent, code: vis(b("join-code")) && vis(b("btn-join-code")),
+    rules: [...document.querySelectorAll("#rules li")].filter(vis).length,
+    choices: ["levels", "series-choice", "first-choice", "sizes-bot", "sizes-person"].filter((id) => vis(b(id))),
+    demo: vis(b("demo")) ? { role: b("demo-board").getAttribute("role"), label: b("demo-board").getAttribute("aria-label"), cap: document.querySelector(".demo-cap").textContent, pens: document.querySelectorAll("#demo-board .pens path").length, box: box(b("demo")) } : null,
+    cardBox: [box(b("card-bot")), box(b("card-person"))], vh: innerHeight,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
 async function defaultMode(page, url) {
-  console.log("default mode (mock-server.mjs, no flags)");
-  await page.goto(url + "?lang=pl&still=1#start");
-  await page.waitFor("the level radios", () => document.querySelectorAll("#levels input[name=level]").length > 0);
+  console.log("default mode (mock-server.mjs, no flags): the front page and the bot setup (E55-S01)");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.setup"));
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  let f = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !document.getElementById("demo").hidden).then(() => page.evaluate(frontState));
+  expect(f.screen === "start" && f.title === "Piłkarzyki na kartce" && /^Szkolna gra z zeszytu w kratkę\./.test(f.pitch), "#start is the front page: the title and the pitch", f);
+  expect(JSON.stringify(f.cards) === JSON.stringify(["Zagraj z botem", "Zagraj z kimś"]) && f.hint === "5 poziomów, od spokojnego do mistrza" && f.code && f.rules === 3,
+    "two cards (Zagraj z botem: 5 poziomów…, Zagraj z kimś), the code row and three rule notes", f);
+  expect(f.choices.length === 0, "the front page has no level, series, who-starts or pitch choices", f.choices);
+  expect(f.demo && f.demo.role === "img" && f.demo.label === "Przykładowa akcja na boisku, kończy się golem" && f.demo.pens > 0 && f.demo.cap === "i jeszcze jedno odbicie… gol!",
+    "the sample rally is an SVG image with its label, drawn (still with ?still=1), with its caption", f.demo);
+  // Desktop (1440 × 900): the cards on the left, the rally beside them on the right.
+  await page.viewport(1440, 900, false);
+  f = await page.evaluate(frontState);
+  expect(f.demo && f.demo.box.left >= f.cardBox[0].right && f.demo.box.top < f.cardBox[1].bottom, "at 1440 × 900 the cards and the rally sit side by side", { demo: f.demo && f.demo.box, card: f.cardBox[0] });
+  await page.shot("01-front-desktop");
+  // Phone (390 × 844): both cards inside the viewport without scrolling.
+  await page.viewport(390, 844, true);
+  try {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    f = await page.evaluate(frontState);
+    expect(f.cardBox.every((c) => c.top >= 0 && c.bottom <= f.vh) && f.overflow <= 0, "at 390 × 844 both cards are visible without scrolling, no horizontal scroll", { cards: f.cardBox, vh: f.vh, overflow: f.overflow });
+    await page.shot("01-front-phone");
+  } finally { await page.viewport(1280, 900, false); }
+  const adm = await page.evaluate(() => ({ entry: !document.getElementById("admin-entry").hidden, link: !!document.getElementById("admin-link").offsetParent, text: /\bAdmin\b/.test(document.body.innerText) }));
+  expect(!adm.entry && !adm.link && !adm.text, "a player without a token sees no Admin link (C3)", adm);
+  // Zagraj z botem → #new/bot: level, games, who starts, Zacznij grę, then the pitch, in that order (§ B).
+  await page.click("#card-bot");
+  await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && location.hash === "#new/bot" && document.querySelectorAll("#levels input[name=level]").length > 0);
   const s = await page.evaluate(startState);
-  expect(s.levels.length === 5, "the start screen has exactly five level radios", s.levels);
+  expect(s.levels.length === 5, "the bot setup has exactly five level radios", s.levels);
+  const order = await page.evaluate(() => ["level-choice", "series-choice", "first-choice", "btn-start", "sizes-bot"].map((id) => document.getElementById(id).getBoundingClientRect().top));
+  expect(order.every((y, i) => i === 0 || y > order[i - 1]), "#new/bot shows level, games, who starts, Zacznij grę and the pitch, in that order", order);
+  const chips = await page.evaluate(() => [...document.querySelectorAll("#levels label")].map((l) => l.textContent.trim() + "|" + l.querySelector("input").getAttribute("aria-label")));
+  expect(JSON.stringify(chips) === JSON.stringify([1, 2, 3, 4, 5].map((n) => n + "|Poziom " + n)) && !/alfa-beta|MCTS|głębokość/.test(s.text),
+    "the level chips show the rank only (aria-label Poziom N), no algorithm hint (E55, remark 9)", chips);
   expect(s.catalogue.length === 0, "no catalogue radios", s.catalogue);
   expect(!s.creatorGame && !/Gra z botem twórcy/.test(s.text), "no \"Gra z botem twórcy\" region");
   expect(!s.creatorMatch && !/Bot kontra bot/.test(s.text), "no \"Bot kontra bot\" region");
-  const adm = await page.evaluate(() => ({ entry: !document.getElementById("admin-entry").hidden, link: !!document.getElementById("admin-link").offsetParent, text: /\bAdmin\b/.test(document.body.innerText) }));
-  expect(!adm.entry && !adm.link && !adm.text, "a player without a token sees no Admin link (C3)", adm);
   await page.shot("01-default-start");
+  await page.click(".back-link");
+  await page.waitFor("the front page again", () => document.getElementById("app").dataset.screen === "start");
+  await page.click("#card-person");
+  const p = await page.waitFor("the person setup", () => document.getElementById("app").dataset.screen === "new-person" && location.hash === "#new/person" && {
+    order: ["pvp-choice", "btn-invite", "sizes-person"].map((id) => document.getElementById(id).getBoundingClientRect().top), h: document.getElementById("new-person-h").textContent });
+  expect(p.h === "Gra z kimś" && p.order[0] < p.order[1] && p.order[1] < p.order[2], "Zagraj z kimś → #new/person: the nickname, Utwórz zaproszenie, then the pitch", p);
+}
+
+/* E55-S02: the level, games, who starts and pitch used last are selected again. */
+async function rememberedChoices(page, url) {
+  console.log("remembered choices (E55-S02)");
+  await botSetup(page, url);
+  const picked = () => ({ level: document.querySelector("input[name=level]:checked")?.value, bestOf: document.querySelector("input[name=bestof]:checked")?.value,
+    first: document.querySelector("input[name=first]:checked")?.value, size: document.querySelector("input[name=size-bot]:checked")?.value });
+  const def = await page.evaluate(picked);
+  expect(def.level === "ab2" && def.bestOf === "1" && def.first === "human" && def.size === "10x8", "with nothing stored the defaults are selected", def);
+  await page.click("#levels input[value=ab-retreat4]");
+  await page.click("input[name=first][value=bot]");
+  await page.click("input[name=size-bot][value=\"8x8\"]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("paper-soccer.setup") || "null"));
+  expect(stored && stored.level === "ab-retreat4" && stored.bestOf === 1 && stored.first === "bot" && stored.size === "8x8", "starting a game stores {level, bestOf, first, size} in paper-soccer.setup", stored);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/bot");
+  let got = await page.waitFor("the bot setup", () => !document.getElementById("btn-start").disabled).then(() => page.evaluate(picked));
+  expect(got.level === "ab-retreat4" && got.bestOf === "1" && got.first === "bot" && got.size === "8x8", "coming back to #new/bot, the level, games, who starts and pitch used are selected", got);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/person");
+  got = await page.waitFor("the person setup", () => !document.getElementById("btn-invite").disabled).then(() => page.evaluate(() => document.querySelector("input[name=size-person]:checked")?.value));
+  expect(got === "8x8", "the person setup shares the remembered pitch", got);
+  // A level Config no longer lists falls back to the first level; a broken value to the defaults.
+  await page.evaluate(() => localStorage.setItem("paper-soccer.setup", JSON.stringify({ level: "gone", bestOf: 7, first: "x", size: "99x99" })));
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/bot");
+  got = await page.waitFor("the bot setup", () => !document.getElementById("btn-start").disabled).then(() => page.evaluate(picked));
+  expect(got.level === "ab2" && got.bestOf === "1" && got.first === "human" && got.size === "10x8", "a stored level or size Config no longer lists falls back to the defaults", got);
+  await page.evaluate(() => localStorage.setItem("paper-soccer.setup", "{not json"));
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/bot");
+  got = await page.waitFor("the bot setup", () => !document.getElementById("btn-start").disabled).then(() => page.evaluate(picked));
+  expect(got.level === "ab2" && got.size === "10x8", "an unparsable stored value means the defaults", got);
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.setup"));
 }
 
 async function creatorGame(page, url, botId) {
   console.log("creator mode (mock-server.mjs --creator --seed 1): a game against " + botId);
-  await page.goto(url + "?lang=pl&still=1#start");
+  await botSetup(page, url);
   await page.waitFor("the catalogue", () => document.querySelectorAll("#catalogue input[type=radio]").length > 0);
   const s = await page.evaluate(startState);
   expect(s.levels.length === 5, "the five public levels are still listed", s.levels);
@@ -334,7 +418,7 @@ async function creatorGame(page, url, botId) {
 
 async function creatorMatch(page, url, first, second) {
   console.log("creator mode: a match " + first + " vs " + second + " on 8 × 8");
-  await page.goto(url + "?lang=pl&still=1#start");
+  await botSetup(page, url);
   await page.waitFor("the match form", () => document.querySelectorAll("#match-first option").length > 0);
   await page.evaluate((a, b) => {
     for (const [id, v] of [["match-first", a], ["match-second", b], ["match-size", "8x8"]]) {
@@ -520,8 +604,7 @@ async function resultReplay(page, url) {
 async function resignedReplay(page, url) {
   console.log("move replay of a game resigned before any pass");
   // A query that differs each time: a real page load, not a jump within the page.
-  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await botSetup(page, url);
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
   await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
@@ -558,15 +641,14 @@ async function matchReplay(page) {
 /* E05: a best-of-3 series against ab2, to its end (C1–C3, C6). */
 async function seriesGame(page, url) {
   console.log("a series against the bot (E05-S01): best of 3, then best of 5 at 360 px");
-  await page.goto(url + "?lang=pl&still=1#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await botSetup(page, url);
   const opts = await page.evaluate(() => ({
     legend: document.querySelector("#series-choice legend").textContent,
     names: [...document.querySelectorAll("#series-choice .name")].map((n) => n.textContent),
     checked: document.querySelector("input[name=bestof]:checked")?.value
   }));
-  expect(opts.legend === "Rozgrywka" && JSON.stringify(opts.names) === JSON.stringify(["jedna gra", "do 2 wygranych (z 3)", "do 3 wygranych (z 5)"]),
-    "the start screen offers Rozgrywka: jedna gra, do 2 wygranych (z 3), do 3 wygranych (z 5)", opts);
+  expect(opts.legend === "Rozgrywka" && JSON.stringify(opts.names) === JSON.stringify(["jedna gra", "do 2 wygranych", "do 3 wygranych"]),
+    "the bot setup offers Rozgrywka: jedna gra, do 2 wygranych, do 3 wygranych", opts);
   let st = await page.evaluate(seriesState);
   expect(opts.checked === "1" && st.firstChoice, "jedna gra is the default and Kto zaczyna shows", { opts, st });
   await page.click("input[name=bestof][value=\"3\"]");
@@ -620,7 +702,7 @@ async function seriesGame(page, url) {
     expect(st.overflow <= 0 && st.bar && st.line, "at 360 px the series result has no horizontal scroll", st);
     await page.shot("14-series-decided-360");
     await page.click("#btn-new-game");
-    await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start" && !document.getElementById("btn-start").disabled);
+    await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled);
     await page.click("input[name=bestof][value=\"5\"]");
     await page.click("#btn-start");
     st = await page.waitFor("a best-of-5 game", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false" && !document.getElementById("series-bar").hidden)
@@ -647,7 +729,7 @@ async function seriesLost(page, url) {
 /* E05-S02/S03: a creator series between two bots, with its random openings (C4, C6). */
 async function creatorMatchSeries(page, url, first, second) {
   console.log("creator mode: a best-of-3 match series " + first + " vs " + second + " (E05-S02, S03)");
-  await page.goto(url + "?lang=pl&still=1#start");
+  await botSetup(page, url);
   await page.waitFor("the match form", () => document.querySelectorAll("#match-bestof option").length === 3);
   await page.evaluate((a, b) => {
     for (const [id, v] of [["match-first", a], ["match-second", b], ["match-size", "8x8"], ["match-bestof", "3"], ["match-seed", "42"]]) {
@@ -725,12 +807,175 @@ async function creatorMatchSeries(page, url, first, second) {
   expect(fresh.series && fresh.series.id !== msid && / 0 : 0 /.test(st.bar), "Nowa seria starts a fresh series at 0 : 0", st.bar);
 }
 
+/* E56-S01, S03: the corner toolbar (PL | EN, the theme button), no settings panel, no dots setting; ?dots=1 still works. */
+async function cornerToolbar(page, url) {
+  console.log("the corner toolbar: language, theme, no settings panel, the dots setting gone (E56-S01, S03)");
+  await page.goto(url + "?still=1&load=" + (++loads) + "#start");
+  await page.evaluate(() => { localStorage.setItem("paper-soccer.lang", "pl"); localStorage.setItem("paper-soccer.theme", "light"); });
+  await page.goto(url + "?still=1&load=" + (++loads) + "#start");
+  const tb = () => {
+    const b = (id) => document.getElementById(id), r = (el) => el.getBoundingClientRect();
+    return {
+      lang: document.documentElement.lang, theme: document.documentElement.getAttribute("data-theme"),
+      pressed: [...document.querySelectorAll("#lang-switch [data-set-lang]")].map((x) => x.textContent + ":" + x.getAttribute("aria-pressed")),
+      group: b("lang-switch").getAttribute("aria-label"), themeLabel: b("btn-theme").getAttribute("aria-label"),
+      sizes: [...document.querySelectorAll("#lang-switch [data-set-lang], #btn-theme")].map((x) => [Math.round(r(x).width), Math.round(r(x).height)]),
+      settings: !!b("settings") || !!b("opt-dots") || /Zaznaczaj zajęte punkty|Mark occupied points|Ustawienia/.test(document.body.innerText),
+      card: b("card-bot").querySelector(".door-t").textContent,
+      stored: { lang: localStorage.getItem("paper-soccer.lang"), theme: localStorage.getItem("paper-soccer.theme") }
+    };
+  };
+  let t = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled).then(() => page.evaluate(tb));
+  expect(t.lang === "pl" && t.pressed.join() === "PL:true,EN:false" && t.group === "Język" && t.themeLabel === "Motyw: noc", "the corner has PL | EN (PL pressed, group Język) and a theme button named Motyw: noc", t);
+  expect(!t.settings, "there is no settings panel and no \"Zaznaczaj zajęte punkty\" setting (E56-S03)", t.settings);
+  expect(t.sizes.every(([w, h]) => w >= 40 && h >= 40), "each corner control is at least 40 × 40 px", t.sizes);
+  await page.click("#lang-switch [data-set-lang=en]");
+  t = await page.evaluate(tb);
+  expect(t.lang === "en" && t.pressed.join() === "PL:false,EN:true" && t.card === "Play the bot" && t.group === "Language" && t.stored.lang === "en", "EN switches the page to English and is remembered", t);
+  await page.click("#btn-theme");
+  t = await page.evaluate(tb);
+  expect(t.theme === "dark" && t.themeLabel === "Theme: light" && t.stored.theme === "dark", "the theme button switches to the night theme, names the light one next and is remembered", t);
+  await page.click("#btn-theme");
+  await page.click("#lang-switch [data-set-lang=pl]");
+  t = await page.evaluate(tb);
+  expect(t.theme === "light" && t.lang === "pl" && t.themeLabel === "Motyw: noc", "and back: the light theme, Polish", t);
+  // The occupied-points dots: a stored "1" draws none and is deleted; ?dots=1 still turns them on (A3).
+  const sc = await page.evaluate((u) => fetch(u + "__mock/scenario", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ size: "8x8", first: "human", outcome: "goal" }) }).then((r) => r.json()), url);
+  await page.evaluate(() => localStorage.setItem("paper-soccer.dots", "1"));
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#game/" + sc.id);
+  let d = await page.waitFor("the board", () => document.querySelectorAll("#board .pens path").length > 0 &&
+    { dots: document.querySelectorAll("#board .dots circle").length, stored: localStorage.getItem("paper-soccer.dots") });
+  expect(d.dots === 0 && d.stored === null, "a stored paper-soccer.dots = \"1\" draws no occupied dots and is deleted on load", d);
+  await page.goto(url + "?lang=pl&still=1&dots=1&load=" + (++loads) + "#game/" + sc.id);
+  d = await page.waitFor("the board with dots", () => document.querySelectorAll("#board .pens path").length > 0 &&
+    { dots: document.querySelectorAll("#board .dots circle").length });
+  expect(d.dots > 0, "?dots=1 still draws the occupied dots", d);
+}
+
+/* E57-S01: on a 390 × 844 phone, logged in, the game header is one row plus one subtitle line and the whole board fits. */
+async function phoneHeader(page, url) {
+  console.log("the compact phone game header (E57-S01)");
+  await page.viewport(390, 844, true);
+  try {
+    await botSetup(page, url);
+    await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
+    const corner = await page.evaluate(() => [...document.querySelectorAll("#corner > *:not([hidden])")].map((x) => Math.round(x.getBoundingClientRect().top)));
+    expect(corner.length === 3 && corner.every((y) => y === corner[0]), "at 390 px the three corner controls fit on one row", corner);
+    await page.click("input[name=first][value=human]");
+    await page.click("#btn-start");
+    await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const h = await page.evaluate(() => {
+      const r = (el) => el.getBoundingClientRect(), sub = document.querySelector(".sub-line");
+      const lh = parseFloat(getComputedStyle(sub).lineHeight) || 20;
+      return { top: r(document.querySelector("#board .label-top")).top, bottom: r(document.querySelector("#board .label-bottom")).bottom, vh: innerHeight,
+        subH: r(sub).height, lh, head: r(document.querySelector(".masthead")).bottom, brand: !!document.querySelector(".masthead .brand").offsetParent,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    expect(h.top >= 0 && h.bottom <= h.vh, "logged in at 390 × 844, both goal labels are inside the viewport on the game screen", h);
+    expect(!h.brand && h.subH <= h.lh * 1.5 && h.overflow <= 0, "the header is the corner row and one subtitle line, no title, no horizontal scroll", h);
+    await page.shot("59-game-phone-header");
+  } finally { await page.viewport(1280, 900, false); }
+}
+
+/* E58-S01: the short link #k/<code> reaches the join form, or says why the code does not work. */
+async function pvpShortLink(page, url) {
+  console.log("person vs person: the short link #k/<code> (E58-S01)");
+  const host = (await post(url, "api/v1/pvp", { nickname: "Ala", size: "8x8" })).body;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#k/" + host.code.slice(0, 3).toLowerCase() + "-" + host.code.slice(3).toLowerCase());
+  const js = await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden).then(() => page.evaluate(pvpState));
+  expect(js.hash === "#join/" + host.id && js.joinText === "Ala zaprasza cię do gry na boisku 8\u00a0×\u00a08.", "#k/<code> (any case, with a dash) resolves the code and replaces the address with #join/<id>", js);
+  const msg = async (hash, lang) => {
+    await page.goto(url + "?lang=" + (lang || "pl") + "&still=1&load=" + (++loads) + "#k/" + hash);
+    return page.waitFor("the code row's note", () => document.getElementById("app").dataset.screen === "start" && !document.getElementById("join-code-warn").hidden && document.body.dataset.busy === "false")
+      .then(() => page.evaluate(codeState));
+  };
+  let st = await msg("AAAAAA" === host.code ? "BBBBBB" : "AAAAAA");
+  expect(st.warn === "Nie ma gry z tym kodem. Sprawdź kod albo poproś o nowe zaproszenie." && st.hash === "#start" && /^[A-Z]{3} [A-Z]{3}$/.test(st.value), "an unknown code (404) shows the front page's code row with the code filled in", st);
+  st = await msg("XY");
+  expect(st.warn === "Nie ma gry z tym kodem. Sprawdź kod albo poproś o nowe zaproszenie.", "a malformed code is treated as 404", st.warn);
+  const taken = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+  await post(url, "__mock/pvp/" + taken.id + "/join", { nickname: "Ola", first: "host" });
+  st = await msg(taken.code);
+  expect(st.warn === "Ktoś już dołączył do tej gry.", "a code of a game someone joined: Ktoś już dołączył do tej gry. (409 game-taken)", st.warn);
+  const late = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+  await post(url, "__mock/pvp/" + late.id + "/expire");
+  st = await msg(late.code, "en");
+  expect(st.warn === "This invite has expired. Ask for a new one." && st.value === late.code.slice(0, 3) + " " + late.code.slice(3), "an expired invite's code: This invite has expired. Ask for a new one. (409 invite-expired)", st);
+  await page.evaluate(() => localStorage.setItem("paper-soccer.lang", "pl"));
+}
+
+/* E58-S02, S03: the waiting screen's share message (code and short link) and the QR code. */
+async function pvpInviteScreen(page, url) {
+  console.log("person vs person: the waiting screen — one message with link and code, the QR code (E58-S02, S03)");
+  // No navigator.share: "Wyślij zaproszenie" copies the whole message; the clipboard is recorded.
+  const init = await page.addInit("Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });" +
+    "window.__copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.__copied.push(t); return Promise.resolve(); } }, configurable: true });");
+  try {
+    await personSetup(page, url);
+    await typeInto(page, "nickname", "Ala");
+    await page.click("#btn-invite");
+    let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").textContent).then(() => page.evaluate(pvpState));
+    const id = st.hash.replace(/^#pvp\//, ""), seat = await seatOf(page, id), g = await pvpGet(url, id, seat.token);
+    const base = await page.evaluate(() => ({ origin: location.origin + location.pathname, host: location.host }));
+    // The mock answers qr only to a NewPvp that carried a valid linkBase (as the server does).
+    expect(Array.isArray(g.qr) && g.qr.length > 0 && g.qr.every((r) => /^[01]+$/.test(r)), "Utwórz zaproszenie sends linkBase: the host's waiting game carries qr", g.qr && g.qr.length);
+    await page.click("#btn-share");
+    const copied = await page.waitFor("the copied message", () => window.__copied.length && { text: window.__copied[window.__copied.length - 1], note: document.getElementById("copy-note").textContent });
+    const grouped = g.code.slice(0, 3) + " " + g.code.slice(3);
+    expect(copied.text === "Zagrajmy w piłkarzyki na kartce! Kliknij: " + base.origin + "#k/" + g.code + " — albo wejdź na " + base.host + " i wpisz kod " + grouped + "." &&
+      copied.note === "Skopiowano — wklej w komunikatorze.", "without navigator.share, Wyślij zaproszenie copies one message with the short link and the code", copied);
+    await page.click("#btn-copy");
+    const link = await page.waitFor("the copied link", () => window.__copied.length > 1 && window.__copied[window.__copied.length - 1]);
+    expect(link === base.origin + "#k/" + g.code, "Kopiuj link copies the short link only", link);
+    // The QR code (S03): from the server's qr rows, beside the code on desktop.
+    const q = await page.evaluate(() => {
+      const box = document.getElementById("invite-qr-box"), svg = document.getElementById("invite-qr"), r = svg.getBoundingClientRect(), c = document.getElementById("invite-code").getBoundingClientRect();
+      return { shown: !box.hidden && !!box.offsetParent, w: r.width, left: r.right <= c.left, label: svg.getAttribute("aria-label"), role: svg.getAttribute("role"),
+        hints: [...document.querySelectorAll("#invite-hints li")].filter((l) => !!l.offsetParent).map((l) => l.textContent), toggle: !!document.getElementById("btn-qr").offsetParent };
+    });
+    expect(q.shown && q.w >= 180 && q.left && q.role === "img" && !q.toggle, "on desktop the QR code (at least 180 px) sits left of the code, with no toggle", q);
+    expect(q.hints.length === 3 && /^Obok ciebie\? Niech zeskanuje kod QR/.test(q.hints[0]) && /^Daleko\?/.test(q.hints[1]) && q.hints[2].includes(base.host), "desktop hints: next to you (scan), far away, on their own computer", q.hints);
+    await page.shot("44-invite-desktop");
+    await page.viewport(390, 844, true);
+    try {
+      let ph = await page.evaluate(() => ({ qr: !!document.getElementById("invite-qr-box").offsetParent, toggle: !!document.getElementById("btn-qr").offsetParent, expanded: document.getElementById("btn-qr").getAttribute("aria-expanded"),
+        hints: [...document.querySelectorAll("#invite-hints li")].filter((l) => !!l.offsetParent).map((l) => l.textContent), overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+      expect(!ph.qr && ph.toggle && ph.expanded === "false" && ph.overflow <= 0, "on a phone the QR code hides behind \"pokaż kod QR\"", ph);
+      expect(ph.hints.length === 2 && /^Daleko\?/.test(ph.hints[0]) && /^Obok ciebie\? Pokaż mu kod albo pokaż kod QR/.test(ph.hints[1]), "phone hints: far away, then next to you (show the code or the QR code)", ph.hints);
+      await page.click("#btn-qr");
+      ph = await page.evaluate(() => ({ qr: !!document.getElementById("invite-qr-box").offsetParent, expanded: document.getElementById("btn-qr").getAttribute("aria-expanded") }));
+      expect(ph.qr && ph.expanded === "true", "pokaż kod QR shows it in place (aria-expanded)", ph);
+      await page.shot("45-invite-phone-qr");
+    } finally { await page.viewport(1280, 900, false); }
+    // Without qr (an older server, or no linkBase sent): no QR code and no scan hint.
+    const old = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+    await page.evaluate((i, tk) => localStorage.setItem("paper-soccer.pvp." + i, JSON.stringify({ role: "host", token: tk })), old.id, old.seatToken);
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + old.id);
+    const nq = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").textContent &&
+      { box: !document.getElementById("invite-qr-box").hidden, hints: [...document.querySelectorAll("#invite-hints li")].filter((l) => !!l.offsetParent).map((l) => l.textContent) });
+    expect(!nq.box && !nq.hints.some((h) => /zeskanuje/.test(h)), "without qr in the answer there is no QR code and no scan hint", nq);
+  } finally { await page.removeInit(init); }
+}
+
 /* ---------- Admin view (spec 2026-12-07-admin-view, C1–C5) ---------- */
 let loads = 0;
+/* The bot setup step #new/bot (E55) with the defaults: the remembered choices (E55-S02) are cleared first. */
+async function botSetup(page, url, lang = "pl") {
+  await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#start");
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.setup"));
+  await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#new/bot");
+  await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled);
+}
+/* The person setup step #new/person (E55). */
+async function personSetup(page, url, lang = "pl") {
+  await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#new/person");
+  await page.waitFor("the person setup", () => document.getElementById("app").dataset.screen === "new-person" && !document.getElementById("btn-invite").disabled);
+}
 const startGameOnce = async (page, url) => {
   // A query that differs each time: a real page load, not a jump within the page.
-  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await botSetup(page, url);
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
   await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
@@ -788,7 +1033,7 @@ async function adminCapture(page, url, bid) {
   const hist = await page.navHistory();
   expect(hist[hist.length - 1].endsWith("/admin.html") && !hist.some((h) => h.includes("admin=")), "no history entry holds the token", hist.slice(-2));
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
   const link = await page.evaluate(() => ({ shown: !!document.getElementById("admin-link").offsetParent, href: document.getElementById("admin-link").getAttribute("href"), text: document.getElementById("admin-link").textContent }));
   expect(link.shown && link.href === "admin.html" && link.text === "Admin", "with a stored token the start screen shows a small Admin link", link);
   await page.shot("20-admin-link");
@@ -941,7 +1186,7 @@ async function adminLogout(page, url) {
   await page.goto(url + "admin.html?lang=pl&still=1");
   await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0);
   await page.click("#btn-logout");
-  const st = await page.waitFor("the start screen", () => location.pathname === "/" && document.getElementById("btn-start") && !document.getElementById("btn-start").disabled &&
+  const st = await page.waitFor("the start screen", () => location.pathname === "/" && document.getElementById("card-bot") && !document.getElementById("card-bot").disabled &&
     { token: localStorage.getItem("paper-soccer.adminToken"), link: !document.getElementById("admin-entry").hidden });
   expect(st.token === null && !st.link, "Log out removes the token and returns to the game, with no Admin link", st);
   await page.goto(url + "admin.html?lang=pl&still=1");
@@ -969,7 +1214,7 @@ const pvpState = () => {
   const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
   return {
     screen: b("app").dataset.screen, busy: document.body.dataset.busy, hash: location.hash, subtitle: b("subtitle").textContent,
-    link: b("invite-link").value, left: b("invite-left").textContent, waiting: vis(b("pvp-waiting")), expired: vis(b("pvp-wait-expired")),
+    link: b("invite-link").textContent, left: b("invite-left").textContent, waiting: vis(b("pvp-waiting")), expired: vis(b("pvp-wait-expired")),
     copyNote: vis(b("copy-note")) ? b("copy-note").textContent : null, waitH: b("pvp-wait-h").textContent,
     turn: b("pvp-turn").textContent, explain: b("pvp-explain").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
     legend: b("pvp-legend").textContent, legendPens: [...document.querySelectorAll("#pvp-legend strong.pen-word")].map((x) => x.className + ":" + x.textContent),
@@ -1004,38 +1249,37 @@ async function playMyMove(page) {
 async function pvpHost(page, url) {
   console.log("person vs person: the host creates an invite and plays (E52-S01, S02, S03)");
   await page.goto(url + "?lang=pl&still=1#start");
-  await page.evaluate(() => { localStorage.removeItem("paper-soccer.nickname"); });
+  await page.evaluate(() => { localStorage.removeItem("paper-soccer.nickname"); localStorage.removeItem("paper-soccer.setup"); });
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.waitFor("the front page", () => !document.getElementById("card-person").disabled);
+  await page.click("#card-person");
+  await page.waitFor("the person setup", () => document.getElementById("app").dataset.screen === "new-person" && !document.getElementById("btn-invite").disabled);
   const vis = () => Object.fromEntries(["level-choice", "series-choice", "first-choice", "btn-start", "pvp-choice", "btn-invite"].map((id) => [id, !!document.getElementById(id).offsetParent]));
-  let v = await page.evaluate(vis);
-  expect(v["level-choice"] && v["btn-start"] && !v["pvp-choice"] && !v["btn-invite"], "by default the opponent is a bot: level and Zacznij grę show, no nickname", v);
-  await page.click("input[name=opponent][value=person]");
-  v = await page.evaluate(vis);
+  const v = await page.evaluate(vis);
   expect(!v["level-choice"] && !v["series-choice"] && !v["first-choice"] && !v["btn-start"] && v["pvp-choice"] && v["btn-invite"],
-    "Przeciwnik: człowiek hides level, who starts and series, and shows the nickname and Utwórz zaproszenie (W1)", v);
+    "Zagraj z kimś opens #new/person: the nickname and Utwórz zaproszenie, no level, who starts or series (W1)", v);
   await page.shot("30-pvp-start");
   const from = await lastSeq(url);
   await typeInto(page, "nickname", "<b>Ala");
   await page.click("#btn-invite");
   const nw = await page.waitFor("the nickname note", () => !document.getElementById("nickname-warn").hidden && document.getElementById("nickname-warn-msg").textContent);
-  expect(/pseudonimu/.test(nw) && (await page.evaluate(() => document.getElementById("app").dataset.screen)) === "start", "a refused nickname shows the note under the field and stays on the start screen", nw);
+  expect(/pseudonimu/.test(nw) && (await page.evaluate(() => document.getElementById("app").dataset.screen)) === "new-person", "a refused nickname shows the note under the field and stays on the person setup", nw);
   await typeInto(page, "nickname", "Ala");
   await page.click("#btn-invite");
-  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value).then(() => page.evaluate(pvpState));
+  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").textContent).then(() => page.evaluate(pvpState));
   const id = st.hash.replace(/^#pvp\//, "");
-  const origin = await page.evaluate(() => location.origin + location.pathname);
-  expect(/^[0-9a-f]{32}$/.test(id) && st.link === origin + "#join/" + id, "the waiting screen shows the invite link …/#join/<32-hex id> (C4)", { id, link: st.link });
+  const origin = await page.evaluate(() => location.host + location.pathname);
   const seat = await seatOf(page, id);
   expect(seat && seat.role === "host" && /^[0-9a-f]{32}$/.test(seat.token), "the host's seat token is stored as {role, token} under paper-soccer.pvp.<id> (P7)", seat);
   expect(await page.evaluate(() => localStorage.getItem("paper-soccer.nickname")) === "Ala", "the nickname is remembered in localStorage");
   expect(st.waiting && /^Zaproszenie wygaśnie za (59:[0-5]\d|60:00)\.$/.test(st.left), "it waits for the other player and counts down the hour of the invite", st.left);
   const shownCode = await page.evaluate(() => { const el = document.getElementById("invite-code"); return el.offsetParent ? el.textContent : null; });
   const apiCode = (await pvpGet(url, id, seat.token)).code;
-  expect(/^[A-HJKMNP-Z2-9]{6}$/.test(apiCode) && shownCode === apiCode.slice(0, 3) + " " + apiCode.slice(3), "the waiting screen also shows the 6-character join code, grouped 3 + 3", { shownCode, apiCode });
+  expect(/^[A-HJKMNP-Z2-9]{6}$/.test(apiCode) && shownCode === apiCode.slice(0, 3) + " " + apiCode.slice(3), "the waiting screen leads with the 6-character join code, grouped 3 + 3", { shownCode, apiCode });
+  expect(/^[0-9a-f]{32}$/.test(id) && st.link === origin + "#k/" + apiCode && st.waitH === "Zaproś drugą osobę", "the waiting screen shows the short link …/#k/<code> without the scheme (E58-S02, § D)", { id, link: st.link, h: st.waitH });
   await page.click("#btn-copy");
   st = await page.waitFor("the copy note", () => !document.getElementById("copy-note").hidden).then(() => page.evaluate(pvpState));
-  expect(st.copyNote === "Skopiowano link." || /zaznaczony/.test(st.copyNote || ""), "Kopiuj copies the link (or selects it where the clipboard is refused)", st.copyNote);
+  expect(st.copyNote === "Skopiowano link." || /zaznaczony/.test(st.copyNote || ""), "Kopiuj link copies the short link (or selects it where the clipboard is refused)", st.copyNote);
   await pause(2600);
   let log = await logSince(url, from);
   const creates = log.filter((l) => l.method === "POST" && l.path === "/api/v1/pvp");
@@ -1095,9 +1339,8 @@ async function pvpHost(page, url) {
   g = await pvpGet(url, id, guest.body.seatToken);
   expect(g.state === "over" && g.result.kind === "timeout" && g.result.by === "second" && g.you === "guest", "the server ended it as timeout by the idle seat", g.result);
   await page.click("#btn-pvp-new");
-  const back = await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start" && {
-    person: document.querySelector("input[name=opponent][value=person]").checked, nick: document.getElementById("nickname").value });
-  expect(back.person && back.nick === "Ala", "Nowa gra goes back to the start screen with człowiek still selected (J8)", back);
+  const back = await page.waitFor("the person setup", () => document.getElementById("app").dataset.screen === "new-person" && { nick: document.getElementById("nickname").value });
+  expect(back.nick === "Ala", "Nowa gra goes back to the person setup with the nickname kept (J8)", back);
   return id;
 }
 
@@ -1143,8 +1386,8 @@ async function pvpCode(page, url) {
   const code = host.code;
   expect(/^[A-HJKMNP-Z2-9]{6}$/.test(code), "a new invite has a 6-character code without I, L, O, 0, 1", code);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  let st = await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled).then(() => page.evaluate(codeState));
-  expect(st.box, "the start screen offers Dołącz kodem whatever the opponent", st);
+  let st = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled).then(() => page.evaluate(codeState));
+  expect(st.box, "the front page has the code row", st);
   const attr = await page.evaluate(() => { const el = document.getElementById("join-code"); return [el.getAttribute("autocapitalize"), el.getAttribute("autocomplete"), el.getAttribute("inputmode"), el.maxLength]; });
   expect(attr[0] === "characters" && attr[1] === "off" && attr[2] === "text" && attr[3] >= 7, "the code field suits a phone: capitals, no autocomplete, room for a space", attr);
   await page.click("#btn-join-code");
@@ -1175,7 +1418,7 @@ async function pvpCode(page, url) {
   expect(gs.hash === "#pvp/" + host.id && seat && seat.role === "guest", "joining from the code takes the guest seat as by the link", { hash: gs.hash, seat });
   // the same code once the game is on: taken
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
   await typeInto(page, "join-code", code);
   await page.click("#btn-join-code");
   st = await page.waitFor("the taken note", () => !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
@@ -1184,7 +1427,7 @@ async function pvpCode(page, url) {
   const late = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
   await post(url, "__mock/pvp/" + late.id + "/expire");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
   await typeInto(page, "join-code", late.code.slice(0, 3) + "-" + late.code.slice(3));
   await page.click("#btn-join-code");
   st = await page.waitFor("the expired note", () => !document.getElementById("join-code-warn").hidden).then(() => page.evaluate(codeState));
@@ -1257,9 +1500,7 @@ async function pvpExpired(page, url) {
   st = await page.waitFor("the gone note", () => !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
   expect(st.joinH === "Nie ma takiej gry", "an unknown game id (404) says there is no such game", st.joinH);
   // The host's own invite expires while it waits.
-  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled || !document.getElementById("btn-invite").disabled);
-  await page.click("input[name=opponent][value=person]");
+  await personSetup(page, url);
   await typeInto(page, "nickname", "Ala");
   await page.click("#btn-invite");
   st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait").then(() => page.evaluate(pvpState));
@@ -1271,7 +1512,8 @@ async function pvpExpired(page, url) {
   await page.click("#btn-new-invite");
   st = await page.waitFor("a new invite", (old) => document.getElementById("app").dataset.screen === "pvp-wait" && location.hash !== "#pvp/" + old && !document.getElementById("pvp-waiting").hidden, first).then(() => page.evaluate(pvpState));
   const second = st.hash.replace(/^#pvp\//, "");
-  expect(/^[0-9a-f]{32}$/.test(second) && second !== first && st.link.endsWith("#join/" + second), "Nowe zaproszenie creates another invite with its own link", { first, second });
+  const firstCode = (await pvpGet(url, first)).code, secondCode = (await pvpGet(url, second)).code;
+  expect(/^[0-9a-f]{32}$/.test(second) && second !== first && st.link.endsWith("#k/" + secondCode) && secondCode !== firstCode, "Nowe zaproszenie creates another invite with its own code and short link", { first, second, link: st.link });
   await post(url, "__mock/pvp/" + second + "/forget");
   st = await page.waitFor("the gone note", () => document.getElementById("app").dataset.screen === "pvp-join" && !document.getElementById("pvp-join-back").hidden).then(() => page.evaluate(pvpState));
   expect(st.joinH === "Nie ma takiej gry", "a game the server forgot (a restart) answers 404 and the page says the game is gone", st.joinH);
@@ -1340,7 +1582,7 @@ const accState = () => {
   const qr = b("setup-qr"), r = qr && qr.getBoundingClientRect();
   return {
     hash: location.hash, screen: b("app").dataset.screen,
-    bar: vis(b("account-bar")) ? b("account-bar").textContent.replace(/\s+/g, " ").trim() : null,
+    bar: !b("account-box").hidden && !b("account-login").hidden ? b("account-login").textContent : !b("account-box").hidden && !b("btn-account").hidden ? "@" + b("account-user").textContent : null,
     login: warn("login-warn"), create: warn("create-warn"), confirm: warn("confirm-warn"),
     setup: vis(b("setup-step")), createForm: vis(b("create-form")), resetBox: vis(b("create-reset-box")),
     confirmBtn: vis(b("btn-confirm")), againSticky: b("btn-setup-again").classList.contains("btn-sticky"),
@@ -1359,12 +1601,12 @@ async function accountsCreate(page, url) {
   await page.goto(url + "favicon.svg"); // the mock's origin, for its log
   const from = await page.evaluate(lastSeq, url);
   await page.goto(url + "?lang=en&still=1#start");
-  await page.waitFor("the Log in link", () => { const b = document.getElementById("account-bar"); return !b.hidden && b.textContent.trim() === "Log in"; });
+  await page.waitFor("the Log in link", () => !document.getElementById("account-box").hidden && !document.getElementById("account-login").hidden && document.getElementById("account-login").textContent === "Log in");
   let s = await page.evaluate(accState);
   expect(s.bar === "Log in", "with accounts on, the header shows \"Log in\" (S1, W2)", s.bar);
   const visits = (await page.evaluate(accountCalls, url, from)).filter((l) => l.method === "GET" && l.path === "/api/v1/account");
   expect(visits.length === 1, "the page load asks GET /api/v1/account once (S9)", visits);
-  await page.click("#account-link");
+  await page.click("#account-login");
   await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account").hidden);
   const fields = await page.evaluate(() => ({
     password: document.querySelectorAll("input[type=password]").length, email: document.querySelectorAll("input[type=email]").length,
@@ -1409,21 +1651,39 @@ async function accountsCreate(page, url) {
   // The right code (S3): logged in, back on the start screen (W3)
   await fill(page, "setup-code", ACC_CODES[0]);
   await page.click("#btn-confirm");
-  s = await page.waitFor("logged in on the start screen", () => document.getElementById("app").dataset.screen === "start" && /Logged in as/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
-  expect(s.bar === "Logged in as ala · My games · Log out" && s.hash === "#start", "a correct code logs in: \"Logged in as ala · My games · Log out\" on the start screen", s);
+  s = await page.waitFor("logged in on the start screen", () => document.getElementById("app").dataset.screen === "start" && !!document.getElementById("account-user").textContent).then(() => page.evaluate(accState));
+  expect(s.bar === "@ala" && s.hash === "#start", "a correct code logs in: the corner shows the account button \"ala\" on the front page", s);
+  // The account menu (E56-S02, § F): Moje gry, Konto, Wyloguj; Esc closes it and focus returns to the button.
+  await page.click("#btn-account");
+  let menu = await page.waitFor("the account menu", () => !document.getElementById("account-menu").hidden && {
+    items: [...document.querySelectorAll("#account-menu [role=menuitem]")].map((i) => i.textContent), expanded: document.getElementById("btn-account").getAttribute("aria-expanded"),
+    focus: document.activeElement && document.activeElement.id, popup: document.getElementById("btn-account").getAttribute("aria-haspopup") });
+  expect(JSON.stringify(menu.items) === JSON.stringify(["My games", "Account", "Log out"]) && menu.expanded === "true" && menu.popup === "menu" && menu.focus === "menu-history",
+    "the account button opens a menu: My games, Account, Log out, with focus on the first item", menu);
+  await page.key("ArrowDown");
+  expect(await page.evaluate(() => document.activeElement.id) === "menu-account", "ArrowDown moves to the next item");
+  await page.key("Escape");
+  menu = await page.waitFor("the menu closed", () => document.getElementById("account-menu").hidden && { focus: document.activeElement && document.activeElement.id, expanded: document.getElementById("btn-account").getAttribute("aria-expanded") });
+  expect(menu.focus === "btn-account" && menu.expanded === "false", "Esc closes the menu and focus returns to the account button", menu);
+  await page.click("#btn-account");
+  await page.click("#front-h");
+  expect(await page.evaluate(() => document.getElementById("account-menu").hidden), "a tap outside closes the menu");
   const ck = await page.evaluate(() => document.cookie);
   expect(!/ps_session/.test(ck), "the session cookie is not readable by the page (HttpOnly)", ck);
   await page.shot("52-account-logged-in");
   // A reload keeps the login (S9)
   const seq = await page.evaluate(lastSeq, url);
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  s = await page.waitFor("the login after a reload", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
+  s = await page.waitFor("the login after a reload", () => document.getElementById("account-user").textContent === "ala").then(() => page.evaluate(accState));
   calls = await page.evaluate(accountCalls, url, seq);
-  expect(s.bar === "Logged in as ala · My games · Log out" && calls.length === 1 && calls[0].method === "GET" && calls[0].status === 200, "after a reload GET /account answers the account and the header keeps it", calls);
+  expect(s.bar === "@ala" && calls.length === 1 && calls[0].method === "GET" && calls[0].status === 200, "after a reload GET /account answers the account and the header keeps it", calls);
   // Polish
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  s = await page.waitFor("the Polish header", () => /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent) && document.getElementById("account-bar").textContent.replace(/\s+/g, " ").trim());
-  expect(s === "Zalogowano jako ala · Moje gry · Wyloguj", "in Polish: \"Zalogowano jako ala · Moje gry · Wyloguj\"", s);
+  await page.waitFor("the Polish header", () => document.getElementById("account-user").textContent === "ala");
+  await page.click("#btn-account");
+  s = await page.waitFor("the Polish menu", () => !document.getElementById("account-menu").hidden && [...document.querySelectorAll("#account-menu [role=menuitem]")].map((i) => i.textContent).join(" · "));
+  expect(s === "Moje gry · Konto · Wyloguj", "in Polish the menu reads \"Moje gry · Konto · Wyloguj\"", s);
+  await page.key("Escape");
 }
 
 async function accountsPvpNick(page, url) {
@@ -1431,14 +1691,14 @@ async function accountsPvpNick(page, url) {
   await page.goto(url + "?lang=pl&still=1#start");
   await page.evaluate(() => { localStorage.setItem("paper-soccer.nickname", "Zed"); });
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("logged in", () => /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent) && !document.getElementById("btn-start").disabled);
-  await page.click("input[name=opponent][value=person]");
+  await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala" && !document.getElementById("card-person").disabled);
+  await page.click("#card-person");
   const form = (pre) => ({ pick: !!document.getElementById(pre + "-pick").offsetParent, hint: !!document.getElementById(pre + "-hint").offsetParent,
     as: document.getElementById(pre + "-as").offsetParent ? document.getElementById(pre + "-as").textContent : null });
   let f = await page.evaluate(form, "nickname");
   expect(!f.pick && !f.hint && f.as === "Grasz jako ala", "logged in, the host sees \"Grasz jako ala\" instead of the nickname field", f);
   await page.click("#btn-invite");
-  await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value);
+  await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").textContent);
   const id = (await page.evaluate(() => location.hash)).replace(/^#pvp\//, "");
   const seat = await seatOf(page, id);
   const g = await pvpGet(url, id, seat.token);
@@ -1446,7 +1706,7 @@ async function accountsPvpNick(page, url) {
   expect(await page.evaluate(() => localStorage.getItem("paper-soccer.nickname")) === "Zed", "the nickname remembered for games without a login is kept");
   const host = (await post(url, "api/v1/pvp", { nickname: "Ola", size: "8x8" })).body;
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + host.id);
-  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
+  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && document.getElementById("account-user").textContent === "ala");
   f = await page.evaluate(form, "join");
   expect(!f.pick && !f.hint && f.as === "Grasz jako ala", "logged in, the guest sees \"Grasz jako ala\" instead of the nickname field", f);
   await page.click("#btn-join");
@@ -1457,16 +1717,16 @@ async function accountsPvpNick(page, url) {
 async function accountsLogout(page, url) {
   console.log("accounts: log out, a taken username, log in, a used code (S4, S8, S10, S11)");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
   const seq = await page.evaluate(lastSeq, url);
-  await page.click("#btn-account-logout");
-  let s = await page.waitFor("logged out", () => document.getElementById("account-bar").textContent.trim() === "Log in").then(() => page.evaluate(accState));
+  await page.click("#btn-account"); await page.click("#menu-logout");
+  let s = await page.waitFor("logged out", () => (!document.getElementById("account-login").hidden && !document.getElementById("account-box").hidden && document.getElementById("account-login").textContent === "Log in")).then(() => page.evaluate(accState));
   const out = (await page.evaluate(accountCalls, url, seq)).filter((l) => l.path === "/api/v1/account/logout");
   expect(s.bar === "Log in" && out.length === 1 && out[0].method === "POST" && out[0].status === 200, "\"Log out\" posts /account/logout and the header shows \"Log in\" again (S10)", out);
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  s = await page.waitFor("still logged out after a reload", () => document.getElementById("account-bar").textContent.trim() === "Log in");
+  s = await page.waitFor("still logged out after a reload", () => (!document.getElementById("account-login").hidden && !document.getElementById("account-box").hidden && document.getElementById("account-login").textContent === "Log in"));
   expect(!!s, "after a reload the page is still logged out");
-  await page.click("#account-link");
+  await page.click("#account-login");
   await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
   await fill(page, "create-username", "ALA");
   await page.click("#btn-next");
@@ -1481,14 +1741,14 @@ async function accountsLogout(page, url) {
   expect(codeEmpty, "a refused code is cleared from the field");
   await fill(page, "login-code", ACC_CODES[1]);
   await page.click("#btn-login");
-  s = await page.waitFor("logged in again", () => document.getElementById("app").dataset.screen === "start" && /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(accState));
-  expect(s.bar === "Logged in as ala · My games · Log out" && s.hash === "#start", "username + a fresh code logs in and returns to the start screen (S8, W3)", s);
+  s = await page.waitFor("logged in again", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "ala").then(() => page.evaluate(accState));
+  expect(s.bar === "@ala" && s.hash === "#start", "username + a fresh code logs in and returns to the start screen (S8, W3)", s);
   // #account while logged in shows the login and Log out
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
   s = await page.waitFor("the logged-in account screen", () => !document.getElementById("account-in").hidden && document.getElementById("account-in-who").textContent);
   expect(s === "Logged in as ala", "#account while logged in names the account", s);
   await page.click("#btn-account-out");
-  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden && document.getElementById("account-bar").textContent.trim());
+  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden && (!document.getElementById("account-box").hidden && !document.getElementById("account-login").hidden ? document.getElementById("account-login").textContent : !document.getElementById("account-box").hidden && !document.getElementById("btn-account").hidden ? "@" + document.getElementById("account-user").textContent : ""));
   expect(s === "Log in", "Log out on the account screen shows the forms and \"Log in\"", s);
 }
 
@@ -1578,9 +1838,9 @@ async function accountsAdminReset(page, url) {
 async function accountsResetSetup(page, url, resetCode) {
   console.log("accounts: after the reset, the old login is gone; the reset-code setup (S14, S15)");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  let s = await page.waitFor("the header", () => !document.getElementById("account-bar").hidden && document.getElementById("account-bar").textContent.trim());
+  let s = await page.waitFor("the header", () => (!document.getElementById("account-box").hidden && !document.getElementById("account-login").hidden ? document.getElementById("account-login").textContent : !document.getElementById("account-box").hidden && !document.getElementById("btn-account").hidden ? "@" + document.getElementById("account-user").textContent : ""));
   expect(s === "Log in", "the reset ended the login on this device (the session is invalid)", s);
-  await page.click("#account-link");
+  await page.click("#account-login");
   await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
   await fill(page, "login-username", "ala");
   await fill(page, "login-code", ACC_CODES[2]);
@@ -1606,7 +1866,7 @@ async function accountsResetSetup(page, url, resetCode) {
   expect(s.setupFor.includes("ala") && s.qr.width >= 200, "the reset code opens a setup for the same username", s.setupFor);
   await fill(page, "setup-code", ACC_CODES[2]);
   await page.click("#btn-confirm");
-  s = await page.waitFor("logged in", () => document.getElementById("app").dataset.screen === "start" && /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  s = await page.waitFor("logged in", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "ala");
   const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
   expect(!!s && list.accounts.find((a) => a.username === "ala").state === "active", "confirm makes the account active again and logs in (S15)", list.accounts);
 }
@@ -1617,8 +1877,8 @@ const histState = () => {
   const box = b("store-games");
   return {
     hash: location.hash, screen: b("app").dataset.screen, busy: document.body.dataset.busy,
-    bar: vis(b("account-bar")) ? b("account-bar").textContent.replace(/\s+/g, " ").trim() : null,
-    myGames: vis(b("history-link")) ? b("history-link").getAttribute("href") : null,
+    bar: !b("account-box").hidden && !b("account-login").hidden ? b("account-login").textContent : !b("account-box").hidden && !b("btn-account").hidden ? "@" + b("account-user").textContent : null,
+    myGames: !b("btn-account").hidden ? b("menu-history").getAttribute("href") : null,
     box: vis(box) ? { checked: box.checked, disabled: box.disabled, label: box.closest("label").textContent.trim(), note: b("store-games-note").textContent,
       saved: vis(b("store-games-saved")) ? b("store-games-saved").textContent : null } : null,
     rows: [...document.querySelectorAll("#history-list .history-row")].map((li) => ({ kind: li.dataset.kind, id: li.dataset.id, outcome: li.dataset.outcome,
@@ -1658,19 +1918,21 @@ async function toggleBox(page, want) {
 async function ownHistory(page, url) {
   console.log("own history (E54, W5): the box, My games, the list, the read-only replay, a series' games, the empty list");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  let s = await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent)).then(() => page.evaluate(histState));
-  expect(s.bar === "Logged in as ala · My games · Log out" && s.myGames === "#history", "the header reads \"Logged in as ala · My games · Log out\"; My games opens #history (R8, W2)", s);
-  // The username in the header opens #account, where the box is (R1)
-  const me = await page.evaluate(() => { const l = document.getElementById("account-me-link"); return l ? { href: l.getAttribute("href"), text: l.textContent } : null; });
-  expect(me && me.href === "#account" && me.text === "ala", "the username in the header is a link to #account", me);
-  await page.click("#account-me-link");
+  let s = await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala").then(() => page.evaluate(histState));
+  expect(s.bar === "@ala" && s.myGames === "#history", "the corner shows the account button; its menu's My games opens #history (R8, W2)", s);
+  // The account menu's "Account" opens #account, where the box is (R1)
+  const me = await page.evaluate(() => { const l = document.getElementById("menu-account"); return l ? { href: l.getAttribute("href"), text: l.textContent } : null; });
+  expect(me && me.href === "#account" && me.text === "Account", "the account menu's Account item links #account", me);
+  await page.click("#btn-account");
+  await page.click("#menu-account");
   const boxShown = await page.waitFor("the account screen with the box", () => document.getElementById("app").dataset.screen === "account" && !!document.getElementById("store-games").offsetParent);
   expect(!!boxShown, "clicking the username opens the account screen with the box");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("logged in", () => /Logged in as ala/.test(document.getElementById("account-bar").textContent));
+  await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
   // Empty, the box unticked (R10)
   const seq0 = await page.evaluate(lastSeq, url);
-  await page.click("#history-link");
+  await page.click("#btn-account");
+  await page.click("#menu-history");
   s = await page.waitFor("the empty list", () => document.getElementById("app").dataset.screen === "history" && !document.getElementById("history-empty").hidden).then(() => page.evaluate(histState));
   expect(s.hash === "#history" && s.empty === "No saved games yet." && s.rows.length === 0, "an empty history says \"No saved games yet.\" (R10)", s);
   expect(s.tick && /^Tick “I want to store my games for future review” on your account screen\.$/.test(s.tick.text) && s.tick.href === "#account",
@@ -1700,9 +1962,10 @@ async function ownHistory(page, url) {
   s = await page.waitFor("the empty list", () => !document.getElementById("history-empty").hidden).then(() => page.evaluate(histState));
   expect(s.empty === "No saved games yet." && !s.tick, "with the box ticked the empty history has no hint to tick it (R10)", s);
   // Game A: started on the start screen while ticked
-  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled && /Logged in as ala/.test(document.getElementById("account-bar").textContent));
-  await page.click("input[name=size][value=\"8x8\"]");
+  await botSetup(page, url, "en");
+  await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
+  await page.click("input[name=bestof][value=\"1\"]");
+  await page.click("input[name=size-bot][value=\"8x8\"]");
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
   await page.waitFor("the game screen", () => !document.getElementById("game").hidden && document.body.dataset.busy === "false");
@@ -1726,7 +1989,8 @@ async function ownHistory(page, url) {
   await page.evaluate(playOut, url, next3.game.id, 0);
   s = await toggleBox(page, true);
   // The list (R8): newest first, A and C only
-  await page.click("#history-link");
+  await page.click("#btn-account");
+  await page.click("#menu-history");
   s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 0).then(() => page.evaluate(histState));
   expect(s.rows.length === 2 && s.rows[0].kind === "series" && s.rows[0].id === seC.id && s.rows[1].kind === "game" && s.rows[1].id === idA && !s.rows.some((r) => r.id === gB.id),
     "the list holds the game and the series started while ticked, newest first, and not the one started unticked (R3, R8)", s.rows.map((r) => r.kind + ":" + r.id));
@@ -1796,7 +2060,7 @@ async function ownHistory(page, url) {
   try {
     await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
     s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length === 2).then(() => page.evaluate(histState));
-    expect(s.overflow <= 0 && s.bar === "Zalogowano jako ala · Moje gry · Wyloguj" && s.rows[1].result === { Resigned: "Poddana", Won: "Wygrana", Lost: "Przegrana" }[outA],
+    expect(s.overflow <= 0 && s.bar === "@ala" && s.rows[1].result === { Resigned: "Poddana", Won: "Wygrana", Lost: "Przegrana" }[outA],
       "at 360 px, in Polish, the list has no horizontal scroll (\"Moje gry\", \"Poddana\")", { overflow: s.overflow, bar: s.bar, result: s.rows[1].result });
     await page.shot("65-history-list-360");
     await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/series/" + seC.id);
@@ -1830,7 +2094,7 @@ async function ownHistoryLoggedOut(page, url) {
   console.log("own history logged out (E54, R11): #history shows the login prompt");
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history");
   await page.waitFor("the list", () => document.getElementById("app").dataset.screen === "history" && document.querySelectorAll("#history-list .history-row").length === 2);
-  await page.click("#btn-account-logout");
+  await page.click("#btn-account"); await page.click("#menu-logout");
   let s = await page.waitFor("the login prompt", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden).then(() => page.evaluate(histState));
   expect(s.hash === "#history" && s.loginNote === "Log in to see your stored games." && s.loginForm && s.rows.length === 0 && s.bar === "Log in",
     "Log out on #history shows the login prompt in place of the list, and nothing of the list stays (R11)", s);
@@ -1888,12 +2152,11 @@ async function ownHistoryPvp(page, url) {
   expect(marks.account === "ala" && marks.guestAccount === null, "POST /pvp with a ticked session marks the host seat (H14)", marks);
 
   // H: ala hosts on the start screen (first seat), Ola joins logged out; Ola resigns.
-  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
-  await page.click("input[name=opponent][value=person]");
-  await page.click("input[name=size][value=\"8x8\"]");
+  await personSetup(page, url);
+  await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
+  await page.click("input[name=size-person][value=\"8x8\"]");
   await page.click("#btn-invite");
-  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value).then(() => page.evaluate(pvpState));
+  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").textContent).then(() => page.evaluate(pvpState));
   const idH = st.hash.replace(/^#pvp\//, ""), hostSeat = await seatOf(page, idH);
   const olaH = (await post(url, "__mock/pvp/" + idH + "/join", { nickname: "Ola", first: "host" })).body;
   st = await page.waitFor("the game after the join", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
@@ -1908,7 +2171,7 @@ async function ownHistoryPvp(page, url) {
   const kubaG = (await post(url, "__mock/pvp/new", { nickname: "Kuba", size: "10x8", first: "host", account: "kuba" })).body;
   const idG = kubaG.id;
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + idG);
-  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
+  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && document.getElementById("account-user").textContent === "ala");
   await page.click("#btn-join");
   await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false");
   const guestSeat = await seatOf(page, idG);
@@ -2034,15 +2297,15 @@ async function accountsPhone(page, url) {
   await page.viewport(360, 780, true);
   try {
     await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-    await page.waitFor("the header", () => !document.getElementById("account-bar").hidden);
-    if (await page.evaluate(() => !!document.getElementById("btn-account-logout"))) {
-      await page.click("#btn-account-logout");
-      await page.waitFor("logged out", () => document.getElementById("account-bar").textContent.trim() === "Zaloguj się");
+    await page.waitFor("the header", () => !document.getElementById("account-box").hidden);
+    if (await page.evaluate(() => !document.getElementById("btn-account").hidden)) {
+      await page.click("#btn-account"); await page.click("#menu-logout");
+      await page.waitFor("logged out", () => (!document.getElementById("account-login").hidden && !document.getElementById("account-box").hidden && document.getElementById("account-login").textContent === "Zaloguj się"));
     }
     let s = await page.evaluate(accState);
     expect(s.overflow <= 0 && s.bar === "Zaloguj się", "at 360 px the start screen with \"Zaloguj się\" has no horizontal scroll", s.overflow);
     await page.shot("57-account-start-360");
-    await page.click("#account-link");
+    await page.click("#account-login");
     await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
     await fill(page, "create-username", "ola_360");
     await page.click("#btn-next");
@@ -2063,8 +2326,8 @@ async function accountsOff(page, url) {
   const cfg = await page.evaluate(getJson, url + "api/v1/config");
   expect(cfg.accounts === false, "Config has accounts: false", cfg.accounts);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
-  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled);
-  const s = await page.evaluate(() => ({ bar: !document.getElementById("account-bar").hidden, text: /Zaloguj|Zalogowano|Wyloguj/.test(document.getElementById("start").innerText + document.querySelector(".masthead").innerText) }));
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  const s = await page.evaluate(() => ({ bar: !document.getElementById("account-box").hidden, text: /Zaloguj|Zalogowano|Wyloguj/.test(document.getElementById("start").innerText + document.querySelector(".masthead").innerText) }));
   expect(!s.bar && !s.text, "the header has no \"Zaloguj się\"", s);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
   const scr = await page.waitFor("a screen", () => document.body.dataset.busy === "false" && document.getElementById("app").dataset.screen);
@@ -2072,7 +2335,7 @@ async function accountsOff(page, url) {
   // Own history (E54, R11): no "Moje gry", and #history is the start screen.
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
   const hs = await page.waitFor("a screen", () => document.body.dataset.busy === "false" && document.getElementById("app").dataset.screen &&
-    { screen: document.getElementById("app").dataset.screen, link: !!document.getElementById("history-link"), text: /Moje gry/.test(document.querySelector(".masthead").innerText) });
+    { screen: document.getElementById("app").dataset.screen, link: !document.getElementById("account-box").hidden, text: /Moje gry/.test(document.querySelector(".masthead").innerText) });
   expect(hs.screen === "start" && !hs.link && !hs.text, "with accounts off there is no \"Moje gry\" and #history opens the start screen (R11)", hs);
   const calls = (await page.evaluate(logSince, url, from)).filter((l) => l.path.startsWith("/api/v1/account"));
   expect(calls.length === 0, "no request goes to /api/v1/account", calls);
@@ -2101,6 +2364,8 @@ try {
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
   await defaultMode(page, plain.url);
+  await rememberedChoices(page, plain.url);
+  await cornerToolbar(page, plain.url);
   await resultReplay(page, plain.url);
   await resignedReplay(page, plain.url);
   await seriesGame(page, plain.url);
@@ -2111,6 +2376,8 @@ try {
   await pvpOpponentResigns(page, plain.url);
   await pvpTaken(page, plain.url);
   await pvpCode(page, plain.url);
+  await pvpShortLink(page, plain.url);
+  await pvpInviteScreen(page, plain.url);
   await pvpExpired(page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
@@ -2134,6 +2401,7 @@ try {
   await ownHistory(page, acct.url);
   await ownHistoryLoggedOut(page, acct.url);
   await ownHistoryPvp(page, acct.url);
+  await phoneHeader(page, acct.url);
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);

@@ -354,7 +354,7 @@ function renderBoard(item) {
   Board.draw($("board"), {
     size, flip, passes, ball,
     lastMove: passes.length ? passes[passes.length - 1].move : -1,
-    animateFrom: ui.still ? -1 : animateFrom, dots: stored("dots") === "1",
+    animateFrom: ui.still ? -1 : animateFrom, dots: params.get("dots") === "1",
     padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
     targets: [], onMiss: null,
     labels: item.kind === "match" ? { top: s.goalFor(item.first), bottom: s.goalFor(item.second) }

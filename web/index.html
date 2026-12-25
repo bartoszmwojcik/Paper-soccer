@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Paper Soccer — the web app (start → game → result, series of games, person vs person by invite link or join code, the account screen, own history, and the creator's match screen). Plain ES modules and SVG,
+<!-- Paper Soccer — the web app (front page → setup → game → result, series of games, person vs person by invite link or join code, the account screen, own history, and the creator's match screen). Plain ES modules and SVG,
      no build step (docs/adr/0001-frontend-plain-js-svg.md). All rules live on the server. -->
 <html lang="pl" data-theme="light">
 <head>
@@ -22,66 +22,104 @@
 
   <div class="app is-start" id="app">
     <header class="masthead">
-      <div>
-        <h1 class="t-display" data-i18n="title">Piłkarzyki na kartce</h1>
-        <p class="subtitle" id="subtitle"></p>
-        <!-- A series (E05): the score so far, on the game, result and match screens. -->
-        <p class="series-bar" id="series-bar" aria-live="polite" hidden></p>
-        <!-- Accounts (E53, W2): only when the config says accounts: true. -->
-        <p class="account-bar" id="account-bar" hidden></p>
+      <div class="brand-col">
+        <h1 class="t-display brand" data-i18n="title">Piłkarzyki na kartce</h1>
+        <!-- The subtitle and, in a series (E05), the score so far; one ellipsised line on a phone (E57). -->
+        <p class="sub-line"><span class="subtitle" id="subtitle"></span><span class="series-bar" id="series-bar" aria-live="polite" hidden></span></p>
       </div>
-      <details class="settings" id="settings">
-        <summary data-i18n="settings">Ustawienia</summary>
-        <div class="panel">
-          <div class="row" role="group" aria-labelledby="lbl-theme">
-            <span class="lbl" id="lbl-theme" data-i18n="theme">Motyw</span>
-            <button type="button" class="chip" data-set-theme="light" data-i18n="light">jasny</button>
-            <button type="button" class="chip" data-set-theme="dark" data-i18n="night">noc</button>
-          </div>
-          <div class="row" role="group" aria-labelledby="lbl-lang">
-            <span class="lbl" id="lbl-lang" data-i18n="language">Język</span>
-            <button type="button" class="chip" data-set-lang="pl" lang="pl">polski</button>
-            <button type="button" class="chip" data-set-lang="en" lang="en">English</button>
-          </div>
-          <label class="check"><input type="checkbox" id="opt-dots"> <span data-i18n="dots">Zaznaczaj zajęte punkty</span></label>
+      <!-- The corner toolbar (E56): language, theme and, with accounts on, the account button and its menu. -->
+      <div class="corner" id="corner">
+        <div class="tool seg" role="group" id="lang-switch" aria-label="Język">
+          <button type="button" class="seg-btn" data-set-lang="pl" lang="pl">PL</button><button type="button" class="seg-btn" data-set-lang="en" lang="en">EN</button>
         </div>
-      </details>
+        <button type="button" class="tool icon-tool" id="btn-theme"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="ic-moon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/><g class="ic-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg></button>
+        <div class="account-box" id="account-box" hidden>
+          <a class="tool" id="account-login" href="#account" data-i18n="accountLogin" hidden>Zaloguj się</a>
+          <button type="button" class="tool" id="btn-account" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="account-name" id="account-user"></span><span aria-hidden="true">▾</span></button>
+          <div class="account-menu" id="account-menu" role="menu" aria-labelledby="btn-account" hidden>
+            <a role="menuitem" class="menu-item" id="menu-history" href="#history" tabindex="-1" data-i18n="myGames">Moje gry</a>
+            <a role="menuitem" class="menu-item" id="menu-account" href="#account" tabindex="-1" data-i18n="accountH">Konto</a>
+            <hr role="separator">
+            <button type="button" role="menuitem" class="menu-item menu-out" id="menu-logout" tabindex="-1" data-i18n="accountLogout">Wyloguj</button>
+          </div>
+        </div>
+      </div>
     </header>
 
-    <!-- ===== Screen: start ===== -->
-    <section class="screen main start-form" id="start" data-screen="start" aria-labelledby="start-h">
-      <h2 class="t-title" id="start-h" data-i18n="newGameH">Nowa gra</h2>
-      <p class="t-soft" data-i18n="startIntro">Wybierz boisko i przeciwnika. Wygrywa ten, kto wbije piłkę do bramki rywala.</p>
-      <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
-
+    <!-- ===== Screen: the front page (E55, spec 2026-12-25-start-screen-redesign § A) ===== -->
+    <section class="screen main front" id="start" data-screen="start" aria-labelledby="front-h">
+      <h1 class="t-display front-title" id="front-h" data-i18n="title">Piłkarzyki na kartce</h1>
+      <p class="front-pitch" data-i18n="pitch"></p>
+      <!-- A short recorded rally (web/demo-rally.json), drawn by board.js; still under reduced motion or ?still=1. -->
+      <figure class="demo sheet" id="demo" hidden>
+        <span class="tape tape-l" aria-hidden="true"></span>
+        <span class="tape tape-r" aria-hidden="true"></span>
+        <svg id="demo-board" role="img"></svg>
+        <figcaption class="demo-cap" data-i18n="demoCap"></figcaption>
+      </figure>
+      <div class="doors">
+        <button type="button" class="door door-bot" id="card-bot" disabled><span class="door-txt"><span class="door-t" data-i18n="cardBot">Zagraj z botem</span><span class="door-h" id="card-bot-hint"></span></span><span class="door-arrow" aria-hidden="true">→</span></button>
+        <button type="button" class="door" id="card-person" disabled><span class="door-txt"><span class="door-t" data-i18n="cardPerson">Zagraj z kimś</span><span class="door-h" data-i18n="cardPersonHint"></span></span><span class="door-arrow" aria-hidden="true">→</span></button>
+        <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
+        <div class="actions" id="retry-row" hidden><button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry">Spróbuj jeszcze raz</button></div>
+      </div>
       <!-- Person vs person (E52): a guest types the host's 6-character join code here instead of opening the link. -->
-      <fieldset class="choices join-code" id="join-code-box">
-        <legend><label for="join-code" data-i18n="joinCodeH">Dołącz kodem</label></legend>
-        <div class="pickers code-row">
-          <span class="picker code-input"><input type="text" id="join-code" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="go" placeholder="K7M 2QX" aria-describedby="join-code-hint join-code-warn"></span>
+      <div class="code-box" id="join-code-box">
+        <div class="code-row">
+          <label for="join-code" class="code-lbl" data-i18n="joinCodeH">Masz kod od znajomego?</label>
+          <span class="picker code-input"><input type="text" id="join-code" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" inputmode="text" spellcheck="false" enterkeyhint="go" placeholder="K7M 2QX" aria-describedby="join-code-warn"></span>
           <button type="button" class="btn-doodle" id="btn-join-code" data-i18n="joinCodeBtn">Dołącz</button>
         </div>
-        <p class="note" id="join-code-hint" data-i18n="joinCodeHint"></p>
         <div class="warn" id="join-code-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="join-code-warn-msg"></span></div>
-      </fieldset>
+      </div>
+      <ol class="rules" aria-label="Zasady" id="rules">
+        <li><span class="rule-n" aria-hidden="true">1</span><span data-i18n="rule1"></span></li>
+        <li><span class="rule-n" aria-hidden="true">2</span><span data-i18n="rule2"></span></li>
+        <li><span class="rule-n" aria-hidden="true">3</span><span data-i18n="rule3"></span></li>
+      </ol>
+      <!-- Admin view (C3): only in a browser holding the admin token. -->
+      <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
+    </section>
 
-      <!-- Person vs person (E52, W1): "człowiek" hides the bot's level, who starts and the series. -->
-      <fieldset class="choices" id="opponent-choice">
-        <legend data-i18n="opponentH">Przeciwnik</legend>
-        <div class="opts">
-          <label class="choice wide"><input type="radio" name="opponent" value="bot"><span class="face"><span class="name" data-i18n="oppBot">bot</span><span class="hint" data-i18n="oppBotHint">grasz z komputerem</span></span></label>
-          <label class="choice wide"><input type="radio" name="opponent" value="person"><span class="face"><span class="name" data-i18n="oppPerson">człowiek</span><span class="hint" data-i18n="oppPersonHint">zaproszenie linkiem lub kodem, każdy na swoim urządzeniu</span></span></label>
-        </div>
-      </fieldset>
-
-      <fieldset class="choices">
-        <legend data-i18n="boardSize">Boisko</legend>
-        <div class="opts" id="sizes"></div>
-      </fieldset>
+    <!-- ===== Screen: bot setup, #new/bot (E55, § B). The pitch is asked last. ===== -->
+    <section class="screen main start-form setup" id="new-bot" data-screen="new-bot" aria-labelledby="new-bot-h" hidden>
+      <p class="back"><a class="back-link" href="#start" data-i18n="back">← Wstecz</a></p>
+      <h2 class="t-title" id="new-bot-h" data-i18n="newBotH">Gra z botem</h2>
+      <div class="warn" id="bot-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="bot-warn-msg"></span></div>
 
       <fieldset class="choices" id="level-choice">
         <legend data-i18n="botLevel">Poziom bota</legend>
-        <div class="opts" id="levels"></div>
+        <div class="opts chips-row" id="levels"></div>
+        <p class="ends"><span data-i18n="easier">łatwiej</span><span data-i18n="harder">trudniej</span></p>
+      </fieldset>
+
+      <!-- A single game or a series (E05); a series draws who starts, so "Kto zaczyna" hides. -->
+      <fieldset class="choices" id="series-choice">
+        <legend data-i18n="seriesH">Rozgrywka</legend>
+        <div class="opts">
+          <label class="choice"><input type="radio" name="bestof" value="1"><span class="face"><span class="name" data-i18n="seriesOne">jedna gra</span></span></label>
+          <label class="choice"><input type="radio" name="bestof" value="3"><span class="face"><span class="name" data-i18n="seriesBo3">do 2 wygranych</span></span></label>
+          <label class="choice"><input type="radio" name="bestof" value="5"><span class="face"><span class="name" data-i18n="seriesBo5">do 3 wygranych</span></span></label>
+        </div>
+        <p class="note" id="series-note" data-i18n="seriesNote" hidden></p>
+      </fieldset>
+
+      <fieldset class="choices" id="first-choice">
+        <legend data-i18n="whoFirst">Kto zaczyna</legend>
+        <div class="opts">
+          <label class="choice"><input type="radio" name="first" value="human"><span class="face"><span class="name" data-i18n="firstYou">Ty</span></span></label>
+          <label class="choice"><input type="radio" name="first" value="bot"><span class="face"><span class="name" data-i18n="firstBot">Bot</span></span></label>
+        </div>
+        <p class="note" data-i18n="firstNote">Kto zaczyna, rysuje niebieskim długopisem.</p>
+      </fieldset>
+
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame" disabled>Zacznij grę</button>
+      </div>
+
+      <fieldset class="choices pitch-row">
+        <legend data-i18n="boardSize">Boisko</legend>
+        <div class="opts" id="sizes-bot"></div>
       </fieldset>
 
       <!-- Creator mode only (the config lists `catalogue`): every catalogue bot. -->
@@ -90,40 +128,6 @@
         <p class="note" data-i18n="creatorGameIntro"></p>
         <div id="catalogue"></div>
       </fieldset>
-
-      <!-- A single game or a series (E05); a series draws who starts, so "Kto zaczyna" hides. -->
-      <fieldset class="choices" id="series-choice">
-        <legend data-i18n="seriesH">Rozgrywka</legend>
-        <div class="opts">
-          <label class="choice wide"><input type="radio" name="bestof" value="1"><span class="face"><span class="name" data-i18n="seriesOne">jedna gra</span><span class="hint" data-i18n="seriesOneHint">wybierasz, kto zaczyna</span></span></label>
-          <label class="choice wide"><input type="radio" name="bestof" value="3"><span class="face"><span class="name" data-i18n="seriesBo3">do 2 wygranych (z 3)</span><span class="hint" data-i18n="seriesHint">zaczynacie na zmianę</span></span></label>
-          <label class="choice wide"><input type="radio" name="bestof" value="5"><span class="face"><span class="name" data-i18n="seriesBo5">do 3 wygranych (z 5)</span><span class="hint" data-i18n="seriesHint">zaczynacie na zmianę</span></span></label>
-        </div>
-        <p class="note" id="series-note" data-i18n="seriesNote" hidden></p>
-      </fieldset>
-
-      <fieldset class="choices" id="first-choice">
-        <legend data-i18n="whoFirst">Kto zaczyna</legend>
-        <div class="opts">
-          <label class="choice wide"><input type="radio" name="first" value="human"><span class="face"><span class="name" data-i18n="firstYou">Ty</span><span class="hint" data-i18n="firstYouHint">rysujesz niebieskim, grubą kreską</span></span></label>
-          <label class="choice wide"><input type="radio" name="first" value="bot"><span class="face"><span class="name" data-i18n="firstBot">Bot</span><span class="hint" data-i18n="firstBotHint">ty rysujesz czerwonym, cienką kreską</span></span></label>
-        </div>
-        <p class="note" data-i18n="firstNote">Niebieski długopis zawsze należy do tego, kto zaczyna.</p>
-      </fieldset>
-
-      <fieldset class="choices" id="pvp-choice" hidden>
-        <legend><label for="nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
-        <div class="pickers" id="nickname-pick"><span class="picker"><input type="text" id="nickname" autocomplete="nickname" spellcheck="false" aria-describedby="nickname-hint nickname-warn"></span></div>
-        <p class="note" id="nickname-hint" data-i18n="nicknameHint"></p>
-        <p id="nickname-as" hidden></p>
-        <div class="warn" id="nickname-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="nickname-warn-msg"></span></div>
-      </fieldset>
-
-      <div class="actions">
-        <button type="button" class="btn-sticky" id="btn-start" data-i18n="startGame" disabled>Zacznij grę</button>
-        <button type="button" class="btn-sticky" id="btn-invite" data-i18n="createInvite" hidden>Utwórz zaproszenie</button>
-        <button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry" hidden>Spróbuj jeszcze raz</button>
-      </div>
 
       <!-- Creator mode only: two catalogue bots play each other. -->
       <section class="creator match-form" id="creator-match" aria-labelledby="match-form-h" hidden>
@@ -140,9 +144,27 @@
           <button type="button" class="btn-doodle" id="btn-match" data-i18n="startMatch">Zacznij mecz</button>
         </div>
       </section>
+    </section>
 
-      <!-- Admin view (C3): only in a browser holding the admin token. -->
-      <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
+    <!-- ===== Screen: person setup, #new/person (E55, § C) ===== -->
+    <section class="screen main start-form setup" id="new-person" data-screen="new-person" aria-labelledby="new-person-h" hidden>
+      <p class="back"><a class="back-link" href="#start" data-i18n="back">← Wstecz</a></p>
+      <h2 class="t-title" id="new-person-h" data-i18n="newPersonH">Gra z kimś</h2>
+      <div class="warn" id="person-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="person-warn-msg"></span></div>
+      <fieldset class="choices" id="pvp-choice">
+        <legend><label for="nickname" data-i18n="nicknameH">Twój pseudonim</label></legend>
+        <div class="pickers" id="nickname-pick"><span class="picker"><input type="text" id="nickname" autocomplete="nickname" spellcheck="false" aria-describedby="nickname-hint nickname-warn"></span></div>
+        <p class="note" id="nickname-hint" data-i18n="nicknameHint"></p>
+        <p id="nickname-as" hidden></p>
+        <div class="warn" id="nickname-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="nickname-warn-msg"></span></div>
+      </fieldset>
+      <div class="actions">
+        <button type="button" class="btn-sticky" id="btn-invite" data-i18n="createInvite" disabled>Utwórz zaproszenie</button>
+      </div>
+      <fieldset class="choices pitch-row">
+        <legend data-i18n="boardSize">Boisko</legend>
+        <div class="opts" id="sizes-person"></div>
+      </fieldset>
     </section>
 
     <!-- ===== Screen: the account, log in and create an account (E53, W3). No password and no email field. ===== -->
@@ -242,21 +264,27 @@
       </div>
     </section>
 
-    <!-- ===== Screen: person vs person, waiting for the guest (E52, C4) ===== -->
-    <section class="screen main start-form" id="pvp-wait" data-screen="pvp-wait" aria-labelledby="pvp-wait-h" hidden>
+    <!-- ===== Screen: person vs person, waiting for the guest (E52 C4; E58: the code, the short link #k/<code>, its QR code, one share message) ===== -->
+    <section class="screen main start-form invite-screen" id="pvp-wait" data-screen="pvp-wait" aria-labelledby="pvp-wait-h" hidden>
       <h2 class="t-title" id="pvp-wait-h"></h2>
       <div id="pvp-wait-open">
-        <p class="t-soft" data-i18n="inviteIntro"></p>
-        <div class="pickers invite">
-          <label class="picker invite-link"><span class="lbl" data-i18n="inviteLinkLbl">Link do gry</span><input type="text" id="invite-link" readonly spellcheck="false"></label>
+        <div class="invite-grid">
+          <!-- The QR code of the short link, from the server's `qr` rows (A2); absent without them. Desktop: beside the code; phone: behind "pokaż kod QR". -->
+          <div class="invite-qr-box" id="invite-qr-box" hidden>
+            <svg class="qr invite-qr" id="invite-qr" role="img"></svg>
+          </div>
+          <div class="invite-main">
+            <p class="invite-code"><span class="lbl" data-i18n="inviteCodeLbl">Kod gry</span><strong id="invite-code" class="code"></strong></p>
+            <p class="short-link"><code id="invite-link" class="link-text"></code></p>
+            <p class="qr-toggle" id="qr-toggle-row" hidden><button type="button" class="link-btn" id="btn-qr" aria-controls="invite-qr-box" aria-expanded="false" data-i18n="showQr">pokaż kod QR</button></p>
+            <div class="actions">
+              <button type="button" class="btn-sticky" id="btn-share" data-i18n="sendInvite">Wyślij zaproszenie</button>
+              <button type="button" class="btn-doodle" id="btn-copy" data-i18n="copyLink">Kopiuj link</button>
+            </div>
+            <p class="note" id="copy-note" aria-live="polite" hidden></p>
+            <ul class="invite-hints" id="invite-hints"></ul>
+          </div>
         </div>
-        <div class="actions">
-          <button type="button" class="btn-doodle" id="btn-copy" data-i18n="copy">Kopiuj</button>
-          <button type="button" class="btn-doodle" id="btn-share" data-i18n="share" hidden>Udostępnij</button>
-        </div>
-        <p class="note" id="copy-note" aria-live="polite" hidden></p>
-        <p class="t-soft invite-code-intro" data-i18n="inviteCodeIntro"></p>
-        <p class="invite-code"><span class="lbl" data-i18n="inviteCodeLbl">Kod gry</span><strong id="invite-code" class="code"></strong></p>
         <p class="turn" id="pvp-waiting"><span data-i18n="waitingOther">Czekam na drugiego gracza</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></p>
         <p class="note" id="invite-left"></p>
       </div>
