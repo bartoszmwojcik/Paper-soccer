@@ -344,17 +344,24 @@ async function loadDemo() {
   demo.loading = false;
   if (screen === "start") renderDemo();
 }
-/* demo-rally.json → what Board.draw needs: the pitch, the passes with their pen (seat) and move
- * number, the ball before the first pass, and which goal the last pass entered (none: no circle). */
+/* demo-rally.json → what Board.draw needs. The file lists the points the ball reaches, in order,
+ * from the centre, each with its pen (`seat`) and whether it bounced; a pass after a bounce
+ * belongs to the same move. Only drawing: the engines checked the recording (DemoRallySpec). */
 function demoOf(j) {
-  const size = j && j.size && typeof j.size === "object" ? j.size : /^(\d+)x(\d+)$/.exec(String(j && j.size)) ? { id: j.size, length: Number(RegExp.$1), width: Number(RegExp.$2) } : null;
+  const m = /^(\d+)x(\d+)$/.exec(String(j && j.size));
+  const size = m ? { id: j.size, length: Number(m[1]), width: Number(m[2]) } : null;
   const raw = j && Array.isArray(j.passes) ? j.passes : [];
-  if (!size || !raw.length) throw new Error("demo-rally.json: no size or passes");
-  const pt = (q) => (Array.isArray(q) ? { x: q[0], y: q[1] } : { x: q.x, y: q.y });
-  const seatOfPass = (p) => (p.seat === 0 || p.seat === 1 ? p.seat : p.by === "second" || p.by === "bot" ? 1 : 0);
-  const passes = raw.map((p) => ({ from: pt(p.from), to: pt(p.to), seat: seatOfPass(p), move: Number(p.move) || 0, bounce: !!p.bounce }));
-  const end = passes[passes.length - 1].to;
-  return { size, passes, start: passes[0].from, goal: end.y < 0 ? "top" : end.y > size.length ? "bottom" : null };
+  if (!size || !raw.length || !raw.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))) throw new Error("demo-rally.json: no size or passes");
+  const start = { x: size.width / 2, y: size.length / 2 };
+  let from = start, move = 0;
+  const passes = raw.map((p, i) => {
+    if (i > 0 && !raw[i - 1].bounce) move++;
+    const pass = { from, to: { x: p.x, y: p.y }, seat: p.seat === 1 ? 1 : 0, move, bounce: !!p.bounce };
+    from = pass.to;
+    return pass;
+  });
+  const end = from;
+  return { size, passes, start, goal: end.y < 0 ? "top" : end.y > size.length ? "bottom" : null };
 }
 function drawDemo() {
   const d = demo.data, s = t(), n = demo.step < 0 ? d.passes.length : demo.step;
