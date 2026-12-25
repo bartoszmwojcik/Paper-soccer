@@ -35,3 +35,16 @@ The built `paper-soccer-server` with `--data-dir`, `--admin-token-file` and `--a
 | `71-real-history-game.png` | a game, read-only, with the replay bar |
 | `72-real-history-series-360.png` | a series at 360 px, in Polish |
 | `73-real-account-box.png` | `#account` with the box |
+
+## Real server, person vs person (accounts on), 2026-12-25
+
+Four accounts were created with real TOTP codes. Three PvP games were played: both players ticked; only the host ticked; the host logged out and the guest ticked. One invite was left unjoined. A check passed 19/19:
+- Each player's history has exactly their own joined games, and the unjoined invite is in nobody's.
+- Each sees only their own account and their own seat (`you`).
+- A player who didn't tick, or who didn't play, gets `404`.
+- The admin list carries `account` and `guestAccount` only where each seat ticked.
+
+| File | Screen |
+|---|---|
+| `77-real-history-pvp-list.png` | the guest's `#history` with two PvP games ("vs {nickname}", won) |
+| `78-real-history-pvp-review-360.png` | the guest's review of a PvP game at 360 px, in Polish |

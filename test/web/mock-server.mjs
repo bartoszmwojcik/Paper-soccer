@@ -647,9 +647,12 @@ function ownPvp(p, u) {
   if (!u || !p.guest || p.expiredAt || (p.account !== u && p.guestAccount !== u)) return null;
   enforce(p);
   const r = p.g.result;
-  return pvpDetail(p.g.passes, { id: p.id, size: p.size, startedAt: isoOf(p.createdAt), lastMoveAt: isoOf(p.lastAt), joinedAt: isoOf(p.joinedAt), result: r, state: r ? "over" : "on",
-    host: p.host.nickname, guest: p.guest.nickname, hostSeat: p.host.seat, admin: false, account: p.account, guestAccount: p.guestAccount,
+  // As the server (H15): `account` is the reader's own, and the other seat's account never shows.
+  const d = pvpDetail(p.g.passes, { id: p.id, size: p.size, startedAt: isoOf(p.createdAt), lastMoveAt: isoOf(p.lastAt), joinedAt: isoOf(p.joinedAt), result: r, state: r ? "over" : "on",
+    host: p.host.nickname, guest: p.guest.nickname, hostSeat: p.host.seat, admin: false, account: u,
     you: p.account === u ? p.host.seat : p.guest.seat });
+  delete d.guestAccount;
+  return d;
 }
 /* The top-level own entries of `u` (H5, H6): single games, series and PvP games, newest start first. */
 function ownTop(u) {
