@@ -42,8 +42,10 @@
  * /account/store-games) and the header adds "Moje gry". #history lists the own
  * games and series (GET /account/history, newest first, 100 at a time) and
  * #history/<kind>/<id> shows one read-only with the result screen's replay (a
- * series' games as buttons, one at a time). Not logged in, #history shows the
- * login prompt; with accounts off it is the start screen.
+ * series' games as buttons, one at a time). A PvP game (W6, H16) lists as "vs
+ * {nickname}" with the result from the player's seat `you`, and opens on the PvP
+ * board turned to that seat, its pens and card named by nickname. Not logged in,
+ * #history shows the login prompt; with accounts off it is the start screen.
  *
  * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>, #account,
  * #history, #history/<game|series>/<id>.
@@ -203,6 +205,7 @@ function renderTexts() {
   $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
     : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
     : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
+    : screen === "own" && ownPv() ? s.subPvp(pvpNick(ownPv(), "first"), pvpNick(ownPv(), "second"), sizeText(ownPv().size))
     : screen === "own" && ownItem() ? s.subGame(botLabel(ownItem().level), sizeText(ownItem().size))
     : screen === "start" || screen === "history" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
   renderSeriesBar();
@@ -318,7 +321,7 @@ function renderMoves() {
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(passes);
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
-  const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : (screen === "own" ? ownItem() : game).human !== "first";
+  const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : ownPv() ? pvpFlip(ownPv()) : (screen === "own" ? ownItem() : game).human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
     // A random opening pass (a bot series, E05) is underlined dashed and the move is labelled.
@@ -482,7 +485,7 @@ function renderAll() {
   renderMoves();
   if (screen === "match") { renderMatchBoard(); renderMatch(); }
   else if (isPvpBoard()) { renderPvpBoard(); if (screen === "pvp-game") renderPvpGame(); else renderPvpResult(); }
-  else if (screen === "own") { renderBoard(ownItem()); renderOwn(); }
+  else if (screen === "own") { if (ownPv()) renderPvpBoard(ownPv()); else renderBoard(ownItem()); renderOwn(); }
   else {
     renderBoard();
     if (screen === "game") renderGame(); else renderResult();
@@ -723,7 +726,7 @@ function replaySource() {
   if (screen === "pvp-result" && pvp && pvp.result && !busy) return { key: "p" + pvp.id + ":" + pvp.passes.length, all: () => pvpView(pvp) };
   // An own entry (E54, R9), finished or not (A6): read-only, so it is always in replay.
   const it = screen === "own" ? ownItem() : null;
-  if (it) return { key: "h" + it.kind + "/" + it.id + ":" + it.passes.length, all: () => viewPasses(it, it.passes) };
+  if (it) return { key: "h" + it.kind + "/" + it.id + ":" + it.passes.length, all: () => (it.kind === "pvp" ? pvpView(it) : viewPasses(it, it.passes)) };
   return null;
 }
 
@@ -1044,6 +1047,7 @@ function drawBoard() {
   if (screen === "match" && match) renderMatchBoard();
   else if (isPvpBoard() && pvp) renderPvpBoard();
   else if ((screen === "game" || screen === "result") && game) renderBoard();
+  else if (screen === "own" && ownPv()) renderPvpBoard(ownPv());
   else if (screen === "own" && ownItem()) renderBoard(ownItem());
 }
 
@@ -1083,11 +1087,13 @@ function renderPvpJoin() {
 
 function pvpCanPass() { return screen === "pvp-game" && !busy && !!pvp && pvpMyTurn(pvp); }
 
-function renderPvpBoard() {
-  const s = t(), p = pvp, L = p.size.length, flip = pvpFlip(p), mine = myPvpSeat(p);
-  const ball = shownBall(), passes = shown.passes;
+/* The board of a PvP game: the live game, its result, or (#history, E54 H16) an own
+ * pvp entry `p` as pvpOfEntry gives it, read-only, turned to the reader's seat. */
+function renderPvpBoard(p = pvp) {
+  const s = t(), L = p.size.length, flip = pvpFlip(p), mine = myPvpSeat(p);
+  const ball = shownBall(), passes = shown.passes, over = screen === "pvp-result" || screen === "own";
   let goalMark = null;
-  if (screen === "pvp-result" && p.result && atFinal() && (p.result.kind === "goal" || p.result.kind === "own-goal")) {
+  if (over && p.result && atFinal() && (p.result.kind === "goal" || p.result.kind === "own-goal")) {
     const top = p.ball.y < 0;
     goalMark = (top !== flip) ? "top" : "bottom";
   }
@@ -1106,7 +1112,7 @@ function renderPvpBoard() {
     labelSeats: { top: pvpSeatIdx(topSeat), bottom: pvpSeatIdx(pvpOther(topSeat)) },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(p.size), passes.length, bv.x, bv.y),
-    goalMark, stuck: screen === "pvp-result" && !!p.result && atFinal() && p.result.kind === "stuck"
+    goalMark, stuck: over && !!p.result && atFinal() && p.result.kind === "stuck"
   });
   animateFrom = -1;
 }
@@ -1744,13 +1750,47 @@ function ownItem() {
   if (!d) return null;
   return d.items ? d.items[own.index] || null : d;
 }
-/* Won, lost, resigned or unfinished, from the player's side (R8). */
+/* Won, lost, resigned or unfinished, from the player's side (R8); a PvP game also
+ * won or lost on time (R15). */
 function outcomeOf(e) {
+  if (e.kind === "pvp") return pvpOutcome(e);
   if (e.kind === "series") return e.winner === "human" ? "won" : e.winner === "bot" ? "lost" : "unfinished";
   if (!e.result) return "unfinished";
   if (e.result.kind === "resign") return "resigned";
   return e.winner === "human" || e.result.winner === "human" ? "won" : "lost";
 }
+/* An own pvp entry (list item or detail) from the reader's seat `you` (H16): the
+ * winner's seat in the result, else the winner's nickname against the reader's. */
+const youSeat = (e) => (e.you === "second" ? "second" : "first");
+const playersOf = (e) => (Array.isArray(e.players) ? e.players : []);
+function pvpOutcome(e) {
+  const r = e.result, you = youSeat(e);
+  if (!r) return "unfinished";
+  if (r.kind === "resign" && r.by === you) return "resigned";
+  const won = r.winner ? r.winner === you : e.winner !== null && e.winner !== undefined ? e.winner === playersOf(e)[pvpSeatIdx(you)] : null;
+  if (won === null) return "unfinished";
+  if (r.kind === "timeout") return won ? "wonTime" : "lostTime";
+  return won ? "won" : "lost";
+}
+/* The other player's nickname of an own pvp entry. */
+const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : String(n); };
+/* An own pvp EntryDetail as the PvP screens read a PvpGame: host and guest with their
+ * seats and nicknames, `you` as the role of the reader's seat ("host" when the same
+ * account holds both, H16), the ball where the last pass ended. */
+function pvpOfEntry(d) {
+  const you = youSeat(d), pl = playersOf(d);
+  const hostSeat = d.hostSeat === "first" || d.hostSeat === "second" ? d.hostSeat : you;
+  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return String(n === null || n === undefined ? fallback || "?" : n); };
+  const size = d.size && typeof d.size === "object" ? d.size : (config && config.sizes.find((z) => z.id === d.size)) || { length: 10, width: 8 };
+  const last = d.passes.length ? d.passes[d.passes.length - 1].to : null;
+  return {
+    id: d.id, size, passes: d.passes, result: d.result || null, state: d.result ? "over" : "on", turn: null, legal: [],
+    host: { nickname: nickAt(hostSeat, d.host), seat: hostSeat }, guest: { nickname: nickAt(pvpOther(hostSeat), d.guest), seat: pvpOther(hostSeat) },
+    you: hostSeat === you ? "host" : "guest", ball: last || { x: size.width / 2, y: size.length / 2 }
+  };
+}
+const ownPv = () => { const it = screen === "own" ? ownItem() : null; return it && it.kind === "pvp" ? it.pv : null; };
+
 /* Leaving the login (log out, an ended session): nothing of the history stays on screen. */
 function forgetOwn() {
   hist.gen++;
@@ -1773,13 +1813,13 @@ function renderHistory() {
   const ol = $("history-list");
   ol.hidden = !hist.entries.length && hist.loaded;
   ol.innerHTML = !hist.loaded ? "<li class=\"t-soft\">" + esc(s.historyLoading) + "</li>" : hist.entries.map((e) => {
-    const series = e.kind === "series", out = outcomeOf(e), when = fmtTime(e.startedAt);
-    const what = series ? s.historySeries(e.bestOf) : s.historyGame;
+    const series = e.kind === "series", pvpRow = e.kind === "pvp", out = outcomeOf(e), when = fmtTime(e.startedAt);
+    const what = series ? s.historySeries(e.bestOf) : pvpRow ? s.historyPvp(pvpOpponent(e)) : s.historyGame;
     const score = series && e.score ? " <span class=\"h-score\">" + esc(s.historyScore(e.score.human, e.score.bot)) + "</span>" : "";
     return "<li class=\"history-row\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-outcome=\"" + out + "\">" +
       "<a class=\"history-open\" href=\"#history/" + esc(encodeURIComponent(e.kind)) + "/" + esc(encodeURIComponent(e.id)) + "\" aria-label=\"" + esc(s.historyOpen(what, when)) + "\">" +
       "<span class=\"h-when\">" + esc(when) + "</span>" +
-      "<span class=\"h-what\">" + (series ? "<strong>" + esc(what) + "</strong> · " : "") + esc(botTitle(e.level)) + " · " + esc(sizeText(e.size)) + "</span>" +
+      "<span class=\"h-what\">" + (series ? "<strong>" + esc(what) + "</strong> · " : "") + (pvpRow ? "<strong>" + esc(what) + "</strong>" : esc(botTitle(e.level))) + " · " + esc(sizeText(e.size)) + "</span>" +
       "<span class=\"h-result\"><span class=\"h-outcome\">" + esc(s.outcome[out]) + "</span>" + score + "</span>" +
       "<span class=\"h-moves\">" + esc(s.historyMoves(Number(e.moves) || 0)) + "</span></a></li>";
   }).join("");
@@ -1829,6 +1869,8 @@ function renderOwn() {
     tabs.innerHTML = d.items.map((it, i) => "<button type=\"button\" class=\"chip own-tab\" data-game=\"" + i + "\" aria-pressed=\"" + (i === own.index) + "\">" +
       esc(s.ownGameN(i + 1)) + " <span class=\"tab-out\">· " + esc(s.outcome[outcomeOf(it)]) + "</span></button>").join("");
   }
+  $("own-warn").hidden = true;
+  if (item.kind === "pvp") return renderOwnPvp(item);
   const r = item.result, k = r ? resultKind(r) : "unfinished", txt = r ? s.result[k] : s.ownUnfinished;
   $("own-result-card").dataset.kind = k;
   $("own-result-card").dataset.outcome = outcomeOf(item);
@@ -1842,15 +1884,39 @@ function renderOwn() {
   if (r && r.kind === "stuck") facts.unshift([s.facts.stuck, s.stuckWho[r.by] || r.by]);
   $("own-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
     "<dt>" + esc(s.ownFacts.pen) + "</dt><dd>" + penWord(humanSeat(item)) + "</dd>";
-  const w = $("own-warn");
-  w.hidden = true;
   $("own-legend").innerHTML = legendHtml(item);
   drawSamples($("own-legend"));
 }
 
-/* An EntryDetail as the screens read it: every game with its passes (a list). */
+/* The result card of an own pvp entry (R15, H16): the PvP result screen's texts from
+ * the reader's seat, both nicknames in the facts and the legend, all escaped. */
+function renderOwnPvp(item) {
+  const s = t(), p = item.pv, r = p.result, mine = myPvpSeat(p);
+  let txt = s.ownUnfinished;
+  if (r) {
+    const by = r.by ? pvpNick(p, r.by) : null, win = r.winner ? pvpNick(p, r.winner) : null;
+    txt = s.pvpResult(r.kind, by, win, !!mine && r.by === mine, mine && r.winner ? r.winner === mine : null);
+  }
+  const card = $("own-result-card");
+  card.dataset.kind = r ? r.kind : "unfinished";
+  card.dataset.outcome = outcomeOf(item);
+  replayNote("own-result");
+  $("own-result-h").textContent = txt[0];
+  $("own-result-verdict").textContent = txt[1];
+  $("own-result-why").innerHTML = esc(txt[2]) + (r && r.rule ? badge(r.rule) : "") + (r && (r.kind === "goal" || r.kind === "own-goal") ? badge("R06") : "");
+  const moves = p.passes.length ? p.passes[p.passes.length - 1].move + 1 : 0;
+  const facts = [[s.ownFacts.started, fmtTime(item.startedAt)], [s.ownFacts.board, sizeText(p.size)], [s.ownFacts.first, pvpNick(p, "first")], [s.ownFacts.second, pvpNick(p, "second")],
+    [s.ownFacts.moves, moves], [s.ownFacts.passes, p.passes.length]];
+  $("own-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
+    (mine ? "<dt>" + esc(s.ownFacts.pen) + "</dt><dd>" + penWord(pvpSeatIdx(mine)) + "</dd>" : "");
+  $("own-legend").innerHTML = pvpLegend(p);
+  drawSamples($("own-legend"));
+}
+
+/* An EntryDetail as the screens read it: every game with its passes (a list); a pvp
+ * entry also as the PvP screens read a game (`pv`). */
 function ownDetail(d) {
-  const fix = (g) => Object.assign({}, g, { passes: Array.isArray(g.passes) ? g.passes : [] });
+  const fix = (g) => { const o = Object.assign({}, g, { passes: Array.isArray(g.passes) ? g.passes : [] }); if (o.kind === "pvp") o.pv = pvpOfEntry(o); return o; };
   return d.items ? Object.assign({}, d, { items: (Array.isArray(d.items) ? d.items : []).map(fix) }) : fix(d);
 }
 
@@ -1907,7 +1973,7 @@ async function route() {
   playing = false; thinking = false;
   stopReplay(); rp = null;
   stopPoll(); pvpId = null;
-  const hm = /^history(?:\/(game|series)\/([A-Za-z0-9_-]+))?$/.exec(h);
+  const hm = /^history(?:\/(game|series|pvp)\/([A-Za-z0-9_-]+))?$/.exec(h);
   if (hm) return routeHistory(hm[1], hm[2]);
   acc.forHistory = false;
   if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); return; }

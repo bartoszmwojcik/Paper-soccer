@@ -21,7 +21,8 @@
  *
  * Own history (E54, H9–H10): an entry stored by a player with the box ticked
  * names its `account` in its list row and its facts; the Accounts tab shows each
- * account's box, its number of own entries and how often it opened one.
+ * account's box, its number of own entries and how often it opened one. A PvP
+ * entry also names its guest's account (`guestAccount`, H14) beside `account`.
  *
  * Routes (location.hash): #list, #stats, #entry/<kind>/<id>, #accounts.
  * Query: ?lang=pl|en &theme=light|dark &still=1 (no pen animation, no pauses).
@@ -194,7 +195,8 @@ function renderList() {
     return "<tr class=\"entry" + (e.admin ? " is-mine" : "") + "\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-state=\"" + esc(e.state) + "\">" +
       "<td><button type=\"button\" class=\"open-entry\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" aria-label=\"" + esc(A().openEntry(kind, fmtTime(e.startedAt))) + "\">" + esc(kind) + "</button>" +
         // E54 (H9): the account whose own history holds the entry, only when it has one.
-        (e.account ? "<span class=\"entry-account\">" + esc(A().accountTag(e.account)) + "</span>" : "") + "</td>" +
+        (e.account ? "<span class=\"entry-account\">" + esc(A().accountTag(e.account)) + "</span>" : "") +
+        (e.guestAccount ? "<span class=\"entry-guest-account\">" + esc(A().guestAccountTag(e.guestAccount)) + "</span>" : "") + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.startedAt)) + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.lastMoveAt)) + "</td>" +
       "<td class=\"nowrap\">" + esc(sizeText(e.size)) + "</td>" +
@@ -313,7 +315,10 @@ function renderReview() {
   facts.push([a.facts.admin, item.admin ? a.yes : a.no]);
   // E54 (H9): the player's account, set only for a game stored with the box ticked.
   const acct = item.account || (review.detail && review.detail.account) || null;
-  facts.push([a.facts.account, acct || "—"], [a.facts.id, item.id]);
+  facts.push([a.facts.account, acct || "—"]);
+  // E54 (H14): a PvP game's guest seat is marked on its own.
+  if (item.kind === "pvp") facts.push([a.facts.guestAccount, item.guestAccount || "—"]);
+  facts.push([a.facts.id, item.id]);
   $("review-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
   renderLegend(item);
   renderBoard(item);

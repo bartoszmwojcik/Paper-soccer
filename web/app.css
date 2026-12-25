@@ -374,8 +374,8 @@ a.btn-doodle { color: var(--ink); text-decoration: none; display: inline-flex; a
 .history-open .h-result { grid-area: result; font-family: var(--font-hand); font-size: 1.3rem; font-weight: 700; }
 .history-open .h-score { font-family: var(--font-text); font-size: var(--size-small); font-weight: 400; color: var(--ink-soft); margin-left: var(--space-2); }
 .history-open .h-moves { grid-area: moves; color: var(--ink-soft); font-size: var(--size-small); white-space: nowrap; text-align: right; }
-.history-row[data-outcome="won"] .h-outcome { text-decoration: underline; text-decoration-color: var(--pen-blue); text-underline-offset: 4px; }
-.history-row[data-outcome="lost"] .h-outcome, .history-row[data-outcome="resigned"] .h-outcome { text-decoration: underline; text-decoration-color: var(--pen-red); text-underline-offset: 4px; }
+.history-row[data-outcome="won"] .h-outcome, .history-row[data-outcome="wonTime"] .h-outcome { text-decoration: underline; text-decoration-color: var(--pen-blue); text-underline-offset: 4px; }
+.history-row[data-outcome="lost"] .h-outcome, .history-row[data-outcome="lostTime"] .h-outcome, .history-row[data-outcome="resigned"] .h-outcome { text-decoration: underline; text-decoration-color: var(--pen-red); text-underline-offset: 4px; }
 .history-row[data-outcome="unfinished"] .h-outcome { color: var(--ink-soft); }
 .history-empty { font-family: var(--font-hand); font-size: var(--size-heading); margin: var(--space-4) 0 0; }
 .own-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-4); }

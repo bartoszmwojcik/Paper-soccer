@@ -1301,6 +1301,18 @@ async function adminPvp(page, url) {
   expect(rv.h.startsWith("człowiek – człowiek") && rv.legend.indexOf(firstNick) < rv.legend.indexOf(secondNick) && rv.pens === d.passes.length,
     "the review shows the replay and the nicknames by seat (H-PvP4)", rv);
   await page.shot("41-admin-pvp-review");
+  // E54 (H14): a PvP entry names its guest's account beside the host's, in the row and the facts.
+  await page.goto(url + "admin.html?lang=pl&still=1&load=" + (++loads) + "#list");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0 && document.body.dataset.busy === "false");
+  await setSelect(page, "filter-kind", "pvp");
+  const tags = await page.waitFor("pvp rows", () => document.body.dataset.busy === "false" && [...document.querySelectorAll("#entries tr.entry")].every((r) => r.dataset.kind === "pvp") &&
+    [...document.querySelectorAll("#entries .entry-guest-account")].map((x) => x.closest("tr").dataset.id + "=" + x.textContent));
+  const ben = api.entries.find((e) => e.guestAccount === "ben");
+  expect(tags.length === 1 && ben && tags[0] === ben.id + "=konto gościa: ben" && api.entries.every((e) => "guestAccount" in e), "the admin list names a PvP entry's guest account, and every pvp item carries guestAccount (H14)", tags);
+  await page.click("#entries tr[data-id=\"" + ben.id + "\"] .open-entry");
+  const gf = await page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.getElementById("review-facts").textContent.includes("Konto gościa") &&
+    [...document.querySelectorAll("#review-facts dt")].map((d) => d.textContent + "=" + d.nextElementSibling.textContent).filter((x) => x.startsWith("Konto")));
+  expect(gf.join() === "Konto gracza=—,Konto gościa=ben", "the admin review shows the guest's account next to the host's (H14)", gf);
   await setSelect(page, "filter-kind", "");
   await page.click("#tab-stats");
   const st = await page.waitFor("the statistics", () => document.querySelectorAll("#stats-grid table").length > 0 && (() => {
@@ -1829,6 +1841,186 @@ async function ownHistoryLoggedOut(page, url) {
   expect(s.hash === "#history" && s.rows.length === 2, "logging in from there returns to the list", s.hash);
 }
 
+/* Own history of person-vs-person games (E54, H14–H16, R14–R16, W6). */
+const pvpOwnState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  return {
+    hash: location.hash, screen: b("app").dataset.screen, flip: b("board").dataset.flip, subtitle: b("subtitle").textContent,
+    h: vis(b("own-result-h")) ? b("own-result-h").textContent : null, verdict: vis(b("own-result-verdict")) ? b("own-result-verdict").textContent : null,
+    why: vis(b("own-result-why")) ? b("own-result-why").textContent : null, outcome: b("own-result-card").dataset.outcome,
+    facts: [...document.querySelectorAll("#own-result-facts dt")].map((d) => d.textContent + "=" + d.nextElementSibling.textContent),
+    legend: b("own-legend").textContent, legendPens: [...document.querySelectorAll("#own-legend strong.pen-word")].map((x) => x.className + ":" + x.textContent),
+    labels: [...document.querySelectorAll("#board text")].map((x) => x.textContent), series: vis(b("own-series")), tabs: vis(b("own-tabs")),
+    targets: document.querySelectorAll("#board .target").length, injected: document.querySelectorAll("#history-list i, #own i, #subtitle i").length,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+/* The result of PvpGame `g` from `seat`, as the list says it (R15). */
+const pvpOut = (g, seat) => {
+  const r = g.result;
+  if (!r) return "Unfinished";
+  if (r.kind === "resign" && r.by === seat) return "Resigned";
+  const won = r.winner === seat;
+  return r.kind === "timeout" ? (won ? "Won on time" : "Lost on time") : won ? "Won" : "Lost";
+};
+const pvpMoves = (g) => (g.passes.length ? g.passes[g.passes.length - 1].move + 1 : 0);
+
+async function ownHistoryPvp(page, url) {
+  console.log("own history of person-vs-person games (E54, H14–H16, R14–R16, W6): each seat marked on its own, the row, the review from the player's seat");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  let s = await page.waitFor("the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  if (!s.box.checked) s = await toggleBox(page, true);
+  const before = (await page.evaluate(inPage, url, "GET", "api/v1/account/history")).body.total;
+  // An invite nobody took, and one that expired: never in the history (H15).
+  const waiting = (await page.evaluate(inPage, url, "POST", "api/v1/pvp", { nickname: "x", size: "8x8" })).body;
+  const expired = (await page.evaluate(inPage, url, "POST", "api/v1/pvp", { nickname: "x", size: "8x8" })).body;
+  await post(url, "__mock/pvp/" + expired.id + "/expire");
+  await pvpGet(url, expired.id);
+  let marks = (await post(url, "__mock/pvp/" + waiting.id + "/marks")).body;
+  expect(marks.account === "ala" && marks.guestAccount === null, "POST /pvp with a ticked session marks the host seat (H14)", marks);
+
+  // H: ala hosts on the start screen (first seat), Ola joins logged out; Ola resigns.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the start form", () => !document.getElementById("btn-start").disabled && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
+  await page.click("input[name=opponent][value=person]");
+  await page.click("input[name=size][value=\"8x8\"]");
+  await page.click("#btn-invite");
+  let st = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && document.getElementById("invite-link").value).then(() => page.evaluate(pvpState));
+  const idH = st.hash.replace(/^#pvp\//, ""), hostSeat = await seatOf(page, idH);
+  const olaH = (await post(url, "__mock/pvp/" + idH + "/join", { nickname: "Ola", first: "host" })).body;
+  st = await page.waitFor("the game after the join", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
+  await playMyMove(page);
+  await post(url, "__mock/pvp/" + idH + "/move", { seat: "guest" });
+  let gH = await pvpGet(url, idH, hostSeat.token);
+  if (gH.state === "on") gH = (await post(url, "api/v1/pvp/" + idH + "/resign", {}, { "X-Seat-Token": olaH.seatToken })).body;
+  marks = (await post(url, "__mock/pvp/" + idH + "/marks")).body;
+  expect(marks.account === "ala" && marks.guestAccount === null, "the host seat is marked, the guest who joined without a ticked session is not (H14)", marks);
+
+  // G: Kuba hosts (another browser, his box ticked) and starts; ala joins by the link with her box ticked, so she plays second.
+  const kubaG = (await post(url, "__mock/pvp/new", { nickname: "Kuba", size: "10x8", first: "host", account: "kuba" })).body;
+  const idG = kubaG.id;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + idG);
+  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden && /Zalogowano jako ala/.test(document.getElementById("account-bar").textContent));
+  await page.click("#btn-join");
+  await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false");
+  const guestSeat = await seatOf(page, idG);
+  await post(url, "__mock/pvp/" + idG + "/move", { seat: "host" });
+  await page.waitFor("ala's turn", () => /^(Twój ruch|Odbicie)/.test(document.getElementById("pvp-turn").textContent) && document.body.dataset.busy === "false");
+  await playMyMove(page);
+  await post(url, "__mock/pvp/" + idG + "/move", { seat: "host" });
+  await post(url, "__mock/pvp/" + idG + "/expire"); // ala does not move for 10 minutes
+  const gG = await pvpGet(url, idG, guestSeat.token);
+  marks = (await post(url, "__mock/pvp/" + idG + "/marks")).body;
+  expect(gG.guest.seat === "second" && marks.account === "kuba" && marks.guestAccount === "ala", "the join with a ticked session marks the guest seat; the host keeps his own mark (H14)", { seat: gG.guest.seat, marks });
+
+  // O: only the host ticked. Kuba hosts with his box ticked; ala joins with hers unticked (R14).
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the box", () => !!document.getElementById("store-games").offsetParent);
+  await toggleBox(page, false);
+  const kubaO = (await post(url, "__mock/pvp/new", { nickname: "Kuba", size: "8x8", account: "kuba" })).body;
+  const idO = kubaO.id;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#join/" + idO);
+  await page.waitFor("the join screen", () => !document.getElementById("pvp-join-form").hidden);
+  await page.click("#btn-join");
+  await page.waitFor("the game", () => document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false");
+  await post(url, "api/v1/pvp/" + idO + "/resign", {}, { "X-Seat-Token": kubaO.seatToken });
+  marks = (await post(url, "__mock/pvp/" + idO + "/marks")).body;
+  expect(marks.account === "kuba" && marks.guestAccount === null, "a host who ticked and a guest who did not: only the host's seat is marked (R14)", marks);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the box", () => !!document.getElementById("store-games").offsetParent);
+  await toggleBox(page, true);
+
+  // E: ala hosts, a guest with markup in its nickname (the hook skips P6) joins unmarked; ala resigns.
+  const alaE = (await page.evaluate(inPage, url, "POST", "api/v1/pvp", { nickname: "x", size: "8x8" })).body;
+  const idE = alaE.id;
+  await post(url, "__mock/pvp/" + idE + "/join", { nickname: "<i>Zed</i>", raw: true, first: "guest" });
+  const gE = (await post(url, "api/v1/pvp/" + idE + "/resign", {}, { "X-Seat-Token": alaE.seatToken })).body;
+
+  // The list (R15): H, G and E with the result from ala's side; not the invites, not O.
+  const seq = await lastSeq(url);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history");
+  s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 2).then(() => page.evaluate(histState));
+  const ids = s.rows.map((r) => r.id), pvpRows = s.rows.filter((r) => r.kind === "pvp");
+  expect(s.rows.length === before + 3 && pvpRows.map((r) => r.id).join() === [idE, idG, idH].join() && ![waiting.id, expired.id, idO].some((x) => ids.includes(x)),
+    "the list adds the three PvP games, newest first, and neither the invite nobody took, nor the expired one, nor the one joined unticked (H15, R14)", s.rows.map((r) => r.kind + ":" + r.id));
+  const row = (id) => s.rows.find((r) => r.id === id);
+  const rH = row(idH), rG = row(idG), rE = row(idE);
+  expect(rH.what === "vs Ola · 8 × 8" && rH.result === pvpOut(gH, "first") && rH.moves === pvpMoves(gH) + (pvpMoves(gH) === 1 ? " move" : " moves") && rH.href === "#history/pvp/" + idH && rH.outcome === "won",
+    "a PvP row reads \"vs Ola\", the board, the result from the player's side and the moves (R15)", rH);
+  expect(rG.what === "vs Kuba · 10 × 8" && rG.result === pvpOut(gG, "second") && rG.result === "Lost on time" && rG.outcome === "lostTime",
+    "from the guest's seat, a game lost by timeout reads \"Lost on time\" (R15)", rG);
+  expect(rE.what === "vs <i>Zed</i> · 8 × 8" && rE.result === "Resigned" && (await page.evaluate(pvpOwnState)).injected === 0,
+    "the other player's nickname is escaped, and the player's own resignation reads \"Resigned\" (R13)", rE);
+  await page.shot("74-history-pvp-row");
+
+  // G from the guest's seat: the board turned, the pens and the card named by nickname (H16).
+  await page.click("#history-list .history-row[data-id=\"" + idG + "\"] a");
+  let r = await page.waitFor("the review", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
+  let o = await page.evaluate(pvpOwnState);
+  expect(o.hash === "#history/pvp/" + idG && o.flip === "true" && r.pens === gG.passes.length && r.jumps === pvpMoves(gG) && o.targets === 0 && !o.series && !o.tabs,
+    "a PvP game opens on its final position, read-only, the board turned for the second seat (H16)", { o, pens: r.pens, jumps: r.jumps });
+  expect(o.legendPens.join() === "pen-word p0:Kuba,pen-word p1:ala" && /ala \(you\)/.test(o.legend) && o.labels.includes("you score here") && o.labels.includes("Kuba scores here"),
+    "the pens and the goals are named by nickname, the player's own marked (you) (R15)", { legend: o.legend, labels: o.labels });
+  expect(o.h === "Time's up" && o.verdict === "Kuba wins — you lose." && o.why === "You made no pass for 10 minutes, so you lose on time." && o.outcome === "lostTime",
+    "the result card is the PvP one, from the player's side", o);
+  expect(o.facts.includes("First=Kuba") && o.facts.includes("Second=ala") && o.facts.includes("Pitch=10\u00a0×\u00a08") && o.facts.includes("Moves=" + pvpMoves(gG)) && o.subtitle === "Kuba vs ala · 10\u00a0×\u00a08 pitch",
+    "the facts and the header name both players by seat", { facts: o.facts, subtitle: o.subtitle });
+  await page.shot("75-history-pvp-review");
+  await page.key("Home");
+  r = await page.evaluate(replayState);
+  o = await page.evaluate(pvpOwnState);
+  expect(r.pens === 0 && o.h === null, "Home shows the empty board; away from the end the card hides its outcome", { pens: r.pens, h: o.h });
+  await page.key("ArrowRight");
+  r = await page.evaluate(replayState);
+  expect(r.pos.startsWith("move 1 / "), "→ steps one move", r.pos);
+  await page.click("#moves li:nth-child(2) .move-jump");
+  r = await page.evaluate(replayState);
+  expect(r.current === 1 && r.pos.startsWith("move 2 / "), "a move-list click jumps to that move", r);
+  await page.key("End");
+  r = await page.evaluate(replayState);
+  expect(r.pens === gG.passes.length && r.last, "End shows the final position", r);
+  await page.click("#replay [data-speed=fast]");
+  await page.click("#rp-play");
+  r = await page.waitFor("auto-play to the end", () => document.getElementById("rp-play").getAttribute("aria-pressed") === "false" && document.getElementById("rp-last").disabled).then(() => page.evaluate(replayState));
+  expect(r.pens === gG.passes.length, "⏯ auto-plays to the end", r);
+
+  // H from the host's (first) seat: not turned.
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history/pvp/" + idH);
+  r = await page.waitFor("the review", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(replayState));
+  o = await page.evaluate(pvpOwnState);
+  expect(o.flip === "false" && r.pens === gH.passes.length && o.legendPens.join() === "pen-word p0:ala,pen-word p1:Ola" && /ala \(you\)/.test(o.legend) && o.verdict === "ala wins — that's you!" && o.outcome === "won",
+    "from the host's first seat the board is not turned, and the card says the player won", o);
+  const calls = (await logSince(url, seq)).filter((l) => l.path.startsWith("/api/"));
+  expect(calls.every((l) => l.method === "GET" && /^\/api\/v1\/(config|account(\/.*)?)$/.test(l.path)) && calls.filter((l) => l.path.startsWith("/api/v1/account/history/pvp/")).length === 2 &&
+    calls.every((l) => l.adminToken === null), "the review asks only GET /account/history/pvp/<id>: no poll of the PvP game, no admin token (R12)", calls.map((l) => l.method + " " + l.path));
+
+  // R16: the game joined unticked is not in ala's history, though Kuba's mark is on it.
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history/pvp/" + idO);
+  s = await page.waitFor("the list with a note", () => document.getElementById("app").dataset.screen === "history" && !document.getElementById("history-warn").hidden).then(() => page.evaluate(histState));
+  expect(s.warn === "This game is not in your history." && s.hash === "#history", "the other seat's mark never serves the entry: the same 404 note (R16, H8)", s);
+  const gone = await Promise.all([waiting.id, expired.id].map((x) => page.evaluate(inPage, url, "GET", "api/v1/account/history/pvp/" + x)));
+  expect(gone.every((x) => x.status === 404), "an invite nobody took and an expired one answer 404 (H15)", gone.map((x) => x.status));
+
+  // Polish at 360 px.
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
+    s = await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 2).then(() => page.evaluate(histState));
+    const pl = (id) => s.rows.find((x) => x.id === id);
+    expect(s.overflow <= 0 && pl(idH).what === "kontra Ola · 8 × 8" && pl(idH).result === "Wygrana" && pl(idG).result === "Przegrana na czas" && pl(idE).result === "Poddana" && pl(idG).moves === pvpMoves(gG) + " " + (pvpMoves(gG) === 1 ? "ruch" : pvpMoves(gG) % 10 >= 2 && pvpMoves(gG) % 10 <= 4 && (pvpMoves(gG) % 100 < 10 || pvpMoves(gG) % 100 >= 20) ? "ruchy" : "ruchów"),
+      "in Polish at 360 px: \"kontra Ola\", \"Wygrana\", \"Przegrana na czas\", \"Poddana\", no horizontal scroll", { overflow: s.overflow, rows: s.rows.filter((x) => x.kind === "pvp") });
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/pvp/" + idG);
+    await page.waitFor("the review", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    o = await page.evaluate(pvpOwnState);
+    expect(o.overflow <= 0 && o.flip === "true" && o.h === "Koniec czasu" && o.verdict === "Wygrywa Kuba — przegrywasz." && o.facts.includes("Pierwszy=Kuba") && /ala \(ty\)/.test(o.legend),
+      "in Polish at 360 px the review reads \"Koniec czasu\", names both players, and has no horizontal scroll", o);
+    await page.shot("76-history-pvp-360");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  expect(gE.result.kind === "resign", "the escaped game ended by the host's resignation", gE.result);
+}
+
 async function accountsPhone(page, url) {
   console.log("accounts at 360 px: the account screen and the setup have no horizontal scroll");
   await page.viewport(360, 780, true);
@@ -1933,6 +2125,7 @@ try {
   await accountsResetSetup(page, acct.url, resetCode);
   await ownHistory(page, acct.url);
   await ownHistoryLoggedOut(page, acct.url);
+  await ownHistoryPvp(page, acct.url);
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);

@@ -64,6 +64,7 @@ function drawIn(svg, opts) {
   const pad = opts.compact ? { x: 10, top: C + 10, bottom: C + 10 } : { x: padX, top: 76, bottom: 76 };
   const vb = [-pad.x, -pad.top, Wd * C + 2 * pad.x, L * C + pad.top + pad.bottom];
   svg.setAttribute("viewBox", vb.join(" "));
+  svg.dataset.flip = String(!!opts.flip);
   const view = (p) => (opts.flip ? [Wd - p.x, L - p.y] : [p.x, p.y]);
   const px = (p) => { const v = view(p); return [v[0] * C, v[1] * C]; };
   const ink = css("ink");
