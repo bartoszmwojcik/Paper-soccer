@@ -23,16 +23,17 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
 ## 📱 The app
 
 <p align="center">
-  <img src="docs/screenshots/start.png" alt="The start screen: pick the pitch, the bot level, a single game or a series, and who starts" width="720">
+  <img src="docs/screenshots/start.png" alt="The start screen: the pitch with a demo rally, the cards to play the bot or a friend, and the row to join with a code" width="720">
 </p>
 
 - 🤖 **Five bot levels.** Level 1 is friendly, level 4 guards the way into its own goal, and level 5 is the strongest bot of all, trained by playing itself. Can you beat them all?
 - 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
-- 👥 **Play a friend.** Pick "a person" as the opponent, send the invite link or read out the 6-character game code (they type it under "Join with a code"), and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
+- 👥 **Play a friend.** Pick "Play a friend", then send the short link, show the QR code or read out the 6-character game code (they type it under "Got a code from a friend?"), and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
+- 📚 **Keep your games (optional).** On a server with accounts turned on, create an account with just a username and an authenticator app: no password, no email. Tick "store my games" and every game you play is kept in "My games", ready to replay. Playing never needs an account.
 - 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
 - 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
 - ⏪ **Replay** any finished game move by move (or pass by pass) and find the moment it slipped away.
-- 🌙 **Light and night themes**, 🇬🇧 English and 🇵🇱 Polish, and a hand-drawn notebook look that works on a phone, a tablet and a desktop.
+- 🌙 **Light and night themes**, 🇬🇧 English and 🇵🇱 Polish (both in the corner toolbar), and a hand-drawn notebook look that works on a phone, a tablet and a desktop.
 
 <p align="center">
   <img src="docs/screenshots/series-night.png" alt="The night theme: the bot has just scored in game 1 of a best-of-3 series, with the replay controls under the pitch" width="720">
@@ -57,20 +58,20 @@ The quickest way is the online version at **[papersoccer.byst.re](https://papers
 Grab `paper-soccer-<version>-linux-x86_64.tar.gz` from the [Releases page](https://github.com/bartoszmwojcik/Paper-soccer/releases), then:
 
 ```bash
-tar xzf paper-soccer-0.2.0-linux-x86_64.tar.gz
-cd paper-soccer-0.2.0-linux-x86_64
-./paper-soccer-server --port 8080
+tar xzf paper-soccer-0.3.0-linux-x86_64.tar.gz
+cd paper-soccer-0.3.0-linux-x86_64
+./paper-soccer-server --port 8080 +RTS -A64m -RTS
 # then open http://127.0.0.1:8080/
 ```
 
-The binary runs on x86_64 Linux with glibc 2.35 or newer and needs `libgmp` (package `libgmp10` on Debian/Ubuntu). Run it from the unpacked folder, or point it at the frontend with `--web DIR`. What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
+The binary runs on x86_64 Linux with glibc 2.35 or newer and needs `libgmp` (package `libgmp10` on Debian/Ubuntu). Run it from the unpacked folder, or point it at the frontend with `--web DIR`. `+RTS -A64m -RTS` (a larger allocation area for the runtime) lets level 5 search about twice as many positions in its second per move; the server works without it too. What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Build from source
 
 You need GHC 9.10 and `cabal` (for example via [ghcup](https://www.haskell.org/ghcup/)).
 
 ```bash
-cabal run paper-soccer-server -- --port 8080
+cabal run paper-soccer-server -- --port 8080 +RTS -A64m -RTS
 # then open http://127.0.0.1:8080/ and kick off 🎉
 ```
 
@@ -86,7 +87,7 @@ Two more flags turn on the admin view (games list, review and statistics):
 cabal run paper-soccer-server -- --port 8080 --data-dir ~/ps-data --admin-token-file ~/ps-admin-token
 ```
 
-`--book FILE` gives level 5 its opening book (built offline with `bot-tune`, see `docs/engine.md`, "The opening book of level 5"): in a position of the book level 5 plays the book's move at once. A missing or corrupt file is logged as a warning and level 5 plays without it; a loaded one is logged with its entry count and sha256.
+`--book FILE` gives level 5 its opening book (built offline with `bot-tune`, see `docs/engine.md`, "The opening book of level 5"): in a position of the book level 5 plays the book's move at once. A missing or corrupt file is logged as a warning and level 5 plays without it; a loaded one is logged with its entry count and sha256. No book ships with the release, and none is recommended yet: the book built so far made level 5 about 24 Elo weaker in the measured tournament.
 
 ## 📜 Licence
 
@@ -96,7 +97,7 @@ Paper Soccer is free and open source under the [MIT licence](LICENSE).
 
 ### 🧠 How the top bot works
 
-Level 5 is a classic game-tree search whose position evaluation was learned from self-play instead of written by hand. The search borrows from chess engines: negamax with principal variation search, iterative deepening, a transposition table, late-move reductions and killer moves. A move is a whole turn (every pass, bounces included), and before searching, a root filter drops moves that let the opponent score at once or trap the bot with no way out. Each leaf is described by 15 features (progress towards the goal, mobility, line density around both goals, free space and its parity, …) plus one of four "seal states" that tell whether either goal is cut off. Its score is the sum of a linear model chosen by the seal state and a small 19 → 64 → 1 ReLU network: about 1,400 parameters in all, giving the logit of the side to move winning. The forward pass is hand-written in Haskell and makes a search node only about 13% dearer than a linear evaluation. In play the bot thinks for up to 1 s per move.
+Level 5 is a classic game-tree search whose position evaluation was learned from self-play instead of written by hand. The search borrows from chess engines: negamax with principal variation search, iterative deepening, a transposition table, late-move reductions and killer moves. A move is a whole turn (every pass, bounces included), and before searching, a root filter drops moves that let the opponent score at once or trap the bot with no way out. Each leaf is described by 15 features (progress towards the goal, mobility, line density around both goals, free space and its parity, …) plus one of four "seal states" that tell whether either goal is cut off. Its score is the sum of a linear model chosen by the seal state and a small 19 → 64 → 1 ReLU network: about 1,400 parameters in all, giving the logit of the side to move winning. The forward pass is hand-written in Haskell and makes a search node only about 13% dearer than a linear evaluation. In play the bot thinks for up to 1 s per move; since 0.3.0 the search, the move generator and the evaluation avoid lists and copies, so it gets through about twice as many positions in that second as before (about +60 Elo).
 
 **Training**
 
