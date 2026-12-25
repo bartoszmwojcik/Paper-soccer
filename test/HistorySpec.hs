@@ -11,6 +11,7 @@ import Data.Aeson (Value (..), decode, eitherDecode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (toList)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -714,6 +715,31 @@ pvpTests =
         sums <- summaries h
         Map.keys sums @?= [entryKey (firstOf goldenEntries)]
         closeHistory h
+    , testCase "linkBase is never saved: not on create, not after the join, not after the end (E58)" $ do
+        dir <- freshDir "pvp-linkbase"
+        clock <- newIORef t0
+        (a, h) <- server (Just dir) (Just token) clock
+        let base = "https://pilkarzyki.example/zaproszenie/" :: Text
+        (c, g) <- request a methodPost "/api/v1/pvp" [] (Just (object ["nickname" .= ("Ala" :: Text), "linkBase" .= base]))
+        c @?= 201
+        assertBool "the host's answer has its qr" (KeyMap.member "qr" (asObject g))
+        let file = dir </> "entries" </> ("pvp-" <> T.unpack (str "id" g) <> ".json")
+            check what = do
+              flush h
+              raw <- BL.toStrict <$> BL.readFile file
+              assertBool (what <> ": no linkBase key") (not (BS.isInfixOf "linkBase" raw))
+              assertBool (what <> ": no base address") (not (BS.isInfixOf (encodeUtf8 base) raw))
+              assertBool (what <> ": no qr") (not (BS.isInfixOf "\"qr\"" raw))
+              assertBool (what <> ": no code") (not (BS.isInfixOf (encodeUtf8 (str "code" g)) raw))
+        check "waiting"
+        (cj, _) <- request a methodPost ("/api/v1/pvp/" <> str "id" g <> "/join") [] (Just (object ["nickname" .= ("Ola" :: Text)]))
+        cj @?= 200
+        check "on"
+        (_, d) <- admin a ("/api/v1/admin/entries/pvp/" <> str "id" g)
+        assertBool "the admin detail has no linkBase" (not (BS.isInfixOf (encodeUtf8 base) (BL.toStrict (encode d))))
+        (cr, _) <- request a methodPost ("/api/v1/pvp/" <> str "id" g <> "/resign") [("X-Seat-Token", encodeUtf8 (str "seatToken" g))] Nothing
+        cr @?= 200
+        check "over"
     , testCase "EntryList kind=pvp: players, starter and winner by nickname, level and bots null, states (H-PvP3)" $ do
         let now = minutes 30 t0
             l = entryList now defaultListQuery {lqKind = Just KPvp} (Map.union pvpSet fixedSet)
