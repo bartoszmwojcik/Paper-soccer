@@ -1518,7 +1518,9 @@ function renderAccountBar() {
   bar.hidden = !accountsOn() || !meKnown;
   if (bar.hidden) { bar.innerHTML = ""; return; }
   const html = me
-    ? "<span class=\"account-as\">" + esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong></span> · " +
+    // the username opens #account: the box "Chcę zapisywać swoje gry…" (E54 R1) and Log out
+    ? "<span class=\"account-as\">" + esc(s.accountAs) + " <a class=\"account-link account-name\" id=\"account-me-link\" href=\"#account\"" +
+      (screen === "account" ? " aria-current=\"page\"" : "") + "><strong>" + esc(me.username) + "</strong></a></span> · " +
       "<a class=\"account-link\" id=\"history-link\" href=\"#history\"" + (screen === "history" || screen === "own" ? " aria-current=\"page\"" : "") + ">" + esc(s.myGames) + "</a> · " +
       "<button type=\"button\" class=\"link-btn\" id=\"btn-account-logout\">" + esc(s.accountLogout) + "</button>"
     : "<a class=\"account-link\" id=\"account-link\" href=\"#account\">" + esc(s.accountLogin) + "</a>";
