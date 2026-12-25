@@ -37,7 +37,18 @@
  * otpauth link → the code), with "Mam kod resetu" for a reset account. The login
  * is an HttpOnly cookie: the page never sees it. Usernames are always escaped.
  *
- * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>, #account.
+ * Own history (E54, spec 2026-12-25-own-game-history, W2–W3): logged in, #account
+ * has the box "Chcę zapisywać swoje gry do późniejszego przeglądu" (POST
+ * /account/store-games) and the header adds "Moje gry". #history lists the own
+ * games and series (GET /account/history, newest first, 100 at a time) and
+ * #history/<kind>/<id> shows one read-only with the result screen's replay (a
+ * series' games as buttons, one at a time). A PvP game (W6, H16) lists as "vs
+ * {nickname}" with the result from the player's seat `you`, and opens on the PvP
+ * board turned to that seat, its pens and card named by nickname. Not logged in,
+ * #history shows the login prompt; with accounts off it is the start screen.
+ *
+ * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>, #account,
+ * #history, #history/<game|series>/<id>.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
  * admin.html; with a stored token the start screen shows a small Admin link (C3).
  * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
@@ -119,7 +130,14 @@ let pollTimer = null, polling = false;
 /* Accounts (E53). `me` is the logged-in {username, createdAt}, or null; `meKnown`
  * once GET /account has answered. `acc` is the #account screen's state. */
 let me = null, meKnown = false;
-const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null };
+let accountReady = null;           // the GET /account of this page load, once asked
+const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null, forHistory: false };
+/* Own history (E54). `hist` is the #history list, `own` the entry open on
+ * #history/<kind>/<id>, and `box` the account screen's box while it saves. */
+const HISTORY_PAGE = 100;
+const hist = { entries: [], total: 0, loaded: false, busy: false, warn: null, gen: 0 };
+const own = { kind: null, id: null, detail: null, index: 0 };
+const box = { busy: false, want: false, note: null, warn: null };
 
 const t = () => STR[ui.lang];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
@@ -155,8 +173,8 @@ function viewPasses(g, passes) {
  * started (the centre, R01), not where the game ended. */
 function shownBall() {
   if (shown.passes.length) return shown.passes[shown.passes.length - 1].to;
-  const src = screen === "match" ? match : isPvpBoard() ? pvp : game;
-  return src.passes.length ? src.passes[0].from : src.ball;
+  const src = screen === "match" ? match : isPvpBoard() ? pvp : screen === "own" ? ownItem() : game;
+  return src.passes.length ? src.passes[0].from : src.ball || { x: src.size.width / 2, y: src.size.length / 2 };
 }
 /* The final position shows (no replay, or replay at its end): only then the goal
  * or stuck mark and the result card (D16). */
@@ -187,7 +205,9 @@ function renderTexts() {
   $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
     : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
     : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
-    : screen === "start" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
+    : screen === "own" && ownPv() ? s.subPvp(pvpNick(ownPv(), "first"), pvpNick(ownPv(), "second"), sizeText(ownPv().size))
+    : screen === "own" && ownItem() ? s.subGame(botLabel(ownItem().level), sizeText(ownItem().size))
+    : screen === "start" || screen === "history" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
   renderSeriesBar();
   renderAccountBar();
 }
@@ -301,7 +321,7 @@ function renderMoves() {
   if (!passes.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(passes);
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
-  const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : game.human !== "first";
+  const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : ownPv() ? pvpFlip(ownPv()) : (screen === "own" ? ownItem() : game).human !== "first";
   ol.innerHTML = moves.map((ps, m) => {
     if (!ps) return "";
     // A random opening pass (a bot series, E05) is underlined dashed and the move is labelled.
@@ -326,12 +346,15 @@ function renderMoves() {
 
 function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human"; }
 
-function renderBoard() {
-  const s = t(), g = game, L = g.size.length, flip = g.human !== "first";
-  const ball = shownBall(), passes = shown.passes;
+/* The board of a game against the bot: the live game, its result, or (#history,
+ * E54) an own entry `g`, read-only (no target, no tap). */
+function renderBoard(g = game) {
+  const s = t(), L = g.size.length, flip = g.human !== "first";
+  const ball = shownBall(), passes = shown.passes, over = screen === "result" || screen === "own";
   let goalMark = null;
-  if (screen === "result" && g.result && atFinal() && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
-    const top = g.ball.y < 0;
+  const end = g.ball || (g.passes.length ? g.passes[g.passes.length - 1].to : null);
+  if (over && end && g.result && atFinal() && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
+    const top = end.y < 0;
     goalMark = (top !== flip) ? "top" : "bottom";
   }
   const bv = flip ? { x: g.size.width - ball.x, y: L - ball.y } : ball;
@@ -345,7 +368,7 @@ function renderBoard() {
     labels: { top: s.goalTopYou, bottom: s.goalTopBot },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(g.size), passes.length, bv.x, bv.y),
-    goalMark, stuck: screen === "result" && !!g.result && atFinal() && g.result.kind === "stuck"
+    goalMark, stuck: over && !!g.result && atFinal() && g.result.kind === "stuck"
   });
   animateFrom = -1;
 }
@@ -427,11 +450,13 @@ function renderResult() {
 
 function show(name) {
   screen = name;
-  const form = name === "start" || name === "pvp-wait" || name === "pvp-join" || name === "account";
+  const form = name === "start" || name === "pvp-wait" || name === "pvp-join" || name === "account" || name === "history";
   $("app").classList.toggle("is-start", form);
   $("app").dataset.screen = name;
   $("start").hidden = name !== "start";
   $("account").hidden = name !== "account";
+  $("history").hidden = name !== "history";
+  $("own").hidden = name !== "own";
   $("pvp-wait").hidden = name !== "pvp-wait";
   $("pvp-join").hidden = name !== "pvp-join";
   $("pvp-game").hidden = name !== "pvp-game";
@@ -456,9 +481,11 @@ function renderAll() {
   if (screen === "account") return renderAccount();
   if (screen === "pvp-wait") return renderPvpWait();
   if (screen === "pvp-join") return renderPvpJoin();
+  if (screen === "history") return renderHistory();
   renderMoves();
   if (screen === "match") { renderMatchBoard(); renderMatch(); }
   else if (isPvpBoard()) { renderPvpBoard(); if (screen === "pvp-game") renderPvpGame(); else renderPvpResult(); }
+  else if (screen === "own") { if (ownPv()) renderPvpBoard(ownPv()); else renderBoard(ownItem()); renderOwn(); }
   else {
     renderBoard();
     if (screen === "game") renderGame(); else renderResult();
@@ -697,6 +724,9 @@ function replaySource() {
   if (screen === "result" && game && game.result && !busy) return { key: "g" + game.id + ":" + game.passes.length, all: () => viewPasses(game, game.passes) };
   if (screen === "match" && match && match.result && !busy) return { key: "m" + match.id + ":" + match.passes.length, all: () => matchView(match) };
   if (screen === "pvp-result" && pvp && pvp.result && !busy) return { key: "p" + pvp.id + ":" + pvp.passes.length, all: () => pvpView(pvp) };
+  // An own entry (E54, R9), finished or not (A6): read-only, so it is always in replay.
+  const it = screen === "own" ? ownItem() : null;
+  if (it) return { key: "h" + it.kind + "/" + it.id + ":" + it.passes.length, all: () => (it.kind === "pvp" ? pvpView(it) : viewPasses(it, it.passes)) };
   return null;
 }
 
@@ -1017,6 +1047,8 @@ function drawBoard() {
   if (screen === "match" && match) renderMatchBoard();
   else if (isPvpBoard() && pvp) renderPvpBoard();
   else if ((screen === "game" || screen === "result") && game) renderBoard();
+  else if (screen === "own" && ownPv()) renderPvpBoard(ownPv());
+  else if (screen === "own" && ownItem()) renderBoard(ownItem());
 }
 
 function renderPvpWait() {
@@ -1055,11 +1087,13 @@ function renderPvpJoin() {
 
 function pvpCanPass() { return screen === "pvp-game" && !busy && !!pvp && pvpMyTurn(pvp); }
 
-function renderPvpBoard() {
-  const s = t(), p = pvp, L = p.size.length, flip = pvpFlip(p), mine = myPvpSeat(p);
-  const ball = shownBall(), passes = shown.passes;
+/* The board of a PvP game: the live game, its result, or (#history, E54 H16) an own
+ * pvp entry `p` as pvpOfEntry gives it, read-only, turned to the reader's seat. */
+function renderPvpBoard(p = pvp) {
+  const s = t(), L = p.size.length, flip = pvpFlip(p), mine = myPvpSeat(p);
+  const ball = shownBall(), passes = shown.passes, over = screen === "pvp-result" || screen === "own";
   let goalMark = null;
-  if (screen === "pvp-result" && p.result && atFinal() && (p.result.kind === "goal" || p.result.kind === "own-goal")) {
+  if (over && p.result && atFinal() && (p.result.kind === "goal" || p.result.kind === "own-goal")) {
     const top = p.ball.y < 0;
     goalMark = (top !== flip) ? "top" : "bottom";
   }
@@ -1078,7 +1112,7 @@ function renderPvpBoard() {
     labelSeats: { top: pvpSeatIdx(topSeat), bottom: pvpSeatIdx(pvpOther(topSeat)) },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(p.size), passes.length, bv.x, bv.y),
-    goalMark, stuck: screen === "pvp-result" && !!p.result && atFinal() && p.result.kind === "stuck"
+    goalMark, stuck: over && !!p.result && atFinal() && p.result.kind === "stuck"
   });
   animateFrom = -1;
 }
@@ -1485,6 +1519,7 @@ function renderAccountBar() {
   if (bar.hidden) { bar.innerHTML = ""; return; }
   const html = me
     ? "<span class=\"account-as\">" + esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong></span> · " +
+      "<a class=\"account-link\" id=\"history-link\" href=\"#history\"" + (screen === "history" || screen === "own" ? " aria-current=\"page\"" : "") + ">" + esc(s.myGames) + "</a> · " +
       "<button type=\"button\" class=\"link-btn\" id=\"btn-account-logout\">" + esc(s.accountLogout) + "</button>"
     : "<a class=\"account-link\" id=\"account-link\" href=\"#account\">" + esc(s.accountLogin) + "</a>";
   if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
@@ -1542,7 +1577,8 @@ function renderAccount() {
   $("account-intro").hidden = !!me;
   $("account-in").hidden = !me;
   $("account-forms").hidden = !!me;
-  if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; return; }
+  $("account-history-note").hidden = !!me || !acc.forHistory;
+  if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; renderStoreGames(); return; }
   // Log in (S8, S11)
   $("btn-login").disabled = !!acc.busy;
   $("btn-login").textContent = acc.busy === "login" ? s.loggingIn : s.loginBtn;
@@ -1574,6 +1610,35 @@ function renderAccount() {
   showWarn("confirm-warn", acc.confirmWarn);
 }
 
+/* The box of own history (R1): the saved `storeGames`, or the wanted value while it saves. */
+function renderStoreGames() {
+  const s = t(), el = $("store-games");
+  el.checked = box.busy ? box.want : me.storeGames === true;
+  el.disabled = box.busy;
+  const saved = $("store-games-saved");
+  saved.hidden = !box.busy && !box.note;
+  saved.textContent = box.busy ? s.storeSaving : box.note ? s[box.note] : "";
+  showWarn("store-games-warn", box.warn);
+}
+async function setStoreGames(on) {
+  if (!me || box.busy) return;
+  Object.assign(box, { busy: true, want: on, note: null, warn: null });
+  renderAll();
+  try {
+    const r = await api.storeGames(on);
+    if (r && r.account) me = r.account;
+    box.note = me.storeGames === true ? "storeOn" : "storeOff";
+  } catch (e) {
+    box.busy = false;
+    // The login ended elsewhere (a reset, 30 days): the account screen offers the login again.
+    if (e instanceof api.ApiError && e.status === 401) { me = null; forgetOwn(); renderAll(); return; }
+    box.warn = accFailure(e, "store");
+  }
+  box.busy = false;
+  renderAll();
+  $("store-games").focus();
+}
+
 /* GET /account at every page load (S9, L11): the visit that keeps the login. */
 async function loadAccount() {
   if (!accountsOn()) { me = null; meKnown = false; return; }
@@ -1586,6 +1651,7 @@ async function loadAccount() {
 }
 function resetAccountForms() {
   Object.assign(acc, { setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null });
+  Object.assign(box, { busy: false, note: null, warn: null });
   ["login-code", "setup-code", "create-reset"].forEach((id) => { $(id).value = ""; });
 }
 /* Logged in (S3, S8): the header names the account and the page returns to the start screen (W3). */
@@ -1593,7 +1659,8 @@ function loggedIn(a) {
   me = a; meKnown = true;
   resetAccountForms(); acc.reset = false;
   ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
-  go("start");
+  // Asked to log in by #history (R11): back to the list it asked for.
+  go(acc.forHistory ? "history" : "start");
 }
 
 async function doLogin() {
@@ -1659,8 +1726,232 @@ async function doLogout() {
   try { await api.logout(); me = null; } catch { await loadAccount(); return; }
   meKnown = true;
   resetAccountForms();
+  forgetOwn();
+  // The history screens show the login prompt in place of the list (R11).
+  if (screen === "history" || screen === "own") { route(); return; }
   // the start and join screens show the nickname field again (no login, no username)
   if (screen === "account" || screen === "start" || screen === "pvp-join") renderAll(); else renderAccountBar();
+}
+
+/* ---------- Own history (E54, spec 2026-12-25-own-game-history, W2–W3) ---------- */
+/* Only the session's own account reads these (H8): no admin token, no browser id.
+ * The list is the server's EntryList; an entry is its EntryDetail, shown with the
+ * result screen's board, move list and replay bar, read-only. */
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return "—";
+  return d.toLocaleString(ui.lang === "pl" ? "pl-PL" : "en-GB", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+/* A size as the list ("10x8") or the detail ({length, width}) sends it. */
+const sizeText = (z) => (z && typeof z === "object" ? sizeLabel(z) : String(z || "—").replace("x", " × "));
+/* The game on the board: the entry itself, or the picked game of a series. */
+function ownItem() {
+  const d = own.detail;
+  if (!d) return null;
+  return d.items ? d.items[own.index] || null : d;
+}
+/* Won, lost, resigned or unfinished, from the player's side (R8); a PvP game also
+ * won or lost on time (R15). */
+function outcomeOf(e) {
+  if (e.kind === "pvp") return pvpOutcome(e);
+  if (e.kind === "series") return e.winner === "human" ? "won" : e.winner === "bot" ? "lost" : "unfinished";
+  if (!e.result) return "unfinished";
+  if (e.result.kind === "resign") return "resigned";
+  return e.winner === "human" || e.result.winner === "human" ? "won" : "lost";
+}
+/* An own pvp entry (list item or detail) from the reader's seat `you` (H16): the
+ * winner's seat in the result, else the winner's nickname against the reader's. */
+const youSeat = (e) => (e.you === "second" ? "second" : "first");
+const playersOf = (e) => (Array.isArray(e.players) ? e.players : []);
+function pvpOutcome(e) {
+  const r = e.result, you = youSeat(e);
+  if (!r) return "unfinished";
+  if (r.kind === "resign" && r.by === you) return "resigned";
+  const won = r.winner ? r.winner === you : e.winner !== null && e.winner !== undefined ? e.winner === playersOf(e)[pvpSeatIdx(you)] : null;
+  if (won === null) return "unfinished";
+  if (r.kind === "timeout") return won ? "wonTime" : "lostTime";
+  return won ? "won" : "lost";
+}
+/* The other player's nickname of an own pvp entry. */
+const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : String(n); };
+/* An own pvp EntryDetail as the PvP screens read a PvpGame: host and guest with their
+ * seats and nicknames, `you` as the role of the reader's seat ("host" when the same
+ * account holds both, H16), the ball where the last pass ended. */
+function pvpOfEntry(d) {
+  const you = youSeat(d), pl = playersOf(d);
+  const hostSeat = d.hostSeat === "first" || d.hostSeat === "second" ? d.hostSeat : you;
+  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return String(n === null || n === undefined ? fallback || "?" : n); };
+  const size = d.size && typeof d.size === "object" ? d.size : (config && config.sizes.find((z) => z.id === d.size)) || { length: 10, width: 8 };
+  const last = d.passes.length ? d.passes[d.passes.length - 1].to : null;
+  return {
+    id: d.id, size, passes: d.passes, result: d.result || null, state: d.result ? "over" : "on", turn: null, legal: [],
+    host: { nickname: nickAt(hostSeat, d.host), seat: hostSeat }, guest: { nickname: nickAt(pvpOther(hostSeat), d.guest), seat: pvpOther(hostSeat) },
+    you: hostSeat === you ? "host" : "guest", ball: last || { x: size.width / 2, y: size.length / 2 }
+  };
+}
+const ownPv = () => { const it = screen === "own" ? ownItem() : null; return it && it.kind === "pvp" ? it.pv : null; };
+
+/* Leaving the login (log out, an ended session): nothing of the history stays on screen. */
+function forgetOwn() {
+  hist.gen++;
+  Object.assign(hist, { entries: [], total: 0, loaded: false, busy: false, warn: null });
+  Object.assign(own, { kind: null, id: null, detail: null, index: 0 });
+  ["history-list", "own-tabs", "own-result-facts", "own-legend"].forEach((id) => { $(id).innerHTML = ""; });
+}
+
+function renderHistory() {
+  const s = t();
+  const w = $("history-warn");
+  w.hidden = !hist.warn;
+  if (hist.warn) $("history-warn-msg").textContent = s[hist.warn] || s.warn[hist.warn] || s.warn.server;
+  const empty = hist.loaded && !hist.entries.length && !hist.busy;
+  $("history-empty").hidden = !empty;
+  // R10: while the box is unticked, say where to tick it.
+  const tick = $("history-tick");
+  tick.hidden = !empty || !me || me.storeGames === true;
+  tick.innerHTML = esc(s.historyTick) + " <a class=\"account-link\" href=\"#account\">" + esc(s.historyTickLink) + "</a>.";
+  const ol = $("history-list");
+  ol.hidden = !hist.entries.length && hist.loaded;
+  ol.innerHTML = !hist.loaded ? "<li class=\"t-soft\">" + esc(s.historyLoading) + "</li>" : hist.entries.map((e) => {
+    const series = e.kind === "series", pvpRow = e.kind === "pvp", out = outcomeOf(e), when = fmtTime(e.startedAt);
+    const what = series ? s.historySeries(e.bestOf) : pvpRow ? s.historyPvp(pvpOpponent(e)) : s.historyGame;
+    const score = series && e.score ? " <span class=\"h-score\">" + esc(s.historyScore(e.score.human, e.score.bot)) + "</span>" : "";
+    return "<li class=\"history-row\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-outcome=\"" + out + "\">" +
+      "<a class=\"history-open\" href=\"#history/" + esc(encodeURIComponent(e.kind)) + "/" + esc(encodeURIComponent(e.id)) + "\" aria-label=\"" + esc(s.historyOpen(what, when)) + "\">" +
+      "<span class=\"h-when\">" + esc(when) + "</span>" +
+      "<span class=\"h-what\">" + (series ? "<strong>" + esc(what) + "</strong> · " : "") + (pvpRow ? "<strong>" + esc(what) + "</strong>" : esc(botTitle(e.level))) + " · " + esc(sizeText(e.size)) + "</span>" +
+      "<span class=\"h-result\"><span class=\"h-outcome\">" + esc(s.outcome[out]) + "</span>" + score + "</span>" +
+      "<span class=\"h-moves\">" + esc(s.historyMoves(Number(e.moves) || 0)) + "</span></a></li>";
+  }).join("");
+  $("history-shown").textContent = hist.loaded && hist.entries.length ? s.historyShown(hist.entries.length, hist.total) : "";
+  $("btn-history-more").hidden = !hist.loaded || hist.entries.length >= hist.total;
+  $("btn-history-more").disabled = hist.busy;
+}
+
+/* The list from the start (reset) or its next page (H6: newest first, 100 at a time). */
+async function loadHistory(reset) {
+  const my = ++hist.gen;
+  if (reset) Object.assign(hist, { entries: [], total: 0, loaded: false });
+  hist.busy = true;
+  if (screen === "history") renderAll();
+  try {
+    const r = await api.ownHistory(hist.entries.length, HISTORY_PAGE);
+    if (my !== hist.gen) return;
+    hist.entries = hist.entries.concat(Array.isArray(r && r.entries) ? r.entries : []);
+    hist.total = Number(r && r.total) || 0;
+  } catch (e) {
+    if (my !== hist.gen) return;
+    if (e instanceof api.ApiError && e.status === 401) { me = null; forgetOwn(); if (screen === "history") route(); return; }
+    hist.warn = failure(e) === "lost" ? "server" : failure(e);
+  }
+  hist.loaded = true; hist.busy = false;
+  if (screen === "history") renderAll();
+}
+
+function renderOwn() {
+  const s = t(), d = own.detail, item = ownItem();
+  if (!d || !item) return;
+  // A series: its score and its games, one at a time on the board (R9).
+  const line = $("own-series");
+  line.hidden = !d.items;
+  $("own-bestof").hidden = !d.items;
+  if (d.items) {
+    $("own-bestof").textContent = s.historySeries(d.bestOf);
+    const sc = d.score || { human: 0, bot: 0 }, w = d.winner;
+    line.innerHTML = "<strong>" + esc(w === "human" ? s.seriesWonYou(sc.human, sc.bot) : w === "bot" ? s.seriesWonBot(sc.bot, sc.human)
+      : s.seriesScore(s.seriesYou, sc.human, sc.bot, s.seriesBot)) + "</strong>";
+    line.dataset.decided = String(w === "human" || w === "bot");
+  }
+  const tabs = $("own-tabs");
+  tabs.hidden = !d.items;
+  if (d.items) {
+    tabs.setAttribute("aria-label", s.ownGames);
+    tabs.innerHTML = d.items.map((it, i) => "<button type=\"button\" class=\"chip own-tab\" data-game=\"" + i + "\" aria-pressed=\"" + (i === own.index) + "\">" +
+      esc(s.ownGameN(i + 1)) + " <span class=\"tab-out\">· " + esc(s.outcome[outcomeOf(it)]) + "</span></button>").join("");
+  }
+  $("own-warn").hidden = true;
+  if (item.kind === "pvp") return renderOwnPvp(item);
+  const r = item.result, k = r ? resultKind(r) : "unfinished", txt = r ? s.result[k] : s.ownUnfinished;
+  $("own-result-card").dataset.kind = k;
+  $("own-result-card").dataset.outcome = outcomeOf(item);
+  replayNote("own-result");
+  $("own-result-h").textContent = txt[0];
+  $("own-result-verdict").textContent = txt[1];
+  $("own-result-why").innerHTML = esc(txt[2]) + (r && r.rule ? badge(r.rule) : "") + (r && (r.kind === "goal" || r.kind === "own-goal") ? badge("R06") : "");
+  const passes = item.passes, moves = passes.length ? passes[passes.length - 1].move + 1 : 0;
+  const facts = [[s.ownFacts.started, fmtTime(item.startedAt)], [s.ownFacts.level, botTitle(item.level)], [s.ownFacts.board, sizeText(item.size)],
+    [s.ownFacts.moves, moves], [s.ownFacts.passes, passes.length]];
+  if (r && r.kind === "stuck") facts.unshift([s.facts.stuck, s.stuckWho[r.by] || r.by]);
+  $("own-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
+    "<dt>" + esc(s.ownFacts.pen) + "</dt><dd>" + penWord(humanSeat(item)) + "</dd>";
+  $("own-legend").innerHTML = legendHtml(item);
+  drawSamples($("own-legend"));
+}
+
+/* The result card of an own pvp entry (R15, H16): the PvP result screen's texts from
+ * the reader's seat, both nicknames in the facts and the legend, all escaped. */
+function renderOwnPvp(item) {
+  const s = t(), p = item.pv, r = p.result, mine = myPvpSeat(p);
+  let txt = s.ownUnfinished;
+  if (r) {
+    const by = r.by ? pvpNick(p, r.by) : null, win = r.winner ? pvpNick(p, r.winner) : null;
+    txt = s.pvpResult(r.kind, by, win, !!mine && r.by === mine, mine && r.winner ? r.winner === mine : null);
+  }
+  const card = $("own-result-card");
+  card.dataset.kind = r ? r.kind : "unfinished";
+  card.dataset.outcome = outcomeOf(item);
+  replayNote("own-result");
+  $("own-result-h").textContent = txt[0];
+  $("own-result-verdict").textContent = txt[1];
+  $("own-result-why").innerHTML = esc(txt[2]) + (r && r.rule ? badge(r.rule) : "") + (r && (r.kind === "goal" || r.kind === "own-goal") ? badge("R06") : "");
+  const moves = p.passes.length ? p.passes[p.passes.length - 1].move + 1 : 0;
+  const facts = [[s.ownFacts.started, fmtTime(item.startedAt)], [s.ownFacts.board, sizeText(p.size)], [s.ownFacts.first, pvpNick(p, "first")], [s.ownFacts.second, pvpNick(p, "second")],
+    [s.ownFacts.moves, moves], [s.ownFacts.passes, p.passes.length]];
+  $("own-result-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("") +
+    (mine ? "<dt>" + esc(s.ownFacts.pen) + "</dt><dd>" + penWord(pvpSeatIdx(mine)) + "</dd>" : "");
+  $("own-legend").innerHTML = pvpLegend(p);
+  drawSamples($("own-legend"));
+}
+
+/* An EntryDetail as the screens read it: every game with its passes (a list); a pvp
+ * entry also as the PvP screens read a game (`pv`). */
+function ownDetail(d) {
+  const fix = (g) => { const o = Object.assign({}, g, { passes: Array.isArray(g.passes) ? g.passes : [] }); if (o.kind === "pvp") o.pv = pvpOfEntry(o); return o; };
+  return d.items ? Object.assign({}, d, { items: (Array.isArray(d.items) ? d.items : []).map(fix) }) : fix(d);
+}
+
+/* #history and #history/<kind>/<id> (R8–R11). With accounts off: the start
+ * screen. Not logged in: the account screen's login prompt. */
+async function routeHistory(kind, id) {
+  busy = false;
+  if (!accountsOn()) { history.replaceState(null, "", "#start"); show("start"); return; }
+  const my = epoch;
+  if (!meKnown && accountReady) { await accountReady; if (my !== epoch) return; }
+  if (!me) { acc.forHistory = true; show("account"); return; }
+  acc.forHistory = false;
+  if (!kind) { hist.warn = null; show("history"); loadHistory(true); return; }
+  try {
+    const d = ownDetail(await api.ownEntry(kind, id));
+    if (my !== epoch) return;
+    // A series opens on its latest game, as the admin review does; coming back keeps the picked one.
+    if (own.kind !== kind || own.id !== id) own.index = d.items && d.items.length ? d.items.length - 1 : 0;
+    if (d.items && !d.items[own.index]) own.index = Math.max(0, d.items.length - 1);
+    Object.assign(own, { kind, id, detail: d });
+    if (d.items && !d.items.length) throw new api.ApiError(404, "not-found");
+    rpScroll = true;
+    show("own");
+  } catch (e) {
+    if (my !== epoch) return;
+    if (e instanceof api.ApiError && e.status === 401) { me = null; forgetOwn(); acc.forHistory = true; show("account"); return; }
+    // Another account's entry, an unmarked one and an unknown id are the same 404 (H8).
+    Object.assign(own, { kind: null, id: null, detail: null, index: 0 });
+    history.replaceState(null, "", "#history");
+    show("history");
+    await loadHistory(true);
+    if (my !== epoch) return;
+    hist.warn = e instanceof api.ApiError && e.status === 404 ? "ownGone" : failure(e);
+    renderAll();
+  }
 }
 
 /* ---------- Routes ---------- */
@@ -1669,7 +1960,12 @@ function go(hash) {
   route();
 }
 
+/* The address the last route() read: a click on a "#…" link fires popstate and
+ * then hashchange for the same address, and an own entry must be fetched once
+ * (each fetch counts as an open, H10). */
+let routedHref = null;
 async function route() {
+  routedHref = location.href;
   if (captureAdmin()) return;
   const h = (location.hash || "#start").slice(1);
   const m = /^(game|result|match|join|pvp)\/([A-Za-z0-9_-]+)$/.exec(h);
@@ -1677,7 +1973,10 @@ async function route() {
   playing = false; thinking = false;
   stopReplay(); rp = null;
   stopPoll(); pvpId = null;
-  if (h === "account" && accountsOn()) { busy = false; show("account"); return; }
+  const hm = /^history(?:\/(game|series|pvp)\/([A-Za-z0-9_-]+))?$/.exec(h);
+  if (hm) return routeHistory(hm[1], hm[2]);
+  acc.forHistory = false;
+  if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); return; }
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
   if (want === "join") return routeJoin(id);
@@ -1734,7 +2033,7 @@ async function loadConfig() {
     setup.mFirst = cat.length ? cat[0].id : null;
     setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
     setup.mSize = setup.size;
-    loadAccount();
+    accountReady = loadAccount();
   } catch (e) {
     config = null; startWarn = failure(e);
   }
@@ -1755,6 +2054,7 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); drawBoard(); }
+  else if (n.id === "store-games") setStoreGames(n.checked);
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "nickname") setup.nickname = e.target.value;
@@ -1808,6 +2108,9 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-reset-toggle") { acc.reset = !acc.reset; acc.createWarn = null; renderAll(); $(acc.reset ? "create-reset" : "create-username").focus(); }
   else if (b.id === "btn-setup-again") setupAgain();
   else if (b.id === "btn-copy-key") copyKey();
+  else if (b.id === "btn-history-more") loadHistory(false);
+  else if (b.id === "btn-history-start") go("start");
+  else if (b.classList.contains("own-tab") && own.detail && own.detail.items) { stopReplay(); rp = null; own.index = Number(b.dataset.game) || 0; rpScroll = true; renderAll(); }
   else if (b.id === "btn-pvp-new" || b.id === "btn-wait-start" || b.id === "btn-join-start") { if (b.id !== "btn-join-start") setup.opponent = "person"; startWarn = null; go("start"); }
 });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
@@ -1839,7 +2142,7 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(drawBoard, 150);
 });
 window.addEventListener("popstate", route);
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { if (location.href !== routedHref) route(); });
 
 if (!leaving) {
   renderTexts();
