@@ -1171,7 +1171,7 @@ const shortLink = (code) => pageBase() + "#k/" + code;
  * deployment path costs the QR code, never the invite. */
 function linkBase() {
   const b = pageBase();
-  return b.length <= 200 && /^https?:\/\//.test(b) && !/[#\s\u0000-\u001f\u007f]/.test(b) ? b : null;
+  return b.length <= 200 && /^https?:\/\//.test(b) && !/[#\s\u0000-\u001f\u007f-\u009f]/.test(b) ? b : null;
 }
 /* `{host}` in the invite texts: location.host plus the path when it is not "/". */
 const siteName = () => location.host + (location.pathname === "/" ? "" : location.pathname);
@@ -1733,8 +1733,10 @@ function renderCorner() {
   $("account-user").textContent = shortName(me.username);
   $("btn-account").title = me.username;
   $("btn-account").setAttribute("aria-label", s.accountMenu(me.username));
-  $("menu-history").toggleAttribute("aria-current", screen === "history" || screen === "own");
-  $("menu-account").toggleAttribute("aria-current", screen === "account");
+  // aria-current="page" marks the current screen; an empty value would mean "false" to assistive tech.
+  const current = (id, on) => { if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current"); };
+  current("menu-history", screen === "history" || screen === "own");
+  current("menu-account", screen === "account");
 }
 
 /* The account menu (§ F): Esc or a tap outside closes it and focus returns to the button; arrows move between items. */

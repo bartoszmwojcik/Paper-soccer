@@ -1927,6 +1927,8 @@ async function ownHistory(page, url) {
   await page.click("#menu-account");
   const boxShown = await page.waitFor("the account screen with the box", () => document.getElementById("app").dataset.screen === "account" && !!document.getElementById("store-games").offsetParent);
   expect(!!boxShown, "clicking the username opens the account screen with the box");
+  const cur = await page.evaluate(() => ({ account: document.getElementById("menu-account").getAttribute("aria-current"), history: document.getElementById("menu-history").getAttribute("aria-current") }));
+  expect(cur.account === "page" && cur.history === null, "on #account the menu's Account item is aria-current=\"page\" and My games is not current", cur);
   await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
   await page.waitFor("logged in", () => document.getElementById("account-user").textContent === "ala");
   // Empty, the box unticked (R10)
