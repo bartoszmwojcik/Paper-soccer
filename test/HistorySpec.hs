@@ -44,6 +44,7 @@ tests =
     , marksTests
     , pvpTests
     , ownTests
+    , ownPvpTests
     ]
 
 -- Fixed times -------------------------------------------------------------------------
@@ -641,6 +642,7 @@ pvpE i start lastMove adm browser hostSeat guestBrowser lastMoveIx result =
       , pdJoinedAt = minutes 1 start <$ hostSeat
       , pdPasses = seatPassesTo lastMoveIx
       , pdResult = result
+      , pdGuestAccount = Nothing
       }
 
 seatPassesTo :: Int -> [Value]
@@ -821,6 +823,121 @@ ownSet =
         , marked "ala" (Entry "m9" (Meta (minutes 10 t0) Nothing False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 3) Null Nothing)))
         , marked "ala" (pvpE "v9" (minutes 11 t0) Nothing False Nothing Nothing Nothing (-1) Null)
         ]
+    ]
+
+-- | A pvp entry's guest mark.
+guestMarked :: Text -> Entry -> Entry
+guestMarked u e = case eBody e of
+  BPvp d -> e {eBody = BPvp d {pdGuestAccount = Just u}}
+  _ -> e
+
+-- | A pvp file as written before E54's pvp marks (no @account@, no
+-- @guestAccount@), and the entry it holds.
+pvpGoldenFile :: BL.ByteString
+pvpGoldenFile =
+  "{\"admin\":false,\"browser\":\"b1\",\"format\":1,\"guest\":\"Ola\",\"guestBrowser\":\"b3\",\"host\":\"Ala\",\"hostSeat\":\"second\",\"id\":\"00000000000000c1\",\"joinedAt\":\"2026-12-07T10:16:00.123Z\",\"kind\":\"pvp\",\"lastMoveAt\":\"2026-12-07T10:20:00.123Z\",\"passes\":[{\"bounce\":false,\"by\":\"first\",\"from\":{\"x\":4,\"y\":5},\"move\":0,\"to\":{\"x\":4,\"y\":4}},{\"bounce\":false,\"by\":\"second\",\"from\":{\"x\":4,\"y\":5},\"move\":1,\"to\":{\"x\":4,\"y\":4}}],\"result\":{\"by\":\"first\",\"kind\":\"goal\",\"rule\":\"R04\",\"winner\":\"first\"},\"size\":\"10x8\",\"startedAt\":\"2026-12-07T10:15:00.123Z\"}"
+
+pvpGoldenEntry :: Entry
+pvpGoldenEntry = pvpE "00000000000000c1" t0 (Just (minutes 5 t0)) False (Just "b1") (Just Second) (Just "b3") 1 (pvpResult "goal" "first" "first" "R04")
+
+-- | q1 ala hosts (second) and ola guests, both marked; q2 only the host ala
+-- marked (host first); q3 only the guest ola marked (host first); q4 ala's
+-- invite nobody took yet; q5 ala's expired invite; q6 eve in both seats
+-- (host second).
+pvpOwnSet :: Map.Map Key Summary
+pvpOwnSet = Map.fromList [(entryKey e, summarize True e) | e <- pvpOwnEntries]
+
+pvpOwnEntries :: [Entry]
+pvpOwnEntries =
+        [ marked "ala" (guestMarked "ola" (pvpE "q1" (minutes 20 t0) (Just (minutes 25 t0)) False Nothing (Just Second) Nothing 9 (pvpResult "goal" "first" "first" "R04")))
+        , marked "ala" (pvpE "q2" (minutes 21 t0) (Just (minutes 22 t0)) False Nothing (Just First) Nothing 3 (pvpResult "resign" "first" "second" Null))
+        , guestMarked "ola" (pvpE "q3" (minutes 22 t0) (Just (minutes 23 t0)) False Nothing (Just First) Nothing 5 (pvpResult "timeout" "second" "first" Null))
+        , marked "ala" (pvpE "q4" (minutes 23 t0) Nothing False Nothing Nothing Nothing (-1) Null)
+        , marked "ala" (pvpE "q5" (minutes (-90) t0) Nothing False Nothing Nothing Nothing (-1) (pvpResult "invite-expired" Null Null Null))
+        , marked "eve" (guestMarked "eve" (pvpE "q6" (minutes 24 t0) (Just (minutes 26 t0)) False Nothing (Just Second) Nothing 1 Null))
+        ]
+
+ownPvpTests :: TestTree
+ownPvpTests =
+  testGroup
+    "own history: person vs person (E54, H14-H16)"
+    [ testCase "an old pvp file reads with no marks and is written back byte for byte; guestAccount is written only when set" $ do
+        (eitherDecode pvpGoldenFile >>= decodeEntry) @?= Right pvpGoldenEntry
+        encode (encodeEntry pvpGoldenEntry) @?= pvpGoldenFile
+        forM_ (Map.elems pvpSet) $ \su ->
+          assertBool "no mark keys on an unmarked pvp entry" (not (any (`KeyMap.member` asObject (encodeEntry (suEntry su))) ["account", "guestAccount"]))
+        -- null is no mark
+        (decodeEntry (setField "guestAccount" Null (encodeEntry pvpGoldenEntry)) >>= pure . eBody) @?= Right (eBody pvpGoldenEntry)
+    , testCase "a pvp entry with both marks round-trips, format 1; the older reader drops them" $ do
+        let e = marked "ala" (guestMarked "ola" pvpGoldenEntry)
+            v = encodeEntry e
+        (field "account" v, field "guestAccount" v, field "format" v) @?= (String "ala", String "ola", Number 1)
+        (eitherDecode (encode v) >>= decodeEntry) @?= Right e
+        let older (Object o) = decodeEntry (Object (KeyMap.delete "guestAccount" (KeyMap.delete "account" o)))
+            older x = decodeEntry x
+        (eitherDecode (encode v) >>= older) @?= Right pvpGoldenEntry
+        -- only the guest marked
+        let g = guestMarked "ola" pvpGoldenEntry
+        (eitherDecode (encode (encodeEntry g)) >>= decodeEntry) @?= Right g
+        assertBool "no account key" (not (KeyMap.member "account" (asObject (encodeEntry g))))
+    , testCase "the own list holds a joined pvp game for the host and for the guest, each with their you; never an invite nobody took (H15, H16)" $ do
+        let now = minutes 30 t0
+            sums = Map.union pvpOwnSet ownSet
+            list u = ownEntryList now u defaultListQuery sums
+            ids u = map (str "id") (arrOf "entries" (list u))
+            item u i = firstOf [x | x <- arrOf "entries" (list u), str "id" x == i]
+        ids "ala" @?= ["q2", "q1", "o2", "o1"]
+        ids "ola" @?= ["q3", "q1", "o5"]
+        ids "eve" @?= ["q6"]
+        ids "nobody" @?= []
+        (field "you" (item "ala" "q1"), field "you" (item "ola" "q1")) @?= (String "second", String "first")
+        field "you" (item "ala" "q2") @?= String "first"
+        field "you" (item "ola" "q3") @?= String "second"
+        field "players" (item "ala" "q1") @?= toJSONList [String "Ola", String "Ala"]
+        -- the same account in both seats: the host's
+        field "you" (item "eve" "q6") @?= String "second"
+        -- each sees only its own username, never the other's; the nicknames stay
+        forM_ [("ala", "q1", "ola"), ("ola", "q1", "ala"), ("ala", "q2", "ola"), ("ola", "q3", "ala")] $ \(u, i, other) -> do
+          let x = item u i
+          field "account" x @?= String u
+          assertBool "no guestAccount in the own item" (not (KeyMap.member "guestAccount" (asObject x)))
+          assertBool "the other account leaks" (other `notElem` [s' | String s' <- KeyMap.elems (asObject x)])
+          -- the nicknames as the admin item has them
+          field "players" x @?= field "players" (firstOf [y | y <- arrOf "entries" (entryList now defaultListQuery sums), str "id" y == i])
+        -- a game or series item has no you and stays the admin item
+        assertBool "no you on a game" (not (KeyMap.member "you" (asObject (item "ala" "o1"))))
+        Map.toList (ownEntryCounts sums) @?= [("ala", 4), ("eve", 1), ("ola", 3)]
+    , testCase "the admin list and detail of a pvp entry carry both marks, null when unmarked" $ do
+        let now = minutes 30 t0
+            l = entryList now defaultListQuery {lqKind = Just KPvp} pvpOwnSet
+            byId i = firstOf [x | x <- arrOf "entries" l, str "id" x == i]
+        (field "account" (byId "q1"), field "guestAccount" (byId "q1")) @?= (String "ala", String "ola")
+        (field "account" (byId "q2"), field "guestAccount" (byId "q2")) @?= (String "ala", Null)
+        (field "account" (byId "q3"), field "guestAccount" (byId "q3")) @?= (Null, String "ola")
+        assertBool "no you in the admin item" (not (KeyMap.member "you" (asObject (byId "q1"))))
+        forM_ (arrOf "entries" (entryList now defaultListQuery {lqKind = Just KPvp} pvpSet)) $ \x ->
+          (field "account" x, field "guestAccount" x) @?= (Null, Null)
+        let fulls = Map.map suEntry pvpOwnSet
+            d = fromMaybe Null (entryDetail now pvpOwnSet fulls (KPvp, "q1"))
+        (field "account" d, field "guestAccount" d) @?= (String "ala", String "ola")
+    , testCase "the own detail of a pvp game: by either seat's mark once joined, with you; never another account's (H8, H15, R16)" $ do
+        let now = minutes 30 t0
+            fulls = Map.fromList [(entryKey e, e) | e <- pvpOwnEntries]
+            detail u i = ownEntryDetail now u pvpOwnSet fulls (KPvp, i)
+        dA <- maybe (assertFailure "no detail for the host") pure (detail "ala" "q1")
+        dO <- maybe (assertFailure "no detail for the guest") pure (detail "ola" "q1")
+        (field "you" dA, field "you" dO) @?= (String "second", String "first")
+        (field "account" dA, field "account" dO) @?= (String "ala", String "ola")
+        forM_ [dA, dO] $ \d -> do
+          assertBool "no guestAccount" (not (KeyMap.member "guestAccount" (asObject d)))
+          field "hostSeat" d @?= String "second"
+          arrOf "passes" d @?= seatPassesTo 9
+        detail "ola" "q2" @?= Nothing
+        detail "ala" "q3" @?= Nothing
+        detail "ala" "q4" @?= Nothing
+        detail "ala" "q5" @?= Nothing
+        detail "nobody" "q1" @?= Nothing
+        fmap (field "you") (detail "eve" "q6") @?= Just (String "second")
     ]
 
 ownTests :: TestTree
