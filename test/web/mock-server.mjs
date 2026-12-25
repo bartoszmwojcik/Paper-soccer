@@ -473,6 +473,41 @@ const normaliseCode = (raw) => {
   const c = raw.replace(/[\s-]/g, "").toUpperCase();
   return c.length === 6 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : null;
 };
+/* E58: NewPvp's optional linkBase, by the server's rules (at most 200 code
+   points, http:// or https://, no '#', whitespace or control characters). */
+const validLinkBase = (v) =>
+  typeof v === "string" && [...v].length <= 200 && /^https?:\/\//.test(v) && !/[#\s\p{Cc}]/u.test(v) ? v : null;
+/* The host's waiting qr. The real server encodes linkBase#k/code with
+   PaperSoccer.QrCode; the mock draws a deterministic 21x21 stand-in of the
+   same shape (rows of '0'/'1', top first, no quiet zone): the three finder
+   patterns and modules derived from the text, so another link gives another
+   matrix. It does not scan. */
+function mockQr(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+  const n = 21, finder = (r, c) => {
+    for (const [r0, c0] of [[0, 0], [0, n - 7], [n - 7, 0]]) {
+      const y = r - r0, x = c - c0;
+      if (y >= -1 && y <= 7 && x >= -1 && x <= 7) {
+        if (y < 0 || y > 6 || x < 0 || x > 6) return 0;
+        return y === 0 || y === 6 || x === 0 || x === 6 || (y >= 2 && y <= 4 && x >= 2 && x <= 4) ? 1 : 0;
+      }
+    }
+    return null;
+  };
+  const rows = [];
+  for (let r = 0; r < n; r++) {
+    let row = "";
+    for (let c = 0; c < n; c++) {
+      const f = finder(r, c);
+      if (f !== null) { row += f; continue; }
+      h = Math.imul(h ^ (r * n + c), 16777619) >>> 0;
+      row += (h >>> 7) & 1;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
 function newPvpGame(size, host, account) {
   const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1 });
   return { id: randomBytes(16).toString("hex"), code: newCode(), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
@@ -504,6 +539,8 @@ function pvpView(p, role, token) {
     now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null
   };
   if (token) v.seatToken = token;
+  // E58: only the host, only while waiting, only with a linkBase; never kept in a saved record
+  if (st === "waiting" && role === "host" && p.linkBase) v.qr = mockQr(p.linkBase + "#k/" + p.code);
   return v;
 }
 function joinGuest(p, nick, first, account) {
@@ -524,7 +561,11 @@ async function pvpApi(req, res, path) {
     if (!size) return fail(res, 400, "bad-request", "unknown size");
     const nick = nickname(b && b.nickname);
     if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
+    const linkBase = b && b.linkBase !== undefined ? validLinkBase(b.linkBase) : null;
+    if (b && b.linkBase !== undefined && !linkBase)
+      return fail(res, 400, "bad-request", "linkBase is at most 200 characters, starts with http:// or https://, with no #, whitespace or control characters", "linkBase");
     const p = newPvpGame(size, nick, startMark(req));
+    p.linkBase = linkBase;
     keep(pvps, p);
     return send(res, 201, pvpView(p, "host", p.host.token));
   }

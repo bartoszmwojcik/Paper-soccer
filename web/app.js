@@ -47,12 +47,22 @@
  * board turned to that seat, its pens and card named by nickname. Not logged in,
  * #history shows the login prompt; with accounts off it is the start screen.
  *
- * Routes (location.hash): #start, #game/<id>, #result/<id>, #match/<id>, #join/<id>, #pvp/<id>, #account,
- * #history, #history/<game|series>/<id>.
+ * Start screen redesign (E55–E58, spec 2026-12-25-start-screen-redesign): #start is
+ * a front page (a pitch, a recorded sample rally from demo-rally.json, two cards,
+ * the code row, three rule notes); "Zagraj z botem" opens #new/bot (level chips,
+ * games, who starts, then the pitch) and "Zagraj z kimś" #new/person (the
+ * nickname, then the pitch); the choices are remembered in `paper-soccer.setup`.
+ * A corner toolbar (PL | EN, the theme button, the account button and its menu)
+ * sits on every screen. The host's waiting screen leads with the code and the
+ * short link #k/<code> (its QR code when the server sends `qr`), and one share
+ * message carries both; a guest opening #k/<code> lands on the join form.
+ *
+ * Routes (location.hash): #start, #new/bot, #new/person, #k/<code>, #game/<id>, #result/<id>, #match/<id>,
+ * #join/<id>, #pvp/<id>, #account, #history, #history/<game|series>/<id>.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
- * admin.html; with a stored token the start screen shows a small Admin link (C3).
- * Query: ?lang=pl|en &theme=light|dark &dots=1 &still=1 (no pen animation, no pauses).
- * Theme, language and the dots setting are remembered in localStorage.
+ * admin.html; with a stored token the front page shows a small Admin link (C3).
+ * Query: ?lang=pl|en &theme=light|dark &dots=1 (occupied points, unadvertised, A3) &still=1 (no pen animation, no pauses).
+ * Theme and language are remembered in localStorage.
  */
 import * as api from "./api.js";
 import * as Board from "./board.js";
@@ -89,14 +99,25 @@ const pick = (q, s, ok, def) => (ok.includes(q) ? q : ok.includes(s) ? s : def);
 const ui = {
   lang: pick(params.get("lang"), stored("lang"), ["pl", "en"], "pl"),
   theme: pick(params.get("theme"), stored("theme"), ["light", "dark"], "light"),
-  dots: params.has("dots") ? params.get("dots") === "1" : stored("dots") === "1",
+  // Occupied-point dots (H, A3): only the unadvertised ?dots=1; the old stored setting is dropped.
+  dots: params.get("dots") === "1",
   still: params.get("still") === "1"
 };
+try { localStorage.removeItem("paper-soccer.dots"); } catch { /* private mode */ }
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { opponent: "bot", nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
+const setup = { nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
 const BEST_OF = [1, 3, 5];
+/* Remembered choices (E55-S02): `paper-soccer.setup` = {level, bestOf, first, size},
+ * written when a game, a series or an invite starts. A missing or unparsable value,
+ * or a level or size Config no longer lists, means the defaults. */
+function rememberedSetup() {
+  try { const v = JSON.parse(stored("setup") || "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function rememberSetup() {
+  store("setup", JSON.stringify({ level: setup.level, bestOf: setup.bestOf, first: setup.first, size: setup.size }));
+}
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
 /* How long a pass request may take before the bot-thinking indicator shows. */
@@ -104,6 +125,8 @@ const THINKING_AFTER_MS = 350;
 let busy = false;                  // a request is out or the bot's passes are being drawn
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
+/* The forms that are not a board: the front page, the setup steps, the PvP waiting and join screens, the account and the history list. */
+const FORM_SCREENS = ["start", "new-bot", "new-person", "pvp-wait", "pvp-join", "account", "history"];
 let match = null;                  // the last Match the server sent (creator mode)
 let series = null;                 // the last Series the server sent, while a game of it shows
 let mseries = null;                // the last MatchSeries the server sent, while a match of it shows
@@ -120,8 +143,8 @@ let rpScroll = false;              // scroll the current move-list entry into vi
 /* Person vs person (E52). */
 let pvp = null;                    // the last PvpGame the server sent
 let pvpId = null;                  // the PvP game of the current route, or null (no polling off its route)
-let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null;
-let joinCode = "", codeWarn = null, codeBusy = false;  // the start screen's "Dołącz kodem" field, its message, a lookup running
+let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null, qrOpen = false;
+let joinCode = "", codeWarn = null, codeBusy = false;  // the front page's code row, its message, a lookup running
 let joinState = "loading", joinFor = null, joinWarn = null, pvpMsg = null, joinNick = stored("nickname") || "";
 let clockSkew = 0;                 // the server's clock minus this browser's (T4)
 const POLL_MS = 2000;
@@ -199,17 +222,22 @@ function renderTexts() {
     if (typeof v === "string") n.textContent = v;
   });
   document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === ui.lang)));
-  document.querySelectorAll("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === ui.theme)));
-  $("opt-dots").checked = ui.dots;
+  $("lang-switch").setAttribute("aria-label", s.language);
+  // The theme button names the theme it switches to (F).
+  const other = ui.theme === "dark" ? "light" : "dark";
+  $("btn-theme").setAttribute("aria-label", s.themeTo[other]);
+  $("btn-theme").title = s.themeTo[other];
+  $("rules").setAttribute("aria-label", s.rulesLabel);
   document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
   $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
     : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
     : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
     : screen === "own" && ownPv() ? s.subPvp(pvpNick(ownPv(), "first"), pvpNick(ownPv(), "second"), sizeText(ownPv().size))
     : screen === "own" && ownItem() ? s.subGame(botLabel(ownItem().level), sizeText(ownItem().size))
-    : screen === "start" || screen === "history" || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
+    : screen === "new-bot" || screen === "new-person" ? ""
+    : FORM_SCREENS.includes(screen) || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
   renderSeriesBar();
-  renderAccountBar();
+  renderCorner();
 }
 
 /* The series bar (C2, C4): "Seria do 2 wygranych · gra 2 · Ty 1 : 0 bot". */
@@ -227,24 +255,54 @@ function renderSeriesBar() {
   bar.textContent = txt || "";
 }
 
-function renderStart() {
+/* A start warning (a failed Config, a lost game, a refused start) on the screen that shows it. */
+function renderStartWarn(id) {
   const s = t();
-  const sw = $("start-warn");
-  if (startWarn) { $("start-warn-msg").textContent = s.warn[startWarn] || s.warn.server; sw.hidden = false; } else sw.hidden = true;
-  $("btn-retry").hidden = !!config;
+  $(id).hidden = !startWarn;
+  if (startWarn) $(id + "-msg").textContent = s.warn[startWarn] || s.warn.server;
+}
+
+/* The front page (E55, § A): the cards are disabled until Config is in; the code row (E52). */
+function renderFront() {
+  const s = t();
+  renderStartWarn("start-warn");
+  $("retry-row").hidden = !!config;
   $("admin-entry").hidden = !api.adminToken();
+  $("card-bot").disabled = !config;
+  $("card-person").disabled = !config;
+  $("card-bot-hint").textContent = s.cardBotHint(config ? config.levels.length : 5);
+  const code = $("join-code");
+  if (code.value !== joinCode && document.activeElement !== code) code.value = joinCode;
+  $("btn-join-code").disabled = busy;
+  $("btn-join-code").textContent = busy && codeBusy ? s.joinCodeBusy : s.joinCodeBtn;
+  $("join-code-warn").hidden = !codeWarn;
+  if (codeWarn) $("join-code-warn-msg").textContent = s.codeWarn[codeWarn] || s.warn[codeWarn] || s.warn.server;
+  renderDemo();
+}
+
+/* The pitch chips of a setup step, asked last (§ B 7, § C). */
+function renderSizes(id) {
+  const s = t();
+  if (!config) { $(id).innerHTML = "<p class=\"t-soft\">" + esc(s.loading) + "</p>"; return; }
+  const name = id === "sizes-bot" ? "size-bot" : "size-person";
+  $(id).innerHTML = config.sizes.map((z) =>
+    "<label class=\"choice\"><input type=\"radio\" name=\"" + name + "\" value=\"" + esc(z.id) + "\"" + (setup.size === z.id ? " checked" : "") + ">" +
+    "<span class=\"face\"><span class=\"name\">" + esc(sizeLabel(z) + (z.length > z.width ? "" : " (" + s.sizeShorter + ")")) +
+    "</span></span></label>").join("");
+}
+
+/* #new/bot (§ B): level chips (rank only), games, who starts, "Zacznij grę", the pitch; creator sections last. */
+function renderNewBot() {
+  const s = t();
+  renderStartWarn("bot-warn");
   $("btn-start").disabled = !config || busy;
   $("btn-start").textContent = busy ? s.starting : s.startGame;
-  if (!config) { $("sizes").innerHTML = "<p class=\"t-soft\">" + esc(s.loading) + "</p>"; $("levels").innerHTML = ""; return; }
-  $("sizes").innerHTML = config.sizes.map((z) =>
-    "<label class=\"choice\"><input type=\"radio\" name=\"size\" value=\"" + esc(z.id) + "\"" + (setup.size === z.id ? " checked" : "") + ">" +
-    "<span class=\"face\"><svg class=\"thumb\" data-thumb=\"" + esc(z.id) + "\" aria-hidden=\"true\"></svg><span class=\"name\">" + esc(sizeLabel(z)) +
-    "</span><span class=\"hint\">" + esc(z.length > z.width ? s.sizeLong : s.sizeSquare) + "</span></span></label>").join("");
-  config.sizes.forEach((z) => Board.draw(document.querySelector("svg[data-thumb=\"" + z.id + "\"]"), { size: z, passes: [], compact: true, wobble: 0.6 }));
+  renderSizes("sizes-bot");
+  if (!config) { $("levels").innerHTML = ""; return; }
   const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
   $("levels").innerHTML = levels.map((l) =>
-    "<label class=\"choice wide\"><input type=\"radio\" name=\"level\" value=\"" + esc(l.id) + "\"" + (setup.level === l.id ? " checked" : "") + ">" +
-    "<span class=\"face\"><span class=\"name\">" + esc(s.levelName(l.rank)) + "</span><span class=\"hint\">" + esc(s.levelHint(l)) + "</span></span></label>").join("");
+    "<label class=\"choice level-chip\"><input type=\"radio\" name=\"level\" value=\"" + esc(l.id) + "\" aria-label=\"" + esc(s.levelChip(l.rank)) + "\"" + (setup.level === l.id ? " checked" : "") + ">" +
+    "<span class=\"face\"><span class=\"name\">" + esc(l.rank) + "</span></span></label>").join("");
   const first = document.querySelector("input[name=first][value=\"" + setup.first + "\"]");
   if (first) first.checked = true;
   const bo = document.querySelector("input[name=bestof][value=\"" + setup.bestOf + "\"]");
@@ -253,29 +311,90 @@ function renderStart() {
   $("first-choice").hidden = setup.bestOf > 1;
   $("series-note").hidden = setup.bestOf === 1;
   renderCreator();
-  // W1: a person as the opponent hides the level, who starts and the series; it asks for a nickname.
-  const person = setup.opponent === "person";
-  const opp = document.querySelector("input[name=opponent][value=\"" + setup.opponent + "\"]");
-  if (opp) opp.checked = true;
-  if (person) { ["level-choice", "creator-game", "series-choice", "first-choice"].forEach((id) => { $(id).hidden = true; }); }
-  else $("level-choice").hidden = false;
-  $("series-choice").hidden = person;
-  $("pvp-choice").hidden = !person;
-  $("btn-start").hidden = person;
-  $("btn-invite").hidden = !person;
+}
+
+/* #new/person (§ C): the nickname (or "Grasz jako …" when logged in), "Utwórz zaproszenie", the pitch. */
+function renderNewPerson() {
+  const s = t();
+  renderStartWarn("person-warn");
+  renderSizes("sizes-person");
   $("btn-invite").disabled = !config || busy;
-  $("btn-invite").textContent = busy && person ? s.creatingInvite : s.createInvite;
+  $("btn-invite").textContent = busy ? s.creatingInvite : s.createInvite;
   const nick = $("nickname");
   if (nick.value !== setup.nickname && document.activeElement !== nick) nick.value = setup.nickname;
   renderPlayingAs("nickname");
   $("nickname-warn").hidden = !nickWarn;
   if (nickWarn) $("nickname-warn-msg").textContent = s.warn[nickWarn] || s.warn.server;
-  const code = $("join-code");
-  if (code.value !== joinCode && document.activeElement !== code) code.value = joinCode;
-  $("btn-join-code").disabled = busy;
-  $("btn-join-code").textContent = busy && codeBusy ? s.joinCodeBusy : s.joinCodeBtn;
-  $("join-code-warn").hidden = !codeWarn;
-  if (codeWarn) $("join-code-warn-msg").textContent = s.codeWarn[codeWarn] || s.warn[codeWarn] || s.warn.server;
+}
+
+/* ---------- The sample rally (E55-S03, § A) ---------- */
+/* A checked-in recording (demo-rally.json): drawn one pass every 600 ms, then the
+ * goal circle, a 2 s pause and a restart. Still (the final position) under
+ * prefers-reduced-motion or ?still=1. The browser judges nothing: it only draws. */
+const demo = { data: null, failed: false, step: -1, timer: null, loading: false };
+const demoStill = () => ui.still || matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function loadDemo() {
+  if (demo.data || demo.loading || demo.failed) return;
+  demo.loading = true;
+  try {
+    const r = await fetch("demo-rally.json");
+    if (!r.ok) throw new Error("demo-rally.json: " + r.status);
+    demo.data = demoOf(await r.json());
+  } catch { demo.failed = true; }
+  demo.loading = false;
+  if (screen === "start") renderDemo();
+}
+/* demo-rally.json → what Board.draw needs. The file lists the points the ball reaches, in order,
+ * from the centre, each with its pen (`seat`) and whether it bounced; a pass after a bounce
+ * belongs to the same move. Only drawing: the engines checked the recording (DemoRallySpec). */
+function demoOf(j) {
+  const m = /^(\d+)x(\d+)$/.exec(String(j && j.size));
+  const size = m ? { id: j.size, length: Number(m[1]), width: Number(m[2]) } : null;
+  const raw = j && Array.isArray(j.passes) ? j.passes : [];
+  if (!size || !raw.length || !raw.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))) throw new Error("demo-rally.json: no size or passes");
+  const start = { x: size.width / 2, y: size.length / 2 };
+  let from = start, move = 0;
+  const passes = raw.map((p, i) => {
+    if (i > 0 && !raw[i - 1].bounce) move++;
+    const pass = { from, to: { x: p.x, y: p.y }, seat: p.seat === 1 ? 1 : 0, move, bounce: !!p.bounce };
+    from = pass.to;
+    return pass;
+  });
+  const end = from;
+  return { size, passes, start, goal: end.y < 0 ? "top" : end.y > size.length ? "bottom" : null };
+}
+function drawDemo() {
+  const d = demo.data, s = t(), n = demo.step < 0 ? d.passes.length : demo.step;
+  const passes = d.passes.slice(0, n), ball = n ? passes[n - 1].to : d.start;
+  Board.draw($("demo-board"), {
+    size: d.size, flip: false, passes, ball,
+    lastMove: n ? passes[n - 1].move : -1,
+    animateFrom: demoStill() || demo.step < 0 ? -1 : n - 1, dots: false,
+    padX: Board.num("board-pad-x-phone"),
+    targets: [], targetSeat: 0, onTarget: () => {}, onMiss: null,
+    labels: null,
+    dirName: () => "", ariaLabel: s.demoLabel,
+    goalMark: n === d.passes.length && d.goal ? d.goal : null, stuck: false
+  });
+  const svg = $("demo-board");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", s.demoLabel);
+}
+function stopDemo() { clearTimeout(demo.timer); demo.timer = null; }
+function demoTick() {
+  demo.timer = null;
+  if (screen !== "start" || !demo.data || document.hidden) return;
+  const all = demo.data.passes.length;
+  demo.step = demo.step < 0 || demo.step >= all ? 0 : demo.step + 1;
+  drawDemo();
+  demo.timer = setTimeout(demoTick, demo.step >= all ? 2000 : 600);
+}
+function renderDemo() {
+  if (!demo.data) { $("demo").hidden = true; loadDemo(); return; }
+  $("demo").hidden = false;
+  if (demoStill()) { stopDemo(); demo.step = -1; drawDemo(); return; }
+  // Running: the timer draws each pass; a re-render of the page leaves the drawing alone.
+  if (!demo.timer) { if (demo.step < 0) demo.step = 0; drawDemo(); demo.timer = setTimeout(demoTick, 600); }
 }
 
 /* The creator sections (U2), only when the config lists the catalogue. */
@@ -449,11 +568,15 @@ function renderResult() {
 }
 
 function show(name) {
+  if (name !== screen) closeMenu(false);
   screen = name;
-  const form = name === "start" || name === "pvp-wait" || name === "pvp-join" || name === "account" || name === "history";
+  if (name !== "start") stopDemo();
+  const form = FORM_SCREENS.includes(name);
   $("app").classList.toggle("is-start", form);
   $("app").dataset.screen = name;
   $("start").hidden = name !== "start";
+  $("new-bot").hidden = name !== "new-bot";
+  $("new-person").hidden = name !== "new-person";
   $("account").hidden = name !== "account";
   $("history").hidden = name !== "history";
   $("own").hidden = name !== "own";
@@ -477,7 +600,9 @@ function renderAll() {
   renderTexts();
   syncReplay();
   renderReplay();
-  if (screen === "start") return renderStart();
+  if (screen === "start") return renderFront();
+  if (screen === "new-bot") return renderNewBot();
+  if (screen === "new-person") return renderNewPerson();
   if (screen === "account") return renderAccount();
   if (screen === "pvp-wait") return renderPvpWait();
   if (screen === "pvp-join") return renderPvpJoin();
@@ -669,7 +794,8 @@ async function startMatch(first, second, size, bestOf, seed) {
     enterMatch(m);
   } catch (e) {
     busy = false;
-    if (screen === "match") { matchWarn = failure(e); renderAll(); } else { startWarn = failure(e); renderAll(); }
+    if (screen === "match") { matchWarn = failure(e); renderAll(); }
+    else { startWarn = failure(e); if (screen !== "new-bot") { history.pushState(null, "", "#new/bot"); show("new-bot"); } else renderAll(); }
   }
 }
 
@@ -881,6 +1007,7 @@ async function startGame(single = false) {
   const started = performance.now();
   try {
     let g;
+    if (!single) rememberSetup();
     if (setup.bestOf > 1 && !single) {
       const se = await api.newSeries({ bestOf: setup.bestOf, size: setup.size, level: setup.level });
       series = se; g = se.game;
@@ -894,7 +1021,7 @@ async function startGame(single = false) {
     await present(g, 0, false, started);
   } catch (e) {
     busy = false; startWarn = failure(e);
-    if (screen !== "start") show("start"); else renderAll();
+    if (screen !== "new-bot") { history.pushState(null, "", "#new/bot"); show("new-bot"); } else renderAll();
   }
 }
 
@@ -1035,7 +1162,21 @@ const pvpFlip = (p) => myPvpSeat(p) === "second";
 const pvpMyTurn = (p) => p.state === "on" && !!p.turn && p.turn === myPvpSeat(p);
 const isPvpBoard = () => screen === "pvp-game" || screen === "pvp-result";
 const serverNow = () => Date.now() + clockSkew;
-const inviteLink = (id) => location.origin + location.pathname + "#join/" + id;
+/* The page address the short link starts with: origin and path, no query, no hash. */
+const pageBase = () => location.origin + location.pathname;
+/* The short link (E58, A5): the page address plus #k/<code>; the long #join/<id> keeps working elsewhere. */
+const shortLink = (code) => pageBase() + "#k/" + code;
+/* `linkBase` for NewPvp (API contract): sent only when the page address meets the server's rules
+ * (http(s)://, at most 200 characters, no '#', no whitespace or control characters), so a long
+ * deployment path costs the QR code, never the invite. */
+function linkBase() {
+  const b = pageBase();
+  return b.length <= 200 && /^https?:\/\//.test(b) && !/[#\s\u0000-\u001f\u007f-\u009f]/.test(b) ? b : null;
+}
+/* `{host}` in the invite texts: location.host plus the path when it is not "/". */
+const siteName = () => location.host + (location.pathname === "/" ? "" : location.pathname);
+/* A link shown without its scheme (§ D). */
+const noScheme = (u) => u.replace(/^https?:\/\//, "");
 /* The join code as shown: 3 + 3 characters ("K7M 2QX"); typed with or without the space, it works. */
 const groupCode = (c) => (c && c.length === 6 ? c.slice(0, 3) + " " + c.slice(3) : c || "");
 function fmtLeft(ms) {
@@ -1056,10 +1197,23 @@ function renderPvpWait() {
   $("pvp-wait-h").textContent = expired ? s.inviteExpiredH : s.inviteH;
   $("pvp-wait-open").hidden = expired;
   $("pvp-wait-expired").hidden = !expired;
-  const link = inviteLink(p.id), inp = $("invite-link");
-  if (inp.value !== link) inp.value = link;
-  $("invite-code").textContent = groupCode(p.code);
-  $("btn-share").hidden = typeof navigator.share !== "function";
+  const code = typeof p.code === "string" ? p.code : "", link = code ? shortLink(code) : "";
+  $("invite-code").textContent = groupCode(code);
+  $("invite-link").textContent = noScheme(link);
+  // The QR code (A2): only from the server's `qr`; without it the code and its "scan" hint are absent.
+  const qr = Array.isArray(p.qr) && p.qr.length ? p.qr : null;
+  $("invite-qr-box").dataset.has = String(!!qr);
+  $("invite-qr-box").hidden = !qr;
+  $("invite-qr-box").classList.toggle("is-open", qrOpen);
+  if (qr) drawQr($("invite-qr"), qr, s.inviteQrLabel(noScheme(link)));
+  $("qr-toggle-row").hidden = !qr;
+  $("btn-qr").setAttribute("aria-expanded", String(qrOpen));
+  $("btn-qr").textContent = qrOpen ? s.hideQr : s.showQr;
+  $("btn-share").disabled = !code;
+  $("btn-copy").disabled = !code;
+  const hint = (h, cls) => "<li class=\"" + cls + "\"><strong>" + esc(h[0]) + "</strong> " + esc(h[1]) + "</li>";
+  $("invite-hints").innerHTML = (qr ? hint(s.hintNear, "on-desk") : "") + hint(s.hintFar, "") + hint(s.hintComputer(siteName()), "on-desk") +
+    hint(qr ? s.hintNearPhone : s.hintNearPhoneNoQr, "on-phone");
   $("copy-note").hidden = !copyNote;
   $("copy-note").textContent = copyNote ? s[copyNote] : "";
   $("btn-new-invite").disabled = busy;
@@ -1243,6 +1397,7 @@ async function pollOnce() {
   schedulePoll();
 }
 document.addEventListener("visibilitychange", () => {
+  if (screen === "start") { if (document.hidden) stopDemo(); else renderDemo(); }
   if (document.hidden) stopPoll();
   else if (wantPoll()) { stopPoll(); pollOnce(); }
 });
@@ -1390,8 +1545,11 @@ async function createInvite() {
   closeReplay();
   busy = true; nickWarn = null; startWarn = null; copyNote = null; renderAll();
   try {
-    const p = await api.newPvp({ size: setup.size, nickname: loginNick() || setup.nickname });
-    busy = false;
+    rememberSetup();
+    const lb = linkBase(), opts = { size: setup.size, nickname: loginNick() || setup.nickname };
+    if (lb) opts.linkBase = lb;
+    const p = await api.newPvp(opts);
+    busy = false; qrOpen = false;
     if (!loginNick()) { setup.nickname = joinNick = p.host.nickname; store("nickname", p.host.nickname); }
     history.pushState(null, "", "#pvp/" + p.id);
     ++epoch; stopPoll(); pvpWarn = null; pvpNet = false;
@@ -1401,27 +1559,50 @@ async function createInvite() {
     busy = false;
     if (e instanceof api.ApiError && e.status === 400 && e.reason === "nickname") nickWarn = "nickname";
     else startWarn = failure(e);
-    if (screen !== "start") { history.pushState(null, "", "#start"); show("start"); } else renderAll();
+    if (screen !== "new-person") { history.pushState(null, "", "#new/person"); show("new-person"); } else renderAll();
     if (nickWarn) $("nickname").focus();
   }
 }
 
-async function copyLink() {
-  if (!pvp) return;
-  const link = inviteLink(pvp.id), inp = $("invite-link");
+/* Copies `text`; where the clipboard is refused, selects the shown link for a manual copy. */
+async function copyText(text) {
   let ok = false;
-  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(link); ok = true; } } catch { /* not allowed here */ }
-  if (!ok) { inp.focus(); inp.select(); try { ok = document.execCommand("copy"); } catch { ok = false; } }
-  copyNote = ok ? "copied" : "copyFailed";
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch { /* not allowed here */ }
+  if (!ok) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove();
+    } catch { ok = false; }
+  }
+  if (!ok) { try { const r = document.createRange(); r.selectNodeContents($("invite-link")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch { /* nothing to select */ } }
+  return ok;
+}
+/* "Kopiuj link" (§ D): the short link only. */
+async function copyLink() {
+  if (!pvp || !pvp.code) return;
+  copyNote = (await copyText(shortLink(pvp.code))) ? "copied" : "copyFailed";
   renderAll();
 }
-function shareLink() {
-  if (!pvp || typeof navigator.share !== "function") return;
+/* The invite message (§ D): the short link, the site and the code, grouped 3 + 3. */
+function inviteMessage(withLink) {
+  const s = t(), code = groupCode(pvp.code);
+  return withLink ? s.inviteMessage(shortLink(pvp.code), siteName(), code) : s.inviteMessageNoLink(siteName(), code);
+}
+/* "Wyślij zaproszenie" (§ D): the system share sheet with the message and the short link, or the message copied. */
+async function shareInvite() {
+  if (!pvp || !pvp.code) return;
   const s = t();
-  navigator.share({ title: s.title, text: s.inviteIntro, url: inviteLink(pvp.id) }).catch(() => { /* cancelled */ });
+  if (typeof navigator.share === "function") {
+    copyNote = null; renderAll();
+    navigator.share({ title: s.title, text: inviteMessage(false), url: shortLink(pvp.code) }).catch(() => { /* cancelled: nothing to say */ });
+    return;
+  }
+  copyNote = (await copyText(inviteMessage(true))) ? "copiedMessage" : "copyFailed";
+  renderAll();
 }
 
-/* "Dołącz kodem" on the start screen: the code resolves to a waiting game,
+/* The code row on the front page: the code resolves to a waiting game,
  * then the usual join screen #join/<id> asks for the nickname. */
 async function joinByCode() {
   if (busy || screen !== "start") return;
@@ -1441,6 +1622,33 @@ async function joinByCode() {
     codeWarn = e instanceof api.ApiError && e.status === 404 ? "unknown" : c === "invite-expired" ? "expired" : c === "game-taken" ? "taken" : failure(e);
     renderAll();
     $("join-code").focus();
+  }
+}
+
+/* #k/<code> (E58-S01, § E): the short link. The code resolves as typing it does,
+ * then #join/<id> replaces the address; a failure shows on the front page's code
+ * row with the code filled in. */
+async function routeShort(raw) {
+  let typed = raw;
+  try { typed = decodeURIComponent(raw); } catch { /* keep it as given */ }
+  typed = typed.toUpperCase();
+  joinCode = typed.replace(/[\s-]/g, "").length === 6 ? groupCode(typed.replace(/[\s-]/g, "")) : typed;
+  codeWarn = null; busy = codeBusy = true;
+  show("start");
+  const my = epoch;
+  try {
+    const p = await api.pvpByCode(typed.replace(/[\s-]/g, ""));
+    if (my !== epoch) return;
+    busy = codeBusy = false; joinCode = "";
+    history.replaceState(null, "", "#join/" + p.id);
+    return routeJoin(p.id);
+  } catch (e) {
+    if (my !== epoch) return;
+    busy = codeBusy = false;
+    const c = e instanceof api.ApiError ? e.code : null;
+    codeWarn = e instanceof api.ApiError && e.status === 404 ? "kUnknown" : c === "invite-expired" ? "kExpired" : c === "game-taken" ? "kTaken" : failure(e) === "lost" ? "kUnknown" : failure(e);
+    history.replaceState(null, "", "#start");
+    renderAll();
   }
 }
 
@@ -1512,19 +1720,41 @@ async function routePvp(id) {
 /* ---------- Accounts (E53, W2–W3) ---------- */
 const accountsOn = () => !!(config && config.accounts === true);
 
-/* The header (W2): "Zaloguj się", or "Zalogowano jako {username} · Wyloguj". */
-function renderAccountBar() {
-  const s = t(), bar = $("account-bar");
-  bar.hidden = !accountsOn() || !meKnown;
-  if (bar.hidden) { bar.innerHTML = ""; return; }
-  const html = me
-    // the username opens #account: the box "Chcę zapisywać swoje gry…" (E54 R1) and Log out
-    ? "<span class=\"account-as\">" + esc(s.accountAs) + " <a class=\"account-link account-name\" id=\"account-me-link\" href=\"#account\"" +
-      (screen === "account" ? " aria-current=\"page\"" : "") + "><strong>" + esc(me.username) + "</strong></a></span> · " +
-      "<a class=\"account-link\" id=\"history-link\" href=\"#history\"" + (screen === "history" || screen === "own" ? " aria-current=\"page\"" : "") + ">" + esc(s.myGames) + "</a> · " +
-      "<button type=\"button\" class=\"link-btn\" id=\"btn-account-logout\">" + esc(s.accountLogout) + "</button>"
-    : "<a class=\"account-link\" id=\"account-link\" href=\"#account\">" + esc(s.accountLogin) + "</a>";
-  if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
+/* The corner toolbar's account part (E56, § F): "Zaloguj się", or a button with the
+ * username (cut at 12 characters, the whole name in its title) that opens a menu:
+ * "Moje gry", "Konto", "Wyloguj". Only with accounts on. */
+const shortName = (u) => (u.length > 12 ? u.slice(0, 12) + "…" : u);
+function renderCorner() {
+  const s = t(), on = accountsOn() && meKnown;
+  $("account-box").hidden = !on;
+  $("account-login").hidden = !on || !!me;
+  $("btn-account").hidden = !on || !me;
+  if (!on || !me) { closeMenu(false); $("account-user").textContent = ""; return; }
+  $("account-user").textContent = shortName(me.username);
+  $("btn-account").title = me.username;
+  $("btn-account").setAttribute("aria-label", s.accountMenu(me.username));
+  // aria-current="page" marks the current screen; an empty value would mean "false" to assistive tech.
+  const current = (id, on) => { if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current"); };
+  current("menu-history", screen === "history" || screen === "own");
+  current("menu-account", screen === "account");
+}
+
+/* The account menu (§ F): Esc closes it and focus returns to the button; a tap outside closes it and focus stays
+ * where the user tapped; arrows move between items. */
+const menuItems = () => [...$("account-menu").querySelectorAll("[role=menuitem]")];
+function openMenu(focusLast) {
+  if (!me) return;
+  $("account-menu").hidden = false;
+  $("btn-account").setAttribute("aria-expanded", "true");
+  const items = menuItems();
+  (focusLast ? items[items.length - 1] : items[0]).focus();
+}
+function closeMenu(refocus) {
+  const m = $("account-menu");
+  if (m.hidden) return;
+  m.hidden = true;
+  $("btn-account").setAttribute("aria-expanded", "false");
+  if (refocus) $("btn-account").focus();
 }
 
 /* A warning as {k, sec?}: the text in the page's language. */
@@ -1731,8 +1961,8 @@ async function doLogout() {
   forgetOwn();
   // The history screens show the login prompt in place of the list (R11).
   if (screen === "history" || screen === "own") { route(); return; }
-  // the start and join screens show the nickname field again (no login, no username)
-  if (screen === "account" || screen === "start" || screen === "pvp-join") renderAll(); else renderAccountBar();
+  // the setup and join screens show the nickname field again (no login, no username)
+  renderAll();
 }
 
 /* ---------- Own history (E54, spec 2026-12-25-own-game-history, W2–W3) ---------- */
@@ -1979,6 +2209,9 @@ async function route() {
   if (hm) return routeHistory(hm[1], hm[2]);
   acc.forHistory = false;
   if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); return; }
+  if (h === "new/bot" || h === "new/person") { busy = false; show(h === "new/bot" ? "new-bot" : "new-person"); return; }
+  const k = /^k\/(.*)$/.exec(h);
+  if (k) return routeShort(k[1]);
   if (!m) { busy = false; show("start"); return; }
   const [, want, id] = m;
   if (want === "join") return routeJoin(id);
@@ -2031,6 +2264,12 @@ async function loadConfig() {
     const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
     setup.level = levels.some((l) => l.id === d.level) ? d.level : levels[0].id;
     setup.first = d.first === "bot" ? "bot" : "human";
+    // Remembered choices (E55-S02): a level or size Config no longer lists falls back to the default.
+    const mem = rememberedSetup();
+    if (config.sizes.some((z) => z.id === mem.size)) setup.size = mem.size;
+    if (levels.some((l) => l.id === mem.level) || (config.catalogue || []).some((e) => e.id === mem.level)) setup.level = mem.level;
+    if (BEST_OF.includes(mem.bestOf)) setup.bestOf = mem.bestOf;
+    if (mem.first === "human" || mem.first === "bot") setup.first = mem.first;
     const cat = config.catalogue || [];
     setup.mFirst = cat.length ? cat[0].id : null;
     setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
@@ -2045,8 +2284,7 @@ async function loadConfig() {
 /* ---------- Controls ---------- */
 document.addEventListener("change", (e) => {
   const n = e.target;
-  if (n.name === "size") setup.size = n.value;
-  else if (n.name === "opponent") { setup.opponent = n.value === "person" ? "person" : "bot"; nickWarn = null; renderAll(); }
+  if (n.name === "size-bot" || n.name === "size-person") setup.size = n.value;
   else if (n.name === "level") setup.level = n.value;
   else if (n.name === "first") setup.first = n.value;
   else if (n.id === "match-first") setup.mFirst = n.value;
@@ -2055,7 +2293,6 @@ document.addEventListener("change", (e) => {
   else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; $("first-choice").hidden = setup.bestOf > 1; $("series-note").hidden = setup.bestOf === 1; }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
-  else if (n.id === "opt-dots") { ui.dots = n.checked; store("dots", ui.dots ? "1" : "0"); drawBoard(); }
   else if (n.id === "store-games") setStoreGames(n.checked);
 });
 document.addEventListener("input", (e) => {
@@ -2070,15 +2307,23 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("click", (e) => {
+  // A tap outside the open account menu closes it (§ F).
+  if (!$("account-menu").hidden && !e.target.closest("#account-menu, #btn-account")) closeMenu(false);
+  if (e.target.closest("#account-menu a[role=menuitem]")) { closeMenu(false); return; }
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.setLang) { ui.lang = b.dataset.setLang; store("lang", ui.lang); renderAll(); }
-  else if (b.dataset.setTheme) { ui.theme = b.dataset.setTheme; store("theme", ui.theme); renderAll(); }
+  if (b.dataset.setLang) { ui.lang = b.dataset.setLang; store("lang", ui.lang); renderAll(); if (screen === "start" && demo.data) drawDemo(); }
+  else if (b.id === "btn-theme") { ui.theme = ui.theme === "dark" ? "light" : "dark"; store("theme", ui.theme); renderAll(); }
+  else if (b.id === "btn-account") { if ($("account-menu").hidden) openMenu(false); else closeMenu(true); }
+  else if (b.id === "menu-logout") { closeMenu(false); doLogout().then(() => { const l = $("account-login"); if (!l.hidden) l.focus(); }); }
+  else if (b.id === "card-bot") go("new/bot");
+  else if (b.id === "card-person") go("new/person");
+  else if (b.id === "btn-qr") { qrOpen = !qrOpen; renderAll(); }
   else if (b.id === "btn-start") startGame();
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
   else if (b.id === "btn-again") startGame(true); // shown for a single game only: play another single game
-  else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("start"); }
+  else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
     if (!sd.ok) { startWarn = "seed"; renderAll(); $("match-seed").focus(); }
@@ -2091,7 +2336,7 @@ document.addEventListener("click", (e) => {
     startMatch(ms ? ms.bots[0] : match.first, ms ? ms.bots[1] : match.second, match.size.id, ms ? ms.bestOf : Math.max(3, setup.mBestOf));
   }
   else if (b.id === "btn-next-game") nextGame();
-  else if (b.id === "btn-new-game") { startWarn = null; go("start"); }
+  else if (b.id === "btn-new-game") { startWarn = null; go("new/bot"); }
   else if (b.id === "btn-step") matchStep();
   else if (b.id === "btn-play") togglePlay();
   else if (b.dataset.rp) replayAction(b.dataset.rp, e.shiftKey);
@@ -2099,13 +2344,13 @@ document.addEventListener("click", (e) => {
   else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.id === "btn-invite") createInvite();
-  else if (b.id === "btn-new-invite" && pvp) { setup.opponent = "person"; setup.size = pvp.size.id; if (!loginNick()) setup.nickname = pvp.host.nickname; createInvite(); }
+  else if (b.id === "btn-new-invite" && pvp) { setup.size = pvp.size.id; if (!loginNick()) setup.nickname = pvp.host.nickname; createInvite(); }
   else if (b.id === "btn-copy") copyLink();
-  else if (b.id === "btn-share") shareLink();
+  else if (b.id === "btn-share") shareInvite();
   else if (b.id === "btn-join") joinNow();
   else if (b.id === "btn-join-code") joinByCode();
   else if (b.id === "btn-pvp-resign") pvpResignNow();
-  else if (b.id === "btn-account-logout" || b.id === "btn-account-out") doLogout();
+  else if (b.id === "btn-account-out") doLogout();
   else if (b.id === "btn-account-start") go("start");
   else if (b.id === "btn-reset-toggle") { acc.reset = !acc.reset; acc.createWarn = null; renderAll(); $(acc.reset ? "create-reset" : "create-username").focus(); }
   else if (b.id === "btn-setup-again") setupAgain();
@@ -2113,7 +2358,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-history-more") loadHistory(false);
   else if (b.id === "btn-history-start") go("start");
   else if (b.classList.contains("own-tab") && own.detail && own.detail.items) { stopReplay(); rp = null; own.index = Number(b.dataset.game) || 0; rpScroll = true; renderAll(); }
-  else if (b.id === "btn-pvp-new" || b.id === "btn-wait-start" || b.id === "btn-join-start") { if (b.id !== "btn-join-start") setup.opponent = "person"; startWarn = null; go("start"); }
+  else if (b.id === "btn-pvp-new") { startWarn = null; go("new/person"); }
+  else if (b.id === "btn-wait-start" || b.id === "btn-join-start") { startWarn = null; go("start"); }
 });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
 document.addEventListener("submit", (e) => {
@@ -2126,7 +2372,14 @@ document.addEventListener("submit", (e) => {
  * End. Only while replay is open, and never while typing in a form control. */
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("settings").open) { $("settings").open = false; $("settings").querySelector("summary").focus(); return; }
+  // The account menu (§ F): Esc closes it, the arrows (and Home, End) move between its items.
+  if (!$("account-menu").hidden) {
+    const items = menuItems(), i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); closeMenu(true); return; }
+    const to = e.key === "ArrowDown" ? (i + 1) % items.length : e.key === "ArrowUp" ? (i - 1 + items.length) % items.length : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
+    if (to !== null) { e.preventDefault(); items[to].focus(); return; }
+    if (e.key === "Tab") closeMenu(false);
+  } else if (e.target && e.target.id === "btn-account" && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openMenu(e.key === "ArrowUp"); return; }
   if (e.key === "Enter" && e.target && (e.target.id === "nickname" || e.target.id === "join-nickname" || e.target.id === "join-code")) {
     e.preventDefault();
     if (e.target.id === "nickname") createInvite(); else if (e.target.id === "join-code") joinByCode(); else joinNow();

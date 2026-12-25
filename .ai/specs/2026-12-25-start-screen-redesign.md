@@ -137,7 +137,7 @@ Top right, one row, each control at least 40×40 px (WCAG 2.5.8 needs 24×24; 40
 - **Theme:** one button with a moon icon in the light theme and a sun icon in the dark theme; `aria-label` "Motyw: noc" / "Motyw: jasny" ("Theme: night" / "Theme: light") naming the theme it switches to.
 - **Account** (only when Config has `accounts: true`):
   - Logged out: a button "Zaloguj się" ("Log in") → `#account`.
-  - Logged in: a button with a person icon, the username and "▾" (`aria-haspopup="menu"`, `aria-expanded`). It opens a menu: "Moje gry" ("My games") → `#history`; "Konto" ("Account") → `#account`; a dashed separator; "Wyloguj" ("Log out") in the red pen, which logs out exactly as today's button does. Esc or a tap outside closes the menu; focus returns to the button; arrow keys move between items.
+  - Logged in: a button with a person icon, the username and "▾" (`aria-haspopup="menu"`, `aria-expanded`). It opens a menu: "Moje gry" ("My games") → `#history`; "Konto" ("Account") → `#account`; a dashed separator; "Wyloguj" ("Log out") in the red pen, which logs out exactly as today's button does. Esc or a tap outside closes the menu. After Esc, focus returns to the button; after a tap outside, focus stays where the user tapped (the usual menu-button pattern, so the menu never takes focus back from what the user chose). Arrow keys move between items.
 - On the phone the title leaves this row, so the three controls fit on one line at 360 px. On desktop the title is on the left of the row on every screen except the front page, which has its own large title.
 - Removed: `<details id="settings">` and its panel; the `#account-bar` line ("Zalogowano jako … · Moje gry · Wyloguj"). The account screen keeps its own "Wyloguj" button.
 
