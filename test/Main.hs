@@ -29,6 +29,7 @@ import OpeningMatchSpec qualified
 import BookSpec qualified
 import MoveOrderSpec qualified
 import BenchSpec qualified
+import DemoRallySpec qualified
 import LegalMaskSpec qualified
 import NetOutputSpec qualified
 import FeatureBitboardSpec qualified
@@ -70,6 +71,7 @@ main =
       , BookSpec.tests
       , MoveOrderSpec.tests
       , BenchSpec.tests
+      , DemoRallySpec.tests
       , SeriesSpec.tests
       , ApiSpec.tests
       , HistorySpec.tests
