@@ -58,6 +58,8 @@ Measure, on about 30 stored games, how often a move's training-mode grade flips 
 
 ## Progress
 
+PR: #347
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: Tooling
@@ -69,10 +71,10 @@ Measure, on about 30 stored games, how often a move's training-mode grade flips 
 
 ### Phase 2: Decision rule before the run
 
-- [ ] 2.1 Research note with method and decision rule
+- [x] 2.1 Research note with method and decision rule — 15b3264
 
 ### Phase 3: Run and results
 
-- [ ] 3.1 Extract games and run grade at 200k and 1M
-- [ ] 3.2 Results and verdict in the note
-- [ ] 3.3 Full validation gate
+- [x] 3.1 Extract games and run grade at 200k and 1M — 5d27bab
+- [x] 3.2 Results and verdict in the note — 5d27bab
+- [x] 3.3 Full validation gate — 5d27bab
