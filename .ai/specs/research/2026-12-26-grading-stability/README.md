@@ -210,6 +210,10 @@ Added on 2026-12-26, after the owner asked whether 25% would do and how much a f
 - **What 25% would accept:** that about a quarter of the verdicts can move one band as the analysis deepens. That suits a live verdict marked as provisional, as the brief already plans ("shown at once, then deepened ... the change is marked"). It suits a final review label less well.
 - **The alternative the data favours:** count flips across the coarse classes (fine / inaccuracy / mistake or worse) instead of across the six grades. Measured that way, the flip shares are early 0%, middle 7.9% and late 13.1%, without moving the limit. The trainer could still show the finer band, marked "may change with depth".
 
+## Step 1b
+
+The redesign was measured on 30 held-out matches in `.ai/specs/research/2026-12-26-grading-stability-1b/`, against its own rule committed before its run, and it **passed**: class flips were 5.0% in the middle phase and 13.1% late.
+
 ## Reproduce
 
 ```sh
