@@ -154,3 +154,24 @@ Last filed: 2026-12-17
 | E51-S04 | #287 | Chapters 7–9: representations, diagnosing a model, experimental design | #283 | E51-S01 | no |
 | E51-S05 | #288 | Chapters 10–12: speed as strength, limits of measurement, research method | #283 | E51-S01 | no |
 | E51-S06 | #289 | Appendices, solutions, bibliography and a consistency pass | #283 | E51-S02–S05 | no |
+
+## .ai/specs/2026-12-26-training-mode.md
+Backlog source: .ai/specs/2026-12-26-training-mode.md
+Last filed: 2026-12-26
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E59 | #352 | Training mode, phase 1: engine and delivery | — | — | no |
+| E59-S01 | #355 | The owner grades a game with `bot-tune grade --no-ladder` and gets the browser's rows; the grader is split into a per-position evaluation and a pure verdict | #352 | — | no |
+| E59-S02 | #356 | The search returns the engine's line beside each iteration, with native results unchanged | #352 | — | no |
+| E59-S03 | #357 | The wasm engine evaluates and grades positions given as the board size plus the Game's passes, identical to native at 20k and 200k | #352 | E59-S01, E59-S02 | no |
+| E59-S04 | #358 | The owner reads where wasm loses speed in grading, and the target seconds per move for each depth step | #352 | E59-S03 | no |
+| E59-S05 | #359 | CI builds the wasm engine and fails on any difference from native | #352 | E59-S03 | no |
+| E59-S06 | #360 | The server serves the engine and reports it in `Config.engine`; releases and the deployment carry it | #352 | E59-S05 | no |
+| E60 | #353 | Training mode, phase 2: the review trainer | — | — | no |
+| E60-S01 | #361 | The page runs the depth steps (20k → 200k → 1M) in a Worker: breadth first, cached, with the device cap and cancelling | #353 | E59-S06 | no |
+| E60-S02 | #362 | A logged-in player turns "Trener" on in their own game's replay and sees verdicts, their win chance and the line, coloured by depth, and can deepen any move to 1M | #353 | E60-S01 | no |
+| E61 | #354 | Training mode, phase 3: the training game | — | — | no |
+| E61-S01 | #363 | The product brief records the owner's row superseding N04 for training games only | #354 | — | no |
+| E61-S02 | #364 | A player ticks "Trening" on the bot card and plays a game graded live on both sides, kept in memory only | #354 | E61-S01, E60-S02 | no |
+| E61-S03 | #365 | A player takes back moves in a training game ("Cofnij"), with every takeback case of the spec | #354 | E61-S02 | no |
