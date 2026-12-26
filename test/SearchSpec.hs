@@ -233,6 +233,24 @@ tests =
           ( \h -> let p = bb Size10x8 h in fmap itMove (bestAtBudget opts p) @?= fmap itMove (bestAtBudget opts p)
           )
           =<< samplePositions Size10x8 43 3
+    , testCase "iterationsAmong over every move is iterations; without the best move it never plays that move (training-mode grader, step 1)" $
+        mapM_
+          ( \h -> do
+              let p = bb Size10x8 h
+                  g = moves p
+                  o = opts {soNodes = 20000}
+              case genMoves g of
+                ms@(_ : _ : _) | not (genWins g) -> do
+                  iterationsAmong o (genExpanded g) ms p @?= iterations o p
+                  case bestAtBudget o p of
+                    Just it -> do
+                      let rest = [x | x@(m, _) <- ms, m /= itMove it]
+                      assertBool "an alternative comes back" (not (null (iterationsAmong o 0 rest p)))
+                      assertBool "the excluded move is not played" (all ((/= itMove it) . itMove) (iterationsAmong o 0 rest p))
+                    Nothing -> assertFailure "no iteration"
+                _ -> pure ()
+          )
+          =<< samplePositions Size10x8 47 4
     , testCase "strong under the clock answers within 1 s plus 20% on 10x8 (R11a)" $ do
         hs <- samplePositions Size10x8 53 4
         mapM_

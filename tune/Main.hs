@@ -28,6 +28,8 @@
 -- > bot-tune corpus OUT.csv FILE.csv [--games G] [--count N] [--kmax K] [--draw S] [--size 10x8]
 -- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
 -- > bot-tune book-humans OUT DIR ...
+-- > bot-tune grade-games OUT DIR ... [--count N]
+-- > bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE]
 -- > bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]
 -- > bot-tune book-frontier-merge OUT FILE ... [--min-weight P]
 -- > bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]
@@ -110,6 +112,14 @@
 -- they wrote before. @score --static@ is the model's leaf evaluation with
 -- no search. A resumed @playouts@ file whose arms are not this run's stops
 -- before anything is written.
+-- @grade-games@ and @grade@ are the training-mode grading experiment
+-- (step 1, brief
+-- @.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md@,
+-- "PaperSoccer.Grading"): @grade-games@ writes the games file from the
+-- server's records (every person's game, then stored matches of
+-- @ab-phase:4@ against @search-learned-mlp@ up to @--count@, default 30);
+-- @grade@ grades every move of those games at one node budget and writes
+-- the rows whole at the end, the timings per game to @--times@.
 -- @endings@ (E47, #240: the control probe of @learn/loop.py@) replays the
 -- decided games of a tournament file (with @--loser ID@ only those ID lost)
 -- from their levels and seeds, at @--random R@ as they were played (by
@@ -250,6 +260,8 @@ import PaperSoccer.Bench (CorpusEntry (..), PoolEntry (..), benchSearch, checksu
 import System.Environment (getArgs)
 import PaperSoccer.Book
 import PaperSoccer.Sha256 (sha256Hex)
+import PaperSoccer.Grading qualified as G
+import Data.ByteString.Char8 qualified as BC
 import PaperSoccer.Server (bookThinker)
 import PaperSoccer.FromPositions (jitterLevel)
 import PaperSoccer.Bot (Move)
@@ -358,6 +370,8 @@ data Opts = Opts
   -- ^ @book-frontier --min-weight P@: a line whose weight falls under P is not followed (default 0: no cut)
   , oRange :: Maybe (Int, Int)
   -- ^ @book-entries --range A-B@: lines A to B of the positions file (1-based, both included)
+  , oTimes :: Maybe FilePath
+  -- ^ @grade --times FILE@: the timings per game
   , oRest :: [String]
   }
 
@@ -366,7 +380,7 @@ selfRandom :: Opts -> Int
 selfRandom = fromMaybe 2 . oRandom
 
 parseOpts :: [String] -> Either String Opts
-parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing [])
+parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Nothing Nothing 0.1 Nothing Nothing Nothing "zero" Nothing False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing 1 False Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing [])
   where
     go o [] = Right o {oRest = reverse (oRest o)}
     go o ("--size" : v : r) | Just s <- parseSize v = go o {oSize = s} r
@@ -423,6 +437,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--exhaustive" : v : r) | Just n <- readMaybe v, n >= 0, n <= 3 = go o {oExhaustive = Just n} r
     go o ("--min-weight" : v : r) | Just w <- readMaybe v, w >= 0, w <= 1 = go o {oMinWeight = Just w} r
     go o ("--sample" : v : r) | Just n <- readMaybe v, n >= 1 = go o {oSample = Just n} r
+    go o ("--times" : v : r) = go o {oTimes = Just v} r
     go o ("--range" : v : r) = case break (== '-') v of
       (a, '-' : b) | Just x <- readMaybe a, Just y <- readMaybe b, x >= 1, y >= x -> go o {oRange = Just (x, y)} r
       _ -> Left ("--range needs A-B, lines A to B of the positions file (1-based, both included), got " <> show v)
@@ -467,6 +482,8 @@ usage =
     , "       bot-tune book-pack OUT.book ENTRIES ...   (entries files of one level, budget and size into a book file; a position with two moves is refused; prints the sha256)"
     , "       bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]   (K book positions (default 20) drawn with S (default 31001) searched again at the book's budget; fails on any difference)"
     , "       bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]   (the share of positions that hit the book per own move 1-10, in ID's games of a tournament file and in people's games)"
+    , "       bot-tune grade-games OUT DIR ... [--count N]   (training mode, step 1: the games file from the server's records in DIR: every person's game (game-*, pvp-*) with two complete moves or more, then stored matches of ab-phase:4 against search-learned-mlp, half per seat in sha256 order, up to N games (default 30): source,detail,human,size,start,moves; keep the file on the server)"
+    , "       bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE]   (training mode, step 1: every move of the games graded by the search of FILE at N nodes, the solver at N/5, the best alternative and, for only moves, the ladder ab2, ab4, ab-retreat4, search-access:200000, FILE at 20000 nodes; one row per move, see PaperSoccer.Grading; prints the sha256 of OUT; --times: game,source,moves,rows,nodes,seconds per game)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
@@ -1167,6 +1184,64 @@ run "leafcost" o = do
         [("TrapAware (fitted)", TrapAware fittedWeights), ("accessEval", AccessEval defaultAccess)]
           <> [("LearnedEval " <> f, LearnedEval m) | (f, m) <- if null models then [("zero", zeroModel)] else models]
   leafCost (oSize o) (oSeeds o) nodes evals
+run "grade-games" o = case oRest o of
+  out : dirs@(_ : _) -> do
+    let count = fromMaybe 30 (oCount o)
+        wanted f = any (`isPrefixOf` f) ["game-", "pvp-", "match-"] && ".json" `isSuffixOf` f
+    files <- concat <$> mapM (\d -> map (d </>) . filter wanted <$> listDirectory d) dirs
+    rs <- forM (sortOn id files) $ \f -> do
+      raw <- BL.readFile f
+      case G.recordOfJson raw of
+        Left e -> hPutStrLn stderr ("skipped a record that does not read: " <> e) >> pure Nothing
+        Right g -> pure g
+    let recs = [g | Just g <- rs]
+        bySha = sortOn (sha256Hex . BC.pack . G.renderGameLine)
+        humans = bySha [g | g <- recs, G.grSource g /= "bot-bot"]
+        seat d = bySha [g | g <- recs, G.grSource g == "bot-bot", G.grDetail g == d, length (G.grMoves g) - G.grStart g >= 10]
+        interleave (a : as) bs = a : interleave bs as
+        interleave [] bs = bs
+        bots = interleave (seat "ab-phase:4|search-learned-mlp") (seat "search-learned-mlp|ab-phase:4")
+        chosen = take count (humans <> bots)
+        txt = unlines (map G.renderGameLine chosen)
+    writeFile (out <> ".tmp") txt
+    renameFile (out <> ".tmp") out
+    printf "%d records, %d games: %d people's (%d against a bot, %d between people), %d stored bot matches; wrote %s, sha256 %s\n" (length files) (length chosen) (min count (length humans)) (length [g | g <- humans, G.grSource g == "human-bot"]) (length [g | g <- humans, G.grSource g == "human-human"]) (max 0 (count - length humans) `min` length bots) out (sha256Hex (BC.pack txt))
+    forM_ chosen $ \g -> printf "  %s %s %d moves (from %d)\n" (G.gameId g) (G.grSource g) (length (G.grMoves g)) (G.grStart g)
+  _ -> die' ("grade-games needs OUT and at least one entries directory\n" <> usage)
+run "grade" o = case (oRest o, oModel o, oNodes o) of
+  ([out, gamesFile], Just file, Just nodes) -> do
+    m <- readModel file >>= either (\e -> die' (file <> ": " <> e)) pure
+    txt <- readFile gamesFile
+    games <- mapM (\(i, l) -> either (\e -> die' (gamesFile <> ":" <> show i <> ": " <> e)) pure (G.parseGameLine l)) [(i, l) | (i, l) <- zip [1 :: Int ..] (lines txt), not (null l)]
+    when (null games) $ die' (gamesFile <> ": no games")
+    forM_ games $ \g -> either (\e -> die' (gamesFile <> ": game " <> G.gameId g <> ": " <> e)) (const (pure ())) (G.gamePositions g)
+    weak <- mapM (\i -> resolveLevel i >>= either die' (\l -> pure (i, l))) ["ab2", "ab4", "ab-retreat4", "search-access:200000"]
+    let ladderNodes = 20000
+        rungs = [G.Rung i l (i == "search-access:200000") | (i, l) <- weak] <> [G.Rung ("search-learned:" <> show ladderNodes) (learnedLevel ("search-learned:" <> show ladderNodes <> "@" <> file) ladderNodes m) True]
+    printf "%d games, %d moves; grading at %d nodes (solver %d), ladder %s, on %d cores\n" (length games) (sum [length (G.grMoves g) - G.grStart g | g <- games]) nodes (G.solverCap nodes) (intercalate ", " (map G.rungName rungs)) =<< getNumCapabilities
+    hFlush stdout
+    t0 <- getMonotonicTime
+    res <- parForIO games $ \g -> do
+      s0 <- getMonotonicTime
+      rows <- either (\e -> X.throwIO (userError e)) pure (G.gradeGame G.defaultThresholds m nodes rungs g)
+      let rendered = map G.renderGrade rows
+      _ <- X.evaluate (sum (map length rendered))
+      s1 <- getMonotonicTime
+      printf "  %s %s: %d rows, %d nodes, %.1f s\n" (G.gameId g) (G.grSource g) (length rows) (sum (map G.mgNodes rows)) (s1 - s0)
+      hFlush stdout
+      pure (g, rows, rendered, s1 - s0)
+    t1 <- getMonotonicTime
+    let body = unlines (G.gradeHeader : concat [r | (_, _, r, _) <- res])
+    writeFile (out <> ".tmp") body
+    renameFile (out <> ".tmp") out
+    forM_ (oTimes o) $ \tf -> do
+      let tl = "game,source,moves,rows,nodes,seconds" : [intercalate "," [G.gameId g, G.grSource g, show (length (G.grMoves g)), show (length rows), show (sum (map G.mgNodes rows)), printf "%.3f" secs] | (g, rows, _, secs) <- res]
+      writeFile (tf <> ".tmp") (unlines tl)
+      renameFile (tf <> ".tmp") tf
+    printf "%d rows in %.1f s; wrote %s, sha256 %s\n" (sum [length rows | (_, rows, _, _) <- res]) (t1 - t0) out (sha256Hex (BC.pack body))
+  ([_, _], Nothing, _) -> die' ("grade needs --model FILE\n" <> usage)
+  ([_, _], _, Nothing) -> die' ("grade needs --nodes N\n" <> usage)
+  _ -> die' ("grade needs OUT.csv and the games file\n" <> usage)
 run "book-humans" o = case oRest o of
   out : dirs@(_ : _) -> do
     files <- concat <$> mapM (\d -> map (d </>) . filter (\f -> "game-" `isPrefixOf` f && ".json" `isSuffixOf` f) <$> listDirectory d) dirs

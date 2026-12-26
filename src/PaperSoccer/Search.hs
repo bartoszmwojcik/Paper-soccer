@@ -26,6 +26,7 @@ module PaperSoccer.Search
   , defaultOptions
   , Iteration (..)
   , iterations
+  , iterationsAmong
   , bestAtBudget
   , quickMove
   , searchValue
@@ -499,14 +500,26 @@ iterations o p
       [] -> []
       ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
       [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
-      ms ->
-        let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) ms
-            searched = if null safe then ms else safe
-         in L.runST (L.strictToLazyST (newSt (genExpanded rootGen + cost) 0 maxBound) >>= deepen searched 1 0)
+      ms -> iterationsAmong o (genExpanded rootGen) ms p
   where
     rootGen = moves p
     headOr (x : _) = x
     headOr [] = error "iterations: no move"
+
+-- | The deepening of 'iterations' over a given list of root moves (complete
+-- moves of the player to move in @p@, with their end positions), having
+-- already spent @spent@ nodes: the root trap filter, then one finished
+-- iteration per depth. 'iterations' is this over every complete move once
+-- there are at least two. The training-mode grader
+-- ("PaperSoccer.Grading") searches the root without the played move to
+-- find the best alternative. Empty for an empty list.
+iterationsAmong :: SearchOptions -> Int -> [(Move, B.Position)] -> B.Position -> [Iteration]
+iterationsAmong _ _ [] _ = []
+iterationsAmong o spent rootMoves p =
+  let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) rootMoves
+      searched = if null safe then rootMoves else safe
+   in L.runST (L.strictToLazyST (newSt (spent + cost) 0 maxBound) >>= deepen searched 1 0)
+  where
     -- lazy 'ST': each iteration runs when the list is forced that far,
     -- after the one before it, on the table it left
     deepen :: [(Move, B.Position)] -> Int -> Int -> St s -> L.ST s [Iteration]
