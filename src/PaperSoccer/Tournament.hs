@@ -40,10 +40,10 @@ import Data.Set qualified as Set
 import GHC.Clock (getMonotonicTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Level, Move, chooseMove, chooseMoveTimed, completeMoves)
+import PaperSoccer.Bot (Level, Move, chooseMove, chooseMoveTimed, completeMoves, modLen, nextInt64)
 import PaperSoccer.Ladder (parForIO)
 import System.Directory (doesFileExist)
-import System.Random.SplitMix (mkSMGen, nextInt)
+import System.Random.SplitMix (mkSMGen)
 import Text.Read (readMaybe)
 
 -- The plan ------------------------------------------------------------------------------
@@ -137,8 +137,8 @@ randomMoves r seed = go r (mkSMGen (fromIntegral seed))
       | otherwise = case completeMoves p of
           [] -> ([], p)
           ms ->
-            let (i, g') = nextInt g
-                (m, p') = ms !! (i `mod` length ms)
+            let (i, g') = nextInt64 g
+                (m, p') = ms !! modLen i ms
                 (rest, final) = go (k - 1 :: Int) g' p'
              in (m : rest, final)
 

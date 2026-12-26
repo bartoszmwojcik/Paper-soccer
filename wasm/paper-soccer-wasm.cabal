@@ -1,0 +1,79 @@
+cabal-version:      3.0
+name:               paper-soccer-wasm
+version:            0.1.0.0
+synopsis:           The engine and the training-mode grader built for wasm (research, step 2)
+description:
+  The module closure of PaperSoccer.Grading and PaperSoccer.Bench, compiled
+  from ../src with GHC's wasm backend, plus a WASI command for the native
+  comparisons (grade-wasm) and a reactor for the browser (engine-wasm).
+  Research only: nothing here is served by the app.
+license:            MIT
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  ghc-options:      -Wall -Wcompat -Wincomplete-uni-patterns -Wincomplete-record-updates -Wredundant-constraints
+  build-depends:    base >= 4.20 && < 5
+
+library
+  import:           shared
+  hs-source-dirs:   ../src
+  exposed-modules:
+    PaperSoccer.Bench
+    PaperSoccer.Bitboard
+    PaperSoccer.Board
+    PaperSoccer.Book
+    PaperSoccer.Bot
+    PaperSoccer.Eval
+    PaperSoccer.Features
+    PaperSoccer.Grading
+    PaperSoccer.History
+    PaperSoccer.Ladder
+    PaperSoccer.Learned
+    PaperSoccer.Learned.G3
+    PaperSoccer.Learned.Mlp
+    PaperSoccer.Learned.MlpG3
+    PaperSoccer.Learned.Release
+    PaperSoccer.MoveFeatures
+    PaperSoccer.NodeMatrix
+    PaperSoccer.Readable
+    PaperSoccer.Search
+    PaperSoccer.Search.Table
+    PaperSoccer.SelfPlay
+    PaperSoccer.Series
+    PaperSoccer.Sha256
+    PaperSoccer.Tournament
+    PaperSoccer.TournamentElo
+  -- The native package's bounds (paper-soccer.cabal), so the solver does not
+  -- fall back to old releases that predate the wasm GHC.
+  build-depends:
+      containers   >= 0.6  && < 0.8
+    , array        >= 0.5  && < 0.6
+    , splitmix     >= 0.1  && < 0.2
+    , text         >= 2.0  && < 2.2
+    , bytestring   >= 0.11 && < 0.13
+    , aeson        >= 2.1  && < 2.3
+    , scientific   >= 0.3  && < 0.4
+    , filepath     >= 1.4  && < 1.6
+    , directory    >= 1.3  && < 1.4
+    , vector       >= 0.12 && < 0.14
+    , zlib         >= 0.6  && < 0.8
+    , time         >= 1.12 && < 1.15
+    , stm          >= 2.5  && < 2.6
+
+executable grade-wasm
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          GradeWasm.hs
+  build-depends:    paper-soccer-wasm, bytestring >= 0.11 && < 0.13
+
+executable engine-wasm
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          EngineWasm.hs
+  build-depends:    paper-soccer-wasm, ghc-experimental >= 9.1000 && < 9.1100
+  ghc-options:      -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=hs_init,--export=analyse"
+  -- JSFFI exists only on the wasm backend; natively (grade-wasm's native
+  -- twin, for the choose comparison) this executable is skipped
+  if !arch(wasm32)
+    buildable: False

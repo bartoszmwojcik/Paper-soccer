@@ -12,6 +12,7 @@ import AccessSpec (botPositions, randomPositionGen)
 import Control.Monad (foldM, forM_)
 import Control.Monad.ST (ST, runST)
 import Data.Bits (shiftL, xor)
+import Data.Int (Int64)
 import Data.IntMap.Strict qualified as IM
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
@@ -36,7 +37,8 @@ tests =
             Just why -> QC.counterexample why False
     , testCase "a full table at the search's capacity (2^20 keys): new keys are refused, keys in it still take deeper entries" $ do
         let cap = 2 ^ (20 :: Int)
-            key i = (i * 0x9E3779B97F4A7C15) `xor` (i `shiftL` 7)
+            key :: Int -> Int64
+            key i = fromIntegral ((i * 0x9E3779B97F4A7C15) `xor` (i `shiftL` 7))
             (n, hits, refused, deeper, kept) = runST $ do
               t0 <- T.new cap
               t1 <- foldM (\t i -> T.store t (key i) (Entry 3 Exact i 0)) t0 [1 .. cap + 1000]
@@ -115,7 +117,7 @@ every k xs = [x | (i, x) <- zip [0 :: Int ..] xs, i `mod` k == 0]
 -- Table against the model ----------------------------------------------------------
 
 -- | A store: the key, the depth, the bound, the score, the best child.
-type Op = (Int, Int, Bound, Int, Int)
+type Op = (Int, Int, Bound, Int, Int64)
 
 opsGen :: QC.Gen (Int, [Op])
 opsGen = do
@@ -160,7 +162,7 @@ tableAgainstModel cap ops = runST $ do
     go :: T.Table s -> IM.IntMap Entry -> Int -> [Op] -> ST s (Maybe String)
     go t m _ [] = firstBad t m allKeys
     go t m i (op@(k, _, _, _, _) : rest) = do
-      t' <- T.store t k (entryOf op)
+      t' <- T.store t (fromIntegral k) (entryOf op)
       let m' = modelStore cap m op
       bad <- firstBad t' m' (if i `mod` 100 == 99 then allKeys else [k])
       case bad of
@@ -171,5 +173,5 @@ tableAgainstModel cap ops = runST $ do
     entryOf (_, d, b, v, best) = Entry d b v best
     firstBad _ _ [] = pure Nothing
     firstBad t m (k : ks) = do
-      e <- T.lookup t k
+      e <- T.lookup t (fromIntegral k)
       if e == IM.lookup k m then firstBad t m ks else pure (Just ("key " <> show k <> ": " <> show e <> ", the model " <> show (IM.lookup k m)))

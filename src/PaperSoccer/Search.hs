@@ -1,4 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 
 -- | The budget-bounded search behind the @strong@ and @master@ levels (E07,
 -- spec @.ai/specs/2026-11-28-stronger-bot-level.md@). Negamax with
@@ -45,7 +46,14 @@ import Control.Monad (foldM, forM_, void, when)
 import Control.Monad.ST (ST, runST)
 import Control.Monad.ST.Lazy qualified as L
 import Data.Bits (countTrailingZeros, (.&.))
+import Data.Int (Int64)
 import Data.IntMap.Strict qualified as IM
+#include "MachDeps.h"
+#if WORD_SIZE_IN_BITS < 64
+import Data.Map.Strict qualified as KM
+#else
+import Data.IntMap.Strict qualified as KM
+#endif
 import Data.List (sortOn)
 import Data.Maybe (isJust)
 import Data.Vector.Unboxed.Mutable qualified as VUM
@@ -55,6 +63,27 @@ import PaperSoccer.Search.Table (Bound (..), Entry (..))
 import PaperSoccer.Search.Table qualified as T
 
 type Move = [Direction]
+
+-- | A position's key: its full 64-bit Zobrist hash as a signed number. Not
+-- 'Int', which has 32 bits on a 32-bit target (the wasm build of step 2 of
+-- the training mode): there the keys would be cut, and the generator's move
+-- order, which follows the keys, would differ from a 64-bit host's.
+type Key = Int64
+
+-- | The generator's map from the end position's key, in ascending signed
+-- order: an 'IM.IntMap' where 'Int' has 64 bits (as before), otherwise a
+-- 'Data.Map.Map' over 'Int64' with the same order.
+#if WORD_SIZE_IN_BITS < 64
+type KeyMap = KM.Map Int64
+
+kmKey :: Key -> Int64
+kmKey = id
+#else
+type KeyMap = KM.IntMap
+
+kmKey :: Key -> Int
+kmKey = fromIntegral
+#endif
 
 -- Move generation ------------------------------------------------------------------
 
@@ -117,20 +146,20 @@ movesUntilCap cap wins root
   | isJust (B.ending root) = Gen [] 0 False False
   | otherwise = runST $ do
       t0 <- VUM.replicate 64 0
-      go (Seen t0 0 False) 0 (Open [] root Done) IM.empty
+      go (Seen t0 0 False) 0 (Open [] root Done) KM.empty
   where
     me = B.toMove root
     finished q = isJust (B.ending q) || B.toMove q /= me
-    key = fromIntegral . B.hash
+    key = hashKey
     found m (path, q)
-      | IM.member k m = m
-      | otherwise = IM.insert k (reverse path, q) m
+      | KM.member k m = m
+      | otherwise = KM.insert k (reverse path, q) m
       where
-        k = key q
-    go :: Seen s -> Int -> Stack -> IM.IntMap (Move, B.Position) -> ST s Gen
-    go _ !n Done !acc = pure (Gen (IM.elems acc) n False False)
+        k = kmKey (key q)
+    go :: Seen s -> Int -> Stack -> KeyMap (Move, B.Position) -> ST s Gen
+    go _ !n Done !acc = pure (Gen (KM.elems acc) n False False)
     go !seen !n stack@(Open path p rest) !acc
-      | n >= cap = pure (Gen (IM.elems (foldl' found acc (map (uncurry greedy) (reverse (openList stack))))) n True False)
+      | n >= cap = pure (Gen (KM.elems (foldl' found acc (map (uncurry greedy) (reverse (openList stack))))) n True False)
       | otherwise = expand (B.legalMask p) [] []
       where
         expand 0 done open = do
@@ -169,19 +198,19 @@ data Stack = Done | Open Move !B.Position Stack
 -- low bits of the hash (Zobrist hashes are uniform), linear probing, doubled
 -- before it is half full. Replaces an 'Data.IntSet.IntSet', whose inserts
 -- allocated a path of tree nodes each.
-data Seen s = Seen !(VUM.MVector s Int) !Int !Bool
+data Seen s = Seen !(VUM.MVector s Key) !Int !Bool
 
-seenMember :: Seen s -> Int -> ST s Bool
+seenMember :: Seen s -> Key -> ST s Bool
 seenMember (Seen t _ z) k
   | k == 0 = pure z
-  | otherwise = probe (k .&. mask)
+  | otherwise = probe (fromIntegral k .&. mask)
   where
     mask = VUM.length t - 1
     probe i = do
       x <- VUM.unsafeRead t i
       if x == k then pure True else if x == 0 then pure False else probe ((i + 1) .&. mask)
 
-seenInsert :: Seen s -> Int -> ST s (Seen s)
+seenInsert :: Seen s -> Key -> ST s (Seen s)
 seenInsert (Seen t c z) k
   | k == 0 = pure (Seen t c True)
   | 2 * (c + 1) > VUM.length t = do
@@ -196,8 +225,8 @@ seenInsert (Seen t c z) k
       pure (Seen t (if new then c + 1 else c) z)
 
 -- | Puts a nonzero key in the table; False when it was there already.
-place :: VUM.MVector s Int -> Int -> ST s Bool
-place t k = probe (k .&. mask)
+place :: VUM.MVector s Key -> Key -> ST s Bool
+place t k = probe (fromIntegral k .&. mask)
   where
     mask = VUM.length t - 1
     probe i = do
@@ -265,7 +294,7 @@ data Iteration = Iteration
 data St s = St
   { stTable :: !(T.Table s)
   -- ^ the transposition table, mutable ("PaperSoccer.Search.Table")
-  , stKillers :: !(IM.IntMap [Int])
+  , stKillers :: !(IM.IntMap [Key])
   , stNodes :: !Int
   , stCapped :: !Int
   , stLimit :: !Int
@@ -315,7 +344,7 @@ genS p = M $ \s ->
    in pure (if n > stLimit s then Nothing else Just (g, s'))
 
 -- | The table's entry under the key.
-lookupS :: Int -> M s (Maybe Entry)
+lookupS :: Key -> M s (Maybe Entry)
 lookupS key = M (\s -> fmap (\e -> Just (e, s)) (T.lookup (stTable s) key))
 {-# INLINE lookupS #-}
 
@@ -333,7 +362,7 @@ newSt n c limit = do
 tableCap :: Int
 tableCap = 2 ^ (20 :: Int)
 
-hashKey :: B.Position -> Int
+hashKey :: B.Position -> Key
 hashKey = fromIntegral . B.hash
 
 -- Mate scores are stored relative to the node, so a transposition at another
@@ -350,7 +379,7 @@ fromTable ply v
 
 -- | Keeps the deeper entry and fills the table until 'tableCap' keys
 -- ('T.store').
-store :: SearchOptions -> Int -> Int -> Int -> Bound -> Int -> Int -> M s ()
+store :: SearchOptions -> Key -> Int -> Int -> Bound -> Int -> Key -> M s ()
 store o key ply depth bound v best
   | not (soTable o) = pure ()
   | otherwise = M $ \s -> do
@@ -385,7 +414,7 @@ endValue pl ply e = if winner e == pl then winScore - ply else ply - winScore
 -- | Negamax with alpha-beta, PVS and late-move reductions. @pl@ is the
 -- player to move at @p@ (at an ended position, the player whose turn it
 -- would be). Returns the value and the hash of the best child.
-negamax :: SearchOptions -> Player -> Int -> Int -> Int -> Int -> B.Position -> M s (Int, Int)
+negamax :: SearchOptions -> Player -> Int -> Int -> Int -> Int -> B.Position -> M s (Int, Key)
 negamax o pl depth ply alpha0 beta p
   | Just e <- B.ending p = pure (endValue pl ply e, 0)
   | depth <= 0 = fmap (\v -> (v, 0)) (leafValue o pl ply p)
@@ -455,7 +484,7 @@ staticOrder :: SearchOptions -> Player -> [(Move, B.Position)] -> [(Move, B.Posi
 staticOrder o pl = orderMoves o pl 0 []
 
 -- | Table move first, then killers, then the static score (best first).
-orderMoves :: SearchOptions -> Player -> Int -> [Int] -> [(Move, B.Position)] -> [(Move, B.Position)]
+orderMoves :: SearchOptions -> Player -> Key -> [Key] -> [(Move, B.Position)] -> [(Move, B.Position)]
 orderMoves o pl ttBest killers ms = map snd (sortOn fst (map rank ms))
   where
     rank x@(_, q) =
@@ -470,7 +499,7 @@ orderMoves o pl ttBest killers ms = map snd (sortOn fst (map rank ms))
        in ((cls, static), x)
 
 -- | The root: every move searched, the best move and its value.
-rootSearch :: SearchOptions -> Int -> [(Move, B.Position)] -> Int -> B.Position -> M s (Int, Move)
+rootSearch :: SearchOptions -> Int -> [(Move, B.Position)] -> Key -> B.Position -> M s (Int, Move)
 rootSearch o depth ms prevBest p = do
   let pl = B.toMove p
       ordered = case break (\(_, q) -> hashKey q == prevBest) ms of
@@ -522,7 +551,7 @@ iterationsAmong o spent rootMoves p =
   where
     -- lazy 'ST': each iteration runs when the list is forced that far,
     -- after the one before it, on the table it left
-    deepen :: [(Move, B.Position)] -> Int -> Int -> St s -> L.ST s [Iteration]
+    deepen :: [(Move, B.Position)] -> Int -> Key -> St s -> L.ST s [Iteration]
     deepen ms d prevBest st
       | d > soMaxDepth o = pure []
       | otherwise = do

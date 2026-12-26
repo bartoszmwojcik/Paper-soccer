@@ -77,6 +77,7 @@ Evidence of need is the owner's own wish. The product brief's A12 (players want 
 | Whose moves are graded | Both sides, live and in review. |
 | Compute | Mikrus is too small for live analysis; whether it can do review after the game is measured in step 1. Order: wasm in the browser → prodesk1 as an outbound worker → a bigger mikrus → paid cloud later. |
 | Order of work | Step 1 (this grading experiment) → step 2 (the wasm test, only after a pass) → the training-mode spec. |
+| After step 1b (owner, 2026-12-26) | **Brilliant is dropped** from the first version (too rare and unstable in step 1b). **Early moves (the first 10 complete moves, k 0–9) get only exact verdicts**, as step 1b proposed: accepted. **The finer grade is shown with its depth as a colour:** the line that shows the evaluation and the icon of the move's verdict are coloured by the depth of the analysis behind them, from white (black in the dark theme) for a shallow result to green for a deep one, so a provisional grade is visibly provisional and firms up as the search deepens. |
 
 ## Non-goals
 
