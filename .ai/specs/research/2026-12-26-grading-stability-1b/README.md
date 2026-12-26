@@ -147,7 +147,7 @@ They would pass the same rule too. Their late interval just touches 20%, and the
 
 ### The other measures (held-out, 200k / 1M)
 
-- **Fine grades still move:** the six-grade flip share is 18.0% overall (middle 14.3%, late 22.4%). Most of that is now inside a class: best ↔ good, or mistake ↔ blunder. So the finer band must be shown as provisional, as planned.
+- **Fine grades still move:** the six-grade flip share is 18.0% overall (middle 14.3%, late 22.4%). About half of it (8.7% of the 18.0%) changes class; the rest stays within one, as best ↔ good or mistake ↔ blunder. So the finer band must be shown as provisional, as planned.
 - **Serious flips** (fine at one budget, mistake or worse at the other): 4.0% overall, 2.3% middle, 6.0% late. In people's games: 1.6%.
 - **Graded share:** 81% of moves at either budget. Early, no held-out move got an exact verdict, so the early phase shows no grades; in people's games, 2 of 138 early moves did. Middle and late, 92–97% of moves are graded.
 - **Missed wins:** 1 at 200k and 3 at 1M (people's games: 2 and 2), against step 1's 8. The recheck removed the "still winning, just unproven" cases.

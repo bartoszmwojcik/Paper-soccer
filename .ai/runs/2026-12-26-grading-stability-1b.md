@@ -34,6 +34,8 @@ No training-mode spec, UI, API or engine-play change. No pod hours, no threshold
 
 ## Progress
 
+PR: #348
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: Tooling
@@ -48,6 +50,6 @@ No training-mode spec, UI, API or engine-play change. No pod hours, no threshold
 
 ### Phase 3: Run and results
 
-- [ ] 3.1 Run step 1b at 200k and 1M
-- [ ] 3.2 Step 1b results and verdict
-- [ ] 3.3 Full validation gate
+- [x] 3.1 Run step 1b at 200k and 1M — 0927e6d
+- [x] 3.2 Step 1b results and verdict — 0927e6d
+- [x] 3.3 Full validation gate — 0927e6d
