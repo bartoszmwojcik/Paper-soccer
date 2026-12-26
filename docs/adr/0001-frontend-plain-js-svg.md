@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted by the project owner on 2026-11-27. Based on the comparison with the Pylos viewer (its ADRs 0002 and 0023) and on the design system in `.ai/prototypes/design-system/`.
+Accepted by the project owner on 2026-11-27. Point 6 is amended by ADR 0002 (2026-12-26): play stays server-only, and an advisory engine compiled from the server's code may run in the browser for the training mode. Based on the comparison with the Pylos viewer (its ADRs 0002 and 0023) and on the design system in `.ai/prototypes/design-system/`.
 
 ## Context
 

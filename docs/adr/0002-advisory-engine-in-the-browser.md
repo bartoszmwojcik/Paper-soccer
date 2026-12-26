@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** on 2026-12-26, for the owner to accept or reject together with the training-mode spec. Amends point 6 of ADR 0001. Evidence: `.ai/specs/research/2026-12-26-wasm-feasibility/` (training mode, step 2: passed, with the 64-bit search-key fix).
+Accepted by the project owner on 2026-12-26 (proposed the same day). Amends point 6 of ADR 0001. Evidence: `.ai/specs/research/2026-12-26-wasm-feasibility/` (training mode, step 2: passed, with the 64-bit search-key and tie-break fixes, #349).
 
 ## Context
 
@@ -14,7 +14,7 @@ The training mode (brief `.ai/specs/briefs/2026-12-26-training-mode-grading-stab
 
 ADR 0001, point 6, says the browser does not contain the rules, and that the server's answer is the only source of rules (R10).
 
-## Decision (proposed)
+## Decision
 
 1. **Point 6 of ADR 0001 stays for play.** Legal moves, move validation and the game's result come from the server only. The browser never decides what is legal in a game.
 2. **An advisory engine may run in the browser for the training mode:** the engine and the grader, compiled to wasm from the same `src/` as the server, in a Web Worker. It only advises (verdicts, win chance, the expected line). It is never asked whether a move is legal, and the server never trusts its output.
