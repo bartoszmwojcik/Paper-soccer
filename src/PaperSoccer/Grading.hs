@@ -272,7 +272,7 @@ evalAt m n p = case S.genMoves g of
         let s = scorePosition m n p
             f = if ssForced s then (if ssProb s == 1 then FactWin else FactLoss) else FactOpen
          in PositionEval True (ssScore s) (ssProb s) f False (B.hash q) (ssNodes s) (ssDepth s) [mv]
-    | otherwise -> case [(it, []) | it <- S.iterations (searchOptions (config m n) n) p] of
+    | otherwise -> case S.iterationsWithLine (searchOptions (config m n) n) p of
         [] -> PositionEval False 0 0.5 FactOpen False 0 (S.genExpanded g) 0 []
         its ->
           let (it, replies) = last its
