@@ -169,12 +169,20 @@ Raw outputs in this folder: `grades-200k.csv`, `grades-1m.csv` (one row per move
 - **Early is stable because it says little.** The mean distance of the 1M win chance from 50% is 0.012 early, 0.094 middle and 0.286 late (step 0 found the same coin early). All 26 early flips are best↔good: drops around 2% on a scale that barely moves. The early "pass" means there is almost nothing to grade there, not that early grades are trustworthy.
 - **Late, the proofs move.** Proven positions before a move: 47 at 200k and 63 at 1M late; 46 and 49 middle. A deeper search proves more results, so `lost`, exact blunders and missed wins appear at one budget and not the other. Late, the transitions include best→lost and lost↔blunder.
 
+### Review notes: limits of the measured grader
+
+Found in the PR's review, after the run. They do not change the verdict.
+
+- **A missed win does not always give the win up.** The rule fires when the position after the move is not *proven* won, and that proof comes from the next position's solver at N / 5 nodes or a mate score. 6 of the 8 missed wins at 200k (4 of 7 at 1M) have a win chance of 0.94–0.99 after the move: most likely still winning, just not proven within the cap. Only two (0.52–0.60) look like a win given up. Leaving every move with a missed win at either budget out, the flip shares are early 11.0%, middle 23.2%, late 22.7%: the middle and late phases still fail. A redesign should call a move a missed win only when the position after is proven not won, or solve it at the same cap.
+- **Only moves compare a proof with a heuristic.** The chance before the move can be a solver proof (exactly 1), but the alternatives are searched without the solver. Two of the 14 only moves (proven won before, alternatives at 0.48–0.49) may have alternatives that also win but were not proven.
+- **Nodes per second are a lower bound.** A row counts the nodes up to the last finished iteration. The iteration cut off by the budget and the ladder's searches are not counted, so the 230 000–240 000 nodes/s here is not comparable with the bench's 400 000. The seconds per game are measured directly and are not affected.
+
 ### What this suggests for the redesign (not decided here)
 
 From the brief's fail options, the numbers point at:
 
 1. **One band for best and good.** That alone takes every phase under the 20% line here (middle 8.3%, late 15.4%), though this is measured after the fact and needs its own rule and run.
-2. **Exact verdicts are worth keeping, with the deeper budget's proofs** (missed win, lost, exact blunder): they are the most useful late, and they are where 1M adds most.
+2. **Exact verdicts are worth keeping, with the deeper budget's proofs** (lost, exact blunder, and a missed win only when the position after is proven not won; see the review notes): they are the most useful late, and they are where 1M adds most.
 3. **Early, show no grade from the evaluation**, only exact facts: the evaluation is a coin there, and a stable coin is no basis for a verdict.
 4. **Brilliant needs a different ladder** (or no such verdict): with this ladder it never fires.
 
