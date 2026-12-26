@@ -38,13 +38,13 @@ No training-mode spec, UI, API or engine-play change. No pod hours, no threshold
 
 ### Phase 1: Tooling
 
-- [ ] 1.1 Grading scheme 1b with tests
-- [ ] 1.2 bot-tune grade --scheme and grade-games --exclude
-- [ ] 1.3 grading_stability.py --scheme 1b with tests
+- [x] 1.1 Grading scheme 1b with tests — 5dca0bb
+- [x] 1.2 bot-tune grade --scheme and grade-games --exclude — 2a169cd
+- [x] 1.3 grading_stability.py --scheme 1b with tests — 6965c46
 
 ### Phase 2: Decision rule before the run
 
-- [ ] 2.1 Step 1b note with method and decision rule
+- [x] 2.1 Step 1b note with method and decision rule — f9281af
 
 ### Phase 3: Run and results
 
