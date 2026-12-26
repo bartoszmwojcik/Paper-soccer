@@ -2484,6 +2484,16 @@ async function trainerReview(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
   s = await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(trainerState));
   expect(s.switchOn === "false" && !s.bar && s.pills.length === 0, "reopened, the switch is off and the move list has no verdicts", s);
+  // No WebAssembly in the browser: no switch, no checkbox, nothing fetched (the engine is served).
+  const noWasm = await page.addInit("try { Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true }); } catch (e) {}");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+  s = await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(trainerState));
+  const nw = await page.evaluate(() => typeof WebAssembly);
+  expect(nw === "undefined" && !s.switchShown && s.fetched.length === 0, "without WebAssembly the replay has no switch and nothing is fetched", { wasm: nw, s: s.switchShown, fetched: s.fetched });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/bot");
+  const cb = await page.waitFor("the bot setup", () => !document.getElementById("btn-start").disabled && { shown: !!document.getElementById("training-box").offsetParent });
+  expect(!cb.shown, "without WebAssembly the bot setup has no training checkbox", cb);
+  await page.removeInit(noWasm);
   // Not on the result screen's replay.
   const r = await page.evaluate(longGame, url, 2);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + r.id);
@@ -2629,7 +2639,7 @@ if (!bin) {
 let page;
 try {
   const [plain, creator, acct, coach, noEngine] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
-    startMock(["--accounts", "--admin-token", ADMIN_TOKEN]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine", "--seed", "6"])]);
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
