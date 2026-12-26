@@ -1204,6 +1204,7 @@ run "grade-games" o = case oRest o of
         Right g -> pure g
     excluded <- maybe (pure Set.empty) (fmap (Set.fromList . filter (not . null) . lines) . readFile) (oExclude o)
     let recs = [g | Just g <- rs, not (Set.member (G.renderGameLine g) excluded)]
+        dropped = length [() | Just g <- rs, Set.member (G.renderGameLine g) excluded]
         bySha = sortOn (sha256Hex . BC.pack . G.renderGameLine)
         humans = bySha [g | g <- recs, G.grSource g /= "bot-bot"]
         seat d = bySha [g | g <- recs, G.grSource g == "bot-bot", G.grDetail g == d, length (G.grMoves g) - G.grStart g >= 10]
@@ -1212,6 +1213,8 @@ run "grade-games" o = case oRest o of
         bots = interleave (seat "ab-phase:4|search-learned-mlp") (seat "search-learned-mlp|ab-phase:4")
         chosen = take count (humans <> bots)
         txt = unlines (map G.renderGameLine chosen)
+    when (isJust (oExclude o)) $ printf "--exclude: %d of the file's %d games left out\n" dropped (Set.size excluded)
+    when (isJust (oExclude o) && dropped == 0 && not (Set.null excluded)) $ die' "--exclude: no game of that file is in the records; is it a games file of grade-games?"
     writeFile (out <> ".tmp") txt
     renameFile (out <> ".tmp") out
     printf "%d records, %d games: %d people's (%d against a bot, %d between people), %d stored bot matches; wrote %s, sha256 %s\n" (length files) (length chosen) (min count (length humans)) (length [g | g <- humans, G.grSource g == "human-bot"]) (length [g | g <- humans, G.grSource g == "human-human"]) (max 0 (count - length humans) `min` length bots) out (sha256Hex (BC.pack txt))

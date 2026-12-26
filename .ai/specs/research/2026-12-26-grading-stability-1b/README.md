@@ -170,6 +170,13 @@ They would pass the same rule too. Their late interval just touches 20%, and the
 4. **Brilliant is not ready.** Drop it from the first version, or require both budgets to agree.
 5. **Cost:** a review after the game costs about half a core-minute at 200k and 2.5–3 core-minutes at 1M on prodesk1. Step 2 decides where that runs.
 
+### Review notes: reading the raw rows
+
+Found in the PR's review, after the run. They do not change any number above.
+
+- **The `brilliant` column of the CSVs follows scheme 1** (neither deciding rung finds the move), so it is 0 in all four files. The 1b brilliant (level 4 misses it) is computed by `learn/grading_stability.py` from the `rungs` column (the fourth digit), and the numbers above use it.
+- **`fact_after` is the fact before the 1b recheck.** A missed win proven by the recheck would read `fact_after=-` with `exact=1`. None of the committed rows is such a case: all five missed wins are unproven, with drops of 20% or more.
+
 ## Reproduce
 
 ```sh
