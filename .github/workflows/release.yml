@@ -79,16 +79,18 @@ jobs:
           node-version: "22"
       - name: frontend checks
         run: node web/check.mjs
+      - name: the pinned ghc-wasm-meta
+        run: echo "GHC_WASM_META_REF=$(tr -d ' \n\r' < wasm/ghc-wasm-meta.ref)" >> "$GITHUB_ENV"
       - name: cache ghc-wasm-meta and its cabal store
         uses: actions/cache@v4
         with:
           path: ~/.ghc-wasm
-          key: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-${{ hashFiles('wasm/*.cabal', 'wasm/*.project') }}
-          restore-keys: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-
-      - name: install ghc-wasm-meta
+          key: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-${{ env.GHC_WASM_META_REF }}-${{ hashFiles('wasm/*.cabal', 'wasm/*.project') }}
+          restore-keys: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-${{ env.GHC_WASM_META_REF }}-
+      - name: install ghc-wasm-meta (the pin of wasm/ghc-wasm-meta.ref)
         run: |
           if [ ! -f "$HOME/.ghc-wasm/env" ]; then
-            curl -fsSL https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta/-/raw/master/bootstrap.sh | FLAVOUR="$GHC_WASM_FLAVOUR" sh
+            FLAVOUR="$GHC_WASM_FLAVOUR" wasm/install-toolchain.sh
           fi
           . "$HOME/.ghc-wasm/env"
           wasm32-wasi-ghc --version
@@ -99,6 +101,10 @@ jobs:
           test -s web/engine/engine-wasm.wasm
           test -s web/engine/ghc_wasm_jsffi.js
           ls -l web/engine
+      - name: the shipped engine equals native (fixture game, 20k and 200k)
+        run: |
+          . "$HOME/.ghc-wasm/env"
+          node wasm/run/identity.mjs
       - name: pack the archive
         env:
           VERSION: ${{ steps.version.outputs.version }}

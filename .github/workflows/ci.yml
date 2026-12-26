@@ -182,11 +182,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # ghc-wasm-meta, pinned: the toolchain and the cache key follow it
-      GHC_WASM_META_REF: f82e579926cf0933eeaa094787b6a7a6cfc3c369
+      # ghc-wasm-meta is pinned in wasm/ghc-wasm-meta.ref: the toolchain and the cache keys follow it
       FLAVOUR: "9.10"
     steps:
       - uses: actions/checkout@v4
+      - name: the pinned ghc-wasm-meta
+        run: echo "GHC_WASM_META_REF=$(tr -d ' \n\r' < wasm/ghc-wasm-meta.ref)" >> "$GITHUB_ENV"
       - name: cache ghc-wasm-meta
         id: toolchain
         uses: actions/cache@v4
@@ -195,10 +196,7 @@ jobs:
           key: ghc-wasm-${{ runner.os }}-${{ env.FLAVOUR }}-${{ env.GHC_WASM_META_REF }}
       - name: install ghc-wasm-meta
         if: steps.toolchain.outputs.cache-hit != 'true'
-        run: |
-          dir="$(mktemp -d)"
-          curl -fsSL "https://github.com/haskell-wasm/ghc-wasm-meta/archive/$GHC_WASM_META_REF.tar.gz" | tar xz -C "$dir" --strip-components=1
-          FLAVOUR="$FLAVOUR" PREFIX="$HOME/.ghc-wasm" "$dir/setup.sh"
+        run: wasm/install-toolchain.sh
       - name: resolve the build plan
         working-directory: wasm
         run: |

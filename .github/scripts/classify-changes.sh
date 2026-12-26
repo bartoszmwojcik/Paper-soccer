@@ -29,6 +29,7 @@ fi
 # Documentation-only paths. Keep this list narrow: when in doubt, a path is code.
 is_doc() {
   case "$1" in
+    test/fixtures/*) return 1 ;;  # read by the tests, whatever the extension
     *.md|*.markdown|*.txt) return 0 ;;
     docs/*) return 0 ;;
     .ai/specs/*|.ai/runs/*|.ai/analysis/*|.ai/qa/*) return 0 ;;

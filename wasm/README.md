@@ -29,7 +29,9 @@ where the server serves it.
 
 Needs [ghc-wasm-meta](https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta)
 installed with `FLAVOUR=9.10` (into `~/.ghc-wasm`, or `GHC_WASM_ENV` pointing at its
-`env` file). Then:
+`env` file), at the commit pinned in `ghc-wasm-meta.ref`. `wasm/install-toolchain.sh`
+installs exactly that pin; CI's `wasm` job, `release.yml` and `deploy/prodesk1.sh` all
+use it, so the engine that ships comes from the toolchain CI checked. Then:
 
 ```sh
 wasm/build.sh

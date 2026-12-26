@@ -1062,7 +1062,7 @@ const pct = (x) => Math.round(Math.max(0, Math.min(1, x)) * 100);
 /* The position the board shows, as the trainer counts: i complete moves, and whether
  * the board stands exactly there (a replay cursor or the live board may stand mid-move). */
 function trainerAt() {
-  const ends = trainerMod ? trainerMod.moveBoundaries(tr.passes) : [0];
+  const ends = trainerMod ? trainerMod.moveBoundaries(tr.passes, tr.over) : [0];
   const c = rp ? rp.cursor : shown ? shown.passes.length : 0;
   let i = 0;
   while (i + 1 < ends.length && ends[i + 1] <= c) i++;
@@ -1164,7 +1164,7 @@ function renderTrainerLast() {
   let k = tr.t.moveCount() - 1;
   while (k >= 0 && !tr.t.move(k).human) k--;
   if (k < 0) { box.hidden = true; return; }
-  const m = tr.t.move(k), ends = trainerMod.moveBoundaries(tr.passes), from = trainerBall(k, ends), flip = boardFlip();
+  const m = tr.t.move(k), ends = trainerMod.moveBoundaries(tr.passes, tr.over), from = trainerBall(k, ends), flip = boardFlip();
   const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), mine = arrowsOf(from, pts, flip);
   const v = m.verdict, rows = [];
   rows.push("<p class=\"tl-head\"><strong>" + esc(st.yourMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(mine.said) + "\">" + esc(mine.arrows) + "</span> " +

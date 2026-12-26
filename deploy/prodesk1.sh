@@ -164,7 +164,7 @@ fi
 
 if [ "$RESTART_ONLY" = 0 ] && [ "$ENGINE" = 1 ] && [ ! -f "$GHC_WASM_ENV" ]; then
   echo "no ghc-wasm-meta at $GHC_WASM_ENV: the browser engine cannot be built (install it with" >&2
-  echo "  curl https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta/-/raw/master/bootstrap.sh | FLAVOUR=9.10 sh" >&2
+  echo "  wasm/install-toolchain.sh   (the pinned ghc-wasm-meta, as CI and release.yml use)" >&2
   echo "or deploy with --no-engine); the running server was left untouched" >&2
   exit 1
 fi
@@ -197,6 +197,12 @@ if [ "$RESTART_ONLY" = 0 ]; then
       echo "ENGINE BUILD FAILED; the running server was left untouched (or deploy with --no-engine)" >&2
       exit 1
     fi
+    pin=$(tr -d ' \n\r' < "$SRC/wasm/ghc-wasm-meta.ref")
+    have=$(cat "$(dirname "$GHC_WASM_ENV")/ghc-wasm-meta.ref" 2>/dev/null || echo unknown)
+    [ "$pin" = "$have" ] || echo "WARNING: ghc-wasm-meta here is $have, CI checks $pin (re-run wasm/install-toolchain.sh)" >&2
+  else
+    # no engine this time: drop the one an earlier deploy built, so Config.engine is false
+    rm -f "$SRC/web/engine/engine-wasm.wasm" "$SRC/web/engine/ghc_wasm_jsffi.js"
   fi
   echo "$COMMIT $(date -Is)" > "$PS/DEPLOYED"
 fi
