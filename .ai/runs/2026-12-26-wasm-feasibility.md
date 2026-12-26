@@ -43,21 +43,21 @@ Can the existing Haskell engine and the step 1b grader, built with GHC's wasm ba
 
 ### Phase 1: Decision rule before the measurements
 
-- [ ] 1.1 Research note with method and decision rule
+- [x] 1.1 Research note with method and decision rule — 2e3c818
 
 ### Phase 2: The wasm build
 
-- [ ] 2.1 wasm package builds the engine closure
-- [ ] 2.2 grade-wasm command with a native twin check
-- [ ] 2.3 engine-wasm reactor with per-iteration callback and time limit
+- [x] 2.1 wasm package builds the engine closure — 0fc26c8
+- [x] 2.2 grade-wasm command with a native twin check — 0fc26c8 (fix 18b30c8)
+- [x] 2.3 engine-wasm reactor with per-iteration callback and time limit — 0fc26c8
 
 ### Phase 3: Measurements
 
-- [ ] 3.1 Bench corpus and grading workload: wasm against native
-- [ ] 3.2 Browser Worker run, headless
+- [x] 3.1 Bench corpus and grading workload: wasm against native — b45ff46
+- [x] 3.2 Browser Worker run, headless — b45ff46
 
 ### Phase 4: Results
 
-- [ ] 4.1 Results and verdict in the note
-- [ ] 4.2 Proposed ADR amendment of ADR 0001 point 6
-- [ ] 4.3 Full validation gate
+- [x] 4.1 Results and verdict in the note — b45ff46
+- [x] 4.2 Proposed ADR amendment of ADR 0001 point 6 — b45ff46
+- [x] 4.3 Full validation gate — cabal build all, cabal test all, node web/check.mjs, learn/test_grading_stability.py: all pass
