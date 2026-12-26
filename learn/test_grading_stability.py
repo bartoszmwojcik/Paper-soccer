@@ -126,6 +126,52 @@ class Files(unittest.TestCase):
                 gs.read_grades(p)
 
 
+def row1b(game, k, verdict, exact="0", only="0", rungs=""):
+    r = row(game, k, verdict, exact=exact, only=only)
+    r["rungs"] = rungs
+    return r
+
+
+class Scheme1b(unittest.TestCase):
+    def test_a_flip_is_a_change_of_class_and_early_needs_an_exact_verdict(self):
+        low = table([row1b("g", 12, "best"), row1b("g", 13, "good"), row1b("g", 14, "inaccuracy"), row1b("g", 3, "good"), row1b("g", 4, "blunder", exact="1"), row1b("g", 15, "lost")])
+        high = table([row1b("g", 12, "good"), row1b("g", 13, "mistake"), row1b("g", 14, "inaccuracy"), row1b("g", 3, "blunder"), row1b("g", 4, "blunder", exact="1"), row1b("g", 15, "blunder")])
+        r = gs.report(low, high, scheme="1b")
+        m = r["overall"]
+        # early move 3: not exact at either budget, so not graded; move 4 is exact
+        self.assertEqual(m["graded_either"], 5)
+        # best->good is no flip; good->mistake and lost->blunder are
+        self.assertEqual(m["flips"], 2)
+        self.assertEqual(m["fine_flips"], 3)
+        self.assertEqual(m["serious_flips"], 1)
+        self.assertEqual(r["phases"]["early"]["graded_either"], 1)
+
+    def test_brilliant_is_an_only_move_level_4_misses(self):
+        low = table([row1b("g", 12, "best", only="1", rungs="11100"), row1b("g", 13, "best", only="1", rungs="11110")])
+        high = table([row1b("g", 12, "best", only="1", rungs="11101"), row1b("g", 13, "best")])
+        m = gs.report(low, high, scheme="1b")["overall"]
+        self.assertEqual((m["brilliant_low"], m["brilliant_high"], m["brilliant_both"]), (1, 1, 1))
+
+    def test_the_rule_decides_on_middle_and_late_only(self):
+        low = [row1b(f"e{i}", 0, "blunder", exact="1") for i in range(40)] + [row1b(f"m{i}", 15, "best") for i in range(40)] + [row1b(f"l{i}", 40, "best") for i in range(40)]
+        high = [row1b(f"e{i}", 0, "lost") for i in range(40)] + [row1b(f"m{i}", 15, "mistake" if i < 8 else "good") for i in range(40)] + [row1b(f"l{i}", 40, "inaccuracy" if i < 9 else "best") for i in range(40)]
+        r = gs.report(table(low), table(high), scheme="1b")
+        self.assertAlmostEqual(r["phases"]["early"]["flip_share"], 1.0)
+        self.assertEqual(r["rule"]["decided"], ["middle", "late"])
+        self.assertEqual(r["rule"]["failing"], ["late"])
+        self.assertFalse(r["rule"]["pass"])
+
+    def test_groups_are_reported_apart(self):
+        low = table([row1b("a", 15, "best"), row1b("b", 15, "best")])
+        high = table([row1b("a", 15, "mistake"), row1b("b", 15, "best")])
+        r = gs.report(low, high, scheme="1b", groups={"held": {"b"}})
+        self.assertEqual(r["groups"]["held"]["overall"]["flips"], 0)
+        self.assertEqual(r["overall"]["flips"], 1)
+        out = io.StringIO()
+        gs.print_report(r, out)
+        self.assertIn("rule 1b", out.getvalue())
+
+
 class Interval(unittest.TestCase):
     def test_wilson_contains_the_share(self):
         lo, hi = gs.wilson(20, 100)
