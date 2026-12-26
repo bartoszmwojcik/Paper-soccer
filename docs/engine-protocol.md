@@ -49,6 +49,9 @@ board size plus the Game's passes, as on the wire.
   - `verdict` is one of `best`, `good`, `inaccuracy`, `mistake`, `blunder`,
     `missed-win`, `lost`, `single`. `only` marks an only move.
   - `before` and `after` are the mover's win chance before and after the move.
+  - `nodes` counts the before-evaluation, the alternatives search and the
+    recheck, not the after-evaluation (it is the next move's before), as in
+    `bot-tune grade`; only the last move of a game also counts the last position.
 - **Error**: `{"ok": false, "error": "…"}` (passes that do not replay, a move
   that is not one complete move, a bad budget, …).
 
@@ -64,6 +67,10 @@ board size plus the Game's passes, as on the wire.
   nothing is evaluated twice. It runs the alternatives search and the missed-win
   recheck itself (`Grading.verdictOf'`) and calls `callback` once with a
   Verdict or an Error.
+
+The JSON arguments may be passed as JSON strings or as JS values. A budget must
+be between 1 and 10 000 000. `passesBefore` must end at a complete-move
+boundary.
 
 `analyse` from step 2 is removed.
 
