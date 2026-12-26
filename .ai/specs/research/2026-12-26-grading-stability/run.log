@@ -1,0 +1,73 @@
+offload: job 'run.sh': cpu 3, mem 2.0G, est 40m (--est)
+offload: decision: prodesk1 has room (free cpu 3.9/4, mem 13.6G)
+offload: running locally in /home/claude-admin/grading-2026-12-26
+30 games, 1130 moves; grading at 200000 nodes (solver 40000), ladder ab2, ab4, ab-retreat4, search-access:200000, search-learned:20000, on 3 cores
+  17fe7c82a3d8 human-bot: 24 rows, 4230462 nodes, 33.4 s
+  2442986e1580 human-bot: 8 rows, 1186539 nodes, 10.8 s
+  0d75af2cb703 human-bot: 63 rows, 18442168 nodes, 53.1 s
+  72f0d3356a53 human-bot: 26 rows, 4825386 nodes, 35.3 s
+  1546dd1fae21 human-human: 56 rows, 29757105 nodes, 92.2 s
+  54deff72c53e human-bot: 56 rows, 9824931 nodes, 61.5 s
+  99bc3a0849e9 human-bot: 13 rows, 2276708 nodes, 13.9 s
+  937dc02bd3bc human-bot: 28 rows, 4920824 nodes, 30.5 s
+  c8a89d8c4afa human-bot: 58 rows, 9932090 nodes, 43.6 s
+  b70b2ce83304 human-human: 47 rows, 8901129 nodes, 62.2 s
+  d8286b20b3dd human-bot: 57 rows, 25544824 nodes, 65.1 s
+  e5d08964e6fd human-human: 15 rows, 2871100 nodes, 19.4 s
+  ddee60550517 human-bot: 64 rows, 16781374 nodes, 55.7 s
+  e52ee77f9230 human-bot: 55 rows, 9215877 nodes, 52.3 s
+  052ee7591a43 bot-bot: 24 rows, 4934440 nodes, 24.6 s
+  08dfd44e9814 bot-bot: 11 rows, 2015269 nodes, 13.7 s
+  0294289cfbb9 bot-bot: 59 rows, 10280326 nodes, 45.4 s
+  0a58581084d2 bot-bot: 18 rows, 3459643 nodes, 21.1 s
+  02d83d7dd0d5 bot-bot: 23 rows, 4376421 nodes, 27.6 s
+  184d4f558215 bot-bot: 24 rows, 4190528 nodes, 22.4 s
+  04b0c6f280e9 bot-bot: 55 rows, 10109785 nodes, 45.4 s
+  0416920fe944 bot-bot: 53 rows, 11504068 nodes, 51.1 s
+  1c94e17a8dde bot-bot: 26 rows, 4765387 nodes, 30.1 s
+  0b0cce006825 bot-bot: 24 rows, 3650426 nodes, 24.8 s
+  0e8d944ea350 bot-bot: 23 rows, 3938270 nodes, 22.2 s
+  1cfdf626dd2e bot-bot: 59 rows, 9759243 nodes, 38.4 s
+  15f21918910b bot-bot: 31 rows, 5464268 nodes, 32.1 s
+  1e066c3a0dcc bot-bot: 58 rows, 11890729 nodes, 42.4 s
+  18d487bacfc6 bot-bot: 13 rows, 1922926 nodes, 11.6 s
+  1fb28f144357 bot-bot: 59 rows, 18834363 nodes, 49.5 s
+1130 rows in 389.8 s; wrote grades-200k.csv, sha256 796e80faa83092489153797254573f179062c53aa8e7c264c99ee760d12f45d7
+30 games, 1130 moves; grading at 1000000 nodes (solver 200000), ladder ab2, ab4, ab-retreat4, search-access:200000, search-learned:20000, on 3 cores
+  17fe7c82a3d8 human-bot: 24 rows, 27434057 nodes, 141.2 s
+  2442986e1580 human-bot: 8 rows, 10249209 nodes, 60.1 s
+  0d75af2cb703 human-bot: 63 rows, 69900089 nodes, 230.0 s
+  1546dd1fae21 human-human: 56 rows, 125288420 nodes, 354.2 s
+  72f0d3356a53 human-bot: 26 rows, 28873272 nodes, 151.9 s
+  54deff72c53e human-bot: 56 rows, 48404393 nodes, 243.4 s
+  99bc3a0849e9 human-bot: 13 rows, 10737734 nodes, 64.2 s
+  937dc02bd3bc human-bot: 28 rows, 27163080 nodes, 152.3 s
+  c8a89d8c4afa human-bot: 58 rows, 54250132 nodes, 204.2 s
+  b70b2ce83304 human-human: 47 rows, 41209146 nodes, 248.9 s
+  d8286b20b3dd human-bot: 57 rows, 76512181 nodes, 218.4 s
+  e5d08964e6fd human-human: 15 rows, 13374114 nodes, 82.9 s
+  ddee60550517 human-bot: 64 rows, 54895345 nodes, 207.3 s
+  e52ee77f9230 human-bot: 55 rows, 44232597 nodes, 204.3 s
+  052ee7591a43 bot-bot: 24 rows, 22164271 nodes, 100.7 s
+  08dfd44e9814 bot-bot: 11 rows, 6732715 nodes, 50.9 s
+  02d83d7dd0d5 bot-bot: 23 rows, 20242523 nodes, 126.3 s
+  0a58581084d2 bot-bot: 18 rows, 14756058 nodes, 92.3 s
+  0294289cfbb9 bot-bot: 59 rows, 54108107 nodes, 204.9 s
+  184d4f558215 bot-bot: 24 rows, 20769707 nodes, 98.4 s
+  0416920fe944 bot-bot: 53 rows, 49122499 nodes, 215.2 s
+  04b0c6f280e9 bot-bot: 55 rows, 47645997 nodes, 193.4 s
+  1c94e17a8dde bot-bot: 26 rows, 22885611 nodes, 125.4 s
+  0b0cce006825 bot-bot: 24 rows, 18167865 nodes, 92.3 s
+  0e8d944ea350 bot-bot: 23 rows, 17609078 nodes, 94.0 s
+  1cfdf626dd2e bot-bot: 59 rows, 49454408 nodes, 171.7 s
+  15f21918910b bot-bot: 31 rows, 27688872 nodes, 153.0 s
+  1e066c3a0dcc bot-bot: 58 rows, 56611227 nodes, 185.7 s
+  18d487bacfc6 bot-bot: 13 rows, 7096487 nodes, 43.2 s
+  1fb28f144357 bot-bot: 59 rows, 62441578 nodes, 188.5 s
+1130 rows in 1616.0 s; wrote grades-1m.csv, sha256 2cedf6f2700942509a539e6c419f2cc5789e30ae8286fd984f7ed65fb2cbd63c
+cd0a25a614d9714b9a66702d4fcb992f5fdef768818c99a8bda2cc1c5d8d33c9  bot-tune
+ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a  it08.json
+2934bd900d67326b788350b05c47e3ce687b050b2399e14c8b141f8a08f81422  games.txt
+796e80faa83092489153797254573f179062c53aa8e7c264c99ee760d12f45d7  grades-200k.csv
+2cedf6f2700942509a539e6c419f2cc5789e30ae8286fd984f7ed65fb2cbd63c  grades-1m.csv
+offload: finished on local in 34m, exit 0

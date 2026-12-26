@@ -59,7 +59,7 @@ The games file comes from the server's records (`~/ps/data/entries` on prodesk1,
 | 1fb28f144357 | bot match | 63 | 4 |
 | 18d487bacfc6 | bot match | 17 | 4 |
 
-In all, 1 192 complete moves, 1 130 of them graded: 570 in people's games and 560 in the matches after their openings.
+In all, 1 192 complete moves; 1 130 are graded: 570 in people's games and 560 in the matches after their openings. People made 346 of them and bots 784.
 
 ### The grader
 
@@ -115,11 +115,70 @@ Committed before the run.
 
 ## Known limits
 
-- **Few people's games.** 14 games, 570 moves; the bot matches are half the sample. Results are reported for people's and bots' moves separately.
+- **Few people's games.** 14 games, 346 moves made by people; bots made the other 784 graded moves. Results are reported for people's and bots' moves separately.
 - **Stability is not correctness.** Two budgets of the same search can agree and both be wrong. Step 0 suggests that early on they share a coin-like view, which would make them agree *because* they see little. The graded and only shares show how much the grades say.
 - **Only 1M as the reference.** A grade that holds from 200k to 1M may still flip at 5M. Here 1M stands for "deeper".
 - **The thresholds are the brief's starting values;** no tuning is done here.
 - **Repeated positions.** The same position can occur in several games (the openings of the matches); each occurrence is graded and counted.
+
+## Results
+
+Run on 2026-12-26 through `offload`, which kept the job on prodesk1 (3 cores): 34 minutes of wall time, 390 s for the 200k pass and 1 616 s for the 1M pass. No pod was used, so `learn/runpod-hours.csv` gains no rows. The bench check of `Search.iterationsAmong` ran on hp-g6 first and was identical to `bench/ref-search-learned-mlp-250000.csv` (checksum `b91caeb2cb8e9026`).
+
+Raw outputs in this folder: `grades-200k.csv`, `grades-1m.csv` (one row per move: the game id, `k`, the scores and verdicts, no moves), `times-200k.csv`, `times-1m.csv`, `run.log`, and `report.json` (`learn/grading_stability.py`).
+
+| file | sha256 |
+|---|---|
+| `bot-tune` (built from 1194cf4) | `cd0a25a614d9714b9a66702d4fcb992f5fdef768818c99a8bda2cc1c5d8d33c9` |
+| `it08.json` | `ea444d71d3941fce25bd5b332422ef1d58520a403c8d546c6dfe2347d6ad284a` |
+| `games.txt` | `2934bd900d67326b788350b05c47e3ce687b050b2399e14c8b141f8a08f81422` |
+| `grades-200k.csv` (the 200k checksum) | `796e80faa83092489153797254573f179062c53aa8e7c264c99ee760d12f45d7` |
+| `grades-1m.csv` (the 1M checksum) | `2cedf6f2700942509a539e6c419f2cc5789e30ae8286fd984f7ed65fb2cbd63c` |
+
+### The rule's measure
+
+| phase | moves | graded at either | flips | flip share (95%) | decides |
+|---|---|---|---|---|---|
+| early (k 0–9) | 236 | 236 | 26 | **11.0%** (7.6–15.7) | holds |
+| middle (k 10–29) | 487 | 469 | 109 | **23.2%** (19.6–27.3) | **fails** |
+| late (k 30 on) | 407 | 389 | 91 | **23.4%** (19.5–27.8) | **fails** |
+| overall | 1 130 | 1 094 | 226 | 20.7% (18.4–23.2) | — |
+| people's moves | 346 | 343 | 81 | 23.6% (19.4–28.4) | — |
+| bots' moves | 784 | 751 | 145 | 19.3% (16.6–22.3) | — |
+
+**Verdict by the rule: fail.** The middle and late phases flip more than 20% between 200k and 1M nodes. As the rule says, the grading design changes before any spec, and step 2 (the wasm test) does not start yet.
+
+### The other measures
+
+- **Graded share:** 96.8% of moves at 200k and 96.1% at 1M. The rest are `lost` (36 and 44 moves); no position had a single complete move. Early, every move is graded.
+- **Verdicts** at 200k / 1M: best 786 / 781, good 148 / 154, inaccuracy 60 / 46, mistake 33 / 35, blunder 59 / 63, missed win 8 / 7, lost 36 / 44. Verdicts from proofs (exact) number 35 at both budgets, almost all in the late phase.
+- **Only moves:** 14 at 200k and 13 at 1M; 12 at both (agreement 12 of 15). Middle 9 and 9, all 9 shared; late 4 and 3, 2 shared; early 1 at both.
+- **Brilliant:** none at either budget. Every only move was found by `search-access:200000` or by `it08` at 20 000 nodes, so the ladder as defined calls nothing brilliant on these games.
+- **CPU per game** (one core, both sides, alternatives and ladder included):
+
+| budget | mean | median | max | per move | nodes/s per core |
+|---|---|---|---|---|---|
+| 200 000 | 37.7 s | 34.4 s | 92.2 s | 1.00 s | 230 000 |
+| 1 000 000 | 156.6 s | 152.7 s | 354.2 s | 4.16 s | 240 000 |
+
+  prodesk1 is a desktop core; a mikrus core is slower, so these are lower bounds there. A review at 200k takes about half a core-minute per game, at 1M two to six core-minutes.
+
+### Reported only: where the flips are
+
+- **Most flips are between best and good:** 127 of the 226 (best→good 63, good→best 64). Merged into one band ("fine"), the flip share would be 0% early, 8.3% middle, 15.4% late, 9.0% overall. Among moves graded at both budgets, flips across the three coarse classes are 8.0% overall (early 0%, middle 7.9%, late 13.1%).
+- **Early is stable because it says little.** The mean distance of the 1M win chance from 50% is 0.012 early, 0.094 middle and 0.286 late (step 0 found the same coin early). All 26 early flips are best↔good: drops around 2% on a scale that barely moves. The early "pass" means there is almost nothing to grade there, not that early grades are trustworthy.
+- **Late, the proofs move.** Proven positions before a move: 47 at 200k and 63 at 1M late; 46 and 49 middle. A deeper search proves more results, so `lost`, exact blunders and missed wins appear at one budget and not the other. Late, the transitions include best→lost and lost↔blunder.
+
+### What this suggests for the redesign (not decided here)
+
+From the brief's fail options, the numbers point at:
+
+1. **One band for best and good.** That alone takes every phase under the 20% line here (middle 8.3%, late 15.4%), though this is measured after the fact and needs its own rule and run.
+2. **Exact verdicts are worth keeping, with the deeper budget's proofs** (missed win, lost, exact blunder): they are the most useful late, and they are where 1M adds most.
+3. **Early, show no grade from the evaluation**, only exact facts: the evaluation is a coin there, and a stable coin is no basis for a verdict.
+4. **Brilliant needs a different ladder** (or no such verdict): with this ladder it never fires.
+
+The owner decides which redesign to measure next; each needs its own decision rule, committed before its run.
 
 ## Reproduce
 
