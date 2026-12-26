@@ -251,6 +251,42 @@ tests =
                 _ -> pure ()
           )
           =<< samplePositions Size10x8 47 4
+    , testCase "iterationsWithLine: the iterations of iterations; each line starts from itMove's child and every move in it is legal (E59-S02)" $ do
+        let o = (searchOptions (searchConfig searchLearnedMlp) 20000) {soNodes = 20000}
+            -- each reply a complete move of the side to move, from the position before it
+            legalLine q [] = pure q
+            legalLine q (mv : rest) = do
+              assertBool "the line goes on past the end of the game" (isNothing (B.ending q))
+              case [r | (m, r) <- genMoves (moves q), m == mv] of
+                r : _ -> legalLine r rest
+                [] -> assertFailure ("not a complete move of the position: " <> show mv) >> pure q
+        hs <- samplePositions Size10x8 59 12
+        lens <-
+          mapM
+            ( \h -> do
+                let p = bb Size10x8 h
+                    wl = iterationsWithLine o p
+                map fst wl @?= iterations o p
+                mapM
+                  ( \(it, line) -> do
+                      assertBool "at most 4 replies" (length line <= 4)
+                      _ <- legalLine (foldl (flip B.passUnchecked) p (itMove it)) line
+                      pure (length line)
+                  )
+                  wl
+            )
+            hs
+        assertBool "some line has a reply" (any (> 0) (concat lens))
+    , testCase "iterationsWithLine: no table entry, no line (negative, E59-S02)" $ do
+        let o = (searchOptions (searchConfig searchLearnedMlp) 20000) {soNodes = 20000, soTable = False}
+        hs <- samplePositions Size10x8 61 4
+        mapM_
+          ( \h -> do
+              let p = bb Size10x8 h
+              map fst (iterationsWithLine o p) @?= iterations o p
+              assertBool "an empty line" (all (null . snd) (iterationsWithLine o p))
+          )
+          hs
     , testCase "strong under the clock answers within 1 s plus 20% on 10x8 (R11a)" $ do
         hs <- samplePositions Size10x8 53 4
         mapM_

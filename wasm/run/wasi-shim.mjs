@@ -1,4 +1,4 @@
-// The smallest WASI (preview 1) the engine's reactor needs in a browser: no
+// The smallest WASI (preview 1) the engine's reactor needs (step 2's shim, kept for the Node tests in wasm/run/; the browser's copy is web/engine/shim.mjs): no
 // files, no arguments, no environment; clocks from performance.now() and
 // Date.now(); stdout and stderr to the console. Every other call answers
 // ENOSYS. No dependency, so nothing is fetched from a CDN (ADR 0001).

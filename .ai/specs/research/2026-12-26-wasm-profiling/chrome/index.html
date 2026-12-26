@@ -1,0 +1,5 @@
+<!doctype html><title>e59 profile</title><script type="module">
+const w = new Worker("./worker.mjs", { type: "module" });
+w.onmessage = (e) => { window.result = e.data; };
+w.onerror = (e) => { window.result = { error: String(e.message) }; };
+</script>

@@ -1,0 +1,6 @@
+alternatives   18 calls    1319.7 ms
+evaluate       34 calls    2320.6 ms
+search         34 calls    2132.5 ms
+search+line    34 calls    2135.2 ms
+solver         34 calls     188.7 ms
+verdict        34 calls    1319.1 ms

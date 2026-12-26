@@ -1,12 +1,13 @@
 cabal-version:      3.0
 name:               paper-soccer-wasm
 version:            0.1.0.0
-synopsis:           The engine and the training-mode grader built for wasm (research, step 2)
+synopsis:           The engine and the training-mode grader built for wasm
 description:
   The module closure of PaperSoccer.Grading and PaperSoccer.Bench, compiled
   from ../src with GHC's wasm backend, plus a WASI command for the native
-  comparisons (grade-wasm) and a reactor for the browser (engine-wasm).
-  Research only: nothing here is served by the app.
+  comparisons (grade-wasm) and the training mode's browser engine
+  (engine-wasm, a reactor; docs/engine-protocol.md), which build.sh puts
+  into ../web/engine/.
 license:            MIT
 build-type:         Simple
 
@@ -65,14 +66,14 @@ executable grade-wasm
   import:           shared
   hs-source-dirs:   app
   main-is:          GradeWasm.hs
-  build-depends:    paper-soccer-wasm, bytestring >= 0.11 && < 0.13
+  build-depends:    paper-soccer-wasm, bytestring >= 0.11 && < 0.13, containers >= 0.6 && < 0.8
 
 executable engine-wasm
   import:           shared
   hs-source-dirs:   app
   main-is:          EngineWasm.hs
-  build-depends:    paper-soccer-wasm, ghc-experimental >= 9.1000 && < 9.1100
-  ghc-options:      -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=hs_init,--export=analyse"
+  build-depends:    paper-soccer-wasm, ghc-experimental >= 9.1000 && < 9.1100, bytestring >= 0.11 && < 0.13, text >= 2.0 && < 2.2
+  ghc-options:      -no-hs-main -optl-mexec-model=reactor "-optl-Wl,--export=hs_init,--export=evaluate,--export=verdict"
   -- JSFFI exists only on the wasm backend; natively (grade-wasm's native
   -- twin, for the choose comparison) this executable is skipped
   if !arch(wasm32)

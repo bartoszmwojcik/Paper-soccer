@@ -29,9 +29,12 @@ module PaperSoccer.Grading
   , parseScheme
     -- * Positions
   , PositionEval (..)
-  , evalPosition
+  , evalAt
   , alternativeChance
   , solverCap
+    -- * One move
+  , MoveVerdict (..)
+  , verdictOf'
     -- * The ladder
   , Rung (..)
   , ladderSeed
@@ -47,11 +50,21 @@ module PaperSoccer.Grading
     -- * Grades
   , MoveGrade (..)
   , gradeGame
+  , gradeGameEvals
   , gradeHeader
   , renderGrade
+    -- * The browser engine's JSON (@docs/engine-protocol.md@)
+  , renderEval
+  , parseEval
+  , renderVerdict
+  , renderError
+  , parsePasses
+  , replayPasses
+  , playMove
+  , lineOfPoints
   ) where
 
-import Data.Aeson (Value, eitherDecode, withObject, (.:), (.:?))
+import Data.Aeson (Value, eitherDecode, parseJSONList, withObject, (.:), (.:?))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString.Char8 qualified as BC
@@ -69,6 +82,7 @@ import PaperSoccer.Learned (Model)
 import PaperSoccer.Search qualified as S
 import PaperSoccer.SelfPlay (SearchScore (..), scorePosition)
 import PaperSoccer.Sha256 (sha256Hex)
+import Numeric (readHex)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
@@ -212,6 +226,10 @@ data PositionEval = PositionEval
   -- ^ the search's and the solver's nodes
   , peDepth :: !Int
   -- ^ the depth of the last finished iteration
+  , peLine :: ![Move]
+  -- ^ the engine's line: its move and up to 4 replies
+  -- ('S.iterationsWithLine'); the single move, or the move that scores,
+  -- when there is no search; empty when there is no move
   }
   deriving (Eq, Show)
 
@@ -238,23 +256,27 @@ withFact f w = case f of
   FactOpen -> w
 
 -- | The position searched at @n@ nodes with model @m@ (the options of
--- 'chooseMove' for @search-learned:N@), plus the solver at 'solverCap'. A
--- position with one complete move is not searched: its value is that of the
--- position after the move ('scorePosition'), and the solver does not run. A
--- move that scores at once is a proven win. The game must be on.
-evalPosition :: Model -> Int -> B.Position -> PositionEval
-evalPosition m n p = case S.genMoves g of
-  [] -> PositionEval True (negate S.winScore) 0 FactLoss False 0 (S.genExpanded g) 0
-  ms@((_, q0) : _)
-    | S.genWins g -> PositionEval False S.winScore 1 FactWin False (B.hash q0) (S.genExpanded g) 0
-    | [(_, q)] <- ms ->
+-- 'chooseMove' for @search-learned:N@), plus the solver at 'solverCap', and
+-- the engine's line. A position with one complete move is not searched: its
+-- value is that of the position after the move ('scorePosition'), and the
+-- solver does not run. A move that scores at once is a proven win. The game
+-- must be on. This is the evaluation the browser engine returns
+-- (@docs/engine-protocol.md@), and 'gradeGame' evaluates every position
+-- with it, once.
+evalAt :: Model -> Int -> B.Position -> PositionEval
+evalAt m n p = case S.genMoves g of
+  [] -> PositionEval True (negate S.winScore) 0 FactLoss False 0 (S.genExpanded g) 0 []
+  ms@((mv0, q0) : _)
+    | S.genWins g -> PositionEval False S.winScore 1 FactWin False (B.hash q0) (S.genExpanded g) 0 [mv0]
+    | [(mv, q)] <- ms ->
         let s = scorePosition m n p
             f = if ssForced s then (if ssProb s == 1 then FactWin else FactLoss) else FactOpen
-         in PositionEval True (ssScore s) (ssProb s) f False (B.hash q) (ssNodes s) (ssDepth s)
-    | otherwise -> case S.bestAtBudget (searchOptions (config m n) n) p of
-        Nothing -> PositionEval False 0 0.5 FactOpen False 0 (S.genExpanded g) 0
-        Just it ->
-          let sv = S.solve (solverCap n) p
+         in PositionEval True (ssScore s) (ssProb s) f False (B.hash q) (ssNodes s) (ssDepth s) [mv]
+    | otherwise -> case S.iterationsWithLine (searchOptions (config m n) n) p of
+        [] -> PositionEval False 0 0.5 FactOpen False 0 (S.genExpanded g) 0 []
+        its ->
+          let (it, replies) = last its
+              sv = S.solve (solverCap n) p
               (f, solved) = case S.solvedProof sv of
                 S.ProvenWin _ _ -> (FactWin, True)
                 S.ProvenLoss _ _ -> (FactLoss, True)
@@ -262,7 +284,7 @@ evalPosition m n p = case S.genMoves g of
               top = case [q | (mv, q) <- ms, mv == S.itMove it] of
                 q : _ -> B.hash q
                 [] -> B.hash (foldl (flip B.passUnchecked) p (S.itMove it))
-           in PositionEval False (S.itScore it) (withFact f (chanceOf (S.itScore it))) f solved top (S.itNodes it + S.solvedNodes sv) (S.itDepth it)
+           in PositionEval False (S.itScore it) (withFact f (chanceOf (S.itScore it))) f solved top (S.itNodes it + S.solvedNodes sv) (S.itDepth it) (S.itMove it : replies)
   where
     g = S.moves p
 
@@ -458,19 +480,118 @@ data MoveGrade = MoveGrade
   }
   deriving (Eq, Show)
 
--- | Every complete move of the game from 'grStart' on, at budget @n@. The
--- position after a move is the next move's position before it, so each
--- position is searched once; its nodes count on the move made from it (the
--- last position's on the last move). A best move that does not end the
--- game, from a position not proven lost, gets the alternative search; an
--- only move is asked of every rung.
+-- | One complete move's grade at one budget, with no game context: what
+-- 'verdictOf'' returns, and what the browser engine's @verdict@ answers
+-- (@docs/engine-protocol.md@).
+data MoveVerdict = MoveVerdict
+  { mvSide :: !Player
+  -- ^ the mover
+  , mvBefore :: !Double
+  -- ^ the mover's win chance before the move
+  , mvAfter :: !Double
+  -- ^ the mover's win chance after it
+  , mvFactBefore :: !Fact
+  , mvFactAfter :: !Fact
+  , mvTop :: !Bool
+  -- ^ the search's own move
+  , mvVerdict :: !Verdict
+  , mvExact :: !Bool
+  -- ^ the verdict comes from a proof
+  , mvAlt :: !(Maybe Double)
+  -- ^ the best alternative's win chance, for a best move
+  , mvOnly :: !Bool
+  , mvNodes :: !Int
+  -- ^ the nodes of the evaluation before the move, the alternatives search
+  -- and the missed-win recheck (not those of the evaluation after it)
+  , mvDepth :: !Int
+  -- ^ the depth of the evaluation before the move
+  }
+  deriving (Eq, Show)
+
+-- | The verdict of one complete move from the position before it and its
+-- evaluation ('evalAt' at @n@) to the position after it and its evaluation
+-- ('Nothing' when the move ended the game; otherwise 'evalAt' at @n@ of
+-- that position, from its own side to move's view). The move is the one
+-- from the first position to the second (it is identified by the second
+-- position's hash). It combines the two evaluations ('verdictOf'), and runs
+-- what only a move needs: under 'Scheme1b' the missed-win recheck (the
+-- solver at the full budget on the position after the move), and, for a
+-- best move that does not end the game from a position not proven lost, the
+-- alternatives search ('alternativeChanceWith') and the only-move test. No
+-- ladder: 'gradeGame' asks the rungs about an only move itself.
+verdictOf' :: Scheme -> Thresholds -> Model -> Int -> (B.Position, PositionEval) -> (B.Position, Maybe PositionEval) -> MoveVerdict
+verdictOf' scheme th m n (p, e) (q, e') =
+  MoveVerdict
+    { mvSide = me
+    , mvBefore = peChance e
+    , mvAfter = wa
+    , mvFactBefore = peFact e
+    , mvFactAfter = fa
+    , mvTop = top
+    , mvVerdict = v
+    , mvExact = exact
+    , mvAlt = fmap fst alt
+    , mvOnly = only
+    , mvNodes = peNodes e + maybe 0 snd alt + recheckNodes
+    , mvDepth = peDepth e
+    }
+  where
+    me = B.toMove p
+    (wa, fa) = case (B.ending q, e') of
+      (Just end, _) -> if winner end == me then (1, FactWin) else (0, FactLoss)
+      (Nothing, Just x)
+        | B.toMove q /= me -> (1 - peChance x, flipFact (peFact x))
+        | otherwise -> (peChance x, peFact x)
+      (Nothing, Nothing) -> (0.5, FactOpen)
+    played = B.hash q
+    top = peTop e == played
+    base
+      | peSingle e = (Single, False)
+      | otherwise = verdictOf th top (peChance e, peFact e) (wa, fa)
+    -- scheme 1b: a missed win must be proven or clear
+    ((v, exact), recheckNodes) = case (scheme, base) of
+      (Scheme1b, (MissedWin, _))
+        | fa == FactOpen, B.ending q == Nothing ->
+            let sv = S.solve n q
+                mine = B.toMove q == me
+                fact' = case S.solvedProof sv of
+                  S.ProvenWin _ _ -> if mine then FactWin else FactLoss
+                  S.ProvenLoss _ _ -> if mine then FactLoss else FactWin
+                  S.Unknown -> FactOpen
+                verdict' = case fact' of
+                  FactWin -> verdictOf th top (peChance e, peFact e) (1, FactWin)
+                  FactLoss -> (MissedWin, True)
+                  FactOpen
+                    | peChance e - wa >= thMistake th - edge -> (MissedWin, False)
+                    | otherwise -> verdictOf th top (peChance e, FactOpen) (wa, FactOpen)
+             in (verdict', S.solvedNodes sv)
+      _ -> (base, 0)
+    tryAlt = v == Best && B.ending q == Nothing && peFact e /= FactLoss
+    alt = if tryAlt then alternativeChanceWith (scheme == Scheme1b) m n p played else Nothing
+    beforeForOnly = if scheme == Scheme1b then searchChance e else peChance e
+    only = maybe False (isOnlyMove th beforeForOnly . fst) alt
+
+-- | Every complete move of the game from 'grStart' on, at budget @n@: each
+-- position evaluated once ('evalAt'), each move graded from the evaluations
+-- before and after it ('verdictOf''). The position after a move is the next
+-- move's position before it; its nodes count on the move made from it (the
+-- last position's on the last move). An only move is asked of every rung;
+-- with no rungs (@bot-tune grade --no-ladder@, the browser's grading) no
+-- weaker bot runs and nothing is brilliant.
 gradeGame :: Scheme -> Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String [MoveGrade]
-gradeGame scheme th m n rungs g = do
+gradeGame scheme th m n rungs g = fst <$> gradeGameEvals scheme th m n rungs g
+
+-- | 'gradeGame', with the evaluations of the positions it graded from: the
+-- position before each graded move and the one after the last, with the
+-- position's number (the complete moves before it) and 'Nothing' for a
+-- position where the game is over.
+gradeGameEvals :: Scheme -> Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String ([MoveGrade], [(Int, B.Position, Maybe PositionEval)])
+gradeGameEvals scheme th m n rungs g = do
   ps <- gamePositions g
-  let evs = [if isJust (B.ending p) then Nothing else Just (evalPosition m n p) | p <- ps]
+  let evs = [if isJust (B.ending p) then Nothing else Just (evalAt m n p) | p <- ps]
       steps = drop (grStart g) (zip3 [0 :: Int ..] (zip ps (drop 1 ps)) (zip evs (drop 1 evs)))
       lastK = length ps - 2
-  pure [grade k p q e e' (k == lastK) | (k, (p, q), (Just e, e')) <- steps]
+  pure ([grade k p q e e' (k == lastK) | (k, (p, q), (Just e, e')) <- steps], drop (grStart g) (zip3 [0 ..] ps evs))
   where
     gid = gameId g
     who side
@@ -481,60 +602,31 @@ gradeGame scheme th m n rungs g = do
           (a, '|' : b) -> if side == First then a else b
           _ -> grDetail g
     grade k p q e e' isLast =
-      let me = B.toMove p
-          (wa, fa, nextNodes) = case (B.ending q, e') of
-            (Just end, _) -> if winner end == me then (1, FactWin, 0) else (0, FactLoss, 0)
-            (Nothing, Just x)
-              | B.toMove q /= me -> (1 - peChance x, flipFact (peFact x), peNodes x)
-              | otherwise -> (peChance x, peFact x, peNodes x)
-            (Nothing, Nothing) -> (0.5, FactOpen, 0)
+      let r = verdictOf' scheme th m n (p, e) (q, e')
+          nextNodes = case (B.ending q, e') of
+            (Nothing, Just x) -> peNodes x
+            _ -> 0
           played = B.hash q
-          top = peTop e == played
-          base
-            | peSingle e = (Single, False)
-            | otherwise = verdictOf th top (peChance e, peFact e) (wa, fa)
-          -- scheme 1b: a missed win must be proven or clear
-          ((v, exact), recheckNodes) = case (scheme, base) of
-            (Scheme1b, (MissedWin, _))
-              | fa == FactOpen, B.ending q == Nothing ->
-                  let sv = S.solve n q
-                      mine = B.toMove q == me
-                      fact' = case S.solvedProof sv of
-                        S.ProvenWin _ _ -> if mine then FactWin else FactLoss
-                        S.ProvenLoss _ _ -> if mine then FactLoss else FactWin
-                        S.Unknown -> FactOpen
-                      verdict' = case fact' of
-                        FactWin -> verdictOf th top (peChance e, peFact e) (1, FactWin)
-                        FactLoss -> (MissedWin, True)
-                        FactOpen
-                          | peChance e - wa >= thMistake th - edge -> (MissedWin, False)
-                          | otherwise -> verdictOf th top (peChance e, FactOpen) (wa, FactOpen)
-                   in (verdict', S.solvedNodes sv)
-            _ -> (base, 0)
-          tryAlt = v == Best && B.ending q == Nothing && peFact e /= FactLoss
-          alt = if tryAlt then alternativeChanceWith (scheme == Scheme1b) m n p played else Nothing
-          beforeForOnly = if scheme == Scheme1b then searchChance e else peChance e
-          only = maybe False (isOnlyMove th beforeForOnly . fst) alt
-          found = if only then [foundBy r p played | r <- rungs] else []
-          brilliant = only && and [not f | (r, f) <- zip rungs found, rungDecides r]
+          found = if mvOnly r then [foundBy rung p played | rung <- rungs] else []
+          brilliant = mvOnly r && not (null rungs) && and [not f | (rung, f) <- zip rungs found, rungDecides rung]
        in MoveGrade
             { mgGame = gid
             , mgK = k
-            , mgSide = me
-            , mgWho = who me
-            , mgBefore = peChance e
-            , mgAfter = wa
-            , mgFactBefore = peFact e
-            , mgFactAfter = fa
-            , mgTop = top
-            , mgVerdict = v
-            , mgExact = exact
-            , mgAlt = fmap fst alt
-            , mgOnly = only
+            , mgSide = mvSide r
+            , mgWho = who (mvSide r)
+            , mgBefore = mvBefore r
+            , mgAfter = mvAfter r
+            , mgFactBefore = mvFactBefore r
+            , mgFactAfter = mvFactAfter r
+            , mgTop = mvTop r
+            , mgVerdict = mvVerdict r
+            , mgExact = mvExact r
+            , mgAlt = mvAlt r
+            , mgOnly = mvOnly r
             , mgRungs = found
             , mgBrilliant = brilliant
-            , mgNodes = peNodes e + maybe 0 snd alt + recheckNodes + (if isLast then nextNodes else 0)
-            , mgDepth = peDepth e
+            , mgNodes = mvNodes r + (if isLast then nextNodes else 0)
+            , mgDepth = mvDepth r
             }
 
 gradeHeader :: String
@@ -565,3 +657,158 @@ renderGrade r =
     ]
   where
     bit b = if b then "1" else "0"
+
+-- The browser engine's JSON ---------------------------------------------------------
+
+-- | The line as the points the ball visits: each move as the @to@ of each of
+-- its passes in order, the first move from the ball's point in @p@.
+lineOfPoints :: B.Position -> [Move] -> [[Point]]
+lineOfPoints p = go (B.ball p)
+  where
+    go _ [] = []
+    go pt (mv : rest) =
+      let pts = drop 1 (scanl (flip step) pt mv)
+       in pts : go (if null pts then pt else last pts) rest
+
+-- | The Eval of @docs/engine-protocol.md@ for position @p@: the evaluation
+-- ('evalAt') from the side to move's view, or @{"ok":true,"ended":true,...}@
+-- when the game is over (then the evaluation is not read).
+renderEval :: B.Position -> Maybe PositionEval -> String
+renderEval p me = case (B.ending p, me) of
+  (Just e, _) -> jsonObject [("ok", "true"), ("ended", "true"), ("winner", jsonString (playerName (winner e)))]
+  (Nothing, Nothing) -> renderError "no evaluation"
+  (Nothing, Just e) ->
+    jsonObject
+      [ ("ok", "true")
+      , ("ended", "false")
+      , ("toMove", jsonString (playerName (B.toMove p)))
+      , ("single", jsonBool (peSingle e))
+      , ("score", show (peScore e))
+      , ("chance", printf "%.6f" (peChance e))
+      , ("fact", jsonString (factName (peFact e)))
+      , ("solved", jsonBool (peSolved e))
+      , ("top", jsonString (printf "%016x" (peTop e)))
+      , ("nodes", show (peNodes e))
+      , ("depth", show (peDepth e))
+      , ("line", "[" <> intercalate "," ["[" <> intercalate "," (map jsonPoint mv) <> "]" | mv <- lineOfPoints p (peLine e)] <> "]")
+      ]
+  where
+    jsonPoint (x, y) = "{\"x\":" <> show x <> ",\"y\":" <> show y <> "}"
+
+-- | An Eval back from its JSON (as 'renderEval' wrote it): 'Nothing' for a
+-- position where the game is over. The chance is not read but computed
+-- again from the score and the fact, exactly as 'evalAt' computes it, so a
+-- verdict from parsed evaluations equals one from the evaluations
+-- themselves. The line is not read (empty).
+parseEval :: BL.ByteString -> Either String (Maybe PositionEval)
+parseEval raw = eitherDecode raw >>= parseEither (withObject "Eval" body)
+  where
+    body o = do
+      ok <- o .: Key.fromString "ok"
+      if not ok
+        then fail "the evaluation is an error"
+        else do
+          ended <- o .: Key.fromString "ended"
+          if ended
+            then pure Nothing
+            else do
+              single <- o .: Key.fromString "single"
+              score <- o .: Key.fromString "score"
+              fact <- o .: Key.fromString "fact" >>= factOf
+              solved <- o .: Key.fromString "solved"
+              top <- o .: Key.fromString "top" >>= hexOf
+              nodes <- o .: Key.fromString "nodes"
+              depth <- o .: Key.fromString "depth"
+              pure (Just (PositionEval single score (withFact fact (chanceOf score)) fact solved top nodes depth []))
+    factOf :: String -> Parser Fact
+    factOf t = maybe (fail ("fact " <> show t)) pure (lookup t [(factName f, f) | f <- [FactWin, FactLoss, FactOpen]])
+    hexOf :: String -> Parser Word64
+    hexOf t
+      | length t == 16, [(w, "")] <- readHex t = pure w
+      | otherwise = fail ("top " <> show t <> " is not 16 hex digits")
+
+-- | The Verdict of @docs/engine-protocol.md@: move number @k@ (the complete
+-- moves before it) and its 'MoveVerdict'.
+renderVerdict :: Int -> MoveVerdict -> String
+renderVerdict k r =
+  jsonObject
+    [ ("ok", "true")
+    , ("k", show k)
+    , ("side", jsonString (playerName (mvSide r)))
+    , ("verdict", jsonString (verdictName (mvVerdict r)))
+    , ("exact", jsonBool (mvExact r))
+    , ("before", printf "%.6f" (mvBefore r))
+    , ("after", printf "%.6f" (mvAfter r))
+    , ("factBefore", jsonString (factName (mvFactBefore r)))
+    , ("factAfter", jsonString (factName (mvFactAfter r)))
+    , ("top", jsonBool (mvTop r))
+    , ("alt", maybe "null" (printf "%.6f") (mvAlt r))
+    , ("only", jsonBool (mvOnly r))
+    , ("nodes", show (mvNodes r))
+    , ("depth", show (mvDepth r))
+    ]
+
+-- | @{"ok":false,"error":...}@.
+renderError :: String -> String
+renderError e = jsonObject [("ok", "false"), ("error", jsonString e)]
+
+-- | A JSON array of passes (the Game's pass objects): the @from@ and @to@ of
+-- each, other fields ignored.
+parsePasses :: BL.ByteString -> Either String [(Point, Point)]
+parsePasses raw = eitherDecode raw >>= parseEither (\v -> parseJSONList v >>= mapM passPoints)
+  where
+    passPoints = withObject "pass" $ \o -> (,) <$> (o .: Key.fromString "from" >>= point) <*> (o .: Key.fromString "to" >>= point)
+    point = withObject "point" $ \o -> (,) <$> o .: Key.fromString "x" <*> o .: Key.fromString "y"
+
+-- | The position after the passes from the empty board of size @s@: each
+-- pass must start at the ball and be one legal step. With the number of
+-- complete moves played, and whether the passes end at the start of a move
+-- (no pass yet of the player to move, or the game over).
+replayPasses :: Size -> [(Point, Point)] -> Either String (B.Position, Int, Bool)
+replayPasses s = go (B.newGame s) 0 True (0 :: Int)
+  where
+    go p k atStart _ [] = Right (p, k, atStart)
+    go p k _ i ((a, b) : rest) = do
+      q <- passFrom i p a b
+      let turned = isJust (B.ending q) || B.toMove q /= B.toMove p
+      go q (if turned then k + 1 else k) turned (i + 1) rest
+
+-- | The position after one complete move from @p@, given as its passes'
+-- points: every pass starts at the ball and is legal, the move goes on
+-- until the turn passes or the game ends, and stops there.
+playMove :: B.Position -> [(Point, Point)] -> Either String B.Position
+playMove p0 [] = if isJust (B.ending p0) then Left "the game is over" else Left "the move has no pass"
+playMove p0 xs = go p0 (0 :: Int) xs
+  where
+    go p _ []
+      | isJust (B.ending p) || B.toMove p /= B.toMove p0 = Right p
+      | otherwise = Left "the move is not complete"
+    go p i ((a, b) : rest)
+      | isJust (B.ending p) = Left "the move goes on after the game ended"
+      | B.toMove p /= B.toMove p0 = Left "the move goes on after the turn passed"
+      | otherwise = passFrom i p a b >>= \q -> go q (i + 1) rest
+
+passFrom :: Int -> B.Position -> Point -> Point -> Either String B.Position
+passFrom i p a b
+  | a /= B.ball p = Left ("pass " <> show i <> " starts at " <> show a <> ", not at the ball " <> show (B.ball p))
+  | otherwise = case [d | d <- allDirections, step d a == b] of
+      d : _ -> either (\e -> Left ("pass " <> show i <> ": " <> show e)) Right (B.pass d p)
+      [] -> Left ("pass " <> show i <> " from " <> show a <> " to " <> show b <> " is not one step")
+
+playerName :: Player -> String
+playerName pl = if pl == First then "first" else "second"
+
+jsonBool :: Bool -> String
+jsonBool b = if b then "true" else "false"
+
+jsonObject :: [(String, String)] -> String
+jsonObject kvs = "{" <> intercalate "," [jsonString k <> ":" <> v | (k, v) <- kvs] <> "}"
+
+jsonString :: String -> String
+jsonString t = "\"" <> concatMap esc t <> "\""
+  where
+    esc '"' = "\\\""
+    esc '\\' = "\\\\"
+    esc ch
+      | ch < ' ' = printf "\\u%04x" (fromEnum ch)
+      | otherwise = [ch]
