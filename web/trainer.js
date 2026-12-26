@@ -1,0 +1,350 @@
+/* trainer.js — the training mode's analysis queue (spec .ai/specs/2026-12-26-training-mode.md
+ * › Analysis ladder, Architecture › Worker and queue; protocol docs/engine-protocol.md).
+ * Loaded only when the trainer is used (import("./trainer.js")). It holds no rules: positions
+ * are the board size plus a prefix of the Game's passes, cut at complete-move boundaries
+ * read from the passes' `move` and `bounce` fields (wire data). The engine is advisory.
+ *
+ * API
+ *   const t = createTrainer({ size, passes, mode, isHuman, workerFactory, cache, constants })
+ *     size           the size name as on the wire ("10x8")
+ *     passes         the Game's passes (optional; also setPasses)
+ *     mode           "game" (a training game: the whole ladder, the human's moves first) or
+ *                    "review" (an own game: everything at 20k in game order, then 200k;
+ *                    1M only through deepen)
+ *     isHuman        (pass) => boolean, who made a move (default pass.by === "human")
+ *     workerFactory  () => Worker-like {postMessage, terminate, onmessage, onerror};
+ *                    default: the module Worker web/engine/worker.mjs. Tests pass a fake.
+ *     cache          a Map to share finished rungs between trainers (default: a new one)
+ *     constants      overrides of DEFAULTS (rungs, the device cap, the early-move rule)
+ *   t.setPasses(passes)  the game moved on: new complete moves join the queue, nothing is
+ *                        cancelled. A bouncing pass (an unfinished move) enqueues nothing.
+ *   t.takeback(passes)   cancel (terminate and restart the Worker), then setPasses.
+ *   t.deepen(k)          take complete move k to the top rung (1M), ahead of the rest.
+ *   t.close()            leaving the screen: terminate the Worker; the trainer stops.
+ *   t.cancel()           terminate and restart the Worker; the rung in flight is queued again.
+ *   t.subscribe(fn)      fn(event) on every change; returns an unsubscribe function. Events:
+ *                          {type: "status", status}     "loading" | "ready" | "unavailable"
+ *                          {type: "position", index}    a position's evaluation deepened
+ *                          {type: "move", index}        a move's display state changed
+ *                          {type: "cap"}                the device cap was hit (stops at 200k)
+ *                          {type: "progress", progress} after every finished job
+ *   t.status()           "loading" | "ready" | "unavailable" (the engine failed to start)
+ *   t.moveCount()        the number of complete moves
+ *   t.move(k)            the display state of complete move k:
+ *                          {k, human, status, verdict, budget, label, depth, mark, final, running, failed}
+ *                          status   "pending" (no verdict yet), "ready", "unavailable" (the
+ *                                   Worker crashed or the engine is down: "Analiza niedostępna"),
+ *                                   "error" (the reactor refused the position: shown as "—")
+ *                          verdict  the Verdict of the deepest rung finished (null before)
+ *                          budget   its node budget; label "20k" | "200k" | "1M" | "proof" (null before)
+ *                          depth    0…3, the --depth-N token: 0 nothing yet, 1 20k, 2 200k, 3 1M or proof
+ *                          mark     the icon key: best | only | good | inaccuracy | mistake |
+ *                                   blunder | missed-win | lost | single | early ("—": k < 10 and
+ *                                   not exact) | null before a verdict
+ *                          final    a proof (exact) or no choice: no deeper rung will run
+ *                          failed   null, "crash" or "error": a deeper rung failed, the shown
+ *                                   verdict (if any) stays
+ *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running}
+ *                        (the bar and the line: eval.chance is the side to move's, eval.line the line)
+ *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget)
+ *   t.capped()           the device cap was hit
+ * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
+ * defaultWorkerFactory(). The UI's words, icons and aria labels are in strings.js › trainer.
+ */
+
+export const DEFAULTS = Object.freeze({
+  rungs: [20000, 200000, 1000000],
+  slowRung: 20000,     // the rung whose time decides the device cap
+  slowMs: 1500,        // slower than this (not counting a Worker's first job): the device is slow
+  capRung: 200000,     // a slow device stops here
+  reviewRung: 200000,  // a review stops here unless a move is deepened
+  earlyMoves: 10,      // moves k < earlyMoves show only exact verdicts
+});
+
+const LABEL = { 20000: "20k", 200000: "200k", 1000000: "1M" };
+/** The label of a rung's budget: "20k", "200k", "1M" (the keys of STR.*.trainer.rung). */
+export const rungLabel = (budget) => LABEL[budget] || String(budget);
+
+export function defaultWorkerFactory() {
+  return new Worker(new URL("./engine/worker.mjs", import.meta.url), { type: "module" });
+}
+
+/** The cache key of a position: the size plus the points of its passes. */
+export function positionKey(size, passes) {
+  const start = passes.length ? passes[0].from.x + "," + passes[0].from.y : "";
+  return size + "|" + start + "|" + passes.map((p) => p.to.x + "," + p.to.y).join(" ");
+}
+
+/** The pass counts at the complete-move boundaries: ends[i] passes precede position i.
+ *  A move is complete when the next pass has another move number, or when the last pass
+ *  did not bounce. Only wire fields are read. */
+export function moveBoundaries(passes) {
+  const ends = [0];
+  for (let j = 0; j < passes.length; j++) {
+    const closes = j === passes.length - 1 ? !passes[j].bounce : passes[j + 1].move !== passes[j].move;
+    if (closes) ends.push(j + 1);
+  }
+  return ends;
+}
+
+const strip = (ps) => ps.map((p) => ({ from: { x: p.from.x, y: p.from.y }, to: { x: p.to.x, y: p.to.y } }));
+
+export function createTrainer(opts) {
+  const C = { ...DEFAULTS, ...(opts.constants || {}) };
+  const size = opts.size;
+  const mode = opts.mode === "review" ? "review" : "game";
+  const isHuman = opts.isHuman || ((p) => p.by === "human");
+  const factory = opts.workerFactory || defaultWorkerFactory;
+  const cache = opts.cache || new Map();      // "e|budget|key" → Eval, "v|budget|key" → Verdict
+  const failures = new Map();                 // same keys → "crash" | "error"
+  const listeners = new Set();
+
+  let passes = [];
+  let positions = [];  // [{key, passes}]
+  let moves = [];      // [{k, human, move}]
+  let deepened = new Set();
+  let focus = null;    // the move deepened last: its rungs go first
+  let capped = false;
+  let status = "loading";
+  let worker = null;
+  let workerReady = false;
+  let everReady = false;
+  let workerJobs = 0;  // jobs answered by this Worker: its first one warms the wasm up
+  let inflight = null; // {id, job}
+  let nextId = 1;
+  let closed = false;
+
+  const emit = (ev) => { for (const fn of [...listeners]) { try { fn(ev); } catch (e) { console.error(e); } } };
+  const setStatus = (s) => { if (status !== s) { status = s; emit({ type: "status", status }); } };
+
+  const evalKey = (i, b) => "e|" + b + "|" + positions[i].key;
+  const verdictKey = (k, b) => "v|" + b + "|" + positions[k + 1].key; // the position after fixes the move
+  const top = () => C.rungs[C.rungs.length - 1];
+  const limit = () => (capped ? Math.min(C.capRung, top()) : top());
+  const targetOf = (k) => {
+    const base = mode === "review" && !deepened.has(k) ? C.reviewRung : top();
+    return Math.min(base, limit());
+  };
+  const rungsUpTo = (t) => C.rungs.filter((b) => b <= t);
+
+  /* The deepest rung of move k with a verdict; whether it is final; the first failure. */
+  function moveInfo(k) {
+    let verdict = null, budget = null, failed = null;
+    for (const b of C.rungs) {
+      const f = failures.get(evalKey(k, b)) || failures.get(evalKey(k + 1, b)) || failures.get(verdictKey(k, b));
+      if (f) { failed = f; break; }
+      const v = cache.get(verdictKey(k, b));
+      if (!v) break;
+      verdict = v; budget = b;
+      if (v.exact || v.verdict === "single") break;
+    }
+    const final = !!verdict && (verdict.exact || verdict.verdict === "single");
+    return { verdict, budget, failed, final };
+  }
+
+  /* The jobs, in order. Breadth first by rung; the deepened move first; in a game the
+   * human's moves before the others; then game order. */
+  function nextJob() {
+    const order = moves.map((m) => m.k);
+    if (mode === "game") order.sort((a, b) => (moves[b].human - moves[a].human) || a - b);
+    if (focus !== null && focus < moves.length) order.sort((a, b) => (b === focus) - (a === focus));
+    const seen = new Set();
+    const evalJob = (i, b) => {
+      const key = evalKey(i, b);
+      if (seen.has(key) || cache.has(key) || failures.has(key)) return null;
+      seen.add(key);
+      return { op: "evaluate", i, budget: b, key };
+    };
+    const forMove = (k, b) => {
+      const info = moveInfo(k);
+      if (info.failed || info.final || b > targetOf(k)) return null;
+      if (info.budget !== null && info.budget >= b) return null;
+      const e = evalJob(k, b) || evalJob(k + 1, b);
+      if (e) return e;
+      if (!cache.has(evalKey(k, b)) || !cache.has(evalKey(k + 1, b))) return null;
+      return { op: "verdict", k, budget: b, key: verdictKey(k, b) };
+    };
+    const hasFocus = focus !== null && focus < moves.length;
+    for (const b of C.rungs) {
+      // after the first rung's pass, a deepened move runs its whole ladder first
+      if (hasFocus && b > C.rungs[0]) for (const fb of rungsUpTo(targetOf(focus))) { const j = forMove(focus, fb); if (j) return j; }
+      for (const k of order) { const j = forMove(k, b); if (j) return j; }
+      // a game with no complete move yet: the position on the board alone
+      if (!moves.length && positions.length && b <= (mode === "review" ? Math.min(C.reviewRung, limit()) : limit())) {
+        const j = evalJob(0, b); if (j) return j;
+      }
+    }
+    return null;
+  }
+
+  function message(job, id) {
+    if (job.op === "evaluate") return { id, op: "evaluate", size, passes: positions[job.i].passes, budget: job.budget };
+    const k = job.k;
+    return {
+      id, op: "verdict", size, passesBefore: positions[k].passes, move: moves[k].move,
+      before: cache.get(evalKey(k, job.budget)), after: cache.get(evalKey(k + 1, job.budget)), budget: job.budget,
+    };
+  }
+
+  function touched(job) {
+    if (job.op === "evaluate") {
+      emit({ type: "position", index: job.i });
+      if (job.i > 0) emit({ type: "move", index: job.i - 1 });
+      if (job.i < moves.length) emit({ type: "move", index: job.i });
+    } else emit({ type: "move", index: job.k });
+  }
+
+  function startWorker() {
+    if (worker || closed || status === "unavailable") return;
+    workerReady = false;
+    workerJobs = 0;
+    let w;
+    try { w = factory(); } catch (e) { setStatus("unavailable"); emit({ type: "progress", progress: progress() }); return; }
+    worker = w;
+    if (!everReady) setStatus("loading"); // a restart after a cancel or a crash stays "ready"
+    w.onmessage = (ev) => { if (worker === w) onMessage(ev.data); };
+    w.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); if (worker === w) onCrash(); };
+    w.onmessageerror = () => { if (worker === w) onCrash(); };
+  }
+
+  function stopWorker() {
+    if (worker) { try { worker.terminate(); } catch (e) { /* already gone */ } }
+    worker = null; workerReady = false; inflight = null;
+  }
+
+  function onMessage(data) {
+    if (!data || typeof data !== "object") return;
+    if ("ready" in data && !("id" in data)) {
+      if (data.ready) { workerReady = everReady = true; setStatus("ready"); pump(); }
+      else { stopWorker(); setStatus("unavailable"); emit({ type: "progress", progress: progress() }); }
+      return;
+    }
+    if (!inflight || data.id !== inflight.id) return; // an answer to a cancelled job
+    const { job } = inflight;
+    inflight = null;
+    const r = data.result;
+    if (!r || r.ok === false) failures.set(job.key, "error");
+    else if (job.op === "evaluate" && r.ended) for (const b of C.rungs) cache.set(evalKey(job.i, b), r);
+    else cache.set(job.key, r);
+    // The device cap; a Worker's first job is left out (it includes the wasm warm-up).
+    const warmUp = workerJobs++ === 0;
+    if (!warmUp && job.op === "evaluate" && job.budget === C.slowRung && data.ms > C.slowMs && !capped) {
+      capped = true;
+      emit({ type: "cap" });
+    }
+    touched(job);
+    emit({ type: "progress", progress: progress() });
+    pump();
+  }
+
+  function onCrash() {
+    const wasReady = workerReady;
+    const job = inflight && inflight.job;
+    stopWorker();
+    if (!wasReady) { setStatus("unavailable"); emit({ type: "progress", progress: progress() }); return; }
+    if (job) { failures.set(job.key, "crash"); touched(job); emit({ type: "progress", progress: progress() }); }
+    pump(); // a new Worker for the next job
+  }
+
+  function pump() {
+    if (closed || status === "unavailable" || inflight) return;
+    const job = nextJob();
+    if (!job) return;
+    if (!worker) { startWorker(); return; } // pump again once it is ready
+    if (!workerReady) return;
+    const id = nextId++;
+    inflight = { id, job };
+    worker.postMessage(message(job, id));
+    touched(job);
+  }
+
+  function setPasses(ps) {
+    if (closed) return;
+    passes = ps || [];
+    const ends = moveBoundaries(passes);
+    positions = ends.map((n) => { const p = strip(passes.slice(0, n)); return { key: positionKey(size, p), passes: p }; });
+    moves = [];
+    for (let k = 0; k + 1 < ends.length; k++) {
+      moves.push({ k, human: isHuman(passes[ends[k]]) ? 1 : 0, move: positions[k + 1].passes.slice(ends[k]) });
+    }
+    for (const k of [...deepened]) if (k >= moves.length) deepened.delete(k);
+    if (focus !== null && focus >= moves.length) focus = null;
+    emit({ type: "progress", progress: progress() });
+    pump();
+  }
+
+  function cancel() {
+    if (closed) return;
+    const had = !!worker;
+    stopWorker();
+    if (had && status !== "unavailable") pump();
+  }
+
+  function moveState(k) {
+    const m = moves[k];
+    if (!m) return null;
+    const info = moveInfo(k);
+    const running = !!inflight && (inflight.job.k === k || (inflight.job.op === "evaluate" && (inflight.job.i === k || inflight.job.i === k + 1)));
+    const v = info.verdict;
+    let st = "pending";
+    if (v) st = "ready";
+    else if (status === "unavailable" || info.failed === "crash") st = "unavailable";
+    else if (info.failed === "error") st = "error";
+    let mark = null;
+    if (v) mark = m.k < C.earlyMoves && !v.exact ? "early" : v.verdict === "best" && v.only ? "only" : v.verdict;
+    return {
+      k, human: !!m.human, status: st, verdict: v, budget: info.budget,
+      label: v ? (v.exact ? "proof" : rungLabel(info.budget)) : null,
+      depth: v ? (v.exact ? 3 : C.rungs.indexOf(info.budget) + 1) : 0,
+      mark, final: info.final, running, failed: info.failed,
+    };
+  }
+
+  function positionState(i) {
+    if (!positions[i]) return null;
+    let ev = null, budget = null;
+    for (const b of C.rungs) { const e = cache.get(evalKey(i, b)); if (!e) break; ev = e; budget = b; }
+    const proof = !!ev && (ev.ended || ev.solved);
+    return {
+      i, eval: ev, budget,
+      label: ev ? (proof ? "proof" : rungLabel(budget)) : null,
+      depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
+      running: !!inflight && inflight.job.op === "evaluate" && inflight.job.i === i,
+    };
+  }
+
+  /* The lowest rung (up to the automatic target) that not every move has reached. */
+  function progress() {
+    const total = moves.length;
+    const auto = mode === "review" ? Math.min(C.reviewRung, limit()) : limit();
+    const rungs = rungsUpTo(auto);
+    const infos = moves.map((m) => moveInfo(m.k));
+    for (const b of rungs) {
+      const done = infos.filter((x) => x.final || x.failed || (x.budget !== null && x.budget >= b)).length;
+      if (done < total || status === "unavailable") return { rung: b, done, total };
+    }
+    return { rung: rungs[rungs.length - 1], done: total, total };
+  }
+
+  const api = {
+    setPasses,
+    takeback(ps) { cancel(); setPasses(ps); },
+    deepen(k) {
+      if (closed || !moves[k]) return;
+      deepened.add(k); focus = k;
+      emit({ type: "move", index: k });
+      pump();
+    },
+    cancel,
+    close() { closed = true; stopWorker(); listeners.clear(); },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    status: () => status,
+    moveCount: () => moves.length,
+    move: moveState,
+    position: positionState,
+    progress,
+    capped: () => capped,
+  };
+  setPasses(opts.passes || []);
+  return api;
+}

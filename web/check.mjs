@@ -10,6 +10,9 @@
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
 //   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
+//   tokens       also: the depth ramp --depth-0…3 keeps ink readable (≥ 4.5:1) in both themes
+//   trainer      web/trainer.js with a fake Worker (queue, cache, ladder, device cap, cancel, crash)
+//                and web/engine/worker.mjs with a fake engine (docs/engine-protocol.md)
 //   ui           test/web/ui.test.mjs in headless Chrome (skips without Chrome; --no-ui skips it)
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, extname, sep } from "node:path";
@@ -172,9 +175,336 @@ async function asyncChecks() {
       if (extname(f) === ".js") for (const m of src.matchAll(/\b(?:css|num)\(\s*"([a-z0-9-]+)"\s*\)/g)) if (!defined.has(m[1])) tokens.problems.push(rel(f) + ": unknown token " + m[1]);
     }
   } catch (e) { tokens.problems.push("cannot check tokens: " + e.message); }
+
+  // The depth ramp (training mode): ink stays readable on every step, in both themes.
+  try {
+    const src = JSON.parse(read(join(WEB, "tokens.json"))).tokens;
+    const lum = (hex) => {
+      const c = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+      if (!c) throw new Error("not a #rrggbb colour: " + hex);
+      const [r, g, b] = c.slice(1).map((h) => { const v = parseInt(h, 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const theme of ["light", "dark"]) {
+      let prev = null;
+      for (let n = 0; n <= 3; n++) {
+        const t = src["depth-" + n];
+        if (!t) { tokens.problems.push("tokens.json: no depth-" + n); continue; }
+        const r = ratio(t[theme], src.ink[theme]);
+        if (r < 4.5) tokens.problems.push(`depth-${n} (${theme}): ink contrast ${r.toFixed(2)} < 4.5`);
+        if (prev && t[theme].toLowerCase() === prev.toLowerCase()) tokens.problems.push(`depth-${n} (${theme}) equals depth-${n - 1}`);
+        prev = t[theme];
+      }
+      if (src["depth-0"] && src["depth-0"][theme] !== src.paper[theme]) tokens.problems.push(`depth-0 (${theme}) must be the paper colour`);
+    }
+  } catch (e) { tokens.problems.push("cannot check the depth ramp: " + e.message); }
 }
 
 await asyncChecks();
+
+/* The training-mode queue (web/trainer.js) with a fake Worker, and the Worker's
+ * protocol (web/engine/worker.mjs) with a fake engine. No browser, no wasm. */
+const trainerResult = { name: "trainer", problems: [] };
+results.push(trainerResult);
+try { await trainerChecks(trainerResult.problems); } catch (e) { trainerResult.problems.push("check crashed: " + (e && e.stack || e)); }
+
+async function trainerChecks(bad) {
+  const T = await import(pathToFileURL(join(WEB, "trainer.js")).href);
+  const { STR } = await import(pathToFileURL(join(WEB, "strings.js")).href);
+  const W = await import(pathToFileURL(join(WEB, "engine", "worker.mjs")).href);
+  const expect = (cond, what) => { if (!cond) bad.push(what); };
+  const settle = async () => { for (let i = 0; i < 400; i++) await new Promise((r) => setImmediate(r)); };
+
+  /* Synthetic passes: each entry [by, passesInMove]; every pass but a move's last bounces.
+   * The points only need to be distinct: the trainer reads no geometry. */
+  const game = (spec, from = 0) => {
+    const out = []; let x = from;
+    spec.forEach(([by, n], move) => {
+      for (let j = 0; j < n; j++) { out.push({ from: { x, y: 0 }, to: { x: x + 1, y: 0 }, by, move, bounce: j < n - 1 }); x++; }
+    });
+    return out;
+  };
+  const evalOf = (budget, extra = {}) => ({ ok: true, ended: false, toMove: "first", single: false, score: 0, chance: 0.5, fact: "-", solved: false, top: "0", nodes: budget, depth: 1, line: [], ...extra });
+  const verdictOf = (v = "good", extra = {}) => ({ ok: true, k: 0, side: "first", verdict: v, exact: false, before: 0.5, after: 0.48, factBefore: "-", factAfter: "-", top: false, alt: null, only: false, nodes: 1, depth: 1, ...extra });
+
+  /* A fake Worker. respond(msg, n) returns {result, ms}, "crash", or null (keep it in flight). */
+  function fakeFactory(respond = () => null, { ready = true } = {}) {
+    const f = { workers: [], sent: [] };
+    f.make = () => {
+      const w = {
+        terminated: false, sent: [], onmessage: null, onerror: null,
+        postMessage(msg) {
+          if (w.terminated) throw new Error("postMessage after terminate");
+          w.sent.push(msg); f.sent.push(msg);
+          setImmediate(() => {
+            if (w.terminated) return;
+            const r = respond(msg, f.sent.length - 1);
+            if (r === "crash") w.onerror && w.onerror({ message: "out of memory" });
+            else if (r) w.onmessage && w.onmessage({ data: { id: msg.id, result: r.result, ms: r.ms ?? 10 } });
+          });
+        },
+        terminate() { w.terminated = true; },
+      };
+      f.workers.push(w);
+      setImmediate(() => { if (!w.terminated && w.onmessage) w.onmessage({ data: ready ? { ready: true } : { ready: false, error: "no WebAssembly" } }); });
+      return w;
+    };
+    return f;
+  }
+  const answer = (overrides = {}) => (msg) => msg.op === "evaluate"
+    ? { result: evalOf(msg.budget), ms: 10 }
+    : { result: (overrides.verdict || (() => verdictOf()))(msg), ms: 10 };
+  const nonDecreasing = (xs) => xs.every((x, i) => i === 0 || xs[i - 1] <= x);
+
+  // Boundaries: only complete moves; a bounce in progress adds nothing.
+  {
+    const ps = game([["bot", 1], ["human", 3], ["bot", 2]]);
+    expect(JSON.stringify(T.moveBoundaries(ps)) === "[0,1,4,6]", "moveBoundaries: " + JSON.stringify(T.moveBoundaries(ps)));
+    expect(JSON.stringify(T.moveBoundaries(ps.slice(0, 3))) === "[0,1]", "moveBoundaries with a bounce in progress");
+    expect(T.positionKey("10x8", ps.slice(0, 1)) !== T.positionKey("8x6", ps.slice(0, 1)), "positionKey includes the size");
+  }
+
+  // 1. Breadth first, the human's move first (a training game: bot, human, bot).
+  {
+    const f = fakeFactory(answer());
+    const ps = game([["bot", 1], ["human", 2], ["bot", 1]]);
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "game", workerFactory: f.make });
+    expect(t.status() === "loading", "status before ready: " + t.status());
+    await settle();
+    expect(t.status() === "ready", "status after ready: " + t.status());
+    const budgets = f.sent.map((m) => m.budget);
+    expect(nonDecreasing(budgets), "breadth first: budgets in order " + budgets.join(","));
+    expect(f.sent.length === 3 * (4 + 3), "jobs for 4 positions and 3 moves at 3 rungs: " + f.sent.length);
+    const first = f.sent[0], firstVerdict = f.sent.find((m) => m.op === "verdict");
+    expect(first.op === "evaluate" && first.passes.length === 1, "the human's move first: first job evaluates the position before it");
+    expect(firstVerdict && firstVerdict.passesBefore.length === 1 && firstVerdict.move.length === 2, "the human's move gets the first verdict");
+    expect(firstVerdict.before && firstVerdict.after && firstVerdict.before.nodes === 20000, "verdict carries both cached evals at its rung");
+    expect(first.passes.every((p) => Object.keys(p).join() === "from,to"), "passes are sent as from/to only");
+    const m = t.move(1);
+    expect(m.status === "ready" && m.budget === 1000000 && m.label === "1M" && m.depth === 3, "move 1 at 1M: " + JSON.stringify(m));
+    expect(t.position(3).label === "1M", "the last position at 1M");
+    expect(JSON.stringify(t.progress()) === JSON.stringify({ rung: 1000000, done: 3, total: 3 }), "progress at the end: " + JSON.stringify(t.progress()));
+
+    // 2. Cache hits: the same passes again ask nothing; a bounce enqueues nothing.
+    const n = f.sent.length;
+    t.setPasses(ps);
+    t.setPasses([...ps, { from: { x: 4, y: 0 }, to: { x: 5, y: 0 }, by: "human", move: 3, bounce: true }]);
+    await settle();
+    expect(f.sent.length === n, "a cached rung or a bouncing pass asked the Worker again: " + (f.sent.length - n) + " jobs");
+    expect(t.moveCount() === 3, "a bouncing pass made a complete move");
+    // the move completes: only the new position and the new verdict, per rung
+    t.setPasses(game([["bot", 1], ["human", 2], ["bot", 1], ["human", 2]]));
+    await settle();
+    const added = f.sent.slice(n);
+    expect(added.length === 3 * 2 && added.filter((x) => x.op === "evaluate").every((x) => x.passes.length === 6), "a new move adds one position and one verdict per rung: " + added.length);
+    // another trainer on the same cache asks nothing
+    const f2 = fakeFactory(answer());
+    const cache = new Map();
+    const a = T.createTrainer({ size: "10x8", passes: ps, workerFactory: fakeFactory(answer()).make, cache });
+    await settle();
+    const b = T.createTrainer({ size: "10x8", passes: ps, workerFactory: f2.make, cache });
+    await settle();
+    expect(f2.sent.length === 0, "a shared cache still asked the Worker " + f2.sent.length + " times");
+    expect(b.move(0).status === "ready", "cached verdicts show at once");
+
+    // 3. Leaving terminates the Worker, and nothing more is asked.
+    const w = f.workers[f.workers.length - 1];
+    t.close(); a.close(); b.close();
+    expect(w.terminated, "close() did not terminate the Worker");
+    const m2 = f.sent.length;
+    t.setPasses(game([["bot", 1], ["human", 1], ["bot", 1], ["human", 1], ["bot", 1]]));
+    await settle();
+    expect(f.sent.length === m2, "a closed trainer still asked the Worker");
+  }
+
+  // 4. A takeback cancels: terminate and restart; the cache is kept, the rung in flight runs again.
+  {
+    let hold = true;
+    const f = fakeFactory((msg) => (hold && msg.budget === 200000 ? null : answer()(msg)));
+    const ps = game([["human", 1], ["bot", 1], ["human", 1]]);
+    const t = T.createTrainer({ size: "10x8", passes: ps, workerFactory: f.make, constants: { rungs: [20000, 200000] } });
+    await settle();
+    const before = f.sent.length;
+    expect(f.sent[before - 1].budget === 200000, "a 200k job is in flight");
+    hold = false;
+    t.takeback(ps.slice(0, 2));
+    await settle();
+    expect(f.workers.length === 2 && f.workers[0].terminated, "takeback did not terminate and restart the Worker");
+    const again = f.workers[1].sent;
+    expect(again.every((m) => m.budget === 200000), "after a takeback a 20k rung ran again (the cache was lost)");
+    expect(again.length === 3 + 2, "after the takeback: 3 positions and 2 verdicts at 200k, got " + again.length);
+    expect(t.moveCount() === 2 && t.move(1).budget === 200000, "the shorter game is analysed");
+    t.close();
+  }
+
+  // 5. Device cap: a 20k rung slower than 1.5 s stops the ladder at 200k.
+  {
+    const f = fakeFactory((msg) => ({ ...answer()(msg), ms: msg.budget === 20000 && msg.op === "evaluate" ? 1600 : 10 }));
+    const events = [];
+    const t = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1]]), workerFactory: f.make });
+    t.subscribe((e) => events.push(e.type));
+    await settle();
+    expect(t.capped() && events.includes("cap"), "the device cap was not hit");
+    const top = Math.max(...f.sent.map((m) => m.budget));
+    expect(top === 200000, "a slow device still ran " + top);
+    expect(t.move(0).budget === 200000 && JSON.stringify(t.progress()) === JSON.stringify({ rung: 200000, done: 2, total: 2 }), "capped move state or progress: " + JSON.stringify(t.progress()));
+    t.close();
+    // a Worker's first job (the wasm warm-up) does not count
+    const c = fakeFactory((msg, n) => ({ ...answer()(msg), ms: n === 0 ? 3000 : 10 }));
+    const w = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: c.make });
+    await settle();
+    expect(!w.capped(), "a slow first job (the warm-up) capped the device");
+    w.close();
+    const g = fakeFactory((msg) => ({ ...answer()(msg), ms: 1400 }));
+    const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make });
+    await settle();
+    expect(!u.capped() && Math.max(...g.sent.map((m) => m.budget)) === 1000000, "1.4 s at 20k capped the device");
+    u.close();
+  }
+
+  // 6. A crash while a job is in flight: that move is unavailable, the next job still runs.
+  {
+    let crashed = 0;
+    const f = fakeFactory((msg) => (msg.op === "verdict" && !crashed++ ? "crash" : answer()(msg)));
+    const t = T.createTrainer({ size: "10x8", passes: game([["bot", 1], ["human", 1], ["bot", 1]]), workerFactory: f.make, constants: { rungs: [20000] } });
+    await settle();
+    expect(f.workers.length === 2 && f.workers[0].terminated, "the crashed Worker was not replaced");
+    expect(t.move(1).status === "unavailable" && t.move(1).failed === "crash", "the crashed move: " + JSON.stringify(t.move(1)));
+    expect(t.move(0).status === "ready" && t.move(2).status === "ready", "the next jobs did not run after a crash");
+    expect(t.status() === "ready", "a crash after a start is not the engine down: " + t.status());
+    t.close();
+    // a crash at a deeper rung keeps the shallower verdict
+    let n200 = 0;
+    const g = fakeFactory((msg) => (msg.budget === 200000 && msg.op === "verdict" && !n200++ ? "crash" : answer()(msg)));
+    const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make });
+    await settle();
+    expect(u.move(0).status === "ready" && u.move(0).budget === 20000 && u.move(0).failed === "crash", "a deeper crash dropped the 20k verdict: " + JSON.stringify(u.move(0)));
+    expect(!g.sent.some((m) => m.budget === 1000000 && m.op === "verdict"), "a crashed move went on deepening");
+    u.close();
+    // the reactor refuses a position: "—" (status error), the rest goes on
+    const h = fakeFactory((msg) => (msg.op === "evaluate" && msg.passes.length === 2 ? { result: { ok: false, error: "passes do not replay" } } : answer()(msg)));
+    const v = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1], ["human", 1]]), workerFactory: h.make, constants: { rungs: [20000] } });
+    await settle();
+    expect(v.move(1).status === "error" && v.move(2).status === "error" && v.move(0).status === "ready", "a refused position: " + [0, 1, 2].map((k) => v.move(k).status));
+    v.close();
+  }
+
+  // 7. An engine that fails to start: unavailable, nothing asked.
+  {
+    const f = fakeFactory(answer(), { ready: false });
+    const statuses = [];
+    const t = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: f.make });
+    t.subscribe((e) => e.type === "status" && statuses.push(e.status));
+    await settle();
+    expect(t.status() === "unavailable" && statuses.includes("unavailable"), "a failed start is not unavailable: " + t.status());
+    expect(t.move(0).status === "unavailable" && f.sent.length === 0, "a failed start: " + JSON.stringify(t.move(0)));
+    const u = T.createTrainer({ size: "10x8", passes: [], workerFactory: () => { throw new Error("no Worker"); } });
+    expect(u.status() === "unavailable", "a Worker that cannot be created is not unavailable");
+    let errored = 0;
+    const g = { make: () => { const w = { postMessage() {}, terminate() { w.terminated = true; } }; setImmediate(() => w.onerror && (errored++, w.onerror({}))); return w; } };
+    const v = T.createTrainer({ size: "10x8", passes: [], workerFactory: g.make });
+    await settle();
+    expect(errored === 1 && v.status() === "unavailable", "a Worker failing before ready is not unavailable");
+  }
+
+  // 8. The early-move rule, a proof is final, the only-move mark.
+  {
+    const verdict = (msg) => {
+      const k = msg.passesBefore.length; // one pass per move: the move's number
+      if (k === 3) return verdictOf("mistake", { exact: true, factAfter: "L" });
+      if (k === 4) return verdictOf("best", { only: true });
+      if (k === 11) return verdictOf("inaccuracy");
+      return verdictOf("mistake");
+    };
+    const f = fakeFactory(answer({ verdict }));
+    const spec = Array.from({ length: 12 }, (_, i) => [i % 2 ? "bot" : "human", 1]);
+    const t = T.createTrainer({ size: "10x8", passes: game(spec), workerFactory: f.make });
+    await settle();
+    expect(t.move(2).mark === "early", "k 2, not exact: " + t.move(2).mark);
+    expect(t.move(9).mark === "early" && t.move(10).mark === "mistake" && t.move(11).mark === "inaccuracy", "k 9 / 10 / 11: " + [9, 10, 11].map((k) => t.move(k).mark));
+    const p = t.move(3);
+    expect(p.mark === "mistake" && p.final && p.label === "proof" && p.depth === 3 && p.budget === 20000, "an exact early move: " + JSON.stringify(p));
+    expect(f.sent.filter((m) => m.op === "verdict" && m.passesBefore.length === 3).length === 1, "a proven verdict was deepened");
+    expect(t.move(4).mark === "early", "an inexact early only move is still —");
+    for (const k of [0, 1, 2]) expect(t.move(k).budget === 1000000, "move " + k + " not at 1M");
+    t.close();
+    const g = fakeFactory(answer({ verdict: () => verdictOf("best", { only: true }) }));
+    const u = T.createTrainer({ size: "10x8", passes: game(spec), workerFactory: g.make, constants: { earlyMoves: 0 } });
+    await settle();
+    expect(u.move(0).mark === "only", "the only-move mark: " + u.move(0).mark);
+    u.close();
+  }
+
+  // 9. Review: the whole game at 20k in game order, then 200k; deepen to 1M on demand; progress.
+  {
+    const f = fakeFactory(answer());
+    const ps = game([["bot", 1], ["human", 1], ["bot", 1], ["human", 1]]);
+    const progressSeen = [];
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make });
+    t.subscribe((e) => e.type === "progress" && progressSeen.push(e.progress.rung + ":" + e.progress.done + "/" + e.progress.total));
+    await settle();
+    const evals20 = f.sent.filter((m) => m.budget === 20000 && m.op === "evaluate").map((m) => m.passes.length);
+    expect(evals20.join() === "0,1,2,3,4", "review 20k in game order: " + evals20);
+    expect(nonDecreasing(f.sent.map((m) => m.budget)) && Math.max(...f.sent.map((m) => m.budget)) === 200000, "review stops at 200k");
+    expect(progressSeen.includes("20000:2/4") && progressSeen.includes("200000:2/4") && progressSeen[progressSeen.length - 1] === "200000:4/4", "review progress: " + progressSeen.join(" "));
+    const n = f.sent.length;
+    t.deepen(2);
+    await settle();
+    const deep = f.sent.slice(n);
+    expect(deep.length === 3 && deep.every((m) => m.budget === 1000000), "deepen(2) ran " + deep.map((m) => m.op + m.budget).join(","));
+    expect(t.move(2).budget === 1000000 && t.move(1).budget === 200000, "deepen reached only that move");
+    t.close();
+    // a deepened move goes ahead of the others' 200k
+    const g = fakeFactory(answer());
+    const u = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: g.make });
+    u.deepen(3);
+    await settle();
+    const order = g.sent.map((m) => m.budget);
+    const first1M = order.indexOf(1000000), last200 = order.lastIndexOf(200000);
+    expect(first1M >= 0 && first1M < last200, "a deepened move waited for the whole 200k pass");
+    expect(order.indexOf(200000) > order.lastIndexOf(20000), "a deepened move jumped the 20k pass");
+    expect(T.rungLabel(200000) === "200k", "rungLabel");
+    u.close();
+  }
+
+  // Strings: every mark and label the trainer gives has an icon, a word and a rung text.
+  for (const lang of ["pl", "en"]) {
+    const s = STR[lang].trainer;
+    if (!s) { bad.push("strings: no " + lang + ".trainer"); continue; }
+    for (const mark of ["best", "only", "good", "inaccuracy", "mistake", "blunder", "missed-win", "lost", "single", "early"]) {
+      if (typeof s.icon[mark] !== "string" || typeof s.verdict[mark] !== "string") bad.push(`strings ${lang}: no icon or word for ${mark}`);
+    }
+    for (const label of ["20k", "200k", "1M", "proof"]) if (typeof s.rung[label] !== "string" || typeof s.depthAria[label] !== "string") bad.push(`strings ${lang}: no rung text for ${label}`);
+  }
+  expect(STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]) === "błąd, analiza 200k", "the Polish aria label: " + STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]));
+  expect(STR.pl.trainer.progress("200k", 12, 37) === "Analiza 200k: 12 / 37", "the Polish progress text");
+
+  // The Worker's protocol with a fake engine: ready, one job at a time in order, ms, errors.
+  {
+    const scope = () => { const s = { out: [], handlers: [], postMessage: (m) => s.out.push(m), addEventListener: (_t, fn) => s.handlers.push(fn) }; s.send = (data) => s.handlers.forEach((fn) => fn({ data })); return s; };
+    const calls = [];
+    const engine = {
+      evaluate: (size, passes, budget) => { calls.push("e" + passes.length); return evalOf(budget); },
+      verdict: (size, pb, move, before, after, budget) => { calls.push("v"); if (budget === 1) throw new Error("boom"); return verdictOf(); },
+    };
+    const s = scope();
+    W.serve(s, async () => engine);
+    s.send({ id: 1, op: "evaluate", size: "10x8", passes: [{}, {}], budget: 20000 });
+    s.send({ id: 2, op: "verdict", size: "10x8", passesBefore: [], move: [], before: {}, after: {}, budget: 1 });
+    s.send({ id: 3, op: "nonsense" });
+    await settle();
+    expect(JSON.stringify(s.out[0]) === '{"ready":true}', "worker: first message " + JSON.stringify(s.out[0]));
+    expect(s.out.slice(1).map((m) => m.id).join() === "1,2,3" && calls.join() === "e2,v", "worker: jobs in order " + JSON.stringify(s.out));
+    expect(s.out[1].result.nodes === 20000 && typeof s.out[1].ms === "number", "worker: {id, result, ms}");
+    expect(s.out[2].result.ok === false && /boom/.test(s.out[2].result.error) && s.out[3].result.ok === false, "worker: a throwing engine answers an Error");
+    const z = scope();
+    W.serve(z, async () => { throw new Error("engine-wasm.wasm: HTTP 404"); });
+    z.send({ id: 9, op: "evaluate" });
+    await settle();
+    expect(z.out[0].ready === false && /404/.test(z.out[0].error) && z.out[1].id === 9 && z.out[1].result.ok === false, "worker: a failed load " + JSON.stringify(z.out));
+  }
+}
 
 /* The replay unit test (no browser). */
 const REPLAY_TEST = join(WEB, "..", "test", "web", "replay.test.mjs");
