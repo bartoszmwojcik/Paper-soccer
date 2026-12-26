@@ -1,0 +1,86 @@
+# The browser engine's protocol (training mode)
+
+Spec `.ai/specs/2026-12-26-training-mode.md`, ADR 0002. The page (`web/trainer.js`)
+talks to one Web Worker (`web/engine/worker.mjs`), which runs the wasm reactor
+(`web/engine/engine-wasm.wasm` with its JSFFI glue `web/engine/ghc_wasm_jsffi.js`,
+built from `wasm/app/EngineWasm.hs`). The engine is advisory: nothing it says
+changes a game. The browser holds no rules or geometry: positions travel as the
+board size plus the Game's passes, as on the wire.
+
+## Values
+
+- **size**: the size name as on the wire, e.g. `"10x8"`.
+- **passes**: a JSON array of the Game's pass objects, oldest first, from the
+  empty board (`game.passes`, or a prefix of it). Only `from` and `to`
+  (`{"x":…, "y":…}`) are read; other fields are ignored.
+- **budget**: the node budget of the rung: `20000`, `200000` or `1000000`.
+- **Eval**: the evaluation of one position from the side to move's view
+  (`PaperSoccer.Grading.PositionEval` plus the line):
+
+  ```json
+  {"ok": true, "ended": false, "toMove": "first", "single": false,
+   "score": 312, "chance": 0.577370, "fact": "-", "solved": false,
+   "top": "9f3a…16 hex digits", "nodes": 20140, "depth": 7,
+   "line": [[{"x":4,"y":4},{"x":5,"y":3}], [{"x":5,"y":2}]]}
+  ```
+
+  - `chance` is the win chance of `toMove`: 1 or 0 when proven, else
+    `sigmoid(score / 1000)`, printed with 6 decimals.
+  - `fact` is `"W"`, `"L"` or `"-"` for `toMove`.
+  - `top` is the 64-bit hash of the position after the search's move, as 16
+    lower-case hex digits (a JS number cannot hold it).
+  - `line` is the engine's preferred move and up to 4 replies. Each move is the
+    list of points the ball visits, the `to` of each pass in order; the first
+    move starts from the ball's current point. `[]` when there is none.
+  - A position where the game is over: `{"ok": true, "ended": true,
+    "winner": "first" | "second"}`.
+- **Verdict**: one complete move's grade at one budget, the same values as a row
+  of `bot-tune grade --scheme 1b --no-ladder`:
+
+  ```json
+  {"ok": true, "k": 12, "side": "first", "verdict": "inaccuracy", "exact": false,
+   "before": 0.612000, "after": 0.530000, "factBefore": "-", "factAfter": "-",
+   "top": false, "alt": null, "only": false, "nodes": 41210, "depth": 7}
+  ```
+
+  - `k` is the complete move's number in the game from 0 (the number of
+    complete moves before it). The page, not the engine, applies the early-move
+    rule: when `k < 10` and `exact` is false, the page shows "—".
+  - `verdict` is one of `best`, `good`, `inaccuracy`, `mistake`, `blunder`,
+    `missed-win`, `lost`, `single`. `only` marks an only move.
+  - `before` and `after` are the mover's win chance before and after the move.
+- **Error**: `{"ok": false, "error": "…"}` (passes that do not replay, a move
+  that is not one complete move, a bad budget, …).
+
+## Reactor exports (`EngineWasm.hs`, JSFFI, synchronous)
+
+- `evaluate(size, passes, budget, callback)`: calls `callback` once with an Eval
+  or an Error, as a JSON string. Each call is independent and deterministic (an
+  empty table), equal to native `Grading.evalAt`.
+- `verdict(size, passesBefore, move, before, after, budget, callback)`: `move`
+  is the JSON array of the passes of one complete move played from
+  `passesBefore`; `before` and `after` are the Eval JSON strings of the position
+  before and after the move at the same budget (as returned by `evaluate`), so
+  nothing is evaluated twice. It runs the alternatives search and the missed-win
+  recheck itself (`Grading.verdictOf'`) and calls `callback` once with a
+  Verdict or an Error.
+
+`analyse` from step 2 is removed.
+
+## Worker messages (`web/engine/worker.mjs`)
+
+The Worker is a module Worker. It loads the reactor once, then answers one job
+at a time, in the order received.
+
+- Worker → page, once at start: `{"ready": true}` or `{"ready": false,
+  "error": "…"}` (no WebAssembly, the file is missing, the module failed).
+- page → Worker: `{"id": 7, "op": "evaluate", "size": "10x8", "passes": […],
+  "budget": 20000}`
+- page → Worker: `{"id": 8, "op": "verdict", "size": "10x8",
+  "passesBefore": […], "move": […], "before": Eval, "after": Eval,
+  "budget": 20000}` (`before` and `after` as objects; the Worker stringifies them)
+- Worker → page: `{"id": 7, "result": Eval | Verdict | Error, "ms": 312}`
+  (`ms`: the wall time of the call in the Worker).
+
+Cancelling is terminating the Worker and starting a new one; there is no cancel
+message.
