@@ -7,6 +7,11 @@
 module GradingSpec (tests) where
 
 import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson qualified as A
+import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy.Char8 qualified as BLC
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KM
 import Data.Either (isLeft)
 import Data.Maybe (isJust, isNothing)
 import Data.Time (UTCTime (..), fromGregorian)
@@ -49,6 +54,9 @@ rungs :: [Rung]
 rungs = case levelById "ab2" of
   Just l -> [Rung "ab2" l True]
   Nothing -> error "ab2"
+
+lookupKey :: String -> A.Object -> Maybe Value
+lookupKey k = KM.lookup (Key.fromString k)
 
 assertFailure' :: String -> IO a
 assertFailure' e = assertFailure e >> error e
@@ -184,6 +192,47 @@ tests =
               map (\r -> r {mgRungs = [], mgBrilliant = False}) with @?= without
           )
           gs'
+    , testCase "the fixture game of the wasm identity test: its passes replay to its moves, and native grades it at 20 000 nodes as committed (E59-S03)" $ do
+        line <- readFile "test/fixtures/training-game.txt"
+        g <- either assertFailure' pure (parseGameLine (takeWhile (/= '\n') line))
+        ps <- either assertFailure' pure (gamePositions g)
+        raw <- BL.readFile "test/fixtures/training-game.json"
+        (sz, passesV, counts) <- case A.decode raw of
+          Just (Object o) | Just (String sz) <- lookupKey "size" o, Just pv <- lookupKey "passes" o, Just (A.Array ns) <- lookupKey "moves" o -> pure (sz, pv, [n | Number n <- foldr (:) [] ns])
+          _ -> assertFailure' "training-game.json"
+        pts <- either assertFailure' pure (parsePasses (A.encode passesV))
+        show sz @?= show (sizeName (grSize g))
+        map round counts @?= map length (grMoves g)
+        let bounds = scanl (+) 0 (map length (grMoves g))
+        mapM_
+          ( \(k, p) -> case replayPasses (grSize g) (take (bounds !! k) pts) of
+              Right (q, k', atStart) -> do
+                assertBool ("position " <> show k) (q == p && B.hash q == B.hash p)
+                (k', atStart) @?= (k, True)
+              Left e -> assertFailure e
+          )
+          (zip [0 ..] ps)
+        mapM_
+          ( \k -> playMove (ps !! k) (take (bounds !! (k + 1) - bounds !! k) (drop (bounds !! k) pts)) @?= Right (ps !! (k + 1))
+          )
+          [0 .. length (grMoves g) - 1]
+        (rows, evs) <- either assertFailure' pure (gradeGameEvals Scheme1b th releaseModel 20000 [] g)
+        csv <- readFile "test/fixtures/training-game-20000.csv"
+        unlines (gradeHeader : map renderGrade rows) @?= csv
+        jsonl <- readFile "test/fixtures/training-game-20000.jsonl"
+        unlines ["{\"game\":\"" <> gameId g <> "\",\"k\":" <> show k <> ",\"eval\":" <> renderEval p e <> "}" | (k, p, e) <- evs] @?= jsonl
+    , testCase "an Eval reads back: the chance from the score and the fact, no line; a game over reads as none (E59-S03)" $ do
+        let g = record (seededGame 5 60)
+        ps <- either assertFailure' pure (gamePositions g)
+        mapM_
+          ( \p -> case B.ending p of
+              Just _ -> parseEval (BLC.pack (renderEval p Nothing)) @?= Right Nothing
+              Nothing -> do
+                let e = evalAt releaseModel budget p
+                parseEval (BLC.pack (renderEval p (Just e))) @?= Right (Just e {peLine = []})
+          )
+          ps
+        assertBool "an error is not an Eval" (isLeft (parseEval (BLC.pack (renderError "x"))))
     , testCase "the scheme names read back" $
         mapM_ (\x -> parseScheme (schemeName x) @?= Just x) [minBound .. maxBound :: Scheme]
     , testCase "the rung ab2 is the public level 1" $
