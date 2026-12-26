@@ -1,0 +1,9 @@
+-- The wasm build of the training-mode experiment (step 2,
+-- .ai/specs/research/2026-12-26-wasm-feasibility/). Not part of the root
+-- cabal.project: build it with wasm32-wasi-cabal from ghc-wasm-meta, in this
+-- directory (see wasm/README.md).
+packages: .
+
+-- ghc-wasm-meta's allow-newer list for the boot packages (copied from its
+-- cabal.project.local), so Hackage bounds do not reject the wasm GHC's versions.
+import: boot-packages.project

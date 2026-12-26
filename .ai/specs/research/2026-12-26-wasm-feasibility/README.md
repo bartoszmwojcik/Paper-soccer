@@ -21,7 +21,7 @@ If yes, the browser holds an advisory engine compiled from the same code, and mi
 ### Build
 
 - **Toolchain:** `ghc-wasm-meta` (`wasm32-wasi-ghc`, flavour 9.10, the project's GHC series), installed in `~/.ghc-wasm` on prodesk1, outside the repository. The results record its exact version.
-- **`wasm/`, its own cabal project.** It is not in the root `cabal.project`, so the native build, tests and CI do not see it. Its package compiles, from `../src`, the module closure of `PaperSoccer.Grading`: 23 modules, the rules, the search, the learned evaluation, the bots of the ladder and the grader, with no server and no `warp`.
+- **`wasm/`, its own cabal project.** It is not in the root `cabal.project`, so the native build, tests and CI do not see it. Its package compiles, from `../src`, the module closure of `PaperSoccer.Grading` and `PaperSoccer.Bench`: 25 modules, the rules, the search, the learned evaluation, the bots of the ladder and the grader, with no server and no `warp`.
 - **The MLP weights are compiled in** (`PaperSoccer.Learned.Release`), so level 5 needs no file. This answers the brief's first wasm question.
 - **Two programs:**
   - `grade-wasm`, a WASI command for the comparisons. It searches the bench corpus as `bot-tune bench` does, and grades games as `bot-tune grade --scheme 1b` does. It runs under Node's WASI on one thread, and its output is compared byte for byte with the native output.

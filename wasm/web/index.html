@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Engine in a Worker (wasm feasibility, step 2)</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 1.5rem; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #ccc; padding: 2px 6px; text-align: right; }
+  td.l { text-align: left; }
+</style>
+</head>
+<body>
+<h1>Level 5 in a Web Worker</h1>
+<p id="status">loading…</p>
+<p>Ticks while the search runs (the page must stay responsive): <span id="ticks">0</span></p>
+<table id="out"><tr><th>position</th><th>depth</th><th>p</th><th>nodes</th><th>ms</th><th class="l">move</th><th class="l">line</th></tr></table>
+<script type="module">
+// Runs each position of positions.json at NODES nodes and MS milliseconds
+// (query ?nodes=&ms=, default 1 000 000 and 1000) and keeps every message in
+// window.results; window.finished is set at the end.
+const q = new URLSearchParams(location.search);
+const nodes = Number(q.get("nodes") ?? 1000000);
+const ms = Number(q.get("ms") ?? 1000);
+const positions = await (await fetch("positions.json")).json();
+const worker = new Worker("worker.mjs", { type: "module" });
+const out = document.getElementById("out");
+const status = document.getElementById("status");
+let ticks = 0;
+const timer = setInterval(() => (document.getElementById("ticks").textContent = ++ticks), 50);
+window.results = [];
+window.ticks = () => ticks;
+
+const run = (id, position) =>
+  new Promise((resolve) => {
+    const sent = performance.now();
+    worker.onmessage = ({ data }) => {
+      if (data.log !== undefined) return;
+      data.wallMs = Math.round(performance.now() - sent);
+      data.ticks = ticks;
+      window.results.push(data);
+      const tr = out.insertRow();
+      tr.innerHTML = data.done
+        ? `<td class="l">${id}</td><td colspan="6" class="l">done: ${data.stop ?? data.error}, ${data.nodes} nodes, ${data.ms} ms (wall ${data.wallMs} ms)</td>`
+        : `<td class="l">${id}</td><td>${data.depth}</td><td>${data.p}</td><td>${data.nodes}</td><td>${data.ms}</td><td class="l">${data.move}</td><td class="l">${data.line.join(" | ")}</td>`;
+      if (data.done) resolve();
+    };
+    worker.postMessage({ id, position, nodes, ms });
+  });
+
+worker.onmessage = async ({ data }) => {
+  if (data.error) {
+    status.textContent = "error: " + data.error;
+    window.finished = { error: data.error };
+    return;
+  }
+  if (!data.ready) return;
+  status.textContent = `ready in ${data.loadMs} ms; ${positions.length} positions at ${nodes} nodes / ${ms} ms`;
+  window.loadMs = data.loadMs;
+  for (const [id, position] of positions) await run(id, position);
+  clearInterval(timer);
+  status.textContent += " — finished";
+  window.finished = { loadMs: data.loadMs, ticks };
+};
+</script>
+</body>
+</html>
