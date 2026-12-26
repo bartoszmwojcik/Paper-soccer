@@ -13,6 +13,8 @@ Plain JavaScript ES modules, an SVG board and CSS. There is no framework, no bui
 | `api.js` | The client of `/api/v1` (config, games, passes, resign, matches, series, match series, PvP games, accounts, own history, admin) with typed errors (`retryAfter` on `429`); the `X-Browser-Id`, `X-Admin-Token` and `X-Seat-Token` headers, and the PvP seat tokens in localStorage. |
 | `board.js` | The Board component: pitch, pens, highlighter, ball, targets, dots and the goal circle. It only draws. |
 | `wobble.js` | Our own seeded hand-drawn line wobble (it replaces Rough.js). |
+| `trainer.js` | Training mode's analysis queue (spec `.ai/specs/2026-12-26-training-mode.md`, E60): one Worker, positions queued at complete-move boundaries, rungs 20k → 200k → 1M breadth first (the human's moves first in a training game; a review runs 20k then 200k, `deepen(k)` takes a move to 1M), a cache by (position, budget), the device cap and cancel by terminate. Loaded only when the trainer is used; its API is documented at the top of the file. No rules: boundaries come from the passes' `move` and `bounce`. |
+| `engine/worker.mjs`, `engine/shim.mjs` | The analysis Worker and its minimal WASI shim, per `docs/engine-protocol.md`. They run the wasm reactor `engine/engine-wasm.wasm` with its glue `engine/ghc_wasm_jsffi.js`, both built by `wasm/build.sh` and not committed. Without them the Worker answers `{ready: false}` and the trainer is unavailable. |
 | `strings.js` | UI text in Polish (the default) and English, with the same keys. |
 | `tokens.json` → `tokens.css` | Design tokens. `build-tokens.mjs` generates the CSS; do not edit `tokens.css` by hand. |
 | `app.css` | Components and layout, ported from `.ai/prototypes/design-system/ds.css`. |
@@ -69,6 +71,8 @@ node web/build-tokens.mjs     # after editing tokens.json
 - PL and EN strings have the same keys, and the same function arity; every `data-i18n` key of `index.html` and `admin.html` exists (a dotted key such as `admin.logout` names a nested string);
 - `tokens.css` matches `tokens.json`, and every token in use is defined;
 - the browser code has no rule logic (no `rules.js`, no `legalPass` and the like);
+- the depth ramp `--depth-0…3` (paper → green; the paper colour first) keeps ink at 4.5:1 or more in both themes;
+- **trainer**: `trainer.js` against a fake Worker — breadth-first rungs, the human's move first, cache hits, a bouncing pass enqueues nothing, a takeback terminates and restarts the Worker and keeps the cache, leaving terminates it, the device cap (a 20k rung over 1.5 s, not counting a Worker's first job, stops at 200k), a crash marks that move unavailable and the next job runs, an engine that does not start, the early-move rule (k < 10 and not exact shows "—"), a proof is final, review order and `deepen`; and `engine/worker.mjs` against a fake engine (ready, one job at a time in order, `{id, result, ms}`, errors);
 - **replay**: `test/web/replay.test.mjs`, the cursor arithmetic of `replay.js` (no browser);
 - **ui**: the browser test below passes (`node web/check.mjs --no-ui` leaves it out).
 

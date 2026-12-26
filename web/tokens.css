@@ -56,6 +56,10 @@
   --motion-bot-think: 700ms;
   --board-pad-x: 30;
   --board-pad-x-phone: 22;
+  --depth-0: #fdfdfa;
+  --depth-1: #e1f0dc;
+  --depth-2: #b5dfae;
+  --depth-3: #79c47c;
 }
 
 [data-theme="light"] {
@@ -77,6 +81,10 @@
   --tape: rgba(214, 196, 150, 0.6);
   --shadow: rgba(40, 40, 30, 0.18);
   --color-scheme: light;
+  --depth-0: #fdfdfa;
+  --depth-1: #e1f0dc;
+  --depth-2: #b5dfae;
+  --depth-3: #79c47c;
 }
 
 [data-theme="dark"] {
@@ -98,4 +106,8 @@
   --tape: rgba(150, 138, 105, 0.45);
   --shadow: rgba(0, 0, 0, 0.5);
   --color-scheme: dark;
+  --depth-0: #23262b;
+  --depth-1: #1f3626;
+  --depth-2: #25502f;
+  --depth-3: #2a6b37;
 }
