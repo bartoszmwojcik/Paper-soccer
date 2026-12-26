@@ -362,7 +362,11 @@ export const STR = {
         "missed-win": "przegapiona wygrana", lost: "już przegrana", single: "bez wyboru", early: "bez oceny w otwarciu", none: "bez oceny" },
       rung: { "20k": "20k", "200k": "200k", "1M": "1M", proof: "✓ dowód" },
       depthAria: { "20k": "analiza 20k", "200k": "analiza 200k", "1M": "analiza 1M", proof: "dowód" },
-      aria: (word, depth) => word + ", " + depth
+      aria: (word, depth) => word + ", " + depth,
+      subTag: "trening", yourMove: (n) => "Twój ruch " + n, botMove: (n) => "Ruch bota " + n,
+      bar: (pct, depth) => "Szansa na wygraną: " + pct + "%" + (depth ? ", " + depth : ""),
+      lineTitle: "Linia silnika: przerywane podania", deepening: "pogłębiam do 1M…",
+      nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę."
     }
   },
   en: {
@@ -708,7 +712,11 @@ export const STR = {
         "missed-win": "missed win", lost: "already lost", single: "no choice", early: "not graded in the opening", none: "not graded" },
       rung: { "20k": "20k", "200k": "200k", "1M": "1M", proof: "✓ proof" },
       depthAria: { "20k": "20k analysis", "200k": "200k analysis", "1M": "1M analysis", proof: "proof" },
-      aria: (word, depth) => word + ", " + depth
+      aria: (word, depth) => word + ", " + depth,
+      subTag: "training", yourMove: (n) => "Your move " + n, botMove: (n) => "Bot's move " + n,
+      bar: (pct, depth) => "Win chance: " + pct + "%" + (depth ? ", " + depth : ""),
+      lineTitle: "The engine's line: dashed passes", deepening: "deepening to 1M…",
+      nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment."
     }
   }
 };

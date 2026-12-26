@@ -495,3 +495,48 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 @media (max-width: 720px) {
   .history-open { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "when moves" "what what" "result result"; padding: var(--space-2) var(--space-1); }
 }
+
+/* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */
+/* Depth is colour (--depth-0 paper … --depth-3 green) and always also a text label. */
+.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden] { display: none !important; }
+.board-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
+.eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
+.eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
+/* app.js sets the fill's height and width to the chance; min-width (on a phone, lying across: min-height) keeps the other side full. */
+.eval-fill { position: absolute; left: 0; bottom: 0; min-width: 100%; background: var(--depth-0); border-top: 2px solid var(--ink); transition: height var(--motion-pen) ease-out, background-color var(--motion-theme); }
+.eval[data-depth="1"] .eval-fill { background: var(--depth-1); }
+.eval[data-depth="2"] .eval-fill { background: var(--depth-2); }
+.eval[data-depth="3"] .eval-fill { background: var(--depth-3); }
+.eval-num { margin: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.eval-pct { font-family: var(--font-hand); font-size: 1.3rem; font-weight: 700; }
+.eval-rung { font-size: 0.85rem; color: var(--ink-soft); white-space: nowrap; }
+.trainer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-3); }
+.trainer-status { margin: 0; font-family: var(--font-hand); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.trainer-status[data-state="unavailable"] { color: var(--warn-ink); }
+.trainer-bar .check { min-height: 2.75rem; }
+/* The verdict pill: the icon on the depth tint, the rung label beside it. */
+.verdict { display: inline-flex; align-items: baseline; gap: 0.15rem; margin-left: auto; flex: none; font-family: var(--font-text); font-size: var(--size-small); line-height: 1.2; color: var(--ink); }
+.verdict .vi { display: inline-block; min-width: 1.7rem; padding: 0 0.25rem; text-align: center; font-size: 0.95rem; font-weight: 700; background: var(--depth-0); border: 1.5px solid var(--ink); border-radius: 999px; transition: background-color var(--motion-theme); }
+.verdict.d1 .vi { background: var(--depth-1); }
+.verdict.d2 .vi { background: var(--depth-2); }
+.verdict.d3 .vi { background: var(--depth-3); }
+.verdict .vr { min-width: 1.9rem; color: var(--ink-soft); font-size: 0.72rem; white-space: nowrap; }
+.verdict[data-mark="pending"] .vi { border-style: dashed; color: var(--ink-soft); }
+.verdict.is-running .vr::after { content: " …"; }
+.moves li.trainer-off { display: block; color: var(--warn-ink); font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading); }
+.moves li:has(.verdict) .move-jump { width: auto; flex: 1 1 auto; min-width: 0; }
+/* A training game: the human's latest move. */
+.trainer-last { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); box-shadow: 0 2px 6px var(--shadow); }
+.trainer-last p { margin: 0.15rem 0; }
+.trainer-last .verdict { margin-left: 0; }
+.trainer-last .arrows { font-weight: 700; letter-spacing: 0.08em; }
+.training-choice { margin-top: var(--space-3); }
+@media (max-width: 720px) {
+  /* The bar lies across, above the board. */
+  .board-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .eval { flex-direction: row; width: auto; padding: 0; }
+  .eval-track { flex: 1; width: auto; height: 1rem; min-height: 0; }
+  .eval-fill { top: 0; min-width: 0; min-height: 100%; border-top: 0; border-right: 2px solid var(--ink); transition: width var(--motion-pen) ease-out; }
+  .eval-num { flex-direction: row; gap: var(--space-2); align-items: baseline; }
+}
+@media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi { transition: none; } }

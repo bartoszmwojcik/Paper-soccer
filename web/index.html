@@ -104,6 +104,12 @@
         <p class="note" id="series-note" data-i18n="seriesNote" hidden></p>
       </fieldset>
 
+      <!-- Training mode (E61-S02): only when the server serves the browser engine (Config.engine) and the browser has WebAssembly.
+           Ticked, the card starts one training game (no series): graded live, never saved. -->
+      <div class="choices training-choice" id="training-choice" hidden>
+        <label class="check"><input type="checkbox" id="training-box"> <span id="training-lbl">Trening (ocena ruchów)</span></label>
+      </div>
+
       <fieldset class="choices" id="first-choice">
         <legend data-i18n="whoFirst">Kto zaczyna</legend>
         <div class="opts">
@@ -324,10 +330,22 @@
     </aside>
 
     <main class="main screen" id="board-col" hidden>
-      <div class="sheet">
-        <span class="tape tape-l" aria-hidden="true"></span>
-        <span class="tape tape-r" aria-hidden="true"></span>
-        <svg id="board"></svg>
+      <div class="board-row">
+        <!-- Training mode: the evaluation bar at the board's long side (the player's win chance, tinted by the analysis depth). -->
+        <div class="eval" id="eval" role="meter" aria-valuemin="0" aria-valuemax="100" hidden>
+          <div class="eval-track" aria-hidden="true"><div class="eval-fill" id="eval-fill"></div></div>
+          <p class="eval-num" aria-hidden="true"><span class="eval-pct" id="eval-pct"></span><span class="eval-rung" id="eval-rung"></span></p>
+        </div>
+        <div class="sheet">
+          <span class="tape tape-l" aria-hidden="true"></span>
+          <span class="tape tape-r" aria-hidden="true"></span>
+          <svg id="board"></svg>
+        </div>
+      </div>
+      <!-- Training mode: the analysis state and the line toggle (a training game, or the trainer of an own game). -->
+      <div class="trainer-bar" id="trainer-bar" hidden>
+        <p class="trainer-status" id="trainer-status" role="status"></p>
+        <label class="check"><input type="checkbox" id="show-line"> <span id="show-line-lbl">Pokaż linię</span></label>
       </div>
       <!-- Move replay (E28): only once a game or match is over. The board shows a prefix of its passes. -->
       <div class="replay" id="replay" role="group" aria-labelledby="replay-h" hidden>
@@ -346,6 +364,10 @@
             <button type="button" class="chip" data-unit="move" data-i18n="unitMove">ruch</button>
             <button type="button" class="chip" data-unit="pass" data-i18n="unitPass">podanie</button>
           </div>
+          <!-- The trainer switch (E60-S02): only in the replay of an own game, with the engine served and WebAssembly. -->
+          <div class="row" id="rp-trainer-row" hidden>
+            <button type="button" class="chip" id="rp-trainer" aria-pressed="false">Trener</button>
+          </div>
           <div class="row" role="group" aria-labelledby="lbl-rp-speed">
             <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
             <button type="button" class="chip" data-speed="slow" data-i18n="speedSlow">wolno</button>
@@ -359,11 +381,14 @@
     <section class="side screen" id="game" data-screen="game" aria-live="polite" hidden>
       <p class="turn" id="turn"></p>
       <p class="explain" id="explain"></p>
+      <!-- A training game: the human's latest move, its verdict, the win chance before → after and the engine's better move. -->
+      <div class="trainer-last" id="trainer-last" hidden></div>
       <div class="warn" id="warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="warn-msg"></span></div>
     </section>
     <section class="tools screen" id="game-tools" hidden>
       <ul class="legend" id="legend"></ul>
       <div class="actions">
+        <button type="button" class="btn-doodle" id="btn-takeback" hidden>Cofnij</button>
         <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
       </div>
     </section>
@@ -465,6 +490,8 @@
       <div class="warn" id="result-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="result-warn-msg"></span></div>
       <ul class="legend" id="legend-r"></ul>
       <div class="actions">
+        <!-- A finished training game: "Cofnij" reopens it (E61-S03). -->
+        <button type="button" class="btn-doodle" id="btn-takeback-r" hidden>Cofnij</button>
         <button type="button" class="btn-sticky" id="btn-again" data-i18n="again">Zagraj jeszcze raz</button>
         <button type="button" class="btn-doodle" id="btn-change" data-i18n="change">Zmień ustawienia</button>
         <!-- In a series: the next game while it goes on, and a new game (back to the start screen). -->

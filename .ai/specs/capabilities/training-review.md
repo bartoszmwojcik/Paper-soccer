@@ -1,0 +1,57 @@
+# Capability: training-review
+
+The trainer of an own game's replay: verdicts per complete move, the player's win chance and the engine's line, computed in the browser.
+
+- **Source:** `.ai/specs/2026-12-26-training-mode.md` › Delta › Capability: training-review (archived at the end of phase 2, Implementation Plan step 14)
+- **Archived:** 2026-12-26
+- **Stories:** E60-S01 (#361, the queue and the Worker), E60-S02 (#362, the screens)
+- **Depends on:** own game history (`.ai/specs/2026-12-25-own-game-history.md`, E54), the browser engine (ADR 0002, `docs/engine-protocol.md`, `Config.engine`)
+
+This file states the capability as it now stands. A later change edits it through a new spec's Delta (ADDED / MODIFIED / REMOVED requirements).
+
+## Requirements
+
+### Requirement: Trainer switch in the replay of an own game
+The system SHALL offer a trainer switch in the replay of a game opened from the player's own history, when the server serves the engine and the browser supports WebAssembly. When it is on, each complete move in the move list shows its verdict icon, and the board shows the player's win chance and the engine's line for the current position, all computed in the browser.
+
+#### Scenario: Turning the trainer on
+- WHEN a logged-in player opens a finished game from "Moje gry" and turns the trainer on
+- THEN every move gets a 20k verdict in game order, then a 200k verdict, and the current position shows the win chance and the line
+
+#### Scenario: Deepening one move
+- WHEN the player selects a move whose verdict comes from 200 000 nodes
+- THEN that move's positions are evaluated to 1 000 000 nodes, and its icon and the bar turn fully green, or change, when the rung finishes
+
+#### Scenario: Early moves
+- WHEN a move is among the first 10 complete moves of the game and has no exact verdict
+- THEN it shows "—", never inaccuracy, mistake or blunder
+
+### Requirement: Depth shown as colour
+The system SHALL tint the evaluation bar and each verdict icon by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it.
+
+#### Scenario: A verdict firming up
+- WHEN a move's verdict comes from the 20 000-node rung only
+- THEN its icon is barely tinted and labelled `20k`; when the 1 000 000-node rung finishes, it is fully green and labelled `1M`
+
+#### Scenario: A proof
+- WHEN the solver proves the position before or after a move
+- THEN the move's icon is fully green and labelled `✓ dowód`, and no deeper rung runs for its verdict
+
+### Requirement: Engine availability
+The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
+
+#### Scenario: Engine not served
+- WHEN the server has no engine file (`Config.engine` false)
+- THEN the replay has no trainer switch, and nothing is fetched
+
+#### Scenario: Engine fails at start
+- WHEN the player turns the trainer on and the engine cannot start
+- THEN the move list shows "Analiza niedostępna" and replay works as before
+
+## As built
+
+- **Where:** the chip "Trener" in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
+- **Views:** a verdict pill after each move-list entry (icon on `--depth-N`, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (across, above it, below 720 px; `role="meter"`, a number and the rung label); the line as dashed passes in each side's pen, in `board.js`'s own layer, with "Pokaż linię"; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" (and the device-cap note) under the board. A move-list click deepens that move to 1M.
+- **Code:** `web/app.js` (Training mode section), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
+- **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
+- **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).

@@ -15,6 +15,9 @@
  *
  * A pass of a bot series' random opening (`opening`, E05 / D22) is drawn in
  * its seat's pen but dashed, so it never reads as a move the bot chose.
+ *
+ * Training mode: line() draws the engine's line (its preferred move and the
+ * replies) as dashed passes in a layer of its own, above the pens.
  */
 import * as W from "./wobble.js";
 
@@ -128,6 +131,10 @@ function drawIn(svg, opts) {
     }
   });
 
+  // The engine's line (training mode): an empty layer above the pens, filled by line().
+  const lineLayer = el("g", { "aria-hidden": "true", class: "engine-line" }, svg);
+  svg.__line = { layer: lineLayer, px, wobble };
+
   // Optional setting: dots on occupied points. Side points are occupied anyway
   // and are not dotted; the middle of a goal line (R12) is not a side point, so
   // it gets a dot only once a segment touches it.
@@ -198,6 +205,35 @@ function text(svg, s, x, y, color, cls) {
 
 /* The dash pattern of an opening pass: dashes a few pen widths long. */
 function dashes(width) { const d = Math.max(6, width * 2.6); return d + " " + d * 0.8; }
+
+/** The engine's line (training mode, spec 2026-12-26-training-mode › UI/UX) on a board
+ * drawn by draw(): `ln` = {start: {x,y}, moves: [[{x,y}…]…], seat: 0|1} — the move the
+ * engine prefers from `start` and its replies, each the points the ball visits (as the
+ * engine reports them; nothing is checked here), the first by `seat`, then alternating.
+ * Each move is dashed in its side's pen. `null` (or no moves) clears the layer. It only
+ * redraws this layer, so the pens and their animation are untouched. */
+export function line(svg, ln) {
+  const ctx = svg && svg.__line;
+  if (!ctx) return;
+  clear(ctx.layer);
+  const moves = ln && Array.isArray(ln.moves) ? ln.moves.filter((m) => Array.isArray(m) && m.length) : [];
+  ctx.layer.dataset.moves = String(moves.length);
+  if (!moves.length || !ln.start) return;
+  scope = svg;
+  try {
+    let at = ln.start, i = 0;
+    moves.forEach((pts, j) => {
+      const seat = (ln.seat + j) % 2, pn = pen(seat), w = Math.max(2, pn.width * 0.8);
+      const g = el("g", { class: "line-move", "data-seat": seat, "data-move": j, opacity: j === 0 ? 1 : 0.7 }, ctx.layer);
+      pts.forEach((p) => {
+        const A = ctx.px(at), B = ctx.px(p);
+        path(W.line(A[0], A[1], B[0], B[1], { wobble: ctx.wobble * 0.6, seed: 601 + i++ * 7 }), { stroke: pn.color, "stroke-width": w, "stroke-dasharray": "5 6" }, g);
+        at = p;
+      });
+      if (j === 0) { const c = ctx.px(at); el("circle", { cx: c[0], cy: c[1], r: num("ball-radius") * 0.8, fill: "none", stroke: pn.color, "stroke-width": 1.6, "stroke-dasharray": "3 3" }, g); }
+    });
+  } finally { scope = null; }
+}
 
 /** A short pen line used in legends; `dashed` draws it as an opening pass. */
 export function penSample(svg, seat, seed, dashed) {
