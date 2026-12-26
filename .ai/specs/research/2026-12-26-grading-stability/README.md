@@ -1,0 +1,135 @@
+# Training mode, step 1: are move grades stable between 200k and 1M nodes?
+
+Research note for step 1 of the brief `.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md`. Nothing in the engine's play, the API, the wire format or the UI changes. Level 5 stays `it08`.
+
+The sections up to **Decision rule** were committed before the run. The only grading done before that commit was a 2 000-node smoke test of the tool, which does not touch either budget. **Results** was added after the run.
+
+## Question
+
+The owner wants a training mode like chess.com's game review: every move gets a verdict (best, good, inaccuracy, mistake, blunder, missed win, only move, brilliant), backed by the line the engine expects. A verdict is a difference between two noisy win chances. Step 0 of the search-score labels (`.ai/specs/research/2026-12-13-search-score-step0/`) found the level-5 search to be about a coin on open early positions, even at 1 000 000 nodes.
+
+So step 1 asks: **does a move's grade at 200 000 nodes agree with its grade at 1 000 000 nodes often enough to show it to a player?** If it flips too often, the grading design changes before any spec, compute plan or UI work.
+
+## Method
+
+### Games
+
+The games file comes from the server's records (`~/ps/data/entries` on prodesk1, 271 records on 2026-12-26), extracted by `bot-tune grade-games games.txt ~/ps/data/entries --count 30`.
+
+- **People's games first:** every record of a person against a bot (`game-*`, 11) or between two people (`pvp-*`, 3) with at least two complete moves. That is 14 games, all there are. Every move of both sides is graded.
+- **Then stored bot matches**, to reach 30: 16 matches of `ab-phase:4` against `search-learned-mlp` from the same records (`match-*`), 8 with each bot first, in order of the sha256 of their line, with at least 10 moves after the opening. A match's seeded opening passes (4 complete moves, 3 in two games) are not graded.
+- **A deviation from the brief, on purpose.** The brief named self-play as the filler. Self-play of level 5 graded by level 5 would mostly grade the engine's own choices "best". `ab-phase:4` makes real mistakes, and these matches are already stored games. The brief's "games from the saved entries" covers them.
+- **People's moves stay on prodesk1.** As with `humans.txt` in the opening-book note, the games file is kept on prodesk1 and the job hosts only. This note records its sha256 and each game's id: the first 12 hex digits of the sha256 of its line.
+
+| | |
+|---|---|
+| games file | `games.txt`, sha256 `2934bd900d67326b788350b05c47e3ce687b050b2399e14c8b141f8a08f81422`, 30 games |
+| model | `learn/runs/mlp-a/models/it08.json`, the released level-5 model |
+
+| id | source | complete moves | graded from |
+|---|---|---|---|
+| 0d75af2cb703 | person against a bot | 63 | 0 |
+| 1546dd1fae21 | two people | 56 | 0 |
+| 17fe7c82a3d8 | person against a bot | 24 | 0 |
+| 2442986e1580 | person against a bot | 8 | 0 |
+| 54deff72c53e | person against a bot | 56 | 0 |
+| 72f0d3356a53 | person against a bot | 26 | 0 |
+| 937dc02bd3bc | person against a bot | 28 | 0 |
+| 99bc3a0849e9 | person against a bot | 13 | 0 |
+| b70b2ce83304 | two people | 47 | 0 |
+| c8a89d8c4afa | person against a bot | 58 | 0 |
+| d8286b20b3dd | person against a bot | 57 | 0 |
+| ddee60550517 | person against a bot | 64 | 0 |
+| e52ee77f9230 | person against a bot | 55 | 0 |
+| e5d08964e6fd | two people | 15 | 0 |
+| 052ee7591a43 | bot match | 28 | 4 |
+| 0294289cfbb9 | bot match | 62 | 3 |
+| 08dfd44e9814 | bot match | 15 | 4 |
+| 02d83d7dd0d5 | bot match | 27 | 4 |
+| 0a58581084d2 | bot match | 22 | 4 |
+| 0416920fe944 | bot match | 57 | 4 |
+| 184d4f558215 | bot match | 28 | 4 |
+| 04b0c6f280e9 | bot match | 59 | 4 |
+| 1c94e17a8dde | bot match | 30 | 4 |
+| 0b0cce006825 | bot match | 27 | 3 |
+| 1cfdf626dd2e | bot match | 63 | 4 |
+| 0e8d944ea350 | bot match | 27 | 4 |
+| 1e066c3a0dcc | bot match | 62 | 4 |
+| 15f21918910b | bot match | 35 | 4 |
+| 1fb28f144357 | bot match | 63 | 4 |
+| 18d487bacfc6 | bot match | 17 | 4 |
+
+In all, 1 192 complete moves, 1 130 of them graded: 570 in people's games and 560 in the matches after their openings.
+
+### The grader
+
+`bot-tune grade OUT.csv games.txt --model it08.json --nodes N --times TIMES.csv`, in `PaperSoccer.Grading`. It runs at **N = 200 000** and at **N = 1 000 000**, with everything else the same.
+
+- **Evaluation.** Each position is searched once by the level-5 search of `it08` at N nodes, with the options of `chooseMove` for `search-learned:N` and an empty transposition table. The mover's win chance is `w = sigmoid(score / 1000)`.
+- **The solver** (`Search.solve`) runs on the same position with a cap of N / 5 nodes, the share the former level `master` used (`Bot.solverShare`).
+- **Proven results.** A position is a proven win or loss when the solver proves it or the search returns a mate score; then `w` is exactly 1 or 0. A move that scores at once is a proven win.
+- **Win chance after a move:** one minus the opponent's `w` in the next position. A move that ends the game gives 1 or 0. So each position is searched once per budget, and the next move's "before" is this move's "after".
+- **A position with one complete move** is not searched: it takes the value of the position after that move. The move made from it is `single`, with no grade.
+- **Verdict**, in this order, with `drop = w before − w after`:
+  1. Both positions are proven losses: `lost`, no grade ("holds out N fewer moves" in the trainer).
+  2. The position before is a proven win and the one after is not: `missed-win`.
+  3. The position after is a proven loss and the one before was not: `blunder` (exact).
+  4. Otherwise, by the drop: `best` when the move is the search's own move or `drop ≤ 2%`; `good` below 5%; `inaccuracy` below 10%; `mistake` below 20%; `blunder` from 20%. A drop of exactly 2% is best; one of exactly 5%, 10% or 20% goes to the higher band. A rise counts as best.
+- **Only move**, a refinement of best. It is checked when the move is graded best, does not end the game, and the position before is not a proven loss. The search is run at N nodes over every other complete move (`Search.iterationsAmong`; with one other move left, the position after it is searched on its own). The move is an only move when that best alternative's win chance is at least 20% below `w` before.
+- **Brilliant**, a refinement of only. For every only move, five rungs are asked for their move: `ab2`, `ab4`, `ab-retreat4`, `search-access:200000` (the public levels 1–4, by node count) and `it08` at 20 000 nodes, all with seed 20261226. The move is **brilliant** when neither `search-access:200000` nor `it08` at 20 000 nodes finds it. The rows record all five answers for later tuning.
+- **Determinism.** Everything depends only on the node budget, so the rows are the same on any host. `grade` prints the sha256 of its output, the run's checksum. The timings go to a separate file, so they do not change it.
+
+### Phases
+
+The phases are fixed by the complete move's number `k` in the game, counted from the empty board over both sides:
+
+- **early:** `k` 0–9;
+- **middle:** `k` 10–29;
+- **late:** `k` 30 on.
+
+A match's ungraded opening moves count in `k` too, so its first graded move is `k` 3 or 4.
+
+### Measures
+
+From `learn/grading_stability.py`, overall, per phase, and for people's and bots' moves separately:
+
+- **Flip share:** moves whose grade differs between the two budgets, over moves graded at either budget. A grade is one of best, good, inaccuracy, mistake, blunder and missed-win. A move graded at one budget and ungraded at the other (`lost`) is a flip. Only and brilliant are reported separately, not as flips. Each share has a 95% Wilson interval.
+- **Graded share:** moves that get a grade at each budget, over all moves.
+- **Only and brilliant:** how many at each budget, and how many at both. Agreement is "both" over "either".
+- **CPU seconds per game,** at each budget, for a full review of both sides, including the alternative searches and the ladder. Each game is one job on one core (`+RTS -N3` with three games at a time), so a job's wall time is its CPU time. Nodes per second are reported too.
+- **Reported only:** flips over three coarse classes (best or good; inaccuracy; mistake, blunder or missed win), among moves graded at both budgets; and the table of transitions from one budget's grade to the other's.
+
+### Compute
+
+The run goes through `offload` on prodesk1 or a home machine, with 3 cores and no pod, so `learn/runpod-hours.csv` gains no rows. The budget is about 1 200 positions per run plus the alternative searches: roughly 0.5 core-hours at 1M nodes, at the 400 000 nodes per second per core the bench measured on hp-g6 on 2026-12-26.
+
+## Decision rule
+
+Committed before the run.
+
+- **Pass** when the flip share is **at most 20%** in **every phase** (early, middle, late) with at least **30 moves graded at either budget**. A phase with fewer moves is reported but does not decide. The overall share is reported too, but it does not decide on its own: a training mode that misleads in one phase misleads there whatever the average.
+- The rule uses the point estimates; the intervals show the margin.
+- **Pass:** step 2 follows, the wasm feasibility test, then the training-mode spec.
+- **Fail:** the grading design changes before any spec, starting with the failing phases. The options are those of the brief: wider bands; verdicts only from exact facts (forced wins and losses, missed wins, traps) in the noisy phases; or a grade only when both budgets agree.
+- **The CPU measure** does not decide pass or fail. It answers whether mikrus could review a game after it ends.
+
+## Known limits
+
+- **Few people's games.** 14 games, 570 moves; the bot matches are half the sample. Results are reported for people's and bots' moves separately.
+- **Stability is not correctness.** Two budgets of the same search can agree and both be wrong. Step 0 suggests that early on they share a coin-like view, which would make them agree *because* they see little. The graded and only shares show how much the grades say.
+- **Only 1M as the reference.** A grade that holds from 200k to 1M may still flip at 5M. Here 1M stands for "deeper".
+- **The thresholds are the brief's starting values;** no tuning is done here.
+- **Repeated positions.** The same position can occur in several games (the openings of the matches); each occurrence is graded and counted.
+
+## Reproduce
+
+```sh
+# on prodesk1 as claude-admin (the people's games stay there)
+./bot-tune grade-games games.txt ~/ps/data/entries --count 30
+# a job directory with bot-tune, it08.json and games.txt
+ssh prodesk1-claude 'cd <job dir> && ~/offload/bin/offload --cpu 3 --mem 2G --est 30m -- ./run.sh'
+python3 learn/grading_stability.py grades-200k.csv grades-1m.csv \
+  --times times-200k.csv times-1m.csv --json report.json
+```
+
+`run.sh` (this folder) runs `grade` at both budgets.
