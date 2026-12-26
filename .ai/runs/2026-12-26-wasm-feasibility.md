@@ -11,16 +11,19 @@ Can the existing Haskell engine and the step 1b grader, built with GHC's wasm ba
 
 ## Scope
 
-- `wasm/`: a separate cabal project, outside the root `cabal.project`, so the native build, tests and CI are untouched. Its package builds the engine's module closure (the 23 modules behind `PaperSoccer.Grading`; no server, no warp) from `../src`, and adds:
+- `wasm/`: a separate cabal project, outside the root `cabal.project`, so the native build, tests and CI are untouched. Its package builds the engine's module closure (the 25 modules behind `PaperSoccer.Grading` and `PaperSoccer.Bench`; no server, no warp) from `../src`, and adds:
   - `grade-wasm`, a WASI command: the bench corpus search and `bot-tune grade`'s per-move rows, for the native comparison;
   - `engine-wasm`, a reactor with a JS FFI export: analyse a position iteration by iteration, calling back JS with the verdict and line after each one, and stopping on a node budget or a time limit checked between iterations.
 - A small browser harness under `wasm/` (a page plus a Worker script, loaded only by the experiment), run headless.
 - Research note `.ai/specs/research/2026-12-26-wasm-feasibility/`: method and rule before the measurements, then results.
 - A proposed ADR amendment of ADR 0001 point 6 (status Proposed), as the brief requires of this step.
 
+- One engine fix found by the identity check: the search's position keys are `Int64` (they were `Int`, 32 bits on wasm32). Native results unchanged (bench references).
+- `docs/adr/0002-advisory-engine-in-the-browser.md`, status Proposed.
+
 ## Non-goals
 
-- No change to the app, the server, the API, `web/` or CI, and no training-mode UI.
+- No change to the app's behaviour, the server, the API, `web/` or CI, and no training-mode UI.
 - The `.wasm` is not served or shipped; its build in CI belongs to the spec.
 - No pod hours.
 

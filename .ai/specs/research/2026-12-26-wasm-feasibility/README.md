@@ -2,7 +2,7 @@
 
 Research note for step 2 of the brief `.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md`. Step 1b passed (`.ai/specs/research/2026-12-26-grading-stability-1b/`), so the training mode's grading is settled enough to ask where it runs.
 
-Nothing in the app, the server, the API, `web/` or CI changes. The `.wasm` built here is not served.
+Nothing in the app, the server, the API, `web/` or CI changes, and the `.wasm` built here is not served. One engine change was needed, a portability fix that leaves native results unchanged (see **What had to change**).
 
 The sections up to **Decision rule** were committed before any measurement. **Results** was added after them.
 
@@ -66,6 +66,101 @@ Committed before the measurements.
 - **One browser.** Chromium (V8) only; Firefox and Safari run wasm with other engines.
 - **Not the server's clock.** The timed search of the server (`chooseMoveTimed`: the first iteration without the threat check, the quick-move fallback) is not rebuilt here. The browser's time limit is checked between iterations only.
 
+## Results
+
+Measured on 2026-12-26 with `wasm32-wasi-ghc` 9.10.3.20261206 (ghc-wasm-meta, flavour 9.10), wasmtime and Node 26.15.1 from the same toolchain, and headless Chrome 160 (agent-browser 0.41.1). The native side is `bot-tune` from the same commit, GHC 9.10.1.
+
+### What had to change
+
+- **The library compiled to wasm unchanged:** all 25 modules, with `zlib`, `time`, `directory` and `stm`, and no cuts. The `wasm/` package only needed the native package's dependency bounds, because without them the solver picked `aeson` 0.9, which does not build.
+- **Identity failed at first.** On the code as it was on `main` (`ba2faaa`), `ab2` and `ab4` agreed with native, but every `Search`-based level differed from its first iterations (e.g. `search-access:20000` on corpus position p003: native `N SE E NW SW NW S` at depth 4, wasm `NE S W NW S` at depth 1).
+- **The cause is a 32-bit `Int`.** On wasm32, `Int` has 32 bits. The search turned the 64-bit Zobrist hash into an `Int` for the transposition table, the generator's seen set, the killers and the generator's `IntMap`, and that map's key order *is* the move order. With cut keys the moves came out in another order, so the search went another way. Nothing else in the engine depends on the width of `Int`.
+- **The fix** (`fix(search): 64-bit position keys on every target`): keys are `Int64`. The generator's map stays an `IntMap` where `Int` has 64 bits, and is a `Map Int64` with the same signed order elsewhere (CPP on `WORD_SIZE_IN_BITS`). On x86_64 `Int64` and `Int` are the same type, so native results do not move. Checked: the native bench at 250 000 nodes gives the references `b91caeb2cb8e9026` (`search-learned-mlp`) and `ae3b6f51132c9d18` (`search-access`), and `cabal test all` passes, including `TableSpec`'s comparison of the search with its pre-table reference.
+- **The rule was written for the code as it stands, and the code had to change.** Strictly, "fail on identity: stop" applied to `main`. The cause was found within the step. The fix is small, changes nothing natively and is proven against the references, so the verdict below is for the fixed code, and it holds only if the fix is merged.
+
+### M1, identity
+
+| Check | Native | wasm | Same |
+|---|---|---|---|
+| Bench corpus, 300 positions, `search-learned-mlp:250000` | `b91caeb2cb8e9026` | wasmtime `b91caeb2cb8e9026`, Node `b91caeb2cb8e9026` | yes (all 300 rows) |
+| Grading, first 5 games of step 1b's `held.txt`, scheme 1b at 200 000 nodes, 184 rows | sha256 `3b4c86a1…ac82acf` | sha256 `3b4c86a1…ac82acf` (wasmtime) | yes, byte for byte, twice (8-core and 1-core native runs) |
+
+The games file has sha256 `74ffe922e36290cc1fed23465e7ec8db234d270ea32659756f22013fe4ab97ff` and stays on prodesk1, as in step 1b.
+
+### M2, speed (one core)
+
+| Workload | Host | Native | wasmtime | Node (V8) | wasm / native |
+|---|---|---|---|---|---|
+| Bench corpus at 250 000 nodes, nodes per second (total) | hp-g6, i7-8665U | 400 995 | 197 202 | 214 973 | **0.54** (Node), 0.49 (wasmtime) |
+| Grading 5 games at 200 000 nodes, seconds | prodesk1 | 150.8 | 481.9 | — | **0.31** |
+
+Per game (native → wasmtime): 17.2 → 58.3 s, 21.9 → 74.1 s, 28.0 → 89.6 s, 34.8 → 109.0 s, 48.8 → 150.9 s.
+
+- The bench, the rule's measure, is at 0.54 of native: above the one-third bar.
+- **The grading workload is slower relative to native, at 0.31.** It is also ladder bots, the solver and rechecks, and the gap shows that some of that code loses more in wasm than the search does. It was not profiled here. A review of a 40-move game would take about 1.5–2.5 minutes in the browser on this kind of desktop core (the games above: 58–151 s for 18–61 graded moves).
+
+### M3, browser
+
+`wasm/web/index.html` in headless Chrome 160, `engine-wasm` in a module Worker, 10 corpus positions at 1 000 000 nodes and a 1 000 ms limit (`browser-1000ms.json`, `browser-1000ms.png`):
+
+| | |
+|---|---|
+| Load and initialise (fetch, compile, `hs_init`) | 68 ms |
+| Positions with per-iteration results | 10 of 10, 2–5 iterations each, every one with the win chance, move and 5-move line |
+| Stop | 8 by time, 2 by a forced result (budget) |
+| Time to stop | 1.38–2.49 s on the 8 timed ones; always at the first check after the limit (limit plus one iteration) |
+| Page responsiveness | a 50 ms timer on the page ticked throughout (298 ticks over the run) |
+| Browser against Node | the same moves, scores and lines on all 37 shared iterations, in 0.98 of Node's time |
+
+Two things the spec must change:
+
+- **The line is expensive.** Four 5 000-node searches cost 130–580 ms per iteration, more than the iteration itself at small depths (p004: depth 1 in 2 ms, its line 580 ms). The spec should take the line from the search, a principal variation kept in the table, or compute it once at the end.
+- **The time limit is checked between iterations only,** so the overshoot is one iteration: up to 1.5 s here (p003's depth 5). A live verdict needs either an abort inside the search (a deadline check every N nodes, which `M` can do as it does the node limit) or the page terminating the Worker.
+
+### Reported only
+
+- **Size:** `engine-wasm.wasm` 3.93 MB raw, 0.70 MB gzipped. `wasm-opt -O3` (binaryen 134): 2.83 MB raw, 0.61 MB gzipped. `grade-wasm.wasm` 5.56 MB raw, 0.97 MB gzipped. The JSFFI glue (`ghc_wasm_jsffi.js`) is 4 KB.
+- **First full result at 200 000 nodes** (Node, prodesk1, the 10 positions, line included): 0.17–6.1 s, median 2.2 s.
+- **Build:** see **Reproduce**. The dependencies build once into the wasm cabal store (several minutes); after a change in `src/` a rebuild takes about a minute.
+
+## Verdict
+
+**Pass, with the search fix.** By the rule:
+
+1. **Identity:** the bench checksum equals the reference, and the grade rows are byte-identical to native. Pass, after the 64-bit key fix. On `main` as it was: fail.
+2. **Speed:** 0.54 of native nodes per second on the bench corpus (at least one third required). Pass. The grading workload runs at 0.31, just under the same bar, and is recorded as the weak spot.
+3. **Interface:** per-iteration verdicts for 10 of 10 positions in a Worker, stopped within the limit plus one iteration. Pass.
+
+As the rule says, the training-mode spec plans the advisory engine in the browser with the ADR amendment (`docs/adr/0002-advisory-engine-in-the-browser.md`, Proposed), and mikrus does no analysis. Spec inputs from this step:
+
+- merge the 64-bit key fix first; add a wasm identity check (bench checksum under Node) to CI before the browser engine ships;
+- take the line from the search instead of extra searches;
+- add a deadline inside the search for live use;
+- profile the grading workload in wasm (0.31 of native) before promising review times;
+- the owner's decisions after step 1b (in the brief): no brilliant; early moves only exact verdicts; the depth behind a grade shown as colour, white (black in the dark theme) to green.
+
 ## Reproduce
 
-To be filled with the exact commands once the build works.
+```sh
+# toolchain (once): https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
+FLAVOUR=9.10 ./setup.sh            # installs into ~/.ghc-wasm
+
+wasm/build.sh                      # builds both modules, puts engine-wasm.wasm and
+                                   # ghc_wasm_jsffi.js into wasm/web/
+
+# M1/M2: bench corpus, native and wasm, one core
+bot-tune bench bench/corpus.csv --with search-learned-mlp:250000 --jobs 1 --out native.csv
+wasmtime run --dir . grade-wasm.wasm bench bench/corpus.csv search-learned-mlp:250000 > wasmtime.csv
+node --no-warnings wasm/run/wasi-run.mjs grade-wasm.wasm bench bench/corpus.csv search-learned-mlp:250000 > node.csv
+
+# M1/M2: grading (games file on prodesk1 only)
+bot-tune grade native.csv games.txt --model learn/runs/mlp-a/models/it08.json --nodes 200000 --scheme 1b +RTS -N1
+wasmtime run --dir . grade-wasm.wasm grade games.txt 200000 it08.json > wasm.csv
+
+# M3: the Worker page (any static server; agent-browser or a browser)
+cd wasm/web && python3 -m http.server 8765
+#   http://127.0.0.1:8765/index.html?nodes=1000000&ms=1000  -> window.results
+node wasm/run/engine-node.mjs 1000000 1000 "10x8:NE NE SE ..."   # the same in Node
+```
+
+`grade-wasm.wasm` is at `wasm32-wasi-cabal list-bin grade-wasm` (in `wasm/`). Headless Chrome on prodesk1 needs `--no-sandbox` and a short `TMPDIR`.

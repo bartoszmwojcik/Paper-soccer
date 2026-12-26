@@ -1,0 +1,751 @@
+[
+{
+"id": "p001",
+"depth": 1,
+"score": 9,
+"p": 0.50225,
+"nodes": 313,
+"ms": 28,
+"move": "W NW",
+"line": [
+"W NW",
+"N",
+"SE",
+"SE N E NW",
+"S W W SW"
+],
+"wallMs": 303,
+"ticks": 8
+},
+{
+"id": "p001",
+"depth": 2,
+"score": -51,
+"p": 0.487253,
+"nodes": 648,
+"ms": 318,
+"move": "N W",
+"line": [
+"N W",
+"S E NE W NW",
+"S SE S SW",
+"NW NW",
+"SW W S"
+],
+"wallMs": 507,
+"ticks": 12
+},
+{
+"id": "p001",
+"depth": 3,
+"score": 52,
+"p": 0.512997,
+"nodes": 6737,
+"ms": 608,
+"move": "N E NW",
+"line": [
+"N E NW",
+"E SW N N SW",
+"SW",
+"N",
+"N SE E NW SW E S"
+],
+"wallMs": 926,
+"ticks": 20
+},
+{
+"id": "p001",
+"depth": 4,
+"score": -81,
+"p": 0.479761,
+"nodes": 73461,
+"ms": 1346,
+"move": "NE W N",
+"line": [
+"NE W N",
+"N SE SW S W W",
+"NE",
+"W",
+"S S W NE W"
+],
+"wallMs": 1680,
+"ticks": 35
+},
+{
+"id": "p001",
+"done": true,
+"stop": "time",
+"nodes": 73461,
+"ms": 1676,
+"wallMs": 1680,
+"ticks": 35
+},
+{
+"id": "p002",
+"depth": 1,
+"score": 3082,
+"p": 0.956144,
+"nodes": 13297,
+"ms": 58,
+"move": "E E NE W NE W NW",
+"line": [
+"E E NE W NE W NW",
+"NE E",
+"N"
+],
+"wallMs": 62,
+"ticks": 37
+},
+{
+"id": "p002",
+"depth": 2,
+"score": 999997,
+"p": 1,
+"nodes": 20404,
+"ms": 105,
+"move": "E E NE W NE W NW",
+"line": [
+"E E NE W NE W NW",
+"NE E",
+"N"
+],
+"wallMs": 111,
+"ticks": 37
+},
+{
+"id": "p002",
+"done": true,
+"stop": "budget",
+"nodes": 20404,
+"ms": 109,
+"wallMs": 111,
+"ticks": 37
+},
+{
+"id": "p003",
+"depth": 1,
+"score": -6,
+"p": 0.4985,
+"nodes": 2020,
+"ms": 10,
+"move": "SW",
+"line": [
+"SW",
+"E S NE",
+"W SW",
+"E NW SW",
+"SW"
+],
+"wallMs": 145,
+"ticks": 40
+},
+{
+"id": "p003",
+"depth": 2,
+"score": -172,
+"p": 0.457106,
+"nodes": 10717,
+"ms": 196,
+"move": "N SE N SE W W SE",
+"line": [
+"N SE N SE W W SE",
+"S NW E SW N NW",
+"N SE SW",
+"SE W",
+"SW"
+],
+"wallMs": 410,
+"ticks": 46
+},
+{
+"id": "p003",
+"depth": 3,
+"score": -113,
+"p": 0.47178,
+"nodes": 53703,
+"ms": 635,
+"move": "SW",
+"line": [
+"SW",
+"E S NE",
+"W SW",
+"E NW SW",
+"SW"
+],
+"wallMs": 771,
+"ticks": 53
+},
+{
+"id": "p003",
+"depth": 4,
+"score": -164,
+"p": 0.459092,
+"nodes": 70858,
+"ms": 905,
+"move": "SW",
+"line": [
+"SW",
+"E S NE",
+"W SW",
+"E NW SW",
+"SW"
+],
+"wallMs": 1040,
+"ticks": 58
+},
+{
+"id": "p003",
+"depth": 5,
+"score": -112,
+"p": 0.472029,
+"nodes": 252827,
+"ms": 2274,
+"move": "N SE W NW S",
+"line": [
+"N SE W NW S",
+"NW",
+"W SW",
+"N SE",
+"W NW SW E"
+],
+"wallMs": 2495,
+"ticks": 87
+},
+{
+"id": "p003",
+"done": true,
+"stop": "time",
+"nodes": 252827,
+"ms": 2494,
+"wallMs": 2495,
+"ticks": 87
+},
+{
+"id": "p004",
+"depth": 1,
+"score": 42,
+"p": 0.510498,
+"nodes": 34,
+"ms": 2,
+"move": "N SW E E",
+"line": [
+"N SW E E",
+"SE",
+"N",
+"W S",
+"NE N E"
+],
+"wallMs": 583,
+"ticks": 99
+},
+{
+"id": "p004",
+"depth": 2,
+"score": -19,
+"p": 0.49525,
+"nodes": 284,
+"ms": 596,
+"move": "SW SE",
+"line": [
+"SW SE",
+"S NW E SE N",
+"NE",
+"W",
+"NE"
+],
+"wallMs": 971,
+"ticks": 107
+},
+{
+"id": "p004",
+"depth": 3,
+"score": 25,
+"p": 0.50625,
+"nodes": 3046,
+"ms": 1032,
+"move": "N SW E NE",
+"line": [
+"N SW E NE",
+"E SE",
+"N",
+"W SW",
+"NW E N N"
+],
+"wallMs": 1551,
+"ticks": 118
+},
+{
+"id": "p004",
+"done": true,
+"stop": "time",
+"nodes": 3046,
+"ms": 1550,
+"wallMs": 1551,
+"ticks": 118
+},
+{
+"id": "p005",
+"depth": 1,
+"score": 87,
+"p": 0.521736,
+"nodes": 1554,
+"ms": 8,
+"move": "NE",
+"line": [
+"NE",
+"SE",
+"N",
+"SE",
+"SE"
+],
+"wallMs": 158,
+"ticks": 122
+},
+{
+"id": "p005",
+"depth": 2,
+"score": 12,
+"p": 0.503,
+"nodes": 2989,
+"ms": 174,
+"move": "SE E",
+"line": [
+"SE E",
+"NE",
+"N",
+"SW",
+"NW"
+],
+"wallMs": 439,
+"ticks": 127
+},
+{
+"id": "p005",
+"depth": 3,
+"score": 43,
+"p": 0.510748,
+"nodes": 13882,
+"ms": 587,
+"move": "NE",
+"line": [
+"NE",
+"SE",
+"N",
+"SE",
+"SE"
+],
+"wallMs": 742,
+"ticks": 133
+},
+{
+"id": "p005",
+"depth": 4,
+"score": 11,
+"p": 0.50275,
+"nodes": 85257,
+"ms": 1481,
+"move": "W NW",
+"line": [
+"W NW",
+"E SW N W SE W SE",
+"S NW E E NE SE E",
+"N",
+"NE"
+],
+"wallMs": 1795,
+"ticks": 154
+},
+{
+"id": "p005",
+"done": true,
+"stop": "time",
+"nodes": 85257,
+"ms": 1795,
+"wallMs": 1796,
+"ticks": 154
+},
+{
+"id": "p006",
+"depth": 1,
+"score": -36,
+"p": 0.491001,
+"nodes": 117,
+"ms": 2,
+"move": "SW E",
+"line": [
+"SW E",
+"SW SW SE NE",
+"N N SE S NW E SW W N SE S SE",
+"NE",
+"NW E"
+],
+"wallMs": 320,
+"ticks": 161
+},
+{
+"id": "p006",
+"depth": 2,
+"score": -67,
+"p": 0.483256,
+"nodes": 236,
+"ms": 331,
+"move": "E",
+"line": [
+"E",
+"NW",
+"S SW E",
+"SW SW SE NE",
+"N N NE S W SE S NW E SW W N SE S SE"
+],
+"wallMs": 763,
+"ticks": 170
+},
+{
+"id": "p006",
+"depth": 3,
+"score": -31,
+"p": 0.492251,
+"nodes": 1749,
+"ms": 787,
+"move": "SW NW",
+"line": [
+"SW NW",
+"S NW E N",
+"SE",
+"W NW NE S NE S",
+"SE W N NE S"
+],
+"wallMs": 935,
+"ticks": 173
+},
+{
+"id": "p006",
+"depth": 4,
+"score": -64,
+"p": 0.484005,
+"nodes": 8813,
+"ms": 1069,
+"move": "SW E",
+"line": [
+"SW E",
+"SW SW SE NE",
+"N N SE S NW E SW W N SE S SE",
+"NE",
+"NW E"
+],
+"wallMs": 1377,
+"ticks": 182
+},
+{
+"id": "p006",
+"done": true,
+"stop": "time",
+"nodes": 8813,
+"ms": 1377,
+"wallMs": 1377,
+"ticks": 182
+},
+{
+"id": "p007",
+"depth": 1,
+"score": 52,
+"p": 0.512997,
+"nodes": 818,
+"ms": 12,
+"move": "NE NW",
+"line": [
+"NE NW",
+"N SE W SW",
+"SE N",
+"N W S SW",
+"SE S NW N SW E NE"
+],
+"wallMs": 170,
+"ticks": 185
+},
+{
+"id": "p007",
+"depth": 2,
+"score": 10,
+"p": 0.5025,
+"nodes": 2456,
+"ms": 191,
+"move": "SE W N NE NW",
+"line": [
+"SE W N NE NW",
+"N SE W W SW",
+"W N SE SW SW",
+"W N SE SW",
+"N W S"
+],
+"wallMs": 369,
+"ticks": 189
+},
+{
+"id": "p007",
+"depth": 3,
+"score": -55,
+"p": 0.486253,
+"nodes": 39214,
+"ms": 672,
+"move": "NW",
+"line": [
+"NW",
+"SW",
+"S SE N NE SE W N N",
+"W N SW",
+"W N SE E NE"
+],
+"wallMs": 937,
+"ticks": 201
+},
+{
+"id": "p007",
+"depth": 4,
+"score": -63,
+"p": 0.484255,
+"nodes": 238680,
+"ms": 2312,
+"move": "SW S NW W NE",
+"line": [
+"SW S NW W NE",
+"S SW",
+"N SE",
+"W SW",
+"S NW"
+],
+"wallMs": 2466,
+"ticks": 231
+},
+{
+"id": "p007",
+"done": true,
+"stop": "time",
+"nodes": 238680,
+"ms": 2463,
+"wallMs": 2466,
+"ticks": 231
+},
+{
+"id": "p008",
+"depth": 1,
+"score": -4058,
+"p": 0.01699,
+"nodes": 8265,
+"ms": 31,
+"move": "N W SE E SW E NW SW",
+"line": [
+"N W SE E SW E NW SW",
+"E SW NW E NW NE S",
+"NE SE S E",
+"N W SE NE NE SE SE W N SW NW S W SE S"
+],
+"wallMs": 52,
+"ticks": 232
+},
+{
+"id": "p008",
+"depth": 2,
+"score": -3702,
+"p": 0.02408,
+"nodes": 22369,
+"ms": 102,
+"move": "N W SE E SW N SE W SW N",
+"line": [
+"N W SE E SW N SE W SW N",
+"NW NE S",
+"SE W N NE SE S S NE",
+"N W SE NE NE SE SE W N SW NW S W SE S"
+],
+"wallMs": 124,
+"ticks": 234
+},
+{
+"id": "p008",
+"depth": 3,
+"score": -999996,
+"p": 0,
+"nodes": 33243,
+"ms": 163,
+"move": "N W SE E SW N SE W SW N",
+"line": [
+"N W SE E SW N SE W SW N",
+"NW NE S",
+"SE W N NE SE S S NE",
+"N W SE NE NE SE SE W N SW NW S W SE S"
+],
+"wallMs": 188,
+"ticks": 235
+},
+{
+"id": "p008",
+"done": true,
+"stop": "budget",
+"nodes": 33243,
+"ms": 187,
+"wallMs": 188,
+"ticks": 235
+},
+{
+"id": "p009",
+"depth": 1,
+"score": 47,
+"p": 0.511748,
+"nodes": 329,
+"ms": 2,
+"move": "NW",
+"line": [
+"NW",
+"S",
+"NW E N W SE SW",
+"W SW E",
+"N W SE NE E SW"
+],
+"wallMs": 183,
+"ticks": 239
+},
+{
+"id": "p009",
+"depth": 2,
+"score": -4,
+"p": 0.499,
+"nodes": 717,
+"ms": 191,
+"move": "N",
+"line": [
+"N",
+"NW W W NE",
+"S SW",
+"S W NE E S",
+"W SE"
+],
+"wallMs": 517,
+"ticks": 245
+},
+{
+"id": "p009",
+"depth": 3,
+"score": 104,
+"p": 0.525977,
+"nodes": 1531,
+"ms": 559,
+"move": "SW",
+"line": [
+"SW",
+"N",
+"E NW",
+"S NW E NW E NW",
+"S W W SE"
+],
+"wallMs": 894,
+"ticks": 253
+},
+{
+"id": "p009",
+"depth": 4,
+"score": 12,
+"p": 0.503,
+"nodes": 20974,
+"ms": 1159,
+"move": "W",
+"line": [
+"W",
+"NE",
+"E NE",
+"E E SW NW S NW",
+"E N"
+],
+"wallMs": 1446,
+"ticks": 264
+},
+{
+"id": "p009",
+"done": true,
+"stop": "time",
+"nodes": 20974,
+"ms": 1445,
+"wallMs": 1446,
+"ticks": 264
+},
+{
+"id": "p010",
+"depth": 1,
+"score": -5,
+"p": 0.49875,
+"nodes": 781,
+"ms": 8,
+"move": "SE W N SW",
+"line": [
+"SE W N SW",
+"SW W",
+"NW W SW NW E E SE",
+"NE S S NW E SW NW E N NW",
+"NW NW NE"
+],
+"wallMs": 121,
+"ticks": 266
+},
+{
+"id": "p010",
+"depth": 2,
+"score": -43,
+"p": 0.489252,
+"nodes": 3507,
+"ms": 155,
+"move": "W",
+"line": [
+"W",
+"N N",
+"N",
+"NE",
+"E SW"
+],
+"wallMs": 457,
+"ticks": 273
+},
+{
+"id": "p010",
+"depth": 3,
+"score": 15,
+"p": 0.50375,
+"nodes": 35129,
+"ms": 664,
+"move": "E SW N SE SW NW",
+"line": [
+"E SW N SE SW NW",
+"SW W",
+"NW W SW NW E E SE",
+"NE S S NW E SW NW E N NW",
+"NW NW NE"
+],
+"wallMs": 780,
+"ticks": 280
+},
+{
+"id": "p010",
+"depth": 4,
+"score": -58,
+"p": 0.485504,
+"nodes": 128249,
+"ms": 1433,
+"move": "W",
+"line": [
+"W",
+"N N",
+"N",
+"NE",
+"E SW"
+],
+"wallMs": 1727,
+"ticks": 298
+},
+{
+"id": "p010",
+"done": true,
+"stop": "time",
+"nodes": 128249,
+"ms": 1727,
+"wallMs": 1727,
+"ticks": 298
+}
+]
