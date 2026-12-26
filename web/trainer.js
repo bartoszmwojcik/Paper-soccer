@@ -16,7 +16,9 @@
  *                    default: the module Worker web/engine/worker.mjs. Tests pass a fake.
  *     cache          a Map to share finished rungs between trainers (default: a new one)
  *     constants      overrides of DEFAULTS (rungs, the device cap, the early-move rule)
- *   t.setPasses(passes)  the game moved on: new complete moves join the queue, nothing is
+ *   t.setPasses(passes, over)  (over: the game ended on the board, not by a resignation
+ *                        or on time, so a last bouncing pass still closes its move)
+ *                        the game moved on: new complete moves join the queue, nothing is
  *                        cancelled. A bouncing pass (an unfinished move) enqueues nothing.
  *   t.takeback(passes)   cancel (terminate and restart the Worker), then setPasses.
  *   t.deepen(k)          take complete move k to the top rung (1M), ahead of the rest.
@@ -77,11 +79,12 @@ export function positionKey(size, passes) {
 
 /** The pass counts at the complete-move boundaries: ends[i] passes precede position i.
  *  A move is complete when the next pass has another move number, or when the last pass
- *  did not bounce. Only wire fields are read. */
-export function moveBoundaries(passes) {
+ *  did not bounce, or when the game ended on the board after it (`over`: a stuck ball
+ *  ends the game right after a bounce). Only wire fields are read. */
+export function moveBoundaries(passes, over = false) {
   const ends = [0];
   for (let j = 0; j < passes.length; j++) {
-    const closes = j === passes.length - 1 ? !passes[j].bounce : passes[j + 1].move !== passes[j].move;
+    const closes = j === passes.length - 1 ? !passes[j].bounce || over : passes[j + 1].move !== passes[j].move;
     if (closes) ends.push(j + 1);
   }
   return ends;
@@ -98,6 +101,7 @@ export function createTrainer(opts) {
   const cache = opts.cache || new Map();      // "e|budget|key" → Eval, "v|budget|key" → Verdict
   const failures = new Map();                 // same keys → "crash" | "error"
   const listeners = new Set();
+  let over = false;                           // the game ended on the board (setPasses › isOver)
 
   let passes = [];
   let positions = [];  // [{key, passes}]
@@ -258,10 +262,11 @@ export function createTrainer(opts) {
     touched(job);
   }
 
-  function setPasses(ps) {
+  function setPasses(ps, isOver = false) {
     if (closed) return;
     passes = ps || [];
-    const ends = moveBoundaries(passes);
+    over = !!isOver;
+    const ends = moveBoundaries(passes, over);
     positions = ends.map((n) => { const p = strip(passes.slice(0, n)); return { key: positionKey(size, p), passes: p }; });
     moves = [];
     for (let k = 0; k + 1 < ends.length; k++) {
@@ -328,7 +333,7 @@ export function createTrainer(opts) {
 
   const api = {
     setPasses,
-    takeback(ps) { cancel(); setPasses(ps); },
+    takeback(ps, isOver = false) { cancel(); setPasses(ps, isOver); },
     deepen(k) {
       if (closed || !moves[k]) return;
       deepened.add(k); focus = k;
@@ -345,6 +350,6 @@ export function createTrainer(opts) {
     progress,
     capped: () => capped,
   };
-  setPasses(opts.passes || []);
+  setPasses(opts.passes || [], !!opts.over);
   return api;
 }

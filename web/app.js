@@ -985,22 +985,27 @@ async function replayToggle() {
 const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
 const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
 const seatName = (seat) => (seat === 0 ? "first" : "second");
-const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, on: false, unsub: null, timer: null };
+const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null };
 let trainerMod = null;
 const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
 let showLine = stored("show-line") !== "0";
+
+/* The game ended on the board (a goal or a stuck ball), not by a resignation or on time:
+ * the last move is complete even when its last pass bounced (trainer.js › moveBoundaries). */
+const boardOver = (r) => !!r && r.kind !== "resign" && r.kind !== "timeout" && r.kind !== "invite-expired";
 
 /* The trainer the screen wants, or null. */
 function trainerWant() {
   if (!engineOk()) return null;
   if ((screen === "game" || screen === "result") && game && game.training) {
-    return { key: "g:" + game.id, mode: "game", size: sizeName(game.size), passes: game.passes, seat: humanSeat(game), isHuman: (p) => p.by === "human" };
+    return { key: "g:" + game.id, mode: "game", size: sizeName(game.size), passes: game.passes, over: boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
   }
   const it = screen === "own" && tr.on ? ownItem() : null;
   if (!it) return null;
   const pv = it.kind === "pvp", you = pv ? youSeat(it) : null;
   return {
     key: "h:" + own.kind + "/" + own.id + "/" + own.index, mode: "review", size: sizeName(pv ? it.pv.size : it.size), passes: it.passes,
+    over: boardOver(it.result || (it.pv && it.pv.result)),
     seat: pv ? pvpSeatIdx(you) : humanSeat(it), isHuman: pv ? (p) => p.by === you : (p) => p.by === "human"
   };
 }
@@ -1011,16 +1016,16 @@ function syncTrainer() {
   const w = trainerWant();
   if (!w) { closeTrainer(); return; }
   if (tr.key !== w.key) { closeTrainer(); openTrainer(w); return; }
-  if (w.passes.length !== tr.n) { tr.passes = w.passes; tr.n = w.passes.length; if (tr.t) tr.t.setPasses(w.passes); }
+  if (w.passes.length !== tr.n || w.over !== tr.over) { tr.passes = w.passes; tr.n = w.passes.length; tr.over = w.over; if (tr.t) tr.t.setPasses(w.passes, w.over); }
 }
 
 async function openTrainer(w) {
   const my = ++tr.gen;
-  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length });
+  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over });
   try {
     if (!trainerMod) trainerMod = await import("./trainer.js");
     if (my !== tr.gen) return;
-    const t = trainerMod.createTrainer({ size: w.size, passes: tr.passes, mode: w.mode, isHuman: w.isHuman, cache: trainerCache });
+    const t = trainerMod.createTrainer({ size: w.size, passes: tr.passes, over: tr.over, mode: w.mode, isHuman: w.isHuman, cache: trainerCache });
     if (my !== tr.gen) { t.close(); return; }
     tr.t = t;
     tr.unsub = t.subscribe(trainerChanged);
@@ -1191,7 +1196,7 @@ async function takeback() {
     game = g;
     closeReplay();
     shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
-    if (tr.t && tr.key === "g:" + g.id) { tr.passes = g.passes; tr.n = g.passes.length; tr.t.takeback(g.passes); }
+    if (tr.t && tr.key === "g:" + g.id) { tr.passes = g.passes; tr.n = g.passes.length; tr.over = boardOver(g.result); tr.t.takeback(g.passes, tr.over); }
     if (screen !== "game") { history.replaceState(null, "", "#game/" + g.id); show("game"); } else renderAll();
   } catch (e) {
     busy = false;

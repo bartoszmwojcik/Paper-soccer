@@ -262,6 +262,7 @@ async function trainerChecks(bad) {
     const ps = game([["bot", 1], ["human", 3], ["bot", 2]]);
     expect(JSON.stringify(T.moveBoundaries(ps)) === "[0,1,4,6]", "moveBoundaries: " + JSON.stringify(T.moveBoundaries(ps)));
     expect(JSON.stringify(T.moveBoundaries(ps.slice(0, 3))) === "[0,1]", "moveBoundaries with a bounce in progress");
+    expect(JSON.stringify(T.moveBoundaries(ps.slice(0, 3), true)) === "[0,1,3]", "moveBoundaries closes a last bouncing move when the game ended on the board");
     expect(T.positionKey("10x8", ps.slice(0, 1)) !== T.positionKey("8x6", ps.slice(0, 1)), "positionKey includes the size");
   }
 
