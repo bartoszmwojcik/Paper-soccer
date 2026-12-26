@@ -105,6 +105,71 @@ Committed before the run.
 - **The class edges are the bands' edges.** A drop near 5% or 10% can still flip class.
 - **The missed-win recheck solves at the full budget**, which is the most expensive single part of 1b where it fires.
 
+## Results
+
+Run on 2026-12-26 through `offload`, which kept the job on prodesk1 (3 cores): 50 minutes of wall time in all. No pod was used, so `learn/runpod-hours.csv` gains no rows.
+
+Raw outputs in this folder:
+- `held-200k.csv`, `held-1m.csv`, `people-200k.csv`, `people-1m.csv`: one row per move, with no moves;
+- the `*-times-*.csv` files;
+- `run.log`;
+- `report-held.json`, `report-people.json`, from `learn/grading_stability.py --scheme 1b`.
+
+| file | sha256 |
+|---|---|
+| `bot-tune` (built from 2a169cd; 6965c46 changed only Python) | `895306bbbe31c2e7c16a71fbcd9c49f5a915d0a13df8d32f08ea1ade05f39319` |
+| `held-200k.csv` | `e7f02347a2207859e2b0e8dd173594c5c748b3f8903f1c5166e07aa6ea76da35` |
+| `held-1m.csv` | `f00bbdf78b2afd14d358d8734f892175cb863f73d745ff10c8497e716e60be27` |
+| `people-200k.csv` | `643f1b97f0c705e9abd211328eb1a0e55872994159e6a19dc0f9993039163cb9` |
+| `people-1m.csv` | `79aa3b5887d458b11423d54a2614dc58bb417cba60420a05c038190cefe128a5` |
+
+### The rule's measure: held-out matches
+
+| phase | moves | graded at either | class flips | class flip share (95%) | decides |
+|---|---|---|---|---|---|
+| early (k 0–9) | 180 | 0 | 0 | — | reported |
+| middle (k 10–29) | 542 | 525 | 26 | **5.0%** (3.4–7.2) | holds |
+| late (k 30 on) | 484 | 451 | 59 | **13.1%** (10.3–16.5) | holds |
+| overall | 1 206 | 976 | 85 | 8.7% (7.1–10.6) | — |
+
+**Verdict by the rule: pass.** Both deciding phases are under 20%, and so are the upper ends of their intervals. As the rule says, step 2 (the wasm feasibility test) follows, and then the training-mode spec, which takes scheme 1b's verdicts and shows the finer band as provisional.
+
+### Reported only: people's games (step 1's, graded again under 1b)
+
+| phase | graded at either | class flip share (95%) |
+|---|---|---|
+| early | 2 | 0.0% |
+| middle | 213 | 9.4% (6.2–14.1) |
+| late | 211 | 14.7% (10.5–20.1) |
+| people's own moves (346) | 260 | 9.6% (6.6–13.8) |
+
+They would pass the same rule too. Their late interval just touches 20%, and these games shaped the redesign, so they confirm the result but do not decide it.
+
+### The other measures (held-out, 200k / 1M)
+
+- **Fine grades still move:** the six-grade flip share is 18.0% overall (middle 14.3%, late 22.4%). Most of that is now inside a class: best ↔ good, or mistake ↔ blunder. So the finer band must be shown as provisional, as planned.
+- **Serious flips** (fine at one budget, mistake or worse at the other): 4.0% overall, 2.3% middle, 6.0% late. In people's games: 1.6%.
+- **Graded share:** 81% of moves at either budget. Early, no held-out move got an exact verdict, so the early phase shows no grades; in people's games, 2 of 138 early moves did. Middle and late, 92–97% of moves are graded.
+- **Missed wins:** 1 at 200k and 3 at 1M (people's games: 2 and 2), against step 1's 8. The recheck removed the "still winning, just unproven" cases.
+- **Only moves:** 34 at 200k, 33 at 1M, 31 at both (agreement 31 of 36).
+- **Brilliant** (an only move level 4 misses): 1 at 200k and 2 at 1M, none at both. Too rare and too unstable to show as a verdict yet. A training mode could leave it out, or show it only when both budgets agree.
+- **CPU per game** (one prodesk1 core, both sides, with alternatives, rechecks and the ladder):
+
+| games | 200 000 nodes | 1 000 000 nodes |
+|---|---|---|
+| held-out matches | mean 33.9 s, max 56 s | mean 146 s, max 232 s |
+| people's games | mean 45.3 s, max 93 s | mean 183 s, max 355 s |
+
+  Scheme 1b's rechecks cost little: per move, 0.84 s and 3.63 s on the matches, against step 1's 1.00 s and 4.16 s on its own mix of games.
+
+### What the spec should carry from this
+
+1. **Grade by class, show the band as provisional.** A class holds from 200k to 1M for 87–95% of graded moves. Best versus good does not hold, so it should be shown as "may change with depth", or deepened live as the brief plans.
+2. **No evaluation verdicts in the first ten moves,** only proofs, and those are rare. The opening needs its own treatment (the line only, or the book), not a grade.
+3. **Missed win only when proven or clear,** as in 1b.
+4. **Brilliant is not ready.** Drop it from the first version, or require both budgets to agree.
+5. **Cost:** a review after the game costs about half a core-minute at 200k and 2.5–3 core-minutes at 1M on prodesk1. Step 2 decides where that runs.
+
 ## Reproduce
 
 ```sh
