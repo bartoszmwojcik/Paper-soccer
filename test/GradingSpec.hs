@@ -152,6 +152,38 @@ tests =
               gradeGame Scheme1b th releaseModel budget rungs g @?= Right b
           )
           gs'
+    , testCase "the split: each row is verdictOf' over evalAt of the positions before and after the move (E59-S01)" $ do
+        let g = (record (seededGame 12 400)) {grStart = 1}
+        ps <- either assertFailure' pure (gamePositions g)
+        (rows, evs) <- either assertFailure' pure (gradeGameEvals Scheme1b th releaseModel budget rungs g)
+        [k | (k, _, _) <- evs] @?= [1 .. length ps - 1]
+        let evAt k = case [e | (k', _, e) <- evs, k' == k] of
+              e : _ -> e
+              [] -> error "no evaluation"
+        mapM_
+          ( \r -> do
+              let k = mgK r
+                  p = ps !! k
+                  q = ps !! (k + 1)
+              before <- maybe (assertFailure' "no evaluation before the move") pure (evAt k)
+              before @?= evalAt releaseModel budget p
+              let v = verdictOf' Scheme1b th releaseModel budget (p, before) (q, evAt (k + 1))
+                  lastExtra = if k == length ps - 2 then maybe 0 peNodes (evAt (k + 1)) else 0
+              (mvSide v, mvBefore v, mvAfter v, mvFactBefore v, mvFactAfter v, mvTop v) @?= (mgSide r, mgBefore r, mgAfter r, mgFactBefore r, mgFactAfter r, mgTop r)
+              (mvVerdict v, mvExact v, mvAlt v, mvOnly v, mvNodes v + lastExtra, mvDepth v) @?= (mgVerdict r, mgExact r, mgAlt r, mgOnly r, mgNodes r, mgDepth r)
+          )
+          rows
+    , testCase "no ladder (bot-tune grade --no-ladder): the same rows without the rungs, nothing brilliant (E59-S01)" $ do
+        let gs' = [(record (seededGame sd 400)) {grStart = 1} | sd <- [11, 13]]
+        mapM_
+          ( \g -> do
+              with <- either assertFailure' pure (gradeGame Scheme1b th releaseModel budget rungs g)
+              without <- either assertFailure' pure (gradeGame Scheme1b th releaseModel budget [] g)
+              assertBool "nothing brilliant" (not (any mgBrilliant without))
+              assertBool "no rung asked" (all (null . mgRungs) without)
+              map (\r -> r {mgRungs = [], mgBrilliant = False}) with @?= without
+          )
+          gs'
     , testCase "the scheme names read back" $
         mapM_ (\x -> parseScheme (schemeName x) @?= Just x) [minBound .. maxBound :: Scheme]
     , testCase "the rung ab2 is the public level 1" $
