@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--engine]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -39,6 +39,19 @@
 // of test/web/mock-accounts.mjs (SECRET, TEST_CODES); every account POST needs
 // `Content-Type: application/json` (400 `bad-request`, reason `content-type`).
 //
+// --engine (or MOCK_ENGINE=1) mimics a server that found web/engine/engine-wasm.wasm at
+// start (E59-S06): Config has `"engine": true`. Without it `"engine": false`, the default,
+// whatever web/engine/ holds. Static `.wasm` files are served as application/wasm.
+//
+// Training games (E61, docs/api.md "Training games"): NewGame `training: true` starts
+// one; Game.training is always present; a series or pvp start with `training` other
+// than false is 400. A training game is never marked for an own history (account null).
+// POST /api/v1/games/{id}/takeback removes the human's unfinished move, otherwise the
+// human's last complete move and the bot's passes after it (a resignation with the move
+// before it), by replaying the remaining passes; 409 not-training / nothing-to-take-back.
+// The mock answers at once, so it is never busy on its own: POST /__mock/busy (below)
+// makes takebacks answer 409 busy.
+//
 // Extra, mock-only endpoints (outside /api/, never used by the app):
 //   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
 //     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
@@ -47,6 +60,8 @@
 //     the request's adminToken and browserId headers, or null).
 //   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
 //     match series), as the server does after a restart, so it answers 404.
+//   POST /__mock/busy {"game": id, "count": 1} → 200: the next `count` takebacks of
+//     that game answer 409 busy, as while the server's bot answers a pass.
 //
 // Person vs person (spec 2026-12-24-person-vs-person, E52): POST /api/v1/pvp,
 // GET …/pvp/{id}, GET …/pvp/code/{code} (the 6-character join code), POST …/{id}/join, …/{id}/passes, …/{id}/resign, with seat
@@ -101,6 +116,7 @@ const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
 const ADMIN_TOKEN = arg("admin-token", null);
 const ACCOUNTS = process.argv.includes("--accounts");
+const ENGINE = process.argv.includes("--engine") || process.env.MOCK_ENGINE === "1";
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -114,7 +130,8 @@ const CONFIG = {
     { id: "search-learned-mlp", rank: 5, algorithm: "search", timeMs: 1000, evaluation: "learned" }
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" },
-  accounts: ACCOUNTS
+  accounts: ACCOUNTS,
+  engine: ENGINE
 };
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
@@ -167,7 +184,8 @@ function newGame(size, level, first) {
   return {
     id: randomBytes(8).toString("hex"), size, level, human: first === "human" ? 0 : 1, M,
     st: { ball: { x: size.width / 2, y: size.length / 2 }, used: new Set(), touched: new Set() },
-    toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null, startedAt: Date.now(), lastAt: null, account: null
+    toMove: 0, inMove: false, move: 0, passes: [], result: null, script: null, startedAt: Date.now(), lastAt: null, account: null,
+    training: false, busy: 0
   };
 }
 const sideName = (g, seat) => (g.match ? (seat === 0 ? "first" : "second") : seat === g.human ? "human" : "bot");
@@ -212,7 +230,7 @@ function view(g, bot) {
     id: g.id, size: g.size, level: g.level, human: g.human === 0 ? "first" : "second",
     turn: on ? sideName(g, g.toMove) : null, inMove: on && g.inMove, ball: g.st.ball,
     legal: on && g.toMove === g.human ? g.M.legal(g.st) : [],
-    passes: g.passes, botMove: bot || [], result: g.result
+    passes: g.passes, botMove: bot || [], result: g.result, training: !!g.training
   }, g.seriesRef ? { series: g.seriesRef } : {});
 }
 
@@ -247,7 +265,8 @@ const log = [];
 let logSeq = 0;                    // every logged request's number, so a test can read "the requests since"
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2",
-  ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8" };
+  ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8",
+  ".wasm": "application/wasm" };
 
 function send(res, status, body, cookie) {
   res.writeHead(status, Object.assign({ "Content-Type": "application/json", "Cache-Control": "no-store" }, cookie ? { "Set-Cookie": cookie } : {}));
@@ -274,6 +293,27 @@ function setupFrom(b) {
   if (!size || !level || (first !== "human" && first !== "bot")) return null;
   return { size, level, first };
 }
+/* NewSeries and NewPvp take no training (E61-S02): any value but false is refused. */
+const trainingRefused = (b) => !!b && typeof b === "object" && b.training !== undefined && b.training !== false;
+
+/* A takeback (E61-S03): the passes that stay, replayed from the start (the script of a
+ * scenario game is dropped, so the bot answers as an ordinary mock bot afterwards). */
+function takeback(g) {
+  let n = g.passes.length;
+  while (n > 0 && g.passes[n - 1].by === "bot") n--;
+  if (n === 0) return g.result && g.result.kind === "resign" ? replayTo(g, g.passes.length) : false;
+  const mv = g.passes[n - 1].move;
+  while (n > 0 && g.passes[n - 1].by === "human" && g.passes[n - 1].move === mv) n--;
+  return replayTo(g, n);
+}
+function replayTo(g, n) {
+  const keep = g.passes.slice(0, n).map((p) => p.to);
+  const fresh = newGame(g.size, g.level, g.human === 0 ? "human" : "bot");
+  for (const to of keep) applyPass(fresh, to);
+  Object.assign(g, { st: fresh.st, toMove: fresh.toMove, inMove: fresh.inMove, move: fresh.move, passes: fresh.passes, result: fresh.result, script: null });
+  return true;
+}
+
 function remember(g) {
   games.set(g.id, g);
   if (games.size > 1000) games.delete(games.keys().next().value);
@@ -401,6 +441,7 @@ async function seriesApi(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const s = b && typeof b === "object" ? setupFrom(Object.assign({}, b, { first: "human" })) : null;
     if (!s || (b.bestOf !== 3 && b.bestOf !== 5)) return fail(res, 400, "bad-request", "bestOf must be 3 or 5; unknown size or level");
+    if (trainingRefused(b)) return fail(res, 400, "bad-request", "a series is never a training game");
     const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [],
       startedAt: Date.now(), account: startMark(req), admin: isAdmin(req) };
     keep(series, se);
@@ -557,6 +598,7 @@ function pvpApply(p, to) { applyPass(p.g, to); p.turnStart = p.lastAt = Date.now
 async function pvpApi(req, res, path) {
   if (req.method === "POST" && path === "/api/v1/pvp") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    if (trainingRefused(b)) return fail(res, 400, "bad-request", "a game between two people is never a training game");
     const size = CONFIG.sizes.find((z) => z.id === ((b && b.size) ?? CONFIG.defaults.size));
     if (!size) return fail(res, 400, "bad-request", "unknown size");
     const nick = nickname(b && b.nickname);
@@ -770,14 +812,17 @@ async function api(req, res, path, query) {
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
   if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
-  const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign)?$/);
+  const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign|\/takeback)?$/);
   if (req.method === "GET" && path === "/api/v1/config") return send(res, 200, CONFIG);
   if (req.method === "POST" && path === "/api/v1/games") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     const s = b && typeof b === "object" ? setupFrom(b) : null;
     if (!s) return fail(res, 400, "bad-request", "unknown size, level or first");
+    if (b.training !== undefined && typeof b.training !== "boolean") return fail(res, 400, "bad-request", "training must be true or false");
     const g = newGame(s.size, s.level.id, s.first);
-    g.account = startMark(req); g.admin = isAdmin(req);
+    g.training = b.training === true;
+    // a training game is never marked for an own history (R19)
+    g.account = g.training ? null : startMark(req); g.admin = isAdmin(req);
     remember(g);
     const bm = botMove(g);
     if (bm.length) g.lastAt = Date.now();
@@ -787,6 +832,12 @@ async function api(req, res, path, query) {
     const g = games.get(m[1]);
     if (!g) return fail(res, 404, "not-found", "no such game");
     if (!m[2] && req.method === "GET") return send(res, 200, view(g));
+    if (m[2] === "/takeback" && req.method === "POST") {
+      if (g.busy > 0) { g.busy--; return fail(res, 409, "busy", "a pass of this game is being processed; try again when it answers"); }
+      if (!g.training) return fail(res, 409, "not-training", "only a training game takes moves back");
+      if (!takeback(g)) return fail(res, 409, "nothing-to-take-back", "there is no move of yours to take back");
+      return send(res, 200, view(g));
+    }
     if (m[2] === "/resign" && req.method === "POST") {
       if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
       g.result = { kind: "resign", by: "human", winner: "bot", rule: null };
@@ -817,6 +868,13 @@ async function mock(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     dropGets = Math.max(0, Number(b && b.count) || 0);
     return send(res, 200, { drop: dropGets });
+  }
+  if (req.method === "POST" && path === "/__mock/busy") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const g = games.get(b && b.game);
+    if (!g) return fail(res, 404, "not-found", "no such game");
+    g.busy = Math.max(0, Number(b.count ?? 1) || 0);
+    return send(res, 200, { busy: g.busy });
   }
   if (req.method === "POST" && path === "/__mock/forget") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }

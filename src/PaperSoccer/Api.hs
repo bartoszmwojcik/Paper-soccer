@@ -18,6 +18,11 @@ module PaperSoccer.Api
   , startGame
   , humanPass
   , resign
+    -- * Training games (E61)
+  , takeback
+  , takebackCount
+  , replayGame
+  , noTrainingField
     -- * The bot's turn, split for the server (R11d)
   , Thinker
   , pureThinker
@@ -111,6 +116,9 @@ data GameRecord = GameRecord
   , grResigned :: Bool
   , grSeries :: Maybe (Text, Int)
   -- ^ the series this game belongs to and its index there (E05)
+  , grTraining :: Bool
+  -- ^ a training game (E61): kept in memory only, never in the history,
+  -- and open to 'takeback'
   }
   deriving (Show)
 
@@ -118,11 +126,13 @@ data NewGame = NewGame
   { ngSize :: Size
   , ngLevel :: Level
   , ngFirst :: Side
+  , ngTraining :: Bool
+  -- ^ a training game (E61-S02); never a game of a series
   }
   deriving (Show)
 
 defaultNewGame :: NewGame
-defaultNewGame = NewGame Size10x8 defaultLevel Human
+defaultNewGame = NewGame Size10x8 defaultLevel Human False
 
 data ApiError
   = BadRequest Text
@@ -170,6 +180,12 @@ data ApiError
   | BadLinkBase
   -- ^ a NewPvp @linkBase@ outside the limits (E58): @400 bad-request@,
   -- reason @linkBase@
+  | NotTraining
+  -- ^ a takeback in a game that is not a training game (E61-S03)
+  | NothingToTakeBack
+  -- ^ a takeback with no move of the human's to remove (E61-S03)
+  | Busy
+  -- ^ a takeback while a request on the same game is processed (E61-S03)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -196,6 +212,9 @@ errorStatus e = case e of
   NotLoggedIn -> 401
   BadStoreGames -> 400
   BadLinkBase -> 400
+  NotTraining -> 409
+  NothingToTakeBack -> 409
+  Busy -> 409
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -233,6 +252,7 @@ newRecord gid seed ng = record
         , grMove = 0
         , grResigned = False
         , grSeries = Nothing
+        , grTraining = ngTraining ng
         }
 
 -- | Records one pass already accepted by the readable engine.
@@ -305,6 +325,55 @@ resign :: GameRecord -> Either ApiError GameRecord
 resign g
   | isOver g = Left (Rejected GameOver)
   | otherwise = Right g {grResigned = True}
+
+-- Training games (E61) ------------------------------------------------------------
+
+-- | Takes back in a training game (E61-S03, spec
+-- @.ai/specs/2026-12-26-training-mode.md@, API Contracts): the human's
+-- passes of an unfinished move if there are any; otherwise the human's last
+-- complete move and every bot pass after it. A finished game reopens; a
+-- resignation goes together with the move before it. The game is rebuilt by
+-- replaying the passes that remain ('replayGame'), so no rule is decided
+-- here. @409 not-training@ for an ordinary game, @409
+-- nothing-to-take-back@ when the human has made no pass (seated second,
+-- only the bot has moved) and has not resigned.
+takeback :: GameRecord -> Either ApiError GameRecord
+takeback g
+  | not (grTraining g) = Left NotTraining
+  | n == 0 && not (grResigned g) = Left NothingToTakeBack
+  | otherwise = replayGame g (reverse (drop n (grDirections g)))
+  where
+    n = takebackCount g
+
+-- | How many of the newest passes a 'takeback' removes: the bot's passes
+-- after the human's latest move, and every pass of that move. 0 when the
+-- human has not passed yet.
+takebackCount :: GameRecord -> Int
+takebackCount g = case rest of
+  [] -> 0
+  p : _ -> length bots + length (takeWhile (\q -> prBy q == Human && prMove q == prMove p) rest)
+  where
+    (bots, rest) = span ((== Bot) . prBy) (grPasses g)
+
+-- | The game rebuilt from its start by replaying the given passes (oldest
+-- first) with the readable engine, as they were recorded; not resigned. Its
+-- id, level, seats, seed, series and training mark are kept.
+replayGame :: GameRecord -> [Direction] -> Either ApiError GameRecord
+replayGame g = go fresh
+  where
+    fresh = g {grPosition = R.newGame (R.size (grPosition g)), grPasses = [], grDirections = [], grMove = 0, grResigned = False}
+    go acc [] = Right acc
+    go acc (d : ds) = case R.pass d (grPosition acc) of
+      Right p' -> go (recordPass acc d p') ds
+      Left e -> Left (Rejected e)
+
+-- | Series and PvP starts take no @training@ (E61-S02): the field is
+-- accepted only when it is @false@.
+noTrainingField :: Text -> Value -> Either ApiError ()
+noTrainingField what v = case field "training" v of
+  Nothing -> Right ()
+  Just (Bool False) -> Right ()
+  Just _ -> Left (BadRequest (what <> " is never a training game: training is only for a single game against a bot"))
 
 -- Bot against bot (creator mode, E16) --------------------------------------------
 
@@ -556,6 +625,7 @@ gameJson g botMove =
     , "passes" .= map passJson (reverse (grPasses g))
     , "botMove" .= map passJson botMove
     , "result" .= resultJson g
+    , "training" .= grTraining g
     ]
       <> seriesTag (grSeries g)
   where
@@ -632,6 +702,9 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotLoggedIn -> ("unauthorized", [], "this needs a login (the ps_session cookie)")
       BadStoreGames -> ("bad-request", ["reason" .= ("on" :: Text)], "expected {\"on\": true or false}")
       BadLinkBase -> ("bad-request", ["reason" .= ("linkBase" :: Text)], "linkBase is at most 200 characters, starts with http:// or https://, with no #, whitespace or control characters")
+      NotTraining -> ("not-training", [], "only a training game takes moves back")
+      NothingToTakeBack -> ("nothing-to-take-back", [], "there is no move of yours to take back")
+      Busy -> ("busy", [], "a pass of this game is being processed; try again when it answers")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)
@@ -661,8 +734,12 @@ parseNewGame = parseNewGameWith newGameLevel
 -- mode off, @Ladder.catalogueLevel@ with it on (spec S3, C4).
 parseNewGameWith :: (String -> Maybe Level) -> Maybe Value -> Either ApiError NewGame
 parseNewGameWith _ Nothing = Right defaultNewGame
-parseNewGameWith resolve (Just v@(Object _)) = NewGame <$> size <*> level <*> first
+parseNewGameWith resolve (Just v@(Object _)) = NewGame <$> size <*> level <*> first <*> training
   where
+    training = case field "training" v of
+      Nothing -> Right False
+      Just (Bool b) -> Right b
+      Just _ -> Left (BadRequest "training must be true or false")
     size = parseSizeField v
     level = case field "level" v of
       Nothing -> Right (ngLevel defaultNewGame)
@@ -858,6 +935,7 @@ parseNewSeries resolve (Just v@(Object _)) = do
   case field "first" v of
     Nothing -> Right ()
     Just _ -> Left (BadRequest "a series draws who starts; NewSeries has no first (R15)")
+  noTrainingField "a series" v
   ng <- parseNewGameWith resolve (Just v)
   pure (NewSeries bo (ngSize ng) (ngLevel ng))
 parseNewSeries _ Nothing = Left (BadRequest "expected {\"bestOf\": 3 or 5}")

@@ -12,9 +12,10 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (toList)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -26,10 +27,12 @@ import Data.Time
 import Network.HTTP.Types (HeaderName, Method, methodGet, methodPost)
 import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
+import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.Api (pureThinker)
 import PaperSoccer.Board (Player (..), Size (..))
 import PaperSoccer.History
-import PaperSoccer.Server (StoreConfig (..), app, loadAdminToken, newStoreFrom, tokenMatches, validBrowserId)
+import PaperSoccer.Server (StoreConfig (..), app, loadAdminToken, newStoreFrom, tokenMatches, validBrowserId, withAccounts)
+import PaperSoccer.Totp (base32Decode, parseAccountsKey, totpAt)
 import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
 import Test.Tasty
@@ -46,6 +49,79 @@ tests =
     , pvpTests
     , ownTests
     , ownPvpTests
+    , trainingTests
+    ]
+
+-- Training games (E61-S02, #364) -------------------------------------------------------
+
+-- | A training game lives in memory only (spec
+-- @.ai/specs/2026-12-26-training-mode.md@, Q5, R19, D35): a logged-in player
+-- with "store my games" ticked finishes one, and nothing is written, nothing
+-- is in the own history, the admin list or its statistics.
+trainingTests :: TestTree
+trainingTests =
+  testGroup
+    "training games are never kept (E61-S02)"
+    [ testCase "a logged-in player with store-games ticked finishes a training game (and takes back in it): nothing written, in neither Moje gry nor the admin view" $ do
+        dir <- freshDir "training"
+        clock <- newIORef t0
+        prepareDataDir dir >>= either assertFailure pure
+        h <- openHistory (Just dir) (readIORef clock)
+        store <- newStoreFrom (StoreConfig False pureThinker h (Just token))
+        let key = fromMaybe (error "key") (parseAccountsKey (BC.pack (replicate 64 'a')))
+        counter <- newIORef (0 :: Int)
+        let random n = do
+              k <- atomicModifyIORef' counter (\c -> (c + 1, c))
+              pure (BS.pack (take n (cycle (map fromIntegral [k, k `div` 256, 7 * k + 3, 11]))))
+        ax <- openAccounts (AccountsConfig dir key (readIORef clock) random) >>= either assertFailure (pure . fst)
+        web <- (</> "paper-soccer-history-test-web") <$> getTemporaryDirectory
+        createDirectoryIfMissing True web
+        let a = app (withAccounts ax store) web
+            json = [("Content-Type", "application/json")]
+        -- an account with the box ticked
+        (c1, su) <- request a methodPost "/api/v1/account/setup" json (Just (object ["username" .= ("ala" :: Text)]))
+        c1 @?= 200
+        now <- readIORef clock
+        let secret = fromMaybe "" (base32Decode (str "secret" su))
+            code = let x = show (totpAt secret now) in T.pack (replicate (6 - length x) '0' <> x)
+        (c2, hs, _) <- requestFull a methodPost "/api/v1/account/confirm" json (Just (object ["setupId" .= str "setupId" su, "code" .= code]))
+        c2 @?= 201
+        let cookie = case [v | (k, v) <- hs, k == "Set-Cookie"] of
+              (v : _) -> [("Cookie", BC.takeWhile (/= ';') v)]
+              [] -> []
+        (c3, acc) <- request a methodPost "/api/v1/account/store-games" (json <> cookie) (Just (object ["on" .= True]))
+        c3 @?= 200
+        field "storeGames" (field "account" acc) @?= Bool True
+        writeIORef clock (minutes 1 t0)
+        -- a training game, played to its end, taken back once and finished again
+        (c4, g) <- request a methodPost "/api/v1/games" (cookie <> [("X-Browser-Id", browserA)]) (Just (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text), "training" .= True]))
+        c4 @?= 201
+        field "training" g @?= Bool True
+        over <- playUntilOver a g
+        assertBool "over" (field "result" over /= Null)
+        (c5, back) <- request a methodPost (gameUrl g <> "/takeback") cookie Nothing
+        c5 @?= 200
+        over' <- playUntilOver a back
+        assertBool "over again" (field "result" over' /= Null)
+        _ <- request a methodPost (gameUrl g <> "/resign") cookie Nothing
+        flush h
+        files <- listDirectory (dir </> "entries")
+        files @?= []
+        (_, own) <- request a methodGet "/api/v1/account/history" cookie Nothing
+        arrOf "entries" own @?= []
+        (_, l) <- admin a "/api/v1/admin/entries"
+        arrOf "entries" l @?= []
+        (_, st) <- admin a "/api/v1/admin/stats"
+        (_, st0) <- admin (app store web) "/api/v1/admin/stats"
+        st @?= st0
+        -- an ordinary game of the same player is kept, as before
+        (c6, og) <- request a methodPost "/api/v1/games" cookie (Just (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text)]))
+        c6 @?= 201
+        flush h
+        files' <- listDirectory (dir </> "entries")
+        files' @?= ["game-" <> T.unpack (str "id" og) <> ".json"]
+        (_, own') <- request a methodGet "/api/v1/account/history" cookie Nothing
+        map (str "id") (arrOf "entries" own') @?= [str "id" og]
     ]
 
 -- Fixed times -------------------------------------------------------------------------
