@@ -188,6 +188,28 @@ From the brief's fail options, the numbers point at:
 
 The owner decides which redesign to measure next; each needs its own decision rule, committed before its run.
 
+## Follow-up: what would a 25% limit mean?
+
+Added on 2026-12-26, after the owner asked whether 25% would do and how much a flip actually changes. This is reported only. The committed rule stays as it was, and a new limit would apply to the next run, committed before it.
+
+**With 25% every phase would pass on the point estimates:** early 11.0%, middle 23.2%, late 23.4%. The margin is thin, though: the 95% intervals reach 27.3% and 27.8%. On another 30 games the middle or late phase could land above 25% just as easily.
+
+**Most flips are small.** Each flip is one of three kinds, counted over moves graded at either budget:
+
+| phase | flips | one band apart (best↔good, good↔inaccuracy, …) | fine ↔ mistake or blunder | other (lost or missed win at one budget, two bands apart) | serious share of graded moves |
+|---|---|---|---|---|---|
+| early | 26 | 26 | 0 | 0 | 0.0% |
+| middle | 109 | 82 | 16 | 11 | 3.4% |
+| late | 91 | 55 | 19 | 17 | 4.9% |
+| all | 226 | 163 | 35 | 28 | 3.2% |
+
+("Fine" is best or good; "serious" is a fine ↔ mistake-or-blunder flip.)
+
+- The drop itself moves little: the median difference between the two budgets' drops is 0.7 percentage points, and 90% of moves differ by under 4.9 points (late 7.8).
+- So roughly three flips in four are a neighbouring band at a band edge, a "best" that becomes "good". One graded move in 30 (late, one in 20) is called fine at one depth and a mistake or blunder at the other. That is the flip a player would notice.
+- **What 25% would accept:** that about a quarter of the verdicts can move one band as the analysis deepens. That suits a live verdict marked as provisional, as the brief already plans ("shown at once, then deepened ... the change is marked"). It suits a final review label less well.
+- **The alternative the data favours:** count flips across the coarse classes (fine / inaccuracy / mistake or worse) instead of across the six grades. Measured that way, the flip shares are early 0%, middle 7.9% and late 13.1%, without moving the limit. The trainer could still show the finer band, marked "may change with depth".
+
 ## Reproduce
 
 ```sh
