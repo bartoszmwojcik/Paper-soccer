@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--engine]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--engine] [--stub-engine]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -42,6 +42,8 @@
 // --engine (or MOCK_ENGINE=1) mimics a server that found web/engine/engine-wasm.wasm at
 // start (E59-S06): Config has `"engine": true`. Without it `"engine": false`, the default,
 // whatever web/engine/ holds. Static `.wasm` files are served as application/wasm.
+// --stub-engine (UI tests only) serves test/web/stub-engine.mjs, a canned engine Worker
+// with no wasm, in place of web/engine/worker.mjs; it implies --engine.
 //
 // Training games (E61, docs/api.md "Training games"): NewGame `training: true` starts
 // one; Game.training is always present; a series or pvp start with `training` other
@@ -116,7 +118,8 @@ const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
 const ADMIN_TOKEN = arg("admin-token", null);
 const ACCOUNTS = process.argv.includes("--accounts");
-const ENGINE = process.argv.includes("--engine") || process.env.MOCK_ENGINE === "1";
+const STUB_ENGINE = process.argv.includes("--stub-engine");
+const ENGINE = STUB_ENGINE || process.argv.includes("--engine") || process.env.MOCK_ENGINE === "1";
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -898,8 +901,9 @@ async function file(req, res, path) {
   let rel;
   try { rel = decodeURIComponent(path); } catch { res.writeHead(400); return res.end(); }
   if (rel === "/" || rel === "") rel = "/index.html";
-  const full = normalize(join(WEB, rel));
+  let full = normalize(join(WEB, rel));
   if (full !== WEB && !full.startsWith(WEB + sep)) { res.writeHead(403); return res.end(); }
+  if (STUB_ENGINE && full === join(WEB, "engine", "worker.mjs")) full = join(here, "stub-engine.mjs");
   try {
     const st = await stat(full);
     if (!st.isFile()) throw new Error("not a file");
