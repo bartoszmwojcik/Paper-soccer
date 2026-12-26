@@ -22,6 +22,7 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `GET /api/v1/games/{id}` | — | `200` [Game](#game) | `404` |
 | `POST /api/v1/games/{id}/passes` | `{"to": Point}` | `200` [Game](#game) | `400`, `404`, `409` |
 | `POST /api/v1/games/{id}/resign` | — (empty or `{}`) | `200` [Game](#game) | `404`, `409` |
+| `POST /api/v1/games/{id}/takeback` | — (empty or `{}`) | `200` [Game](#game), the human to move again ([Takeback](#takeback)) | `404`, `409` (`not-training`, `nothing-to-take-back`, `busy`) |
 | `POST /api/v1/matches` | [NewMatch](#newmatch) | `201` [Match](#match) | `400`; `404` with creator mode off |
 | `GET /api/v1/matches/{id}` | — | `200` [Match](#match) | `404` |
 | `POST /api/v1/matches/{id}/next` | — | `200` [Match](#match), after the side to move played one complete move | `404`, `409` (match over), `500` (`bot-no-move`) |
@@ -106,6 +107,7 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 - `first` is `"human"` or `"bot"`.
 - An unknown size (for example `"9x9"`), an unknown level or another `first` value is rejected with `400`, code `bad-request`.
 - `level` is a public level id. In creator mode it may also be any `catalogue` id, and the Game's `level` returns that id (for example `"ab-trap:4"`). An id outside the catalogue is rejected with `400` even when the bot exists offline (`ab:4`, used by `bot-tune`, is not in the catalogue).
+- `training` (E61-S02, additive, optional, default `false`) starts a [training game](#training-games) when `true`. A value that is not a boolean is `400 bad-request`. [NewSeries](#newseries) and [NewPvp](#newpvp) do not take it: `"training": true` (or any value but `false`) there is `400 bad-request`.
 
 ### Game
 
@@ -139,6 +141,27 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 | `botMove` | the bot's passes played in answer to this request (see [Bot replies](#bot-replies)); they are also the last entries of `passes` |
 | `result` | `null` while the game is on, otherwise a [Result](#result) |
 | `series` | only on a game of a [Series](#series): `{"id": "…", "index": 1}`, the series and the game's index there (from 0). A single game has no such field |
+| `training` | `true` for a [training game](#training-games), `false` otherwise (E61-S02, additive, always present) |
+
+### Training games
+
+A training game (E61, spec `.ai/specs/2026-12-26-training-mode.md`, D52) is a single game against a bot started with `"training": true`. It plays exactly as any game, by the same endpoints and rules, and the browser grades its moves with the engine of [Config](#config) `engine`. It does not count anywhere: it lives in server memory only, like every game, and is **never** written to the data directory, never marked for an [own history](#own-history) (whatever the session and its `storeGames`), and never in the [admin view](#admin-view) or its statistics. It is lost on a restart, and then answers `404` as any unknown game. Unlike an ordinary game, a training game takes moves back.
+
+#### Takeback
+
+`POST /api/v1/games/{id}/takeback`, with an empty body (or `{}`), answers the [Game](#game) after the takeback, with `botMove: []`. It removes, in this order:
+
+- the human's passes of an unfinished move (`inMove` on the human's turn), back to the start of that move;
+- otherwise the human's last complete move and every bot pass after it (the bot's reply). A game that ended on the human's own move has no bot reply to remove.
+
+After it the human is to move at the start of a move. A finished training game reopens: `result` becomes `null`. A resignation is removed together with the move before it; a resignation before any pass of the human's is removed alone. Takebacks are unlimited, and play goes on from the new position as before (the bot answers the same position the same way).
+
+The server rebuilds the game by replaying the passes that remain with its own engine, so no rule is decided anew. Errors, none of which changes the game:
+
+- `404 not-found`: an unknown game.
+- `409 not-training`: an ordinary game (including a game of a series).
+- `409 nothing-to-take-back`: the human has made no pass yet and has not resigned (seated first before any move, or seated second with only the bot's move made).
+- `409 busy`: another request on the same game is being processed (a pass the bot is answering). Try again once it answers; the browser disables "Cofnij" while a pass is in flight.
 
 ### Result
 
@@ -172,6 +195,9 @@ A single game reports no score. In a [series](#series) every game counts one win
 | `409` | `illegal-pass` | the pass breaks R02. `reason` is `not-neighbour`, `off-board`, `along-side` or `segment-used` |
 | `409` | `game-not-over` | `next` on a series whose current game or match is still on |
 | `409` | `series-over` | `next` on a decided series (R14) |
+| `409` | `not-training` | a [takeback](#takeback) in a game that is not a training game (E61-S03) |
+| `409` | `nothing-to-take-back` | a [takeback](#takeback) before any pass of the human's (E61-S03) |
+| `409` | `busy` | a [takeback](#takeback) while another request on the same game is processed (E61-S03) |
 | `400` | `bad-request`, `reason: "nickname"` | a PvP create or join with a missing or invalid nickname ([PvpGame](#pvpgame), P6) |
 | `400` | `bad-request`, `reason: "linkBase"` | a PvP create with an invalid `linkBase` ([NewPvp](#newpvp), E58) |
 | `403` | `not-your-seat` | a PvP pass or resignation without a valid seat token |
@@ -240,6 +266,7 @@ A best-of-3 (first to 2 wins) or best-of-5 (first to 3) series of a player again
 
 - `bestOf` is required, `3` or `5`. `size` and `level` follow [NewGame](#newgame) (in creator mode `level` may be any catalogue id). There is no `first`: the series draws it, and a body with `first` is rejected with `400`.
 - A missing or other `bestOf`, an unknown size or level is rejected with `400`, code `bad-request`.
+- A series is never a [training game](#training-games): `training` with any value but `false` is `400 bad-request` (E61-S02).
 
 ```json
 {
@@ -340,6 +367,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 - `size` is optional (the Config default). An unknown size is `400 bad-request`.
 - `nickname` is required (P6). Surrounding whitespace is trimmed. The result is 1–20 characters (Unicode code points): letters and digits of any script, space, `-`, `_`, `.` and `'`, with no two spaces in a row. Anything else, or a missing nickname, is `400 bad-request` with `reason: "nickname"`, and nothing is created. Two players may give the same nickname.
 - The join body `{"nickname": "…"}` follows the same rule.
+- A game between two people is never a [training game](#training-games): `training` with any value but `false` is `400 bad-request` (no `reason`), and nothing is created (E61-S02).
 - `linkBase` is optional (E58, additive): the page address the host's client is served from, so the server can draw the QR code of the short invite link `linkBase#k/code` (`qr` below); the server cannot derive its public address behind a proxy. It is a string of at most 200 characters (Unicode code points), starting `http://` or `https://`, with no `#`, no whitespace and no control characters. Anything else (another type, `null` included) is `400 bad-request` with `reason: "linkBase"`, and nothing is created. Without it the game is created exactly as before. `linkBase` lives with the live game in memory only: it is never saved in the history, never in any answer and never shown to the guest or the admin.
 
 #### The PvpGame object
@@ -635,8 +663,8 @@ Think time in creator mode: a catalogue id that is a public level keeps its boun
 
 ## Limits
 
-- Games live in server memory only. They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21). This holds with `--data-dir` too: a saved game is history for the admin view, never playable again (D37).
+- Games live in server memory only (a [training game](#training-games) is never saved even with `--data-dir`). They are lost on restart, and the oldest are dropped beyond 1000 live games. Matches live the same way, with their own limit of 1000, and so do series of each kind (D21). This holds with `--data-dir` too: a saved game is history for the admin view, never playable again (D37).
 - PvP games live the same way: at most 1000 live PvP games, the oldest dropped, in memory only. After a restart a PvP game is history only, and `/pvp/{id}` answers `404`. An invite expires after 1 hour and a turn after 10 minutes ([Time limits](#time-limits)).
 - The history the admin view reads: without `--data-dir` it lives in memory, at most 1000 entries of each kind, the oldest dropped, and is lost on restart. With `--data-dir DIR` every entry is saved as one JSON file under `DIR/entries/` and kept until its last activity is three calendar years old; expired entries are deleted at start and every 6 hours.
 - `ab2` and `ab4` are bounded by fixed node and iteration counts. `ab-retreat4` first finds its depth-2 move, then searches depth 4 for what is left of 2 s. When depth 4 runs out of time, it plays the depth-2 move. A `"search"` level thinks for up to `timeMs` per move (Q03, answered for these levels), plus the time to generate its moves; in a huge late-game position the first search iteration always completes, so a reply can come late.
-- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first. A PvP game has its own lock the same way. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.
+- While the bot thinks in one game or match, requests for other games and matches are answered at once. A second request on the same game or match waits for the first, except a [takeback](#takeback), which answers `409 busy` at once. A PvP game has its own lock the same way. A series is locked the same way: while `next` (or the creation) waits for the bot to open the new game, other requests on the same series wait too.

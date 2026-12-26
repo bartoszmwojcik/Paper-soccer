@@ -149,6 +149,7 @@ test-suite paper-soccer-test
     BookSpec
     ScoreSpec
     GradingSpec
+    TakebackSpec
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       paper-soccer

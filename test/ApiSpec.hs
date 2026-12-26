@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, trainingTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -683,6 +683,186 @@ engineTests =
   where
     forM' xs f = mapM_ f xs
 
+-- | Training games and takebacks (E61-S02 #364, E61-S03 #365).
+trainingTests :: TestTree
+trainingTests = withResource (setupNamed "paper-soccer-api-test-web-training") (const (pure ())) $ \getApp ->
+  testGroup
+    "training games (E61)"
+    [ testCase "NewGame training: true starts a training game; without it, or false, an ordinary one; Game.training is always present" $ do
+        a <- getApp
+        t <- training a "8x8" "human"
+        field "training" t @?= Bool True
+        (_, t') <- call a methodGet (gameUrl t) Nothing
+        field "training" t' @?= Bool True
+        forM' [object ["size" .= ("8x8" :: Text)], object ["size" .= ("8x8" :: Text), "training" .= False]] $ \b -> do
+          (c, g) <- call a methodPost "/api/v1/games" (Just b)
+          c @?= 201
+          field "training" g @?= Bool False
+        (c0, g0) <- call a methodPost "/api/v1/games" Nothing
+        c0 @?= 201
+        field "training" g0 @?= Bool False
+    , testCase "a training field that is not a boolean is 400 (negative)" $ do
+        a <- getApp
+        forM' [String "yes", Number 1, Null] $ \v -> do
+          (c, e) <- call a methodPost "/api/v1/games" (Just (object ["training" .= v]))
+          (c, str "code" (obj "error" e)) @?= (400, "bad-request")
+    , testCase "a series or pvp start with training is 400 bad-request; with training false it starts as before (negative)" $ do
+        a <- getApp
+        (cs, es) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "training" .= True]))
+        (cs, str "code" (obj "error" es)) @?= (400, "bad-request")
+        (cp, ep) <- call a methodPost "/api/v1/pvp" (Just (object ["nickname" .= ("Ala" :: Text), "training" .= True]))
+        (cp, str "code" (obj "error" ep)) @?= (400, "bad-request")
+        (cs', sr) <- call a methodPost "/api/v1/series" (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text), "training" .= False]))
+        cs' @?= 201
+        field "training" (obj "game" sr) @?= Bool False
+        (cp', _) <- call a methodPost "/api/v1/pvp" (Just (object ["nickname" .= ("Ala" :: Text), "training" .= False]))
+        cp' @?= 201
+    , testCase "takeback on an unknown game is 404 not-found" $ do
+        a <- getApp
+        (c, e) <- call a methodPost "/api/v1/games/0000000000000000/takeback" Nothing
+        (c, str "code" (obj "error" e)) @?= (404, "not-found")
+    , testCase "takeback in an ordinary game is 409 not-training and the game is unchanged (negative)" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        (_, g1) <- pass a g (point (firstOf (arr "legal" g)))
+        (c, e) <- call a methodPost (gameUrl g <> "/takeback") Nothing
+        (c, str "code" (obj "error" e)) @?= (409, "not-training")
+        (_, g2) <- call a methodGet (gameUrl g) Nothing
+        g2 @?= g1 {- botMove of g1 is this request's reply -} `withField` ("botMove", Array mempty)
+    , testCase "takeback before any move of the human is 409 nothing-to-take-back: seated first, and seated second with only the bot's move made" $ do
+        a <- getApp
+        forM' ["human", "bot"] $ \first -> do
+          t <- training a "8x8" first
+          (c, e) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+          (c, str "code" (obj "error" e)) @?= (409, "nothing-to-take-back")
+          (_, t') <- call a methodGet (gameUrl t) Nothing
+          arr "passes" t' @?= arr "passes" t
+    , testCase "takeback removes the human's last complete move and the bot's reply; the human is to move again" $ do
+        a <- getApp
+        forM' ["human", "bot"] $ \first -> do
+          t <- training a "8x8" first
+          (_, t1) <- pass a t (point (firstOf (arr "legal" t)))
+          assertBool "the bot replied" (not (null (arr "botMove" t1)))
+          (_, t2) <- pass a t1 (point (firstOf (arr "legal" t1)))
+          (c, back) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+          c @?= 200
+          arr "passes" back @?= arr "passes" t1
+          arr "passes" back @?= expectedAfterTakeback (arr "passes" t2)
+          (str "turn" back, field "inMove" back, field "result" back, arr "botMove" back) @?= ("human", Bool False, Null, [])
+          arr "legal" back @?= arr "legal" t1
+          -- and again, back to the start
+          (_, back2) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+          arr "passes" back2 @?= arr "passes" t
+          -- play goes on from there, and the bot answers as before
+          (c3, again) <- pass a back2 (point (firstOf (arr "legal" back2)))
+          c3 @?= 200
+          arr "passes" again @?= arr "passes" t1
+    , testCase "mid-move, takeback removes the human's passes of the unfinished move first" $ do
+        a <- getApp
+        t <- training a "8x8" "human"
+        (before, mid) <- playUntilBounce a t
+        (str "turn" mid, field "inMove" mid) @?= ("human", Bool True)
+        (c, back) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+        c @?= 200
+        arr "passes" back @?= arr "passes" before
+        arr "passes" back @?= expectedAfterTakeback (arr "passes" mid)
+        (str "turn" back, field "inMove" back) @?= ("human", Bool False)
+    , testCase "a finished training game reopens: result cleared, the human to move" $ do
+        a <- getApp
+        forM' ["human", "bot"] $ \first -> do
+          t <- training a "8x8" first
+          over <- playUntilOver a t
+          assertBool "over" (field "result" over /= Null)
+          (c, back) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+          c @?= 200
+          (field "result" back, str "turn" back) @?= (Null, "human")
+          arr "passes" back @?= expectedAfterTakeback (arr "passes" over)
+          assertBool "legal passes" (not (null (arr "legal" back)))
+    , testCase "a resignation is taken back together with the move before it" $ do
+        a <- getApp
+        t <- training a "8x8" "human"
+        (_, t1) <- pass a t (point (firstOf (arr "legal" t)))
+        (cr, r) <- call a methodPost (gameUrl t <> "/resign") Nothing
+        cr @?= 200
+        str "kind" (obj "result" r) @?= "resign"
+        (c, back) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+        c @?= 200
+        (field "result" back, str "turn" back, arr "passes" back) @?= (Null, "human", arr "passes" t)
+        assertBool "t1 had passes" (not (null (arr "passes" t1)))
+        -- a resignation before any move of the human's: only the resignation goes
+        t' <- training a "8x8" "bot"
+        _ <- call a methodPost (gameUrl t' <> "/resign") Nothing
+        (c', back') <- call a methodPost (gameUrl t' <> "/takeback") Nothing
+        c' @?= 200
+        (field "result" back', str "turn" back', arr "passes" back') @?= (Null, "human", arr "passes" t')
+    , testCase "takeback while a pass of the same game is processed is 409 busy; after it, it applies" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-training-busy"
+        started <- newEmptyMVar
+        release <- newEmptyMVar
+        blocking <- newIORef True
+        let think l seed p = do
+              b <- readIORef blocking
+              if b then putMVar started () >> takeMVar release else pure ()
+              pure (chooseMove l seed p)
+        store <- newStoreWith think
+        let a = app store dir
+        writeIORef blocking False
+        t <- training a "8x8" "human"
+        writeIORef blocking True
+        done <- newEmptyMVar
+        _ <- forkIO (pass a t (point (firstOf (arr "legal" t))) >>= putMVar done)
+        takeMVar started
+        (c, e) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+        (c, str "code" (obj "error" e)) @?= (409, "busy")
+        writeIORef blocking False
+        putMVar release ()
+        (cp, t1) <- takeMVar done
+        cp @?= 200
+        (c2, back) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+        c2 @?= 200
+        arr "passes" back @?= expectedAfterTakeback (arr "passes" t1)
+    ]
+  where
+    forM' xs f = mapM_ f xs
+    training a size first = do
+      (code, g) <- call a methodPost "/api/v1/games" (Just (object ["size" .= (size :: Text), "first" .= (first :: Text), "level" .= ("ab2" :: Text), "training" .= True]))
+      code @?= 201
+      pure g
+    withField g (k, v) = Object (KeyMap.insert (Key.fromText k) v (asObject g))
+
+-- | What a takeback leaves of a game's passes (spec, API Contracts), on the
+-- wire: the bot's passes after the human's latest move go, and every pass
+-- of that move (an unfinished one, or the last complete one).
+expectedAfterTakeback :: [Value] -> [Value]
+expectedAfterTakeback ps =
+  let newestFirst = reverse ps
+      rest = dropWhile ((== "bot") . str "by") newestFirst
+      kept = case rest of
+        [] -> newestFirst
+        p : _ -> dropWhile (\q -> str "by" q == "human" && num "move" q == num "move" p) rest
+   in reverse kept
+
+-- | Plays until a pass of the human's bounces (the human must pass again):
+-- the game before that move, and the game in the middle of it. It prefers a
+-- target already touched or on the side line, where the ball bounces (R03).
+playUntilBounce :: Application -> Value -> IO (Value, Value)
+playUntilBounce a g0 = go (80 :: Int) g0
+  where
+    go 0 _ = assertFailure "no bounce in 80 moves" >> pure (Null, Null)
+    go n cur = do
+      let width = num "width" (obj "size" cur)
+          bouncy t = point t `elem` touched cur || fst (point t) `elem` [0, width]
+          targets = arr "legal" cur
+          pick = firstOf ([t | t <- targets, bouncy t] <> targets)
+      (c, next) <- pass a cur (point pick)
+      c @?= 200
+      if field "result" next /= Null
+        then assertFailure "the game ended before a bounce" >> pure (Null, Null)
+        else
+          if field "inMove" next == Bool True && str "turn" next == "human"
+            then pure (cur, next)
+            else go (n - 1) next
+
 -- | A plain GET, the whole response.
 raw :: Application -> Text -> IO SResponse
 raw a path = runSession (srequest (SRequest (setPath defaultRequest {requestMethod = methodGet} (encodeUtf8 path)) "")) a
@@ -752,6 +932,12 @@ finished :: [Direction] -> GameRecord
 finished ds =
   let (g, _) = startGame "t" 1 defaultNewGame
    in g {grPosition = either (error . show) id (R.replay Size10x8 ds)}
+
+setupNamed :: String -> IO Application
+setupNamed name = do
+  dir <- webDirNamed name
+  store <- newStoreWith pureThinker
+  pure (app store dir)
 
 setup :: IO Application
 setup = do

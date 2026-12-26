@@ -10,6 +10,9 @@
 -- catalogue to the config and new games, and the Match resource; with it off
 -- the match paths answer 404. The admin endpoints exist only with an admin
 -- token (@--admin-token-file@); without one they answer 404 too (H12).
+-- A training game (E61, spec @.ai/specs/2026-12-26-training-mode.md@) is the
+-- one exception to the history: it lives in memory only and is never
+-- recorded; it alone takes moves back (@takeback@).
 module PaperSoccer.Server
   ( Store
   , StoreConfig (..)
@@ -47,7 +50,7 @@ module PaperSoccer.Server
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, putMVar, readMVar, tryTakeMVar)
 import Control.Monad (forM_, forever, void, when)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
@@ -442,7 +445,8 @@ api store m path req = case path of
     case body >>= parseNewGameWith (levelResolver store) of
       Left e -> pure (fromError e)
       Right ng -> do
-        meta <- playerMarks store req
+        -- a training game is never marked for an own history (R19, E61-S02)
+        meta <- if ngTraining ng then newMarks store req else playerMarks store req
         (g, botMove) <- create store Nothing meta ng
         pure (201, gameJson (lvRecord g) botMove)
   ["games", gid] | m == methodGet -> do
@@ -463,6 +467,11 @@ api store m path req = case path of
         pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
   ["games", gid, "resign"] | m == methodPost -> do
     r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
+    pure (either fromError (\g -> (200, gameJson g [])) r)
+  ["games", gid, "takeback"] | m == methodPost -> do
+    -- the body is ignored, as for resign (E61-S03)
+    _ <- consumeRequestBodyStrict req
+    r <- withGameNow store gid (pure . fmap (\g' -> (g', g')) . takeback)
     pure (either fromError (\g -> (200, gameJson g [])) r)
   "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
@@ -759,7 +768,7 @@ seriesApi store m path req = case path of
 
 -- | The NewGame of game @i@ of a series: the start alternates (R15).
 seriesGame :: SeriesRecord -> Int -> NewGame
-seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot)
+seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot) False
 
 -- | Adds a series and starts its first game, the starting side drawn at
 -- random (R15). The game inherits the series' marks (H2).
@@ -989,6 +998,22 @@ withGame store gid f = do
     Nothing -> pure (Left (NotFound "no such game"))
     Just cell -> withCell store True cell f
 
+-- | 'withGame' without waiting: @409 busy@ when a request on the game holds
+-- its lock (a pass the bot answers, E61-S03).
+withGameNow :: Store -> Text -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
+withGameNow store gid f = do
+  found <- Map.lookup gid . games <$> readMVar (stVar store)
+  case found of
+    Nothing -> pure (Left (NotFound "no such game"))
+    Just cell -> X.mask $ \restore -> do
+      taken <- tryTakeMVar cell
+      case taken of
+        Nothing -> pure (Left Busy)
+        Just live -> do
+          (live', r) <- restore (updateCell store True f live) `X.onException` putMVar cell live
+          putMVar cell live'
+          pure r
+
 -- | The game as it is, after any update in progress on it (under its lock).
 peekGame :: Store -> Text -> IO (Either ApiError GameRecord)
 peekGame store gid = do
@@ -998,14 +1023,20 @@ peekGame store gid = do
     Just cell -> withCell store False cell (\g -> pure (Right (g, g)))
 
 withCell :: Store -> Bool -> MVar (Live GameRecord) -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
-withCell store changes cell f = modifyMVar cell $ \(Live g meta) -> do
+withCell store changes cell f = modifyMVar cell (updateCell store changes f)
+
+-- | One update of a game held under its lock. A training game is never
+-- recorded: it lives in memory only, never in the data directory, an own
+-- history or the admin view (E61-S02, R19).
+updateCell :: Store -> Bool -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> Live GameRecord -> IO (Live GameRecord, Either ApiError a)
+updateCell store changes f (Live g meta) = do
   r <- f g
   case r of
     Left e -> pure (Live g meta, Left e)
     Right (g', a) -> a `seq` g' `seq` do
       meta' <- touched store (length (grPasses g)) (length (grPasses g')) meta
       let live = Live g' meta'
-      if changes then remember store (gameEntry live) else pure ()
+      when (changes && not (grTraining g')) (remember store (gameEntry live))
       pure (live, Right a)
 
 -- Static files ---------------------------------------------------------------------
@@ -1106,7 +1137,7 @@ pvpApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 pvpApi store m path req = case path of
   [] | m == methodPost -> do
     body <- readJson req
-    case body >>= P.parseNewPvp of
+    case body >>= \b -> mapM_ (noTrainingField "a game between two people") b >> P.parseNewPvp b of
       Left e -> pure (fromError e)
       Right (size, nick, linkBase) -> do
         -- the host's seat is marked by the create's own session (H14)

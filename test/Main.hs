@@ -36,6 +36,7 @@ import NetOutputSpec qualified
 import FeatureBitboardSpec qualified
 import MoveGenSpec qualified
 import TableSpec qualified
+import TakebackSpec qualified
 import Test.Tasty
 
 main :: IO ()
@@ -64,6 +65,7 @@ main =
       , NodeMatrixSpec.tests
       , ScoreSpec.tests
       , GradingSpec.tests
+      , TakebackSpec.tests
       , MoveFeaturesSpec.tests
       , MoveFeaturesSpec.testsQ
       , TournamentSpec.tests
