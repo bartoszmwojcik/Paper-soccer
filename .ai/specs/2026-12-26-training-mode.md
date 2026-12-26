@@ -4,26 +4,26 @@ Extends: `.ai/specs/2026-12-25-own-game-history.md` (its replay of an own game g
 
 ## 📝 TLDR
 
-Players who want to get better at paper soccer have no feedback today: replay shows what happened, never whether a move was good. The proposal adds a **training mode** like chess.com's game review. Each complete move gets a verdict (best, good, inaccuracy, mistake, blunder, missed win, only move) and the line the engine expects, drawn on the board. It works in two places:
+Players who want to get better at paper soccer get no feedback today: replay shows what happened, never whether a move was good. The proposal adds a **training mode** like chess.com's game review. Each complete move gets a verdict (best, good, inaccuracy, mistake, blunder, missed win, only move), the win chance and the line the engine expects, drawn on the board. It works in two places:
 
-- **live**, in a new **training game** against any public level, with unlimited takebacks;
-- **after the fact**, through a **trainer switch** in the replay of one's own saved games.
+- **after the fact**, through a **trainer switch** in the replay of one's own saved games (phases 1–2);
+- **live**, in a **training game** against any public level, with unlimited takebacks (phase 3, gated separately).
 
-The analysis runs in the player's browser: the server's engine compiled to wasm, in a Web Worker (ADR 0002). The server keeps judging legal moves and does no analysis. The grading is step 1b's scheme, measured stable enough (`.ai/specs/research/2026-12-26-grading-stability-1b/`), and the wasm engine was measured identical to native (`.ai/specs/research/2026-12-26-wasm-feasibility/`).
+The analysis runs in the player's browser: the server's engine compiled to wasm, in a Web Worker (ADR 0002). The server keeps judging legal moves and does no analysis. The grading is step 1b's scheme, which was measured stable enough (`.ai/specs/research/2026-12-26-grading-stability-1b/`). The wasm engine was measured identical to native (`.ai/specs/research/2026-12-26-wasm-feasibility/`).
 
 ## 📝 Problem Statement
 
 - **The need is the owner's.** They asked for a chess.com-style review and coach (brief `.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md`). The product brief's A12 (players want to review games to improve) is still an assumption: no outside player has asked for it.
-- **Today:** the result screen and the own history replay a game move by move (D14–D16, R19). Nothing says which move lost it, or what was better.
+- **Today:** the result screen and the own history replay a game move by move (D14–D16, R19). Nothing says which move lost the game, or what was better.
 - **Why now:** the two risks that could have killed the idea are measured.
   - **Noisy grades:** under scheme 1b, a move's class (fine / inaccuracy / mistake or worse) holds from 200 000 to 1 000 000 nodes for 87–95% of graded moves in the middle and late game. The early game is a coin, so it gets only exact verdicts.
-  - **Compute:** mikrus is too small for analysis. The engine built for wasm gives native results byte for byte, at about half of native speed on one desktop core, in a Worker that keeps the page responsive.
+  - **Compute:** mikrus is too small for analysis. The engine built for wasm gives native results byte for byte. On one desktop core it runs at 0.54 of native on the search and 0.31 on the full grading workload, in a Worker that keeps the page responsive.
 
 ## 📝 Proposed Solution
 
 ### What the player gets
 
-1. **A verdict per complete move**, from scheme 1b (`PaperSoccer.Grading.Scheme1b`, default thresholds):
+1. **A verdict per complete move**, from scheme 1b (`PaperSoccer.Grading.Scheme1b`, default thresholds, the compiled-in it08 model `Learned.Mlp.releaseModel`):
 
    | Verdict | Rule (drop in the mover's win chance, before vs after the move) | Icon |
    |---|---|---|
@@ -34,219 +34,263 @@ The analysis runs in the player's browser: the server's engine compiled to wasm,
    | mistake | 10–20% | ? |
    | blunder | ≥ 20%, or a position that is not lost becomes a proven loss | ?? |
    | missed win | a proven win was available and the move gives it up (rechecked at the full budget) | ✗ |
-   | already lost | both positions are proven losses: no grade; "the bot would hold out N fewer moves" is not shown in v1 | — |
+   | already lost | both positions are proven losses: no grade | — |
    | no choice | the mover had one complete move: no grade | — |
 
-   - **Brilliant is not in v1** (owner, 2026-12-26). It was too rare and too unstable in step 1b, and dropping it also drops the ladder of weaker bots from the grading, which was the slow part in wasm (0.28–0.30 of native).
-   - **The first 10 complete moves of a game (k 0–9) get only exact verdicts:** a proven missed win or a move into a proven loss. Any other early move shows "—" (owner, 2026-12-26, as step 1b proposed).
-2. **The win chance** for the side to move, `sigmoid(score / 1000)`, as a bar beside the board and a number, 1 or 0 when proven.
-3. **The line:** the move the engine prefers and up to 4 replies, drawn on the board as dashed passes. It is the search's principal variation, not extra searches (see Architecture).
-4. **The depth behind each verdict, as colour** (owner, 2026-12-26). The evaluation bar and the verdict icon are tinted from the paper colour (white, or black in the dark theme) to green as the analysis deepens. A verdict that is still shallow is visibly provisional, and it firms up while the player waits. Colour is never the only signal: a small label (`20k` / `200k` / `1M` / `✓ proven`) carries the same information for colour-blind players and screen readers.
+   - **Brilliant is not in v1** (owner, 2026-12-26). It was too rare and too unstable in step 1b. The grader is called with no ladder rungs, so it never runs the weaker bots.
+   - **The first 10 complete moves (k 0–9) get only exact verdicts:** a proven missed win, or a move into a proven loss. Any other early move shows "—" (owner, 2026-12-26, as step 1b proposed).
+2. **The win chance of the player** (the seat of the account in a review, the human in a training game), as `sigmoid(score / 1000)` for the position on the board. It is shown as a bar beside the board and as a number, and reads 100% or 0% when the position is proven. It comes from the same per-position evaluation as the grades, so the bar and "before → after" always agree.
+3. **The line:** the move the engine prefers in the position on the board and up to 4 replies, drawn as dashed passes. It is the search's principal variation (see Architecture). A position with one complete move, or with a move that wins at once, has no search and shows only that move.
+4. **The depth behind each verdict, as colour** (owner, 2026-12-26). The evaluation bar and the verdict icon are tinted from the paper colour (white in the light theme, black in the dark one) to green as the analysis deepens, so a shallow verdict is visibly provisional and firms up while the player waits. Colour is never the only signal: a label (`20k` / `200k` / `1M` / `✓ dowód`) carries the same information, also for screen readers.
 
-### Analysis budgets
+### Analysis ladder
 
-Each position is analysed at a fixed ladder of node budgets: **20 000 → 200 000 → 1 000 000**. Each rung is a full, independent grading with an empty table, exactly as in step 1b, so every result is deterministic and the same as the native grader's. The display shows the deepest rung finished.
+Every position is evaluated at a fixed ladder of node budgets: **20 000 → 200 000 → 1 000 000**. Each rung is an independent, deterministic evaluation with an empty table, exactly as in step 1b, so every result equals the native grader's. A move's verdict at a rung combines the evaluations of the position before and after it at that rung, plus the alternatives search and the missed-win recheck at the same budget. The display shows the deepest rung finished.
 
-- A **solver proof** ends the ladder at once: the verdict is exact and final.
-- **Live**, the ladder runs to 1M unless the player moves on. A new position cancels it: the page terminates the Worker and starts a new one, which takes about 40 ms.
-- **In review**, every move is graded at 200k first, in game order. Clicking a move deepens it to 1M on demand.
-- Expected times per graded move, on one desktop core in wasm, without the ladder bots: about 0.1–0.2 s at 20k, 1–2 s at 200k and 5–10 s at 1M. A phone may be several times slower. The spec does not cap budgets per device in v1; the ladder makes a slow device show shallower, provisional colours instead of waiting.
+- **Work is queued per position, breadth first.** All queued positions get 20k, then 200k, then 1M. In a training game the human's move comes first. Finished rungs are cached in the page by (position, budget), so nothing is computed twice and a Worker restart loses only the rung in flight.
+- **Cancelling** (terminating and restarting the Worker, about 40 ms) happens only on a takeback, on leaving the screen, or on the device cap below. A pass that bounces does not cancel anything: positions are enqueued only at complete-move boundaries.
+- **A proof is final for the verdict.** When the solver proves the position before or after a move, the verdict is exact and its deeper rungs are skipped. The only-move mark stays as computed at the deepest rung that ran (it uses the search's chances, not the proof).
+- **Device cap.** If a position's 20k rung takes longer than 1.5 s, the device is treated as slow and the ladder stops at 200k there. This is the per-device budget that ADR 0002 asks the spec for. Its numbers are tunable.
+- **Review** grades the whole game at 20k first, which is fast, then at 200k, in game order each time. Clicking a move deepens it to 1M.
+- **Cost, at the measured 0.31 of native** for the grading workload (step 1b's native times; ladder bots excluded, though they ran only for the 34 only moves among 1 206): about 0.3 s per graded move at 20k, about 2.7 s at 200k and about 12 s at 1M, on one desktop core. A whole people's game at 200k takes about 2.5–5 minutes on a desktop (native mean 45 s, max 93 s), and longer on a phone. The 20k pass is meant to give a first full picture in well under a minute. **Phase 1 profiles the grading in wasm** and sets acceptance numbers before the UI is built on these times.
 
 ### Alternatives considered
 
-- **Analysis on the server (mikrus):** too small. **prodesk1 as an outbound worker** and **a bigger mikrus** stay the fallbacks if the browser engine proves too slow on phones (ADR 0002).
-- **One budget, no ladder:** simpler, but a 1M verdict would keep a phone player waiting with nothing on screen, and a 20k verdict alone flips too often.
-- **A deadline inside the search** (step 2's spec input): not needed with the ladder. Each rung is bounded by nodes, and cancelling is terminating the Worker. It stays a possible later improvement if Worker restarts prove costly.
-- **Storing grades on the server:** not in v1 (see Resolved assumptions). The review is recomputed in the browser.
+- **Analysis on the server (mikrus):** too small. **prodesk1 as an outbound worker** and **a bigger mikrus** remain the fallbacks if phones prove too slow (ADR 0002).
+- **One budget, no ladder:** simpler, but a phone player would wait with nothing on screen at 1M, and a 20k verdict alone flips too often.
+- **A deadline inside the search** (an input from step 2): not needed with the ladder. Each rung is node-bounded, and cancelling is terminating the Worker. It is a later improvement if restarts prove costly.
+- **The live `analyse` export of step 2** for the bar: dropped. It runs without the solver, and its early iterations differ from a rung's, so its numbers would disagree with the grades.
+- **Storing grades on the server:** not in v1. Reviews are recomputed in the browser.
 
 ## 📝 Delta
 
 ### Capability: training-review
 
 #### ADDED Requirement: Trainer switch in the replay of an own game
-The system SHALL offer a trainer switch in the replay of a game opened from the player's own history. When it is on, each complete move in the move list shows its verdict icon and the board shows the win chance and the engine's line for the current position, all computed in the browser.
+The system SHALL offer a trainer switch in the replay of a game opened from the player's own history, when the server serves the engine and the browser supports WebAssembly. When it is on, each complete move in the move list shows its verdict icon, and the board shows the player's win chance and the engine's line for the current position, all computed in the browser.
 
 ##### Scenario: Turning the trainer on
 - WHEN a logged-in player opens a finished game from "Moje gry" and turns the trainer on
-- THEN each move in the list gets a verdict icon as its grading finishes, in game order, and the current position shows the win chance and the line
+- THEN every move gets a 20k verdict in game order, then a 200k verdict, and the current position shows the win chance and the line
 
 ##### Scenario: Deepening one move
 - WHEN the player selects a move whose verdict comes from 200 000 nodes
-- THEN that move is analysed to 1 000 000 nodes and its icon and evaluation turn fully green, or change verdict, when the deeper rung finishes
+- THEN that move's positions are evaluated to 1 000 000 nodes, and its icon and the bar turn fully green, or change, when the rung finishes
 
 ##### Scenario: Early moves
 - WHEN a move is among the first 10 complete moves of the game and has no exact verdict
-- THEN it shows "—" and no inaccuracy, mistake or blunder
+- THEN it shows "—", never inaccuracy, mistake or blunder
 
 #### ADDED Requirement: Depth shown as colour
-The system SHALL tint the evaluation bar and each verdict icon by the deepest analysis rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it.
+The system SHALL tint the evaluation bar and each verdict icon by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it.
 
 ##### Scenario: A verdict firming up
-- WHEN a move's grading has finished at 20 000 nodes only
-- THEN its icon is barely tinted and labelled `20k`; when the 1 000 000-node rung finishes it is fully green and labelled `1M`
+- WHEN a move's verdict comes from the 20 000-node rung only
+- THEN its icon is barely tinted and labelled `20k`; when the 1 000 000-node rung finishes, it is fully green and labelled `1M`
 
 ##### Scenario: A proof
-- WHEN the solver proves the position won or lost
-- THEN the icon is fully green and labelled `✓ proven`, and no further rung runs
+- WHEN the solver proves the position before or after a move
+- THEN the move's icon is fully green and labelled `✓ dowód`, and no deeper rung runs for its verdict
 
-#### ADDED Requirement: No engine, no trainer
-The system SHALL hide the trainer switch when the browser cannot run the engine (no WebAssembly, the engine file missing, or the engine failing its start), and SHALL leave the replay working as before.
+#### ADDED Requirement: Engine availability
+The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
 
-##### Scenario: Engine file missing
-- WHEN the server has no engine file to serve
-- THEN the replay has no trainer switch and no error is shown
+##### Scenario: Engine not served
+- WHEN the server has no engine file (`Config.engine` false)
+- THEN the replay has no trainer switch, and nothing is fetched
+
+##### Scenario: Engine fails at start
+- WHEN the player turns the trainer on and the engine cannot start
+- THEN the move list shows "Analiza niedostępna" and replay works as before
 
 ### Capability: training-game
 
 #### ADDED Requirement: Training game against a public level
-The system SHALL let any player, logged in or not, start a training game on the start screen against any public level and board size. A training game is graded live and does not count anywhere: it is not added to the player's own history, and the admin view shows it as a training game, apart from the other statistics.
+The system SHALL let any player, logged in or not, start a training game against any public level and board size. A training game is graded live, and it does not count anywhere: it is not saved to the data directory, not added to an own history, and not in the admin view or its statistics.
 
 ##### Scenario: Starting a training game
-- WHEN a player chooses "Trening" on the start screen, a level and a board size
-- THEN a game starts with the trainer on, and after each complete move, the player's and the bot's, the move gets a verdict that deepens while the player thinks
+- WHEN a player opens "Zagraj z botem", ticks "Trening (ocena ruchów)", and picks a level and a board size
+- THEN a game starts with the trainer on, and each complete move, the player's and the bot's, gets a verdict that deepens while the player thinks
 
-##### Scenario: Not in the history
+##### Scenario: Not kept
 - WHEN a logged-in player with "store my games" ticked finishes a training game
-- THEN the game does not appear in "Moje gry"
+- THEN the game is not in "Moje gry" and not in the admin view
 
 #### ADDED Requirement: Unlimited takebacks in a training game
-The system SHALL let the player take back their last complete move, together with the bot's reply to it, any number of times, in a training game only, while the game is not over. A finished training game can be taken back too, which reopens it.
+The system SHALL let the player take back their last complete move together with the bot's reply to it, any number of times, in a training game only. On a finished training game, a takeback reopens it.
 
 ##### Scenario: Taking back a blunder
 - WHEN the player's move is graded a blunder and the player presses "Cofnij"
-- THEN the board returns to the position before that move, with the player to move, and the grades of the taken-back moves disappear
+- THEN the board returns to the position before that move, with the player to move, and the grades of the removed moves disappear
 
 ##### Scenario: Not in an ordinary game
 - WHEN a client asks to take back a move in a game that is not a training game
-- THEN the server refuses with `409` and the game is unchanged
+- THEN the server answers `409 not-training` and the game is unchanged
+
+##### Scenario: Mid-move
+- WHEN the player has made some passes of an unfinished move and presses "Cofnij"
+- THEN those passes are removed first, back to the start of the player's move
 
 ## 📝 Architecture
 
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["web/app.js<br/>(existing, + trainer UI)"] -- "postMessage" --> W["web/engine/worker.mjs<br/>(new)"]
-    W --> E["engine-wasm.wasm<br/>(new build artefact)"]
+    UI["web/app.js, replay.js, board.js<br/>(existing, + trainer views)"] --> T["web/trainer.js<br/>(new: queue, cache, ladder)"]
+    T -- "postMessage" --> W["web/engine/worker.mjs<br/>(new)"]
+    W --> E["web/engine/engine-wasm.wasm<br/>(built by CI, not committed)"]
   end
-  UI -- "/api/v1 (existing, + training, takeback)" --> S["Server.hs<br/>(existing)"]
+  UI -- "/api/v1 (existing; + Config.engine, training, takeback)" --> S["Server.hs<br/>(existing)"]
   S -- "static files" --> W
 ```
 
 The browser asks the server for legal moves and plays them, as today. It hands positions to the Worker for analysis only. Nothing the Worker says changes a game.
 
-- **Engine module (new, `wasm/`).** `engine-wasm` from step 2 becomes a product build. It gets one new export for grading, `grade(position, playedMove, nodes, callback)`. It runs `Grading.gradeGame`'s per-move logic (Scheme1b, default thresholds, **no rungs**, so no brilliant) for one move at one budget and returns the verdict, the win chances before and after, the facts, `exact`, `only`, the nodes, and the line from the position before. `analyse` (step 2) stays for the evaluation of the current position. Positions are passed as the Game's `passes` (points, as on the wire); the reactor maps them to passes itself, so the browser holds no rules or geometry.
-- **The line from the search (engine change).** `Search.Iteration` gains the principal variation: after an iteration, the root's best move followed by the best-child chain read from the transposition table (`eBest` hashes, matched against the generated moves), up to 5 complete moves. It replaces step 2's four extra 5 000-node searches (130–580 ms per iteration). It is additive: existing callers ignore it, and native results stay bit-identical (`TableSpec`, bench references).
-- **Worker protocol (new, `web/engine/worker.mjs`, plain JS).** Messages `{id, kind: "grade" | "eval", passes, played?, budgets}` in; `{id, rung, result}` per finished rung and `{id, done}` out. The page owns cancelling: it terminates the Worker and starts a new one. One Worker at a time.
-- **Served files.** `engine-wasm.wasm` and its JSFFI glue `ghc_wasm_jsffi.js` are served from `web/engine/` like any other file. `Server.mimeType` gains `.wasm` → `application/wasm`. They are **not committed**: CI and the release workflow build them with ghc-wasm-meta and put them into the archive. A dev server without them simply has no trainer (Delta: No engine, no trainer).
-- **Server, training games.** `NewGame` gains an optional `training: true`; the Game gets `training: true` back. `POST /api/v1/games/{id}/takeback` undoes the last complete move of the human and the bot's reply. The server rebuilds the game by replaying its passes minus those moves with the engine it already uses for games (`replay` from a pass list), so no new rule code. A training game is never marked for an own history (R19's consent check skips it), and admin entries and stats show it as its own kind.
-- **Frontend (existing `web/app.js`, `web/replay.js`, `web/board.js`).** The replay's move list gets a verdict column; the board gets an evaluation bar and a dashed line layer; the start screen gets "Trening". No framework and no build step (ADR 0001); the trainer is loaded only when switched on, so other screens do not download the engine.
-- **CI.** A new `wasm` job builds the engine and checks identity: `grade-wasm bench` checksum equals `bench/ref-search-learned-mlp-250000.csv`, and `grade-wasm choose` for `ab2`, `ab4`, `ab-retreat4` equals the native build of the same program. It runs on any change under `src/` or `wasm/`. The docs-only and learn-only routes of `classify-changes.sh` skip it.
+- **Grading, split into two exported pieces (engine change, `Grading.hs`).**
+  - `evalAt :: Model -> Int -> B.Position -> PositionEval`: today's `evalPosition` (search plus solver at N/5), plus the line.
+  - `verdictOf' :: Scheme -> Thresholds -> Model -> Int -> (B.Position, PositionEval) -> (B.Position, PositionEval) -> Move -> MoveVerdict`: the pure combination of two evaluations, the alternatives search and the missed-win recheck, with no game context.
+  - `gradeGame` is rebuilt on these two, so `bot-tune grade` and the browser agree by construction. Its CSV rows must stay byte-identical (`GradingSpec`, and the step 1b fixture).
+  - `bot-tune grade` gains `--no-ladder`, the rungs the browser uses.
+  - The browser evaluates each position once per rung and reuses it as the "after" of one move and the "before" of the next, as `gradeGame` does.
+- **The line, without touching `Iteration` (engine change, `Search.hs`).**
+  - A new `iterationsWithLine` returns `(Iteration, [Move])` and leaves `Iteration`, `iterations`, `SearchReference` and `TableSpec` unchanged.
+  - The line is read strictly in `ST`, after an iteration finishes and before the next one starts. It starts from `itMove`'s child and follows the table's best child only through `Exact` entries, stopping at the first missing or non-exact entry, a repeated position or 4 replies.
+  - Each hash is matched against that position's generated moves. That move generation is not charged to `stNodes`, so node counts and results stay bit-identical. A test checks `itMove`, `itScore` and `itNodes` on the bench corpus against the references.
+  - The line is a best effort: fail-low and overwritten entries end it early, never make it wrong.
+- **Reactor (`wasm/app/EngineWasm.hs`).**
+  - One export: `evaluate(size, passes, budget, callback)`, which returns the evaluation and the line for a position.
+  - A second export: `verdict(size, passesBefore, move, budget, callback)` for the per-move combination (it re-evaluates nothing the page already has, because the page passes cached evaluations back as JSON).
+  - Positions travel as the board size plus the Game's `passes` (points, as on the wire). The reactor maps them to directions, so the browser holds no rules or geometry.
+  - `analyse` from step 2 is removed.
+- **Worker and queue (new, plain JS).**
+  - `web/engine/worker.mjs` (one Worker) and `web/engine/shim.mjs` (step 2's WASI shim) run the reactor.
+  - `web/trainer.js` owns the queue (breadth-first rungs, human first), the cache by (position key, budget), the device cap and cancelling by terminate. It is loaded only when the trainer is used.
+- **Serving and delivery.**
+  - `engine-wasm.wasm` and its JSFFI glue `ghc_wasm_jsffi.js` are served from `web/engine/`. Only these two build outputs are git-ignored.
+  - `Server.mimeType` serves `.wasm` as `application/wasm`.
+  - `Config` gains `engine`: true when the server finds `web/engine/engine-wasm.wasm` at start.
+  - CI and `release.yml` build the two files with ghc-wasm-meta and put them into the release archive. Deployment must come from the release archive, or from a build that runs the same step, or production has no trainer. Phase 1 checks the deploy script.
+- **CI.**
+  - A `wasm` job builds the engine and checks identity on what ships: the grade rows and lines of the browser export on a committed fixture game at 20k and 200k, against `bot-tune grade --scheme 1b --no-ladder` (plus the bench checksum).
+  - It runs when `src/**`, `wasm/**` or `bench/**` change (a path filter in `classify-changes.sh`, mirrored in `SDLC.md`).
+- **Server, training games (phase 3).**
+  - `NewGame.training`; the Game answers `training`.
+  - A training game lives in memory only: it is never written to the data directory, so the saved-entry format (a protected surface) does not change. R19's consent check never marks it.
+  - `POST /api/v1/games/{id}/takeback` rebuilds the game by replaying its passes minus the removed ones with the engine the server already uses (`replay` from a pass list). No new rule code; a property test checks that a takeback equals replaying the prefix in both engines (R10).
 
-Consumers and dependencies: the own-history replay (E54) and the start screen (E58) gain entries; the admin view gains a kind. Nothing depends on the training mode.
+Consumers and dependencies: the own-history replay (E54) and the bot card of the start screen (E58) gain entries. Nothing depends on the training mode.
 
 ## 📝 Data Model
 
-No persistent data. A training game lives in memory like any game and is saved for the admin view as today (D35), marked `training`. Grades and lines are not stored anywhere: the browser recomputes them. No personal data is added.
+No persistent data. A training game lives in server memory only, is never saved and is lost on a restart (as series were under D21). Grades and lines are never stored: the browser recomputes them. No personal data is added.
 
 ## 📝 API Contracts
 
-All additive (`BACKWARD_COMPATIBILITY.md`, wire format); `docs/api.md`, `test/ApiSpec.hs`, `test/web/mock-server.mjs` and `web/` change together.
+The project has released (v0.3.0), so the "after the first release" path of `BACKWARD_COMPATIBILITY.md` applies: fields are only added. `docs/api.md`, `test/ApiSpec.hs`, `test/web/mock-server.mjs` and `web/` change together, and each new surface gets a row in `BACKWARD_COMPATIBILITY.md`.
 
-- **`POST /api/v1/games`**: `NewGame` gains `training` (boolean, optional, default `false`). Ignored by series and pvp starts.
-- **Game**: gains `training` (boolean, always present).
-- **`POST /api/v1/games/{id}/takeback`**: empty body. `200` Game, after removing the last complete move of the human and every bot move after it. `404` unknown game; `409` with code `not-training` for an ordinary game, `nothing-to-take-back` when the human has not moved yet. Works on a finished training game: the result is cleared and the game continues.
-- **Admin:** EntryList items and Stats gain `kind=training` (counted apart from `game`). Own history never lists a training game.
+- **Config** gains `engine` (boolean, always present).
+- **`POST /api/v1/games`**: `NewGame` gains `training` (boolean, optional, default `false`). Series and pvp starts do not take it.
+- **Game** gains `training` (boolean, always present).
+- **`POST /api/v1/games/{id}/takeback`**: empty body; `200` Game.
+  - It removes, in this order: the human's passes of an unfinished move if there are any; otherwise the human's last complete move and every bot pass after it. When the human is seated second and only the bot has moved, it answers `409 nothing-to-take-back`.
+  - A finished training game reopens: `result` is cleared. A game that ended on the human's own move has no bot reply to remove. A resignation is removed together with the move before it.
+  - Errors: `404` for an unknown game; `409` with the codes `not-training` (an ordinary game, unchanged), `nothing-to-take-back`, and `busy` (a pass of the same game is being processed).
 
 ## 📝 UI/UX
 
-Polish strings, as the rest of the app; the board and controls follow the design system.
+The strings are Polish and English, as in the rest of the app (`web/strings.js`). The board and the controls follow the design system.
 
-- **Start screen:** a fourth choice, "Trening", next to playing the bot, a series and a person. It asks for the level and the board size, as "Graj z botem" does.
+- **Start screen:** the "Zagraj z botem" card gains a checkbox, "Trening (ocena ruchów)" / "Training (move grades)", shown when `Config.engine` is true. With it ticked, the card starts a single training game (no series).
 - **Training game screen:** the game screen with:
-  - an **evaluation bar** at the board's long side (win chance of the human's side), tinted by depth, with the rung label;
-  - the **line**: dashed passes on the board, from the current position, hidden by a toggle "Pokaż linię";
-  - a **move list with verdicts**: each complete move with its icon, tinted by depth; the last one may still be deepening;
-  - **"Cofnij"** (take back), always enabled while the human has a move to take back;
-  - for the human's latest move, the verdict, the win chance before → after, and "Lepszy był: …" with the engine's move when it differs.
-- **Replay of an own game:** a switch "Trener" in the replay bar. Turning it on loads the engine (with a short "Wczytuję analizę…"), grades every move at 200k in order (a progress text "Analiza: 12 / 37"), and shows the same evaluation bar, line and verdict icons. Selecting a move deepens it to 1M.
-- **Colours:** a new design token `--depth-0` … `--depth-3` (paper → green) with a dark-theme variant from black. The label text is always present (`20k`, `200k`, `1M`, `✓`).
-- **Accessibility:** the verdict is a word in the icon's `aria-label` and tooltip ("błąd, analiza 200k"); the evaluation is a number as well as a bar.
+  - the **evaluation bar** at the board's long side (the human's win chance), tinted by depth, with the rung label;
+  - the **line**: dashed passes from the current position, with a "Pokaż linię" toggle;
+  - a **move list with verdicts**: each complete move with its icon, tinted by depth;
+  - **"Cofnij"**, disabled while a pass request is in flight;
+  - for the human's latest move: the verdict, the win chance before → after, and "Lepszy był: …" with the engine's move when it differs.
+- **Replay of an own game:** a "Trener" switch in the replay bar.
+  - Turning it on loads the engine ("Wczytuję analizę…"), grades all moves at 20k, then 200k, with a progress text ("Analiza 200k: 12 / 37").
+  - It shows the same bar, line and verdict icons for the position on the board. Selecting a move deepens it to 1M.
+- **Colours:** new design tokens `--depth-0` … `--depth-3` (paper → green), with a dark-theme ramp from black. The label is always there.
+- **Accessibility:** the verdict is a word in the icon's `aria-label` and tooltip ("błąd, analiza 200k"), and the evaluation is a number as well as a bar.
 
-Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-training-game.png`, `assets/training-mode/mockup-02-review.png`.
+Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-training-game.png` and `assets/training-mode/mockup-02-review.png`. In the mockup, "Trening" is the screen title; the entry point is the checkbox described above.
 
 ## 📝 Edge Cases & Failure Scenarios
 
-- **No WebAssembly, the engine file missing, or the engine failing to start:** no trainer switch, no "Trening" button; everything else works.
-- **The engine crashes or runs out of memory mid-analysis:** the Worker reports an error, the page shows "Analiza przerwana" on that move and restarts the Worker for the next request; the game is unaffected.
-- **A slow phone:** rungs arrive late; the colours stay pale and the labels say `20k`. Nothing blocks play.
-- **The player moves while a rung runs:** the Worker is terminated and restarted for the new position; the half-finished rung is dropped.
-- **Takeback during a pending bot reply:** the UI disables "Cofnij" while a pass request is in flight; the server applies requests in order.
-- **Takeback after the game ended:** the training game reopens; the result screen closes.
-- **A grade that changes with depth:** the icon changes; the move list does not reorder. The colour and label explain why.
-- **The engine disagrees with the server about legality:** cannot happen for the same build (CI identity check), and the server stays the judge. A grade for a position the reactor cannot replay is shown as "—".
-- **A very long game in review:** grading proceeds in order and the player can browse meanwhile; leaving the replay terminates the Worker.
+- **No WebAssembly, or `Config.engine` false:** no trainer switch and no training checkbox; everything else works.
+- **The engine fails to start, crashes or runs out of memory:** "Analiza niedostępna" on the affected moves. The Worker is restarted for the next job, and the cache keeps finished rungs. The game is unaffected.
+- **A slow device:** the device cap stops the ladder at 200k, the colours stay pale and the labels say so. Nothing blocks play.
+- **The player moves on while rungs run:** new positions join the queue; nothing is cancelled. Takebacks and leaving the screen cancel.
+- **Takeback cases:** see API Contracts (mid-move, second seat, game over, resignation, a request in flight).
+- **A grade that changes with depth:** the icon changes and the list does not reorder. The colour and label explain why.
+- **A position the reactor cannot replay** (it should not happen with the identity check): the move shows "—".
+- **A server restart during a training game:** the game is gone, as an unsaved game is; the page shows the usual "game not found".
+- **A long game in review:** grading continues in order while the player browses. Leaving the replay cancels it.
 
 ## 📝 Risks & Impact Review
 
-- **Wire format (hard to reverse after release):** `training`, `takeback`, `kind=training`. All additive, pre-release, documented with tests.
-- **Engine change (PV):** touches `Search`; guarded by `TableSpec` and the bench references, as the 64-bit key fix was.
-- **Download size:** about 0.7 MB gzipped (0.6 MB with `wasm-opt`), loaded only when the trainer is used.
-- **CI time and toolchain:** a second GHC (ghc-wasm-meta) in CI and the release workflow; a cached store keeps the job to a few minutes.
-- **Misleading grades:** about 5–13% of graded middle and late moves change class between 200k and 1M. The depth colour and label make that visible instead of hiding it.
-- **Product direction, not a rule violation:** the training mode rests on the owner's wish, with A12 untested.
+- **Wire format (post-release, additive):** `Config.engine`, `NewGame.training`, `Game.training`, `takeback` and its error codes. Each gets a `BACKWARD_COMPATIBILITY.md` row. Saved entries are not touched.
+- **Engine changes:** `iterationsWithLine` and the `Grading` split. Both are guarded by unchanged native results: `TableSpec`, the bench references and the step 1b grade rows byte for byte.
+- **Review time:** at 0.31 of native, a 200k review of a long game takes minutes. The 20k pass, the device cap and phase 1's profiling address it; if profiling does not help, the trainer ships with 20k/200k and 1M on demand only.
+- **Download:** about 0.7 MB gzipped (0.6 MB with `wasm-opt`), fetched only when the trainer is used.
+- **CI and release:** a second GHC toolchain (ghc-wasm-meta, cached) in CI, the release workflow and the deployment path.
+- **Misleading grades:** about 5–13% of graded middle and late moves change class between 200k and 1M. The colour and label show it instead of hiding it.
+- **Product direction:** the mode rests on the owner's wish, with A12 untested.
 
 ## 📝 Decisions in play
 
-- **N04** ("Replay or take-back during an unfinished game or match"): **superseded for training games only.** The owner chose unlimited takebacks in a training game (brief, Resolved unknowns, "Where it appears"). Ordinary games, series, pvp and matches keep N04. The product brief's row needs the owner's superseding entry when this spec is approved.
-- **N05** ("Server or wire-format changes, saved or exported replays, move notation"): it scopes the replay feature, which stays unchanged. The training game's wire additions are a separate feature; no replay is saved or exported.
-- **R10, ADR 0001 point 6, ADR 0002 (accepted 2026-12-26):** the browser engine is advisory and built from the server's code; the server stays the only judge of legal moves.
-- **R19:** a training game never enters the own history.
-- Owner decisions after step 1b (2026-12-26): no brilliant; early moves exact only; depth as colour.
+- **ADR 0002:** accepted by the owner on 2026-12-26 (#350); the document says Proposed until #350 merges. This spec provides the per-device budget its Consequences ask for (the device cap).
+- **N04** ("Replay or take-back during an unfinished game or match"): phase 3 supersedes it **for training games only**. The owner chose unlimited takebacks in the brief (Resolved unknowns, "Where it appears"), but the product brief's row needs the owner's superseding entry before phase 3 starts. Ordinary games, series, pvp and matches keep N04.
+- **N05:** it scopes replay, which stays unchanged. Nothing is saved or exported.
+- **R10, ADR 0001 point 6:** the browser engine is advisory and built from the server's code; the server stays the only judge of legal moves.
+- **R19 and D35:** a training game is never saved, so it never enters an own history or the admin view.
+- **Owner decisions after step 1b (2026-12-26):** no brilliant; exact verdicts only for early moves; depth shown as colour.
 
 ## 📋 Phasing
 
-1. **Phase 1, engine and delivery (no UI):** the PV line, the grading export, the CI wasm job with identity checks, serving `web/engine/`. Shippable: nothing visible changes.
-2. **Phase 2, review trainer:** the trainer switch in the own-history replay. Shippable on its own: a logged-in player can review saved games.
-3. **Phase 3, training game:** `training` and `takeback` on the server, "Trening" on the start screen, live grading. Shippable on top of phase 2 (it reuses the trainer's views).
+1. **Phase 1, engine and delivery (nothing visible):** the grading split, the line, the reactor exports, profiling with acceptance numbers, the CI wasm job, serving, release and deployment.
+2. **Phase 2, review trainer:** the trainer switch in the own-history replay. Shippable alone.
+3. **Phase 3, training game:** **gated** on the owner's superseding N04 row in the product brief. It reuses phase 2's views.
 
 ## 📋 Implementation Plan
 
 ### Phase 1: Engine and delivery
 
-1. **Principal variation in the search.** `Iteration` gains `itLine` from the table's best-child chain; native results unchanged (`TableSpec`, bench references); a `SearchSpec` test that the line starts with `itMove` and every step is legal.
-2. **Grading export.** `Grading` gains `gradeMove :: Model -> Int -> B.Position -> Move -> MoveGrade` (scheme 1b, no rungs), shared by `gradeGame`; `GradingSpec` checks it equals `gradeGame`'s rows.
-3. **Reactor exports.** `engine-wasm` gains `grade(passes, played, nodes, cb)` and takes Game `passes` (points); `analyse` returns `itLine`. A Node test (`wasm/run/`) checks the grade rows equal `bot-tune grade --scheme 1b` with no rungs on a fixed game.
-4. **CI wasm job.** Build with ghc-wasm-meta (cached), run the bench and `choose` identity checks; add `src/**` and `wasm/**` to the full route in `classify-changes.sh` and `SDLC.md`.
-5. **Release and serving.** `release.yml` puts `engine-wasm.wasm` and `ghc_wasm_jsffi.js` under `web/engine/` in the archive; `Server.mimeType` serves `.wasm` as `application/wasm`; `web/engine/` is git-ignored.
+1. **Grading split.** Add `evalAt` and `verdictOf'`, rebuild `gradeGame` on them, and add `bot-tune grade --no-ladder`. `GradingSpec` checks the rows; a fixture run checks step 1b's held-out rows byte for byte (native).
+2. **The line.** Add `iterationsWithLine` (strict, `Exact`-only, not charged to `stNodes`). `SearchSpec` checks that the line starts from `itMove`'s child and that every move in it is legal. The bench references stay unchanged.
+3. **Reactor exports.** `evaluate` and `verdict` on size plus points; `analyse` removed. A Node test in `wasm/run/` checks the rows equal `bot-tune grade --scheme 1b --no-ladder` on the fixture game at 20k and 200k.
+4. **Profiling.** Profile `verdict` and `evaluate` in wasm against native on the fixture. Record where the 0.31 comes from and fix what is cheap. Write the acceptance numbers (seconds per move per rung on prodesk1 in Chrome) into this spec's follow-up note.
+5. **CI wasm job.** Cached ghc-wasm-meta; the identity checks of steps 3 and 2. Add the path filter to `classify-changes.sh` and `SDLC.md`.
+6. **Serving and release.** `.wasm` MIME type, `Config.engine` (`ApiSpec`, `docs/api.md`, mock server), `release.yml` packing `web/engine/`, the deploy path checked, and `.gitignore` for the two outputs.
 
 ### Phase 2: Review trainer
 
-6. **Worker and client module.** `web/engine/worker.mjs`, `web/engine/shim.mjs` (step 2's WASI shim), `web/trainer.js` (budgets ladder, cancel by terminate, feature detection). `node web/check.mjs` gains a test with a fake Worker.
-7. **Depth tokens and icons.** `--depth-0…3` in `tokens.json`/`tokens.css` (light and dark), verdict icons and labels in `strings.js`.
-8. **Trainer in the replay.** The switch in the replay bar of an own-history game; verdict column; evaluation bar; dashed line layer in `board.js`; deepen on select. UI test in `test/web/` with the mock server and a stub engine.
+7. **Worker and queue.** `web/engine/worker.mjs`, `web/engine/shim.mjs` and `web/trainer.js` (queue, cache, ladder, device cap, cancel). `node web/check.mjs` gains tests with a fake Worker: breadth-first order, cache hits, cancel on leave.
+8. **Depth tokens and icons.** `--depth-0…3` in `tokens.json`/`tokens.css` (light and dark), plus the icons and strings in both languages.
+9. **Trainer in the replay.** The switch, the verdict column, the evaluation bar, the dashed line layer in `board.js`, and deepening on select. A UI test in `test/web/` with the mock server and a stub engine.
 
-### Phase 3: Training game
+### Phase 3: Training game (after the owner's N04 row)
 
-9. **Server: `training` flag.** `NewGame.training`, `Game.training`; own history and admin stats skip / separate it; `ApiSpec`, `HistorySpec` tests.
-10. **Server: takeback.** `POST /games/{id}/takeback` by replaying the pass prefix; a `RulesSpec`-style property that a takeback equals replaying the prefix in both engines (R10); `409 not-training` / `nothing-to-take-back`; reopening a finished training game; `ApiSpec` tests including the refusal on an ordinary game.
-11. **Start screen and training screen.** "Trening" entry; live grading of both sides' moves; "Cofnij"; "Lepszy był"; mock server and UI test.
-12. **Docs.** `docs/api.md`, `docs/engine.md` (grading export, PV), `BACKWARD_COMPATIBILITY.md` rows for the new surfaces, product brief N04 supersession row (owner).
-13. **Archive the Delta** into `.ai/specs/capabilities/training-review.md` and `.ai/specs/capabilities/training-game.md`.
+10. **Server: training games.** `NewGame.training` and `Game.training`; the game kept in memory only; never saved or marked. `ApiSpec` and `HistorySpec` (nothing written) tests.
+11. **Server: takeback.** The endpoint with every case in API Contracts; a property test that a takeback equals replaying the prefix in both engines; `ApiSpec` cases for every error code.
+12. **Start screen and training screen.** The checkbox on the bot card; live grading of both sides; "Cofnij"; "Lepszy był". Mock server and UI test.
+13. **Docs.** `docs/api.md`, `docs/engine.md` (the grading split, the line), the `BACKWARD_COMPATIBILITY.md` rows, and the product brief's N04 row (owner).
+14. **Archive the Delta** into `.ai/specs/capabilities/training-review.md` (end of phase 2) and `.ai/specs/capabilities/training-game.md` (end of phase 3).
 
 ## Resolved assumptions (autonomous defaults)
 
 | # | Question | Default chosen | Rationale |
 |---|---|---|---|
-| Q1 | One spec or two (training game and review trainer are each deployable alone)? | One spec, three independently shippable phases | The brief defines one training mode; both share the engine, the Worker and the views. Phases keep the PRs separate. |
-| Q2 | Budgets? | Ladder 20k → 200k → 1M, each a full deterministic grading; review at 200k with 1M on demand | Step 1b measured 200k vs 1M; the ladder gives an instant provisional verdict and identity with native at every rung. |
-| Q3 | How is depth mapped to colour? | Four steps by rung (paper, 20k, 200k, 1M/proven), plus a text label | Discrete rungs match what was measured; a label keeps it accessible. |
-| Q4 | Deadline inside the search? | No; cancel by terminating the Worker | Each rung is node-bounded; avoids a search change. Revisit if restarts are slow. |
-| Q5 | Does a training game count anywhere? | Not in own history or ordinary stats; saved for the admin view as kind `training` | The brief says it doesn't count; the admin still sees usage. |
-| Q6 | What does a takeback undo? | The human's last complete move and the bot's reply; unlimited; also reopens a finished training game | Returns the player to their own turn, as chess.com does. |
-| Q7 | Store grades on the server or in the browser? | Neither in v1; recompute | Least new surface; N05 spirit; no personal data. |
-| Q8 | Grade the bot's moves live too? | Yes, both sides, after each complete move | The brief: both sides, live and in review. |
-| Q9 | Who can use it? | Training game: anyone; review trainer: logged-in players (own history only) | The brief places review in own history; the result screen's replay is not extended in v1. |
-| Q10 | Per-device budgets? | None in v1; the ladder degrades gracefully | No phone measurements yet; add caps if players complain. |
-| Q11 | Profile the alpha-beta bots in wasm? | Not needed for v1 | Without brilliant the grader runs no ladder bots. |
+| Q1 | One spec or two (the review trainer and the training game can each ship alone)? | One spec. Phase 3 gated separately (N04 row) | The owner asked for one training-mode spec; the two share the engine, the Worker and the views. The independent review recommended splitting phase 3; the gate keeps that option cheap. |
+| Q2 | Budgets? | Ladder 20k → 200k → 1M, each deterministic; review at 20k, then 200k, with 1M on demand | Step 1b measured 200k against 1M. The ladder gives a fast provisional verdict, and every rung is identical to native. |
+| Q3 | How is depth mapped to colour? | Four steps (paper, 20k, 200k, 1M or proof), plus a text label | Discrete rungs match what was measured. The label keeps it accessible. |
+| Q4 | A deadline inside the search? | No; cancel by terminating the Worker | Each rung is node-bounded, so no search change is needed. |
+| Q5 | Does a training game count anywhere? | No: kept in memory only, never saved, not in own history, the admin view or its statistics | The brief says it does not count. It also leaves the saved-entry format untouched. |
+| Q6 | What does a takeback undo? | An unfinished move's passes first, otherwise the human's last complete move and the bot's reply; unlimited; it reopens a finished training game | It returns the player to their own turn. |
+| Q7 | Store grades? | No; recompute in the browser | Least new surface, and no personal data. |
+| Q8 | Grade the bot's moves live? | Yes, both sides, with the human's move first in the queue | The brief: both sides, live and in review. |
+| Q9 | Who can use it? | Training game: anyone. Review trainer: logged-in players, on their own history | The brief places review in the own history. The result screen's replay is not extended in v1. |
+| Q10 | Per-device budgets? | A device cap: stop at 200k when a 20k rung takes over 1.5 s | ADR 0002 asks the spec for per-device budgets. One measured signal is the simplest. |
+| Q11 | Where is the training game started? | A checkbox on the "Zagraj z botem" card | It reuses the level and size pickers; a third card would crowd the start screen. |
 
-No assumption needs human confirmation before merge; N04's supersession for training games was the owner's choice in the brief and only needs its product-brief row.
+No default weakens a protected surface, so the PR is not gated on confirmation. Phase 3 alone waits for the owner's superseding N04 row.
