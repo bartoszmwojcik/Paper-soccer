@@ -36,6 +36,7 @@ module PaperSoccer.Grading
     -- * Games
   , GameRecord (..)
   , recordOf
+  , recordOfJson
   , renderGameLine
   , parseGameLine
   , gameId
@@ -47,10 +48,11 @@ module PaperSoccer.Grading
   , renderGrade
   ) where
 
-import Data.Aeson (Value, withObject, (.:), (.:?))
+import Data.Aeson (Value, eitherDecode, withObject, (.:), (.:?))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
 import Data.List (intercalate)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text qualified as T
@@ -59,7 +61,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Book (parseMoveDigits, renderMoveDigits)
 import PaperSoccer.Bot (Level, Move, SearchConfig (..), SearchEval (..), chooseMove, searchOptions)
-import PaperSoccer.History (Body (..), Entry (..), GameDoc (..), MatchDoc (..), PvpDoc (..))
+import PaperSoccer.History (Body (..), Entry (..), GameDoc (..), MatchDoc (..), PvpDoc (..), decodeEntry)
 import PaperSoccer.Learned (Model)
 import PaperSoccer.Search qualified as S
 import PaperSoccer.SelfPlay (SearchScore (..), scorePosition)
@@ -328,6 +330,11 @@ recordOf e = case eBody e of
     direction (((x0, y0), (x1, y1)), op) = case [d | d <- allDirections, step d (x0, y0) == (x1, y1)] of
       d : _ -> Right (d, op)
       [] -> Left ("a pass from " <> show (x0, y0) <> " to " <> show (x1, y1) <> " is not one step")
+
+-- | 'recordOf' of a saved record's bytes (a file of the server's
+-- @entries/@ directory).
+recordOfJson :: BL.ByteString -> Either String (Maybe GameRecord)
+recordOfJson raw = eitherDecode raw >>= decodeEntry >>= recordOf
 
 -- | Passes (with their opening flag) as complete moves from the empty board.
 splitFlagged :: Size -> [(Direction, Bool)] -> Either String [[(Direction, Bool)]]
