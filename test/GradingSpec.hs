@@ -1,0 +1,140 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- | The training-mode grader of step 1 ("PaperSoccer.Grading", brief
+-- @.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md@): the
+-- verdict thresholds and exact verdicts, the games file, and whole games
+-- graded at a small budget.
+module GradingSpec (tests) where
+
+import Data.Aeson (Value (..), object, (.=))
+import Data.Either (isLeft)
+import Data.Maybe (isJust, isNothing)
+import Data.Time (UTCTime (..), fromGregorian)
+import PaperSoccer.Bitboard qualified as B
+import PaperSoccer.Board
+import PaperSoccer.Bot (Level (..), completeMoves, levelById)
+import PaperSoccer.Grading
+import PaperSoccer.History (Body (..), Entry (..), GameDoc (..), MatchDoc (..), newMeta)
+import PaperSoccer.Learned.Mlp (releaseModel)
+import PaperSoccer.Search qualified as S
+import Test.Tasty
+import Test.Tasty.HUnit
+
+th :: Thresholds
+th = defaultThresholds
+
+open :: Double -> (Double, Fact)
+open w = (w, FactOpen)
+
+-- | A seeded game of complete moves from the empty board, to its end or
+-- @cap@ moves: at each position the move at a seeded index.
+seededGame :: Int -> Int -> [Move']
+seededGame seed cap = go (B.newGame Size10x8) (0 :: Int)
+  where
+    go p k
+      | isJust (B.ending p) || k >= cap = []
+      | otherwise = case completeMoves p of
+          [] -> []
+          ms -> let (mv, q) = ms !! ((seed * 7919 + k * 104729) `mod` length ms) in mv : go q (k + 1)
+
+type Move' = [Direction]
+
+record :: [Move'] -> GameRecord
+record = GameRecord "bot-bot" "a|b" "none" Size10x8 0
+
+budget :: Int
+budget = 2000
+
+rungs :: [Rung]
+rungs = case levelById "ab2" of
+  Just l -> [Rung "ab2" l True]
+  Nothing -> error "ab2"
+
+assertFailure' :: String -> IO a
+assertFailure' e = assertFailure e >> error e
+
+tests :: TestTree
+tests =
+  testGroup
+    "training-mode grader (step 1)"
+    [ testCase "the drop bands: best <= 2% or the search's move, good < 5%, inaccuracy < 10%, mistake < 20%, blunder from 20%" $ do
+        fst (verdictOf th False (open 0.6) (open 0.59)) @?= Best
+        fst (verdictOf th False (open 0.6) (open 0.58)) @?= Best
+        fst (verdictOf th True (open 0.6) (open 0.30)) @?= Best
+        fst (verdictOf th False (open 0.6) (open 0.57)) @?= Good
+        fst (verdictOf th False (open 0.6) (open 0.55)) @?= Inaccuracy
+        fst (verdictOf th False (open 0.6) (open 0.51)) @?= Inaccuracy
+        fst (verdictOf th False (open 0.6) (open 0.45)) @?= Mistake
+        fst (verdictOf th False (open 0.6) (open 0.40)) @?= Blunder
+        fst (verdictOf th False (open 0.6) (open 0.10)) @?= Blunder
+        -- a move cannot be worse than nothing: a rise is best
+        verdictOf th False (open 0.4) (open 0.7) @?= (Best, False)
+    , testCase "exact verdicts: already lost, missed win, a proven loss from a position that was not lost" $ do
+        verdictOf th False (0, FactLoss) (0, FactLoss) @?= (Lost, True)
+        verdictOf th True (1, FactWin) (0.9, FactOpen) @?= (MissedWin, True)
+        verdictOf th True (1, FactWin) (0, FactLoss) @?= (MissedWin, True)
+        verdictOf th False (1, FactWin) (1, FactWin) @?= (Best, False)
+        verdictOf th True (open 0.5) (0, FactLoss) @?= (Blunder, True)
+        verdictOf th False (open 0.03) (0, FactLoss) @?= (Blunder, True)
+        assertBool "lost is not a grade" (not (graded Lost) && not (graded Single) && all graded [Best, Good, Inaccuracy, Mistake, Blunder, MissedWin])
+    , testCase "an only move: every alternative drops at least 20%" $ do
+        assertBool "0.25" (isOnlyMove th 0.6 0.35)
+        assertBool "0.20" (isOnlyMove th 0.7 0.5)
+        assertBool "0.19" (not (isOnlyMove th 0.6 0.41))
+    , testCase "a games-file line reads back; a bad one is refused" $ do
+        let g = GameRecord "human-bot" "ab4" "second" Size10x8 0 (seededGame 3 6)
+        parseGameLine (renderGameLine g) @?= Right g
+        length (gameId g) @?= 12
+        assertBool "bad source" (isLeft (parseGameLine ("robot,ab4,first,10x8,0," <> unwords ["0"])))
+        assertBool "bad move" (isLeft (parseGameLine "bot-bot,a|b,none,10x8,0,09"))
+    , testCase "a saved record: a person's game keeps its seat and level; a match skips its seeded opening" $ do
+        let ds = [E, N, W, N]
+            pts = scanl (flip step) (centre Size10x8) ds
+            pass' op (a, b) = object (["from" .= pt a, "to" .= pt b, "bounce" .= False] <> ["opening" .= True | op])
+            pt (x, y) = object ["x" .= x, "y" .= y]
+            meta = newMeta (UTCTime (fromGregorian 2026 12 1) 0) False Nothing
+            steps = zip pts (drop 1 pts)
+            game = Entry "g1" meta (BGame (GameDoc Size10x8 "ab4" Second (map (pass' False) steps) False Null Nothing))
+            match = Entry "m1" meta (BMatch (MatchDoc Size10x8 "ab-phase:4" "search-learned-mlp" 1 1 (zipWith pass' [True, False, False, False] steps) Null Nothing))
+        recordOf game @?= Right (Just (GameRecord "human-bot" "ab4" "second" Size10x8 0 [[E], [N], [W], [N]]))
+        recordOf match @?= Right (Just (GameRecord "bot-bot" "ab-phase:4|search-learned-mlp" "none" Size10x8 1 [[E], [N], [W], [N]]))
+        let short = Entry "g2" meta (BGame (GameDoc Size10x8 "ab4" Second (map (pass' False) (take 1 steps)) False Null Nothing))
+        recordOf short @?= Right Nothing
+    , testCase "a whole game at 2000 nodes: one row per move from the start, the same twice, the last move's result exact" $ do
+        let g = (record (seededGame 11 400)) {grStart = 2}
+        ps <- either assertFailure' pure (gamePositions g)
+        rows <- either assertFailure' pure (gradeGame th releaseModel budget rungs g)
+        length rows @?= length (grMoves g) - 2
+        map mgK rows @?= [2 .. length (grMoves g) - 1]
+        gradeGame th releaseModel budget rungs g @?= Right rows
+        let final = last ps
+        case B.ending final of
+          Just e -> do
+            let r = last rows
+            mgAfter r @?= (if winner e == mgSide r then 1 else 0)
+            mgFactAfter r @?= (if winner e == mgSide r then FactWin else FactLoss)
+          Nothing -> pure ()
+        mapM_
+          ( \r -> do
+              assertBool "rungs only for an only move" (null (mgRungs r) /= mgOnly r)
+              assertBool "brilliant is an only move" (not (mgBrilliant r) || mgOnly r)
+              assertBool "an alternative only for a best move" (isNothing (mgAlt r) || mgVerdict r == Best)
+              assertBool "chances in [0, 1]" (all (\w -> w >= 0 && w <= 1) [mgBefore r, mgAfter r])
+          )
+          rows
+        let singles = [k | (k, p) <- zip [0 :: Int ..] ps, k >= 2, k < length ps - 1, length (S.genMoves (S.moves p)) == 1, not (S.genWins (S.moves p))]
+        [mgK r | r <- rows, mgVerdict r == Single] @?= singles
+    , testCase "a goal that was there and not taken is a missed win, unless the move still wins by force" $ do
+        let pick = [ (pre, other') | sd <- [1 .. 40 :: Int], let mvs = seededGame sd 120, k <- [0 .. length mvs - 1], let pre = take k mvs, Right ps <- [gamePositions (record pre)], let p = last ps, isNothing (B.ending p), S.genWins (S.moves p), (other', q) <- take 1 [x | x@(_, q') <- completeMoves p, isNothing (B.ending q')], not (null [q])]
+        case pick of
+          (pre, mv) : _ -> do
+            let g = (record (pre <> [mv])) {grStart = length pre}
+            case gradeGame th releaseModel budget rungs g of
+              Right [r] -> do
+                mgFactBefore r @?= FactWin
+                if mgFactAfter r == FactWin then mgVerdict r @?= Best else mgVerdict r @?= MissedWin
+              other' -> assertFailure (show other')
+          [] -> assertFailure "no position with a goal on and another move"
+    , testCase "the rung ab2 is the public level 1" $
+        map (levelRank . rungLevel) rungs @?= [1]
+    ]
