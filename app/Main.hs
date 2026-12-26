@@ -17,7 +17,9 @@
 -- accounts and login on (E53, spec
 -- @.ai/specs/2026-12-24-login-authenticator-code.md@, L1): the file holds the
 -- 64-hex-character key that encrypts the code secrets in @DIR/accounts@.
--- @--version@ prints the package version and exits.
+-- @--version@ prints the package version and exits. When DIR holds
+-- @engine/engine-wasm.wasm@ at start (built by @wasm/build.sh@), the config
+-- reports the browser engine as served (@Config.engine@, E59-S06).
 module Main (main) where
 
 import Control.Concurrent (forkIO)
@@ -27,7 +29,7 @@ import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
 import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (StoreConfig (..), app, bookThinker, loadAccountsKey, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts)
+import PaperSoccer.Server (StoreConfig (..), app, bookThinker, findEngine, loadAccountsKey, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withEngine)
 import PaperSoccer.Totp (randomBytes)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
@@ -96,7 +98,9 @@ main = do
           mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) logs
           pure (Just ax)
       store0 <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
-      let store = maybe store0 (`withAccounts` store0) accounts
+      -- the browser engine is looked for once, at start (E59-S06)
+      engine <- findEngine (optWeb o)
+      let store = withEngine engine (maybe store0 (`withAccounts` store0) accounts)
       -- PvP games past their time limits end within 30 s (E52, P23)
       _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
@@ -105,6 +109,7 @@ main = do
           <> maybe "" (", history saved in " <>) (optDataDir o)
           <> maybe "" (const ", admin endpoints on") token
           <> maybe "" (const ", accounts on") accounts
+          <> (if engine then ", browser engine served" else ", no browser engine (web/engine/engine-wasm.wasm not built)")
       -- a catalogue bot may think up to 60 s, past warp's default 30 s
       let timeoutS = if optCreator o then 90 else 30
       runSettings (setTimeout timeoutS (setHost (fromString (optHost o)) (setPort (optPort o) defaultSettings))) (app store (optWeb o))

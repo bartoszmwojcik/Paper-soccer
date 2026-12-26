@@ -39,6 +39,11 @@ module PaperSoccer.Server
   , loadAccountsKey
   , sessionCookie
   , clearCookie
+    -- * The browser engine (E59-S06)
+  , engineFile
+  , findEngine
+  , withEngine
+  , mimeType
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -129,6 +134,9 @@ data Store = Store
   , stToken :: Maybe ByteString
   , stAccounts :: Maybe Accounts
   -- ^ the account store, with @--accounts-key-file@ only (E53, L1)
+  , stEngine :: Bool
+  -- ^ whether the web directory held the browser engine at start
+  -- ('findEngine', E59-S06): @Config.engine@
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -220,11 +228,27 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False)
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
 withAccounts ax st = st {stAccounts = Just ax}
+
+-- | The store with @Config.engine@ set (E59-S06): the answer of
+-- 'findEngine' at the server's start.
+withEngine :: Bool -> Store -> Store
+withEngine on st = st {stEngine = on}
+
+-- | The browser engine's module under the web directory (spec
+-- @.ai/specs/2026-12-26-training-mode.md@, Serving and delivery). It is a
+-- build output of @wasm/build.sh@, never committed.
+engineFile :: FilePath
+engineFile = "engine" </> "engine-wasm.wasm"
+
+-- | Whether the web directory holds the browser engine ('engineFile'); the
+-- server asks once, at start, so a file added later needs a restart.
+findEngine :: FilePath -> IO Bool
+findEngine webDir = doesFileExist (webDir </> engineFile)
 
 isCreator :: Store -> Bool
 isCreator = stCreator
@@ -412,7 +436,7 @@ jsonResponseWith extra code v =
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))
+  ["config"] | m == methodGet -> pure (200, configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store))))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of
@@ -490,6 +514,12 @@ loadAccountsKey path = do
 configWithAccounts :: Bool -> Value -> Value
 configWithAccounts on (Object o) = Object (KeyMap.insert "accounts" (Bool on) o)
 configWithAccounts _ v = v
+
+-- | Config's @engine@ field (E59-S06, additive): whether the browser engine
+-- is served.
+configWithEngine :: Bool -> Value -> Value
+configWithEngine on (Object o) = Object (KeyMap.insert "engine" (Bool on) o)
+configWithEngine _ v = v
 
 cookieName :: ByteString
 cookieName = "ps_session"
@@ -998,6 +1028,7 @@ serveFile webDir segments
     allowed c = isAlphaNum c || c `elem` ("-_." :: String)
     missing = responseLBS status404 [(hContentType, "text/plain; charset=utf-8")] "not found"
 
+-- | The @Content-Type@ of a served file, by its extension.
 mimeType :: FilePath -> BC.ByteString
 mimeType p = case takeExtension p of
   ".html" -> "text/html; charset=utf-8"
@@ -1012,6 +1043,8 @@ mimeType p = case takeExtension p of
   ".woff" -> "font/woff"
   ".ttf" -> "font/ttf"
   ".txt" -> "text/plain; charset=utf-8"
+  -- the browser engine (E59-S06): streaming compilation needs this type
+  ".wasm" -> "application/wasm"
   _ -> "application/octet-stream"
 
 -- Person against person (E52) -------------------------------------------------------

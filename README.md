@@ -77,6 +77,8 @@ cabal run paper-soccer-server -- --port 8080 +RTS -A64m -RTS
 
 Add `--creator` to turn on creator mode (keep it off on a public server).
 
+Training mode's browser engine (move grades, the engine's line) is a WebAssembly build of the same engine, served from `web/engine/`. Its two build outputs, `engine-wasm.wasm` and `ghc_wasm_jsffi.js`, are not in git: build them with `wasm/build.sh` (needs [ghc-wasm-meta](https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta) with `FLAVOUR=9.10`, see `wasm/README.md`) before starting the server. The server looks for `web/engine/engine-wasm.wasm` once, at start, and reports it as `engine` in `GET /api/v1/config`; without it everything works and training mode is hidden. A release archive already carries the engine. When deploying from a checkout, run the same build step (`deploy/prodesk1.sh` does, or stops; `--no-engine` deploys without it).
+
 Two more flags turn on the admin view (games list, review and statistics):
 
 - `--data-dir DIR` saves every game, series, bot match and game between two people as a JSON file under `DIR/entries/` and loads them back as history at start (they are never playable again). Entries are deleted three years after their last move. The server creates `DIR` when missing and stops if it cannot write there. **Keep `DIR` outside the deployed source tree** (for example not under `~/ps/src`, which a deploy replaces with `rsync --delete`). Without the flag nothing is written to disk.

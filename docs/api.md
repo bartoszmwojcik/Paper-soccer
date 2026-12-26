@@ -49,7 +49,7 @@ The six PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, add
 
 The four admin endpoints exist only when the server has an admin token (`--admin-token-file`); see [Admin view](#admin-view).
 
-Every other `GET` path serves a file from `web/`, and `/` serves `web/index.html`. An unknown `/api/` path answers `404` with an [Error](#error).
+Every other `GET` path serves a file from `web/`, and `/` serves `web/index.html`. A `.wasm` file is served as `application/wasm` (E59-S06). An unknown `/api/` path answers `404` with an [Error](#error).
 
 ### Bot replies
 
@@ -64,11 +64,13 @@ When the human's pass ends their move (the pass landed on a free point), the ser
   "sizes":  [{"id": "10x8", "length": 10, "width": 8}, {"id": "8x8", "length": 8, "width": 8}],
   "levels": [{"id": "ab2", "rank": 1, "algorithm": "alpha-beta", "depth": 2}, …],
   "defaults": {"size": "10x8", "level": "ab2", "first": "human"},
-  "accounts": false
+  "accounts": false,
+  "engine": false
 }
 ```
 
 - `accounts` (E53, additive) says whether this server has accounts and login ([Accounts and login](#accounts-and-login)).
+- `engine` (E59-S06, additive, always present) says whether this server serves the browser engine of training mode (spec `.ai/specs/2026-12-26-training-mode.md`, ADR 0002): `true` when the server found `engine/engine-wasm.wasm` in its web directory at start. Its files are then plain [static files](#endpoints) under `/engine/`: `engine-wasm.wasm` (served as `application/wasm`) and its JSFFI glue `ghc_wasm_jsffi.js`, next to the committed Worker files. With `false` the client shows no trainer and no training option; everything else is unchanged. The server looks once, at start: a file added later needs a restart. The engine is advisory only, and the server stays the only judge of legal passes.
 
 - `sizes` lists exactly the sizes R05 allows.
 - `levels` are ordered weakest first (R11). `rank` starts at 1.

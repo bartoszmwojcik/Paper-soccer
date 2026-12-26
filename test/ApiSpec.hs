@@ -27,7 +27,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Creator (creatorThink, fallbackLevel, isPublicLevel)
 import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Readable qualified as R
-import PaperSoccer.Server (app, newCreatorStoreWith, newStoreWith)
+import PaperSoccer.Server (app, findEngine, newCreatorStoreWith, newStoreWith, withEngine)
 import Numeric (readHex)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -624,6 +624,68 @@ matchSeriesTests = withResource setupCreator (const (pure ())) $ \getApp ->
         code @?= 201
         str "level" sr @?= "ab:3"
     ]
+
+-- | The browser engine served from the web directory (E59-S06, #360).
+engineTests :: TestTree
+engineTests =
+  testGroup
+    "the browser engine (E59-S06)"
+    [ testCase "with web/engine/engine-wasm.wasm at start: Config.engine is true and the module is served as application/wasm" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-engine"
+        createDirectoryIfMissing True (dir </> "engine")
+        let wasm = "\0asm\1\0\0\0" :: BL.ByteString
+        BL.writeFile (dir </> "engine" </> "engine-wasm.wasm") wasm
+        BL.writeFile (dir </> "engine" </> "ghc_wasm_jsffi.js") "export default () => ({});"
+        BL.writeFile (dir </> "engine" </> "worker.mjs") "self.onmessage = () => {};"
+        on <- findEngine dir
+        on @?= True
+        store <- newStoreWith pureThinker
+        let a = app (withEngine on store) dir
+        (c, v) <- call a methodGet "/api/v1/config" Nothing
+        c @?= 200
+        field "engine" v @?= Bool True
+        r <- raw a "/engine/engine-wasm.wasm"
+        fromEnum (simpleStatus r) @?= 200
+        lookup "Content-Type" (simpleHeaders r) @?= Just "application/wasm"
+        simpleBody r @?= wasm
+        forM' [("/engine/ghc_wasm_jsffi.js", "text/javascript; charset=utf-8"), ("/engine/worker.mjs", "text/javascript; charset=utf-8")] $ \(path, ct) -> do
+          rj <- raw a path
+          fromEnum (simpleStatus rj) @?= 200
+          lookup "Content-Type" (simpleHeaders rj) @?= Just ct
+    , testCase "without the engine files: Config.engine is false and every other answer is unchanged (negative)" $ do
+        withDir <- webDirNamed "paper-soccer-api-test-web-engine2"
+        createDirectoryIfMissing True (withDir </> "engine")
+        BL.writeFile (withDir </> "engine" </> "engine-wasm.wasm") "\0asm"
+        dir <- webDirNamed "paper-soccer-api-test-web-noengine"
+        off <- findEngine dir
+        off @?= False
+        store <- newStoreWith pureThinker
+        let a = app (withEngine off store) dir
+            b = app (withEngine True store) withDir
+        (c, v) <- call a methodGet "/api/v1/config" Nothing
+        c @?= 200
+        field "engine" v @?= Bool False
+        (_, vOn) <- call b methodGet "/api/v1/config" Nothing
+        KeyMap.delete "engine" (asObject v) @?= KeyMap.delete "engine" (asObject vOn)
+        -- a store never told about the engine answers false too
+        (_, vDefault) <- call (app store dir) methodGet "/api/v1/config" Nothing
+        vDefault @?= v
+        r <- raw a "/engine/engine-wasm.wasm"
+        fromEnum (simpleStatus r) @?= 404
+        ri <- raw a "/"
+        rb <- raw b "/"
+        (simpleStatus ri, simpleBody ri) @?= (simpleStatus rb, simpleBody rb)
+        -- a game starts and answers as before
+        (cg, g) <- call a methodPost "/api/v1/games" (Just (object ["size" .= ("8x8" :: Text)]))
+        cg @?= 201
+        field "result" g @?= Null
+    ]
+  where
+    forM' xs f = mapM_ f xs
+
+-- | A plain GET, the whole response.
+raw :: Application -> Text -> IO SResponse
+raw a path = runSession (srequest (SRequest (setPath defaultRequest {requestMethod = methodGet} (encodeUtf8 path)) "")) a
 
 -- | Starts a bot series and plays it to its end, match after match.
 runSeries :: Application -> Value -> IO Value

@@ -35,6 +35,14 @@
 #   --caddy-only    only (re)start Caddy for --https, proxying to <port>; leaves the server alone
 #                   (use with --https, e.g. to test against a scratch server)
 #
+#   --no-engine     deploy without the browser engine of training mode (Config.engine false)
+#
+# The browser engine (E59-S06): web/engine/engine-wasm.wasm and ghc_wasm_jsffi.js are build
+# outputs, not in git, so `git archive` does not carry them. The build step runs wasm/build.sh,
+# as release.yml does, with ghc-wasm-meta (FLAVOUR=9.10) from $GHC_WASM_ENV (default
+# ~/.ghc-wasm/env of the deploying account). Without the toolchain the deploy stops before
+# touching the running server, unless --no-engine is given.
+#
 # Always saves games to ~/ps/data (--data-dir, outside ~/ps/src). When ~/ps/admin-token
 # exists (chmod 600, at least 16 characters) the server also gets --admin-token-file.
 set -euo pipefail
@@ -51,6 +59,8 @@ ACCOUNTS=0
 HTTPS=0
 HTTPS_PORT=8443
 CADDY_ONLY=0
+ENGINE=1
+GHC_WASM_ENV=${GHC_WASM_ENV:-$HOME/.ghc-wasm/env}
 LAN_IP=192.168.68.129
 
 while [ $# -gt 0 ]; do
@@ -64,7 +74,8 @@ while [ $# -gt 0 ]; do
     --https) HTTPS=1 ;;
     --https-port) HTTPS_PORT="${2:?--https-port needs a value}"; shift ;;
     --caddy-only) CADDY_ONLY=1 ;;
-    -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-engine) ENGINE=0 ;;
+    -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -151,6 +162,13 @@ if [ "$CADDY_ONLY" = 1 ]; then
   exit 0
 fi
 
+if [ "$RESTART_ONLY" = 0 ] && [ "$ENGINE" = 1 ] && [ ! -f "$GHC_WASM_ENV" ]; then
+  echo "no ghc-wasm-meta at $GHC_WASM_ENV: the browser engine cannot be built (install it with" >&2
+  echo "  curl https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta/-/raw/master/bootstrap.sh | FLAVOUR=9.10 sh" >&2
+  echo "or deploy with --no-engine); the running server was left untouched" >&2
+  exit 1
+fi
+
 if [ "$RESTART_ONLY" = 0 ]; then
   COMMIT=$(git_ rev-parse --short "$REF")
   echo "==> deploying $REF ($COMMIT): $(git_ log -1 --format=%s "$REF")"
@@ -162,13 +180,23 @@ if [ "$RESTART_ONLY" = 0 ]; then
   trap 'rm -rf "$TMP"' EXIT
   git_ archive "$REF" | tar -x -C "$TMP"
   mkdir -p "$SRC"
-  rsync -a --delete --exclude dist-newstyle "$TMP"/ "$SRC"/
+  # the engine's build outputs are not in the archive: keep the last ones until rebuilt
+  rsync -a --delete --exclude dist-newstyle --exclude /web/engine/engine-wasm.wasm --exclude /web/engine/ghc_wasm_jsffi.js "$TMP"/ "$SRC"/
 
   echo "==> building (log: $PS/build.log)"
   if ! (cd "$SRC" && cabal build paper-soccer-server) > "$PS/build.log" 2>&1; then
     tail -30 "$PS/build.log" >&2
     echo "BUILD FAILED; the running server was left untouched" >&2
     exit 1
+  fi
+  if [ "$ENGINE" = 1 ]; then
+    echo "==> building the browser engine (log: $PS/build-wasm.log)"
+    if ! (cd "$SRC" && GHC_WASM_ENV="$GHC_WASM_ENV" wasm/build.sh) > "$PS/build-wasm.log" 2>&1 \
+      || [ ! -s "$SRC/web/engine/engine-wasm.wasm" ] || [ ! -s "$SRC/web/engine/ghc_wasm_jsffi.js" ]; then
+      tail -30 "$PS/build-wasm.log" >&2
+      echo "ENGINE BUILD FAILED; the running server was left untouched (or deploy with --no-engine)" >&2
+      exit 1
+    fi
   fi
   echo "$COMMIT $(date -Is)" > "$PS/DEPLOYED"
 fi
@@ -207,6 +235,11 @@ for _ in $(seq 1 40); do
 done
 if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/"; then
   echo "==> OK: $(head -1 "$PS/server.log")"
+  if curl -fsS "http://127.0.0.1:$PORT/api/v1/config" | grep -q '"engine":true'; then
+    echo "    browser engine served (Config.engine true)"
+  else
+    echo "    no browser engine (Config.engine false): training mode is hidden" >&2
+  fi
   [ -f "$PS/DEPLOYED" ] && echo "    deployed: $(cat "$PS/DEPLOYED")"
 else
   echo "server did not answer on port $PORT; log:" >&2

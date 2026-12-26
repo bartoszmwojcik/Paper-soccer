@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--engine]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -38,6 +38,10 @@
 // without the flag. Every setup gets the fixed secret and the known test codes
 // of test/web/mock-accounts.mjs (SECRET, TEST_CODES); every account POST needs
 // `Content-Type: application/json` (400 `bad-request`, reason `content-type`).
+//
+// --engine (or MOCK_ENGINE=1) mimics a server that found web/engine/engine-wasm.wasm at
+// start (E59-S06): Config has `"engine": true`. Without it `"engine": false`, the default,
+// whatever web/engine/ holds. Static `.wasm` files are served as application/wasm.
 //
 // Extra, mock-only endpoints (outside /api/, never used by the app):
 //   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
@@ -101,6 +105,7 @@ const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
 const ADMIN_TOKEN = arg("admin-token", null);
 const ACCOUNTS = process.argv.includes("--accounts");
+const ENGINE = process.argv.includes("--engine") || process.env.MOCK_ENGINE === "1";
 let seed = Number(arg("seed", Date.now() & 0xffffffff)) >>> 0;
 function rnd() { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
@@ -114,7 +119,8 @@ const CONFIG = {
     { id: "search-learned-mlp", rank: 5, algorithm: "search", timeMs: 1000, evaluation: "learned" }
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" },
-  accounts: ACCOUNTS
+  accounts: ACCOUNTS,
+  engine: ENGINE
 };
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
@@ -247,7 +253,8 @@ const log = [];
 let logSeq = 0;                    // every logged request's number, so a test can read "the requests since"
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2",
-  ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8" };
+  ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8",
+  ".wasm": "application/wasm" };
 
 function send(res, status, body, cookie) {
   res.writeHead(status, Object.assign({ "Content-Type": "application/json", "Cache-Control": "no-store" }, cookie ? { "Set-Cookie": cookie } : {}));

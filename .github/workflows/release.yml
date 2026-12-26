@@ -8,6 +8,12 @@
 #
 # The archive is built on Ubuntu 22.04 so the binary runs on glibc 2.35 and
 # newer; it also needs libgmp (libgmp10), present on most distributions.
+#
+# It also carries the browser engine of training mode (E59-S06): web/engine/
+# with engine-wasm.wasm and its JSFFI glue ghc_wasm_jsffi.js, built here by
+# wasm/build.sh with ghc-wasm-meta (FLAVOUR 9.10, cached). Both outputs are
+# git-ignored, so a deployment from a git checkout has no engine unless it
+# runs the same build (deploy/prodesk1.sh does).
 name: Release
 
 on:
@@ -24,6 +30,8 @@ concurrency:
 env:
   GHC_VERSION: "9.10.1"
   CABAL_VERSION: "3.12.1.0"
+  # ghc-wasm-meta's flavour: the project's GHC series (wasm/README.md)
+  GHC_WASM_FLAVOUR: "9.10"
 
 jobs:
   build:
@@ -71,6 +79,26 @@ jobs:
           node-version: "22"
       - name: frontend checks
         run: node web/check.mjs
+      - name: cache ghc-wasm-meta and its cabal store
+        uses: actions/cache@v4
+        with:
+          path: ~/.ghc-wasm
+          key: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-${{ hashFiles('wasm/*.cabal', 'wasm/*.project') }}
+          restore-keys: release-ghc-wasm-${{ env.GHC_WASM_FLAVOUR }}-${{ runner.os }}-22.04-
+      - name: install ghc-wasm-meta
+        run: |
+          if [ ! -f "$HOME/.ghc-wasm/env" ]; then
+            curl -fsSL https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta/-/raw/master/bootstrap.sh | FLAVOUR="$GHC_WASM_FLAVOUR" sh
+          fi
+          . "$HOME/.ghc-wasm/env"
+          wasm32-wasi-ghc --version
+          wasm32-wasi-cabal update
+      - name: build the browser engine (web/engine/)
+        run: |
+          wasm/build.sh
+          test -s web/engine/engine-wasm.wasm
+          test -s web/engine/ghc_wasm_jsffi.js
+          ls -l web/engine
       - name: pack the archive
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -84,6 +112,9 @@ jobs:
           # the frontend as served: no build tools or test helpers
           mkdir "dist/$name/web"
           (cd web && tar cf - --exclude=check.mjs --exclude=build-tokens.mjs --exclude=README.md .) | (cd "dist/$name/web" && tar xf -)
+          # the browser engine is in web/engine/ (E59-S06); a release without it has no trainer
+          test -s "dist/$name/web/engine/engine-wasm.wasm"
+          test -s "dist/$name/web/engine/ghc_wasm_jsffi.js"
           cp README.md LICENSE CHANGELOG.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
@@ -102,6 +133,9 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8099/ | grep -qi "<html"
+          # the engine is found and served (E59-S06)
+          curl -fsS http://127.0.0.1:8099/api/v1/config | grep -q '"engine":true'
+          curl -fsS -o /dev/null -w '%{content_type}\n' http://127.0.0.1:8099/engine/engine-wasm.wasm | grep -qx 'application/wasm'
           kill "$pid"
       - uses: actions/upload-artifact@v4
         with:
