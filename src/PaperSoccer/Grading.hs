@@ -24,6 +24,9 @@ module PaperSoccer.Grading
   , factName
   , verdictOf
   , isOnlyMove
+  , Scheme (..)
+  , schemeName
+  , parseScheme
     -- * Positions
   , PositionEval (..)
   , evalPosition
@@ -162,6 +165,28 @@ verdictOf th top (wb, fb) (wa, fa)
 edge :: Double
 edge = 1e-9
 
+-- | Which grading a run uses. 'Scheme1' is step 1 as it was measured
+-- (@.ai/specs/research/2026-12-26-grading-stability/@); 'Scheme1b' is the
+-- redesign of step 1b (@.ai/specs/research/2026-12-26-grading-stability-1b/@):
+--
+-- * a missed win only when it is proven or clear: when the position after
+--   the move is not proven, it is solved again at the full budget; a proven
+--   win there makes the move best, a proven loss a missed win, and with no
+--   proof the move is a missed win (not exact) only when it drops at least
+--   'thMistake', otherwise it gets the drop's band;
+-- * an only move compares the search's own chance before the move (not a
+--   solver proof) with the search's best alternative;
+-- * no only-move test when the list of alternatives was cut by the safety cap.
+data Scheme = Scheme1 | Scheme1b
+  deriving (Eq, Show, Enum, Bounded)
+
+schemeName :: Scheme -> String
+schemeName Scheme1 = "1"
+schemeName Scheme1b = "1b"
+
+parseScheme :: String -> Maybe Scheme
+parseScheme t = lookup t [(schemeName x, x) | x <- [minBound .. maxBound]]
+
 -- | The best alternative drops at least 'thOnly' from the win chance before
 -- the move.
 isOnlyMove :: Thresholds -> Double -> Double -> Bool
@@ -241,13 +266,24 @@ evalPosition m n p = case S.genMoves g of
   where
     g = S.moves p
 
+-- | The search's own win chance for the position (1 or 0 only for a mate
+-- score), whatever the solver proved.
+searchChance :: PositionEval -> Double
+searchChance e = withFact (mateFact (peScore e)) (chanceOf (peScore e))
+
 -- | The mover's best win chance without the move that leads to the position
 -- with hash @played@: the search at @n@ nodes over every other complete move
 -- ('S.iterationsAmong'), or, when one other move is left, the position
 -- after it searched on its own. With the nodes spent. 'Nothing' when there
 -- is no other move.
 alternativeChance :: Model -> Int -> B.Position -> Word64 -> Maybe (Double, Int)
-alternativeChance m n p played = case rest of
+alternativeChance = alternativeChanceWith False
+
+-- | 'alternativeChance'; with @strict@, 'Nothing' also when the move list
+-- was cut by the safety cap (scheme 1b).
+alternativeChanceWith :: Bool -> Model -> Int -> B.Position -> Word64 -> Maybe (Double, Int)
+alternativeChanceWith strict m n p played = case rest of
+  _ | strict && S.genCapped full -> Nothing
   [] -> Nothing
   [(_, q)] -> Just (after q)
   _ -> case S.iterationsAmong (searchOptions (config m n) n) (S.genExpanded full) rest p of
@@ -428,8 +464,8 @@ data MoveGrade = MoveGrade
 -- last position's on the last move). A best move that does not end the
 -- game, from a position not proven lost, gets the alternative search; an
 -- only move is asked of every rung.
-gradeGame :: Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String [MoveGrade]
-gradeGame th m n rungs g = do
+gradeGame :: Scheme -> Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String [MoveGrade]
+gradeGame scheme th m n rungs g = do
   ps <- gamePositions g
   let evs = [if isJust (B.ending p) then Nothing else Just (evalPosition m n p) | p <- ps]
       steps = drop (grStart g) (zip3 [0 :: Int ..] (zip ps (drop 1 ps)) (zip evs (drop 1 evs)))
@@ -454,12 +490,31 @@ gradeGame th m n rungs g = do
             (Nothing, Nothing) -> (0.5, FactOpen, 0)
           played = B.hash q
           top = peTop e == played
-          (v, exact)
+          base
             | peSingle e = (Single, False)
             | otherwise = verdictOf th top (peChance e, peFact e) (wa, fa)
+          -- scheme 1b: a missed win must be proven or clear
+          ((v, exact), recheckNodes) = case (scheme, base) of
+            (Scheme1b, (MissedWin, _))
+              | fa == FactOpen, B.ending q == Nothing ->
+                  let sv = S.solve n q
+                      mine = B.toMove q == me
+                      fact' = case S.solvedProof sv of
+                        S.ProvenWin _ _ -> if mine then FactWin else FactLoss
+                        S.ProvenLoss _ _ -> if mine then FactLoss else FactWin
+                        S.Unknown -> FactOpen
+                      verdict' = case fact' of
+                        FactWin -> verdictOf th top (peChance e, peFact e) (1, FactWin)
+                        FactLoss -> (MissedWin, True)
+                        FactOpen
+                          | peChance e - wa >= thMistake th - edge -> (MissedWin, False)
+                          | otherwise -> verdictOf th top (peChance e, FactOpen) (wa, FactOpen)
+                   in (verdict', S.solvedNodes sv)
+            _ -> (base, 0)
           tryAlt = v == Best && B.ending q == Nothing && peFact e /= FactLoss
-          alt = if tryAlt then alternativeChance m n p played else Nothing
-          only = maybe False (isOnlyMove th (peChance e) . fst) alt
+          alt = if tryAlt then alternativeChanceWith (scheme == Scheme1b) m n p played else Nothing
+          beforeForOnly = if scheme == Scheme1b then searchChance e else peChance e
+          only = maybe False (isOnlyMove th beforeForOnly . fst) alt
           found = if only then [foundBy r p played | r <- rungs] else []
           brilliant = only && and [not f | (r, f) <- zip rungs found, rungDecides r]
        in MoveGrade
@@ -478,7 +533,7 @@ gradeGame th m n rungs g = do
             , mgOnly = only
             , mgRungs = found
             , mgBrilliant = brilliant
-            , mgNodes = peNodes e + maybe 0 snd alt + (if isLast then nextNodes else 0)
+            , mgNodes = peNodes e + maybe 0 snd alt + recheckNodes + (if isLast then nextNodes else 0)
             , mgDepth = peDepth e
             }
 

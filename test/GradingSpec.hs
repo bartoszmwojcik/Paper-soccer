@@ -103,10 +103,10 @@ tests =
     , testCase "a whole game at 2000 nodes: one row per move from the start, the same twice, the last move's result exact" $ do
         let g = (record (seededGame 11 400)) {grStart = 2}
         ps <- either assertFailure' pure (gamePositions g)
-        rows <- either assertFailure' pure (gradeGame th releaseModel budget rungs g)
+        rows <- either assertFailure' pure (gradeGame Scheme1 th releaseModel budget rungs g)
         length rows @?= length (grMoves g) - 2
         map mgK rows @?= [2 .. length (grMoves g) - 1]
-        gradeGame th releaseModel budget rungs g @?= Right rows
+        gradeGame Scheme1 th releaseModel budget rungs g @?= Right rows
         let final = last ps
         case B.ending final of
           Just e -> do
@@ -129,12 +129,31 @@ tests =
         case pick of
           (pre, mv) : _ -> do
             let g = (record (pre <> [mv])) {grStart = length pre}
-            case gradeGame th releaseModel budget rungs g of
+            case gradeGame Scheme1 th releaseModel budget rungs g of
               Right [r] -> do
                 mgFactBefore r @?= FactWin
                 if mgFactAfter r == FactWin then mgVerdict r @?= Best else mgVerdict r @?= MissedWin
               other' -> assertFailure (show other')
           [] -> assertFailure "no position with a goal on and another move"
+    , testCase "scheme 1b: the same moves; verdicts differ from scheme 1 only at a missed win; a 1b missed win is proven or drops at least 20%" $ do
+        let gs' = [(record (seededGame sd 400)) {grStart = 1} | sd <- [11, 12, 13]]
+        mapM_
+          ( \g -> do
+              one <- either assertFailure' pure (gradeGame Scheme1 th releaseModel budget rungs g)
+              b <- either assertFailure' pure (gradeGame Scheme1b th releaseModel budget rungs g)
+              map mgK b @?= map mgK one
+              mapM_
+                ( \(r1, rb) -> do
+                    assertBool "only a missed win changes" (mgVerdict r1 == MissedWin || mgVerdict rb == mgVerdict r1)
+                    assertBool "a 1b missed win is proven or clear" (mgVerdict rb /= MissedWin || mgExact rb || mgBefore rb - mgAfter rb >= 0.2 - 1e-9)
+                    assertBool "a recheck only adds nodes" (mgNodes rb >= mgNodes r1 || mgOnly r1 /= mgOnly rb)
+                )
+                (zip one b)
+              gradeGame Scheme1b th releaseModel budget rungs g @?= Right b
+          )
+          gs'
+    , testCase "the scheme names read back" $
+        mapM_ (\x -> parseScheme (schemeName x) @?= Just x) [minBound .. maxBound :: Scheme]
     , testCase "the rung ab2 is the public level 1" $
         map (levelRank . rungLevel) rungs @?= [1]
     ]
