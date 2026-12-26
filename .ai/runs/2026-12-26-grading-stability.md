@@ -62,10 +62,10 @@ Measure, on about 30 stored games, how often a move's training-mode grade flips 
 
 ### Phase 1: Tooling
 
-- [ ] 1.1 Search.iterationsAmong with an equality test
-- [ ] 1.2 PaperSoccer.Grading with GradingSpec
-- [ ] 1.3 bot-tune grade-games and grade
-- [ ] 1.4 learn/grading_stability.py with tests
+- [x] 1.1 Search.iterationsAmong with an equality test — 4041a1c
+- [x] 1.2 PaperSoccer.Grading with GradingSpec — f05fa49
+- [x] 1.3 bot-tune grade-games and grade — ed27131
+- [x] 1.4 learn/grading_stability.py with tests — 1194cf4
 
 ### Phase 2: Decision rule before the run
 
