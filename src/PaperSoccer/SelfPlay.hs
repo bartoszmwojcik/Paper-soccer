@@ -89,7 +89,7 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves, learnedEval, searchOptions)
+import PaperSoccer.Bot (Algorithm (..), Level (..), Move, SearchConfig (..), SearchEval (..), chooseMove, completeMoves, learnedEval, modLen, nextInt64, searchOptions)
 import PaperSoccer.Features
 import PaperSoccer.Ladder (parseLevel)
 import PaperSoccer.Learned
@@ -100,7 +100,7 @@ import PaperSoccer.Tournament qualified as T
 import Text.Printf (printf)
 import System.Directory (doesFileExist, getFileSize, renameFile)
 import System.IO (IOMode (ReadWriteMode), hSetFileSize, withFile)
-import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextInt)
+import System.Random.SplitMix (SMGen, mkSMGen, nextDouble)
 import Text.Read (readMaybe)
 
 -- Seeds ----------------------------------------------------------------------------------
@@ -278,8 +278,8 @@ selfPlayTrace lvl r s seed =
       | n < r = case completeMoves p of
           [] -> (p, n, acc)
           ms ->
-            let (i, g') = nextInt g
-             in play g' (snd (ms !! (i `mod` length ms))) (n + 1) acc
+            let (i, g') = nextInt64 g
+             in play g' (snd (ms !! modLen i ms)) (n + 1) acc
       | otherwise = case chooseMove lvl (seed * 1000 + n) p of
           Nothing -> (p, n, acc)
           Just m -> play g (foldl (flip B.passUnchecked) p m) (n + 1) ((n, B.toMove p, featureVector p, p) : acc)
@@ -569,7 +569,7 @@ armChildren lvl n fixed p0
            in c : more (c : seen) (j + 1)
     pick sd cs = case cs of
       [] -> p0
-      _ -> cs !! (fst (nextInt (mkSMGen (fromIntegral sd))) `mod` length cs)
+      _ -> cs !! modLen (fst (nextInt64 (mkSMGen (fromIntegral sd)))) cs
 
 -- | The complete moves that do not end the game in the mover's loss (all of
 -- them when every move loses).
@@ -614,11 +614,11 @@ playoutFrom lvl eps me first seed = go (mkSMGen (fromIntegral seed)) first 1
         | n >= moveCap -> (0.5, n)
         | otherwise ->
             let (u, g1) = nextDouble g
-                (i, g2) = nextInt g1
+                (i, g2) = nextInt64 g1
              in if u < eps
                   then case safeMoves p of
                     [] -> (0.5, n)
-                    ms -> go g2 (snd (ms !! (i `mod` length ms))) (n + 1)
+                    ms -> go g2 (snd (ms !! modLen i ms)) (n + 1)
                   else case chooseMove lvl 0 p of
                     Nothing -> (0.5, n)
                     Just m -> go g2 (apply p m) (n + 1)

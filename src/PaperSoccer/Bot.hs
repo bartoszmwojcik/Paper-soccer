@@ -29,6 +29,8 @@ module PaperSoccer.Bot
   , TimedAnswer (..)
   , moveCapMs
   , searchOptions
+  , nextInt64
+  , modLen
   , evaluate
     -- * The retreat evaluation (E10, E11; @ab-retreat4@ public since #60)
   , retreat
@@ -89,7 +91,8 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
-import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextInt)
+import Data.Int (Int64)
+import System.Random.SplitMix (SMGen, mkSMGen, nextDouble, nextWord64)
 
 -- | The passes of one turn, in order.
 type Move = [Direction]
@@ -595,8 +598,8 @@ chooseAlphaBeta c depth g p = case searchMovesAt True c me p of
     let scored = go (negate winScore - 1) ms []
         best = maximum (map fst scored)
         top = [m | (v, m) <- scored, v == best]
-        (i, _) = nextInt g
-     in Just (top !! (i `mod` length top))
+        (i, _) = nextInt64 g
+     in Just (top !! modLen i top)
   where
     me = B.toMove p
     -- Root search with a running alpha; ties stay exact because a move is
@@ -702,16 +705,29 @@ playout c = go (300 :: Int)
             safe = [o | o@(_, q) <- options, fmap winner (B.ending q) /= Just (other me)]
             pool = if null safe then options else safe
             (u, g1) = nextDouble g
-            (k, g2) = nextInt g1
+            (k, g2) = nextInt64 g1
             next
               | (o : _) <- goals = snd o
               | u < 0.7 =
                   let best = maximum (map (cEval c me . snd) pool)
                       top = [q | (_, q) <- pool, cEval c me q == best]
-                   in top !! (k `mod` length top)
-              | otherwise = snd (pool !! (k `mod` length pool))
+                   in top !! modLen k top
+              | otherwise = snd (pool !! modLen k pool)
          in go (n - 1) g2 next
     static p = 1 / (1 + exp (negate (fromIntegral (cEval c First p) / 300)))
+
+-- Random choices ------------------------------------------------------------------
+
+-- | splitmix's 'System.Random.SplitMix.nextInt' with 64 bits on every target.
+-- 'nextInt' gives an 'Int', whose low 32 bits only on a 32-bit target (the
+-- wasm build), so a tie broken with it would pick another move there.
+nextInt64 :: SMGen -> (Int64, SMGen)
+nextInt64 g = let (w, g') = nextWord64 g in (fromIntegral w, g')
+
+-- | The draw modulo the list's length, as an index: what @i `mod` length xs@
+-- was with the 64-bit 'Int' of 'nextInt'.
+modLen :: Int64 -> [a] -> Int
+modLen i xs = fromIntegral (i `mod` fromIntegral (length xs))
 
 -- Entry point --------------------------------------------------------------------
 
@@ -1157,8 +1173,8 @@ chooseAccess cfg depth g p = case accessMoves cfg sealed0 p of
     let scored = go (negate winScore - 1) ms []
         best = maximum (map fst scored)
         top = [m | (v, m) <- scored, v == best]
-        (i, _) = nextInt g
-     in Just (top !! (i `mod` length top))
+        (i, _) = nextInt64 g
+     in Just (top !! modLen i top)
   where
     me = B.toMove p
     sealed0 = axSealed (accessAfter (False, False) p)

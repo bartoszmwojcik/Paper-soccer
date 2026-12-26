@@ -15,7 +15,7 @@
 --
 -- The words are 'Int64', not 'Int', so the key is the full hash on a 32-bit
 -- target too (the wasm build of the training-mode experiment, step 2). On a
--- 64-bit host the two are the same type.
+-- 64-bit host the two have the same representation and order.
 module PaperSoccer.Search.Table
   ( Bound (..)
   , Entry (..)
