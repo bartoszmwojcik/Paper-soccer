@@ -19,7 +19,8 @@ export function makeWasi(log = (fd, line) => (fd === 2 ? console.error : console
   let memory = null;
   const view = () => new DataView(memory.buffer);
   const pending = { 1: "", 2: "" };
-  const decoder = new TextDecoder();
+  // one streaming decoder per stream, so a character split across writes survives
+  const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
 
   const imports = {
     args_sizes_get(argc, size) {
@@ -48,7 +49,7 @@ export function makeWasi(log = (fd, line) => (fd === 2 ? console.error : console
       for (let i = 0; i < iovsLen; i++) {
         const ptr = v.getUint32(iovs + 8 * i, true);
         const len = v.getUint32(iovs + 8 * i + 4, true);
-        text += decoder.decode(new Uint8Array(memory.buffer, ptr, len));
+        text += decoders[fd].decode(new Uint8Array(memory.buffer, ptr, len), { stream: true });
         n += len;
       }
       const lines = (pending[fd] + text).split("\n");

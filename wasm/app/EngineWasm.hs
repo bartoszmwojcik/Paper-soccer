@@ -6,10 +6,11 @@
 -- @nodes@, the compiled-in release model), one finished iteration at a
 -- time. After each iteration it calls @callback@ with a JSON string: the
 -- depth, the score and win chance for the side to move, the nodes so far,
--- the milliseconds since the call, the best move and the line (the move and
--- up to 4 replies, each the choice of a 5 000-node search). It stops when the
--- deepening ends (the budget is spent, or a forced result) or when @ms@
--- milliseconds have passed, checked between iterations, and then calls
+-- the milliseconds since the call (the line included), the best move and the
+-- line (the move and up to 4 replies, each the choice of a 5 000-node
+-- search). It stops when the deepening ends (the budget is spent, a forced
+-- result or the maximum depth: stop @"budget"@) or when @ms@ milliseconds
+-- have passed, checked between iterations (stop @"time"@), and then calls
 -- @callback@ once more with @"done":true@. No threads: each iteration is
 -- bounded by the node budget, as in the pure 'chooseMove'.
 --
@@ -70,8 +71,9 @@ analyse jpos nodes ms cb = do
               go [] n = finish n "budget"
               go (it : rest) _ = do
                 _ <- X.evaluate it
+                -- the line first, so the time below and the check include it
+                line <- X.evaluate (force (lineOf p (S.itMove it)))
                 t <- getMonotonicTime
-                let line = lineOf p (S.itMove it)
                 send
                   ( object
                       [ ("depth", show (S.itDepth it))
@@ -96,6 +98,10 @@ chance v
   | v < 10000 - S.winScore = 0
   | otherwise = 1 / (1 + exp (negate (fromIntegral v / 1000)))
 
+-- | Forces a line fully.
+force :: [[Direction]] -> [[Direction]]
+force l = sum (map length l) `seq` l
+
 -- | The move and up to 4 replies, each the choice of a 5 000-node search.
 lineOf :: B.Position -> [Direction] -> [[Direction]]
 lineOf p0 mv0 = mv0 : go (4 :: Int) (play p0 mv0)
@@ -117,4 +123,6 @@ str s = "\"" <> concatMap esc s <> "\""
   where
     esc '"' = "\\\""
     esc '\\' = "\\\\"
-    esc ch = [ch]
+    esc ch
+      | ch < ' ' = printf "\\u%04x" (fromEnum ch)
+      | otherwise = [ch]

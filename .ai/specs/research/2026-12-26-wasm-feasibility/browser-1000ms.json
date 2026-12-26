@@ -5,7 +5,7 @@
 "score": 9,
 "p": 0.50225,
 "nodes": 313,
-"ms": 28,
+"ms": 239,
 "move": "W NW",
 "line": [
 "W NW",
@@ -14,8 +14,8 @@
 "SE N E NW",
 "S W W SW"
 ],
-"wallMs": 303,
-"ticks": 8
+"wallMs": 246,
+"ticks": 6
 },
 {
 "id": "p001",
@@ -23,7 +23,7 @@
 "score": -51,
 "p": 0.487253,
 "nodes": 648,
-"ms": 318,
+"ms": 423,
 "move": "N W",
 "line": [
 "N W",
@@ -32,8 +32,8 @@
 "NW NW",
 "SW W S"
 ],
-"wallMs": 507,
-"ticks": 12
+"wallMs": 425,
+"ticks": 9
 },
 {
 "id": "p001",
@@ -41,7 +41,7 @@
 "score": 52,
 "p": 0.512997,
 "nodes": 6737,
-"ms": 608,
+"ms": 749,
 "move": "N E NW",
 "line": [
 "N E NW",
@@ -50,8 +50,8 @@
 "N",
 "N SE E NW SW E S"
 ],
-"wallMs": 926,
-"ticks": 20
+"wallMs": 751,
+"ticks": 16
 },
 {
 "id": "p001",
@@ -59,7 +59,7 @@
 "score": -81,
 "p": 0.479761,
 "nodes": 73461,
-"ms": 1346,
+"ms": 1388,
 "move": "NE W N",
 "line": [
 "NE W N",
@@ -68,17 +68,17 @@
 "W",
 "S S W NE W"
 ],
-"wallMs": 1680,
-"ticks": 35
+"wallMs": 1390,
+"ticks": 29
 },
 {
 "id": "p001",
 "done": true,
 "stop": "time",
 "nodes": 73461,
-"ms": 1676,
-"wallMs": 1680,
-"ticks": 35
+"ms": 1389,
+"wallMs": 1391,
+"ticks": 29
 },
 {
 "id": "p002",
@@ -86,15 +86,15 @@
 "score": 3082,
 "p": 0.956144,
 "nodes": 13297,
-"ms": 58,
+"ms": 49,
 "move": "E E NE W NE W NW",
 "line": [
 "E E NE W NE W NW",
 "NE E",
 "N"
 ],
-"wallMs": 62,
-"ticks": 37
+"wallMs": 50,
+"ticks": 30
 },
 {
 "id": "p002",
@@ -102,24 +102,24 @@
 "score": 999997,
 "p": 1,
 "nodes": 20404,
-"ms": 105,
+"ms": 89,
 "move": "E E NE W NE W NW",
 "line": [
 "E E NE W NE W NW",
 "NE E",
 "N"
 ],
-"wallMs": 111,
-"ticks": 37
+"wallMs": 91,
+"ticks": 31
 },
 {
 "id": "p002",
 "done": true,
 "stop": "budget",
 "nodes": 20404,
-"ms": 109,
-"wallMs": 111,
-"ticks": 37
+"ms": 89,
+"wallMs": 91,
+"ticks": 31
 },
 {
 "id": "p003",
@@ -127,7 +127,7 @@
 "score": -6,
 "p": 0.4985,
 "nodes": 2020,
-"ms": 10,
+"ms": 127,
 "move": "SW",
 "line": [
 "SW",
@@ -136,8 +136,8 @@
 "E NW SW",
 "SW"
 ],
-"wallMs": 145,
-"ticks": 40
+"wallMs": 127,
+"ticks": 33
 },
 {
 "id": "p003",
@@ -145,7 +145,7 @@
 "score": -172,
 "p": 0.457106,
 "nodes": 10717,
-"ms": 196,
+"ms": 361,
 "move": "N SE N SE W W SE",
 "line": [
 "N SE N SE W W SE",
@@ -154,8 +154,8 @@
 "SE W",
 "SW"
 ],
-"wallMs": 410,
-"ticks": 46
+"wallMs": 362,
+"ticks": 38
 },
 {
 "id": "p003",
@@ -163,7 +163,7 @@
 "score": -113,
 "p": 0.47178,
 "nodes": 53703,
-"ms": 635,
+"ms": 680,
 "move": "SW",
 "line": [
 "SW",
@@ -172,8 +172,8 @@
 "E NW SW",
 "SW"
 ],
-"wallMs": 771,
-"ticks": 53
+"wallMs": 681,
+"ticks": 44
 },
 {
 "id": "p003",
@@ -181,7 +181,7 @@
 "score": -164,
 "p": 0.459092,
 "nodes": 70858,
-"ms": 905,
+"ms": 914,
 "move": "SW",
 "line": [
 "SW",
@@ -190,8 +190,8 @@
 "E NW SW",
 "SW"
 ],
-"wallMs": 1040,
-"ticks": 58
+"wallMs": 914,
+"ticks": 49
 },
 {
 "id": "p003",
@@ -199,7 +199,7 @@
 "score": -112,
 "p": 0.472029,
 "nodes": 252827,
-"ms": 2274,
+"ms": 2200,
 "move": "N SE W NW S",
 "line": [
 "N SE W NW S",
@@ -208,17 +208,17 @@
 "N SE",
 "W NW SW E"
 ],
-"wallMs": 2495,
-"ticks": 87
+"wallMs": 2200,
+"ticks": 75
 },
 {
 "id": "p003",
 "done": true,
 "stop": "time",
 "nodes": 252827,
-"ms": 2494,
-"wallMs": 2495,
-"ticks": 87
+"ms": 2200,
+"wallMs": 2201,
+"ticks": 75
 },
 {
 "id": "p004",
@@ -226,7 +226,7 @@
 "score": 42,
 "p": 0.510498,
 "nodes": 34,
-"ms": 2,
+"ms": 518,
 "move": "N SW E E",
 "line": [
 "N SW E E",
@@ -235,8 +235,8 @@
 "W S",
 "NE N E"
 ],
-"wallMs": 583,
-"ticks": 99
+"wallMs": 518,
+"ticks": 85
 },
 {
 "id": "p004",
@@ -244,7 +244,7 @@
 "score": -19,
 "p": 0.49525,
 "nodes": 284,
-"ms": 596,
+"ms": 850,
 "move": "SW SE",
 "line": [
 "SW SE",
@@ -253,8 +253,8 @@
 "W",
 "NE"
 ],
-"wallMs": 971,
-"ticks": 107
+"wallMs": 850,
+"ticks": 92
 },
 {
 "id": "p004",
@@ -262,7 +262,7 @@
 "score": 25,
 "p": 0.50625,
 "nodes": 3046,
-"ms": 1032,
+"ms": 1350,
 "move": "N SW E NE",
 "line": [
 "N SW E NE",
@@ -271,17 +271,17 @@
 "W SW",
 "NW E N N"
 ],
-"wallMs": 1551,
-"ticks": 118
+"wallMs": 1351,
+"ticks": 102
 },
 {
 "id": "p004",
 "done": true,
 "stop": "time",
 "nodes": 3046,
-"ms": 1550,
-"wallMs": 1551,
-"ticks": 118
+"ms": 1350,
+"wallMs": 1351,
+"ticks": 102
 },
 {
 "id": "p005",
@@ -289,7 +289,7 @@
 "score": 87,
 "p": 0.521736,
 "nodes": 1554,
-"ms": 8,
+"ms": 138,
 "move": "NE",
 "line": [
 "NE",
@@ -298,8 +298,8 @@
 "SE",
 "SE"
 ],
-"wallMs": 158,
-"ticks": 122
+"wallMs": 139,
+"ticks": 104
 },
 {
 "id": "p005",
@@ -307,7 +307,7 @@
 "score": 12,
 "p": 0.503,
 "nodes": 2989,
-"ms": 174,
+"ms": 399,
 "move": "SE E",
 "line": [
 "SE E",
@@ -316,8 +316,8 @@
 "SW",
 "NW"
 ],
-"wallMs": 439,
-"ticks": 127
+"wallMs": 400,
+"ticks": 110
 },
 {
 "id": "p005",
@@ -325,7 +325,7 @@
 "score": 43,
 "p": 0.510748,
 "nodes": 13882,
-"ms": 587,
+"ms": 662,
 "move": "NE",
 "line": [
 "NE",
@@ -334,8 +334,8 @@
 "SE",
 "SE"
 ],
-"wallMs": 742,
-"ticks": 133
+"wallMs": 662,
+"ticks": 115
 },
 {
 "id": "p005",
@@ -343,7 +343,7 @@
 "score": 11,
 "p": 0.50275,
 "nodes": 85257,
-"ms": 1481,
+"ms": 1565,
 "move": "W NW",
 "line": [
 "W NW",
@@ -352,17 +352,17 @@
 "N",
 "NE"
 ],
-"wallMs": 1795,
-"ticks": 154
+"wallMs": 1565,
+"ticks": 133
 },
 {
 "id": "p005",
 "done": true,
 "stop": "time",
 "nodes": 85257,
-"ms": 1795,
-"wallMs": 1796,
-"ticks": 154
+"ms": 1565,
+"wallMs": 1566,
+"ticks": 133
 },
 {
 "id": "p006",
@@ -370,7 +370,7 @@
 "score": -36,
 "p": 0.491001,
 "nodes": 117,
-"ms": 2,
+"ms": 277,
 "move": "SW E",
 "line": [
 "SW E",
@@ -379,8 +379,8 @@
 "NE",
 "NW E"
 ],
-"wallMs": 320,
-"ticks": 161
+"wallMs": 278,
+"ticks": 139
 },
 {
 "id": "p006",
@@ -388,7 +388,7 @@
 "score": -67,
 "p": 0.483256,
 "nodes": 236,
-"ms": 331,
+"ms": 680,
 "move": "E",
 "line": [
 "E",
@@ -397,8 +397,8 @@
 "SW SW SE NE",
 "N N NE S W SE S NW E SW W N SE S SE"
 ],
-"wallMs": 763,
-"ticks": 170
+"wallMs": 681,
+"ticks": 147
 },
 {
 "id": "p006",
@@ -406,7 +406,7 @@
 "score": -31,
 "p": 0.492251,
 "nodes": 1749,
-"ms": 787,
+"ms": 819,
 "move": "SW NW",
 "line": [
 "SW NW",
@@ -415,8 +415,8 @@
 "W NW NE S NE S",
 "SE W N NE S"
 ],
-"wallMs": 935,
-"ticks": 173
+"wallMs": 819,
+"ticks": 149
 },
 {
 "id": "p006",
@@ -424,7 +424,7 @@
 "score": -64,
 "p": 0.484005,
 "nodes": 8813,
-"ms": 1069,
+"ms": 1215,
 "move": "SW E",
 "line": [
 "SW E",
@@ -433,17 +433,17 @@
 "NE",
 "NW E"
 ],
-"wallMs": 1377,
-"ticks": 182
+"wallMs": 1215,
+"ticks": 157
 },
 {
 "id": "p006",
 "done": true,
 "stop": "time",
 "nodes": 8813,
-"ms": 1377,
-"wallMs": 1377,
-"ticks": 182
+"ms": 1215,
+"wallMs": 1215,
+"ticks": 157
 },
 {
 "id": "p007",
@@ -451,7 +451,7 @@
 "score": 52,
 "p": 0.512997,
 "nodes": 818,
-"ms": 12,
+"ms": 138,
 "move": "NE NW",
 "line": [
 "NE NW",
@@ -460,8 +460,8 @@
 "N W S SW",
 "SE S NW N SW E NE"
 ],
-"wallMs": 170,
-"ticks": 185
+"wallMs": 139,
+"ticks": 160
 },
 {
 "id": "p007",
@@ -469,7 +469,7 @@
 "score": 10,
 "p": 0.5025,
 "nodes": 2456,
-"ms": 191,
+"ms": 317,
 "move": "SE W N NE NW",
 "line": [
 "SE W N NE NW",
@@ -478,8 +478,8 @@
 "W N SE SW",
 "N W S"
 ],
-"wallMs": 369,
-"ticks": 189
+"wallMs": 317,
+"ticks": 164
 },
 {
 "id": "p007",
@@ -487,7 +487,7 @@
 "score": -55,
 "p": 0.486253,
 "nodes": 39214,
-"ms": 672,
+"ms": 819,
 "move": "NW",
 "line": [
 "NW",
@@ -496,8 +496,8 @@
 "W N SW",
 "W N SE E NE"
 ],
-"wallMs": 937,
-"ticks": 201
+"wallMs": 820,
+"ticks": 174
 },
 {
 "id": "p007",
@@ -505,7 +505,7 @@
 "score": -63,
 "p": 0.484255,
 "nodes": 238680,
-"ms": 2312,
+"ms": 2166,
 "move": "SW S NW W NE",
 "line": [
 "SW S NW W NE",
@@ -514,17 +514,17 @@
 "W SW",
 "S NW"
 ],
-"wallMs": 2466,
-"ticks": 231
+"wallMs": 2167,
+"ticks": 201
 },
 {
 "id": "p007",
 "done": true,
 "stop": "time",
 "nodes": 238680,
-"ms": 2463,
-"wallMs": 2466,
-"ticks": 231
+"ms": 2166,
+"wallMs": 2167,
+"ticks": 201
 },
 {
 "id": "p008",
@@ -532,7 +532,7 @@
 "score": -4058,
 "p": 0.01699,
 "nodes": 8265,
-"ms": 31,
+"ms": 44,
 "move": "N W SE E SW E NW SW",
 "line": [
 "N W SE E SW E NW SW",
@@ -540,8 +540,8 @@
 "NE SE S E",
 "N W SE NE NE SE SE W N SW NW S W SE S"
 ],
-"wallMs": 52,
-"ticks": 232
+"wallMs": 44,
+"ticks": 201
 },
 {
 "id": "p008",
@@ -549,7 +549,7 @@
 "score": -3702,
 "p": 0.02408,
 "nodes": 22369,
-"ms": 102,
+"ms": 101,
 "move": "N W SE E SW N SE W SW N",
 "line": [
 "N W SE E SW N SE W SW N",
@@ -557,8 +557,8 @@
 "SE W N NE SE S S NE",
 "N W SE NE NE SE SE W N SW NW S W SE S"
 ],
-"wallMs": 124,
-"ticks": 234
+"wallMs": 102,
+"ticks": 203
 },
 {
 "id": "p008",
@@ -566,7 +566,7 @@
 "score": -999996,
 "p": 0,
 "nodes": 33243,
-"ms": 163,
+"ms": 154,
 "move": "N W SE E SW N SE W SW N",
 "line": [
 "N W SE E SW N SE W SW N",
@@ -574,17 +574,17 @@
 "SE W N NE SE S S NE",
 "N W SE NE NE SE SE W N SW NW S W SE S"
 ],
-"wallMs": 188,
-"ticks": 235
+"wallMs": 155,
+"ticks": 204
 },
 {
 "id": "p008",
 "done": true,
 "stop": "budget",
 "nodes": 33243,
-"ms": 187,
-"wallMs": 188,
-"ticks": 235
+"ms": 154,
+"wallMs": 155,
+"ticks": 204
 },
 {
 "id": "p009",
@@ -592,7 +592,7 @@
 "score": 47,
 "p": 0.511748,
 "nodes": 329,
-"ms": 2,
+"ms": 176,
 "move": "NW",
 "line": [
 "NW",
@@ -601,8 +601,8 @@
 "W SW E",
 "N W SE NE E SW"
 ],
-"wallMs": 183,
-"ticks": 239
+"wallMs": 178,
+"ticks": 207
 },
 {
 "id": "p009",
@@ -610,7 +610,7 @@
 "score": -4,
 "p": 0.499,
 "nodes": 717,
-"ms": 191,
+"ms": 485,
 "move": "N",
 "line": [
 "N",
@@ -619,8 +619,8 @@
 "S W NE E S",
 "W SE"
 ],
-"wallMs": 517,
-"ticks": 245
+"wallMs": 486,
+"ticks": 213
 },
 {
 "id": "p009",
@@ -628,7 +628,7 @@
 "score": 104,
 "p": 0.525977,
 "nodes": 1531,
-"ms": 559,
+"ms": 825,
 "move": "SW",
 "line": [
 "SW",
@@ -637,8 +637,8 @@
 "S NW E NW E NW",
 "S W W SE"
 ],
-"wallMs": 894,
-"ticks": 253
+"wallMs": 825,
+"ticks": 220
 },
 {
 "id": "p009",
@@ -646,7 +646,7 @@
 "score": 12,
 "p": 0.503,
 "nodes": 20974,
-"ms": 1159,
+"ms": 1312,
 "move": "W",
 "line": [
 "W",
@@ -655,17 +655,17 @@
 "E E SW NW S NW",
 "E N"
 ],
-"wallMs": 1446,
-"ticks": 264
+"wallMs": 1313,
+"ticks": 230
 },
 {
 "id": "p009",
 "done": true,
 "stop": "time",
 "nodes": 20974,
-"ms": 1445,
-"wallMs": 1446,
-"ticks": 264
+"ms": 1312,
+"wallMs": 1313,
+"ticks": 230
 },
 {
 "id": "p010",
@@ -673,7 +673,7 @@
 "score": -5,
 "p": 0.49875,
 "nodes": 781,
-"ms": 8,
+"ms": 107,
 "move": "SE W N SW",
 "line": [
 "SE W N SW",
@@ -682,8 +682,8 @@
 "NE S S NW E SW NW E N NW",
 "NW NW NE"
 ],
-"wallMs": 121,
-"ticks": 266
+"wallMs": 107,
+"ticks": 232
 },
 {
 "id": "p010",
@@ -691,7 +691,7 @@
 "score": -43,
 "p": 0.489252,
 "nodes": 3507,
-"ms": 155,
+"ms": 391,
 "move": "W",
 "line": [
 "W",
@@ -700,8 +700,8 @@
 "NE",
 "E SW"
 ],
-"wallMs": 457,
-"ticks": 273
+"wallMs": 391,
+"ticks": 238
 },
 {
 "id": "p010",
@@ -709,7 +709,7 @@
 "score": 15,
 "p": 0.50375,
 "nodes": 35129,
-"ms": 664,
+"ms": 682,
 "move": "E SW N SE SW NW",
 "line": [
 "E SW N SE SW NW",
@@ -718,8 +718,8 @@
 "NE S S NW E SW NW E N NW",
 "NW NW NE"
 ],
-"wallMs": 780,
-"ticks": 280
+"wallMs": 682,
+"ticks": 244
 },
 {
 "id": "p010",
@@ -727,7 +727,7 @@
 "score": -58,
 "p": 0.485504,
 "nodes": 128249,
-"ms": 1433,
+"ms": 1535,
 "move": "W",
 "line": [
 "W",
@@ -736,16 +736,16 @@
 "NE",
 "E SW"
 ],
-"wallMs": 1727,
-"ticks": 298
+"wallMs": 1535,
+"ticks": 261
 },
 {
 "id": "p010",
 "done": true,
 "stop": "time",
 "nodes": 128249,
-"ms": 1727,
-"wallMs": 1727,
-"ticks": 298
+"ms": 1535,
+"wallMs": 1535,
+"ticks": 261
 }
 ]

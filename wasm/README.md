@@ -36,6 +36,12 @@ the boot packages.
 ## Portability
 
 On wasm32 `Int` has 32 bits. The search keys positions by their 64-bit hash as
-`Int64` for that reason; code that assumes a 64-bit `Int` breaks the identity
-with native. Check with the bench corpus: `grade-wasm bench` must print the
-checksum of `bench/ref-search-learned-mlp-250000.csv`.
+`Int64`, and the bots draw tie-breaks with `Bot.nextInt64`, for that reason;
+code that assumes a 64-bit `Int` breaks the identity with native. Check with
+the bench corpus (`grade-wasm bench` must print the checksum of
+`bench/ref-search-learned-mlp-250000.csv`) and with `grade-wasm choose` for
+`ab2`, `ab4` and `ab-retreat4`, compared with the same program built natively:
+
+```sh
+cd wasm && cabal build --builddir=dist-native exe:grade-wasm   # native GHC
+```
