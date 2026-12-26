@@ -12,7 +12,7 @@ ghc-wasm-meta's `wasm32-wasi-cabal`. CI builds it in the `wasm` job.
     size plus the Game's passes, answers as JSON. They are `Grading.evalAt` and
     `Grading.verdictOf'` (scheme 1b, default thresholds, no ladder, the compiled-in
     release model it08), so they equal native `bot-tune grade --scheme 1b --no-ladder`.
-  - `grade-wasm` (WASI command): `bench CORPUS LEVEL`, `grade GAMES NODES [MODEL]` and
+  - `grade-wasm` (WASI command): `bench CORPUS LEVEL`, `grade GAMES NODES [MODEL]`, `profile GAMES NODES` (the time of each piece of the browser's grading, `.ai/specs/research/2026-12-26-wasm-profiling/`) and
     `choose CORPUS LEVEL`, the outputs of `bot-tune bench` and `bot-tune grade --scheme 1b`,
     for byte-for-byte comparison with native.
 - `run/`: the Node side, no dependency.
