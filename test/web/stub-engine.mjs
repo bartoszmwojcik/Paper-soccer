@@ -3,7 +3,7 @@
 // serves it at /engine/worker.mjs with --stub-engine. TEST TOOL ONLY: its answers are
 // canned and deterministic (no search, no rules), shaped like the real reactor's:
 //   evaluate  {ok, ended: false, toMove: "first", chance, line, …}; chance grows with the
-//             number of passes; the line is two made-up moves from the ball (the last
+//             number of passes and with the rung; the line is two made-up moves from the ball (the last
 //             pass's `to`, or the centre of the size).
 //   verdict   "mistake" (not exact) at 20k and 200k, "good" at 1M; `top: false`, so the
 //             page shows "Lepszy był"; before/after are the mover's chances from the Evals.
@@ -21,7 +21,8 @@ function ballOf(size, passes) {
 function evaluate(job) {
   const n = job.passes.length, b = ballOf(job.size, job.passes);
   const up = { x: b.x, y: b.y - 1 }, side = { x: b.x > 0 ? b.x - 1 : b.x + 1, y: b.y - 1 };
-  const score = (n % 9) * 40 - 120;
+  // A deeper rung says a little more for the side to move, so the page's rungs differ.
+  const score = (n % 9) * 40 - 120 + (job.budget >= 1000000 ? 400 : job.budget >= 200000 ? 200 : 0);
   return {
     ok: true, ended: false, toMove: "first", single: false, score,
     chance: Number((1 / (1 + Math.exp(-score / 1000))).toFixed(6)), fact: "-", solved: false,

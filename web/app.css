@@ -518,7 +518,6 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-3); }
 .trainer-status { margin: 0; font-family: var(--font-hand); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.5em; }
 .trainer-status[data-state="unavailable"] { color: var(--warn-ink); }
-.trainer-bar .check { min-height: 2.75rem; }
 /* The trainer's proposal (E62, E63): the chip, and its text equivalent in the trainer's green pen. */
 #btn-proposal { min-height: 2.75rem; }
 #btn-proposal[aria-pressed="true"] { border-color: var(--pen-trainer); box-shadow: inset 0 0 0 2px var(--pen-trainer); }
