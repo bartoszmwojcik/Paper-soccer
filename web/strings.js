@@ -372,7 +372,12 @@ export const STR = {
       proposal: "Propozycja trenera", proposalPending: "Propozycja trenera: analiza w toku…", proposalSay: "Propozycja trenera: ",
       proposalSame: "Twój ruch był ruchem trenera.", proposalNone: "Trener nie ma tu propozycji.",
       proposalLost: "Pozycja jest przegrana: trener nie ma tu propozycji.",
-      proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)"
+      proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)",
+      // A proven position (#380): N counts the player's own moves until the game ends.
+      proofWin: (n) => (n === 1 ? "Wygrana w 1 ruchu" : "Wygrana w " + n + " ruchach"),
+      proofLoss: (n) => (n === 1 ? "Przegrana w 1 ruchu" : "Przegrana w " + n + " ruchach"),
+      proofWinNow: "Wygrana: każdy ruch rywala przegrywa", proofLossNow: "Przegrana w ruchu rywala",
+      proofTitle: "Wynik udowodniony przez silnik; liczą się Twoje ruchy"
     }
   },
   en: {
@@ -728,7 +733,11 @@ export const STR = {
       proposal: "Trainer's move", proposalPending: "Trainer's move: analysing…", proposalSay: "Trainer's move: ",
       proposalSame: "Your move was the trainer's move.", proposalNone: "The trainer has no move to propose here.",
       proposalLost: "The position is lost: the trainer has no move to propose.",
-      proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)"
+      proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)",
+      proofWin: (n) => (n === 1 ? "Win in 1 move" : "Win in " + n + " moves"),
+      proofLoss: (n) => (n === 1 ? "Lost in 1 move" : "Lost in " + n + " moves"),
+      proofWinNow: "Won: every opponent move loses", proofLossNow: "Lost on the opponent's move",
+      proofTitle: "Result proven by the engine; your own moves are counted"
     }
   }
 };

@@ -19,7 +19,7 @@ board size plus the Game's passes, as on the wire.
 
   ```json
   {"ok": true, "ended": false, "toMove": "first", "single": false,
-   "score": 312, "chance": 0.577370, "fact": "-", "solved": false,
+   "score": 312, "chance": 0.577370, "fact": "-", "solved": false, "endIn": null,
    "top": "9f3a…16 hex digits", "nodes": 20140, "depth": 7,
    "line": [[{"x":4,"y":4},{"x":5,"y":3}], [{"x":5,"y":2}]]}
   ```
@@ -27,6 +27,12 @@ board size plus the Game's passes, as on the wire.
   - `chance` is the win chance of `toMove`: 1 or 0 when proven, else
     `sigmoid(score / 1000)`, printed with 6 decimals.
   - `fact` is `"W"`, `"L"` or `"-"` for `toMove`.
+  - `endIn` (#380): when the result is proven, the number of complete moves of
+    both sides, from this position, until the game ends under best play (the
+    solver's proof, else the search's mate score; 1 for a move that scores at
+    once); `null` when not proven, or for a single move whose game goes on. A
+    win in `endIn` takes `ceil(endIn / 2)` moves of `toMove`. The page turns it
+    into "Wygrana w N ruchach" / "Przegrana w N ruchach" from the player's seat.
   - `top` is the 64-bit hash of the position after the search's move, as 16
     lower-case hex digits (a JS number cannot hold it).
   - `line` is the engine's preferred move and up to 4 replies. Each move is the

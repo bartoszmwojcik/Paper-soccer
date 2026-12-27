@@ -1136,6 +1136,20 @@ function myChance(ev) {
   if (ev.ended) return ev.winner === me ? 1 : 0;
   return ev.toMove === me ? ev.chance : 1 - ev.chance;
 }
+/* A proven position (#380, docs/engine-protocol.md › endIn): {win, n} from the player's seat, n the
+ * player's own moves until the game ends (the side to move plays the odd ones); null when not proven. */
+function proofOf(ev) {
+  if (!ev || ev.ended || !Number.isInteger(ev.endIn) || ev.endIn < 1 || (ev.fact !== "W" && ev.fact !== "L")) return null;
+  const mine = ev.toMove === seatName(tr.seat);
+  return { win: (ev.fact === "W") === mine, n: mine ? Math.ceil(ev.endIn / 2) : Math.floor(ev.endIn / 2) };
+}
+/* Its words: "Wygrana w 2 ruchach", "Przegrana w ruchu rywala", … */
+function proofText(pr) {
+  const st = t().trainer;
+  if (!pr) return "";
+  if (pr.n === 0) return pr.win ? st.proofWinNow : st.proofLossNow;
+  return pr.win ? st.proofWin(pr.n) : st.proofLoss(pr.n);
+}
 /* The arrows of a move given as the points the ball visits from `from` (screen directions). */
 function arrowsOf(from, pts, flip) {
   const s = t(), ds = [];
@@ -1192,6 +1206,11 @@ function renderTrainer() {
   if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
   const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
+  // A proof: "Wygrana w 2 ruchach" in the trainer bar under the board (#380).
+  const proof = proofOf(ev), pEl = $("trainer-proof"), pTxt = proofText(proof);
+  pEl.hidden = !proof;
+  if (pEl.textContent !== pTxt) pEl.textContent = pTxt;
+  if (proof) { pEl.dataset.result = proof.win ? "win" : "loss"; pEl.title = st.proofTitle; }
   if (ev) {
     const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
     bar.dataset.depth = String(pos.depth);
@@ -1199,8 +1218,9 @@ function renderTrainer() {
     $("eval-pct").textContent = st.chance(p);
     $("eval-rung").textContent = st.rung[pos.label] || pos.label;
     bar.setAttribute("aria-valuenow", String(p));
-    bar.setAttribute("aria-valuetext", st.bar(p, depth));
-    bar.title = st.bar(p, depth);
+    const said = st.bar(p, depth) + (proof ? ". " + proofText(proof) : "");
+    bar.setAttribute("aria-valuetext", said);
+    bar.title = said;
   } else {
     bar.dataset.depth = "0";
     $("eval-fill").style.height = $("eval-fill").style.width = "50%";

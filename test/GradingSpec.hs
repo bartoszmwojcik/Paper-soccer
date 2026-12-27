@@ -233,6 +233,21 @@ tests =
           )
           ps
         assertBool "an error is not an Eval" (isLeft (parseEval (BLC.pack (renderError "x"))))
+    , testCase "a proven Eval says in how many complete moves the game ends; an open one does not (#380)" $ do
+        let g = record (seededGame 5 60)
+        ps <- either assertFailure' pure (gamePositions g)
+        let evs = [evalAt releaseModel budget p | p <- ps, isNothing (B.ending p)]
+        mapM_
+          ( \e -> case (peFact e, peEnd e) of
+              (FactOpen, end) -> end @?= Nothing
+              (_, Just k) -> assertBool ("a proof in " <> show k <> " complete moves") (k >= 1)
+              (_, Nothing) -> assertBool "only a single move whose game goes on has no length" (peSingle e)
+          )
+          evs
+        assertBool "the seeded game reaches a proven position" (any (\e -> peFact e /= FactOpen && peEnd e /= Nothing) evs)
+        -- a goal on the board: proven in one move, and the field is on the wire
+        let won = [e | e <- evs, peEnd e == Just 1, peFact e == FactWin]
+        assertBool "a position with a goal in one" (not (null won))
     , testCase "the scheme names read back" $
         mapM_ (\x -> parseScheme (schemeName x) @?= Just x) [minBound .. maxBound :: Scheme]
     , testCase "the rung ab2 is the public level 1" $

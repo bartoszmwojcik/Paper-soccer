@@ -220,6 +220,11 @@ data PositionEval = PositionEval
   -- ^ proven by the solver or by the search's mate score
   , peSolved :: !Bool
   -- ^ the solver proved it
+  , peEnd :: !(Maybe Int)
+  -- ^ when proven, the complete moves (both sides) until the game ends
+  -- under best play: the solver's ('S.solvedPlies'), else the search's mate
+  -- score; 1 for a move that scores at once; 'Nothing' when not proven or
+  -- not known (a single move whose game goes on)
   , peTop :: !Word64
   -- ^ the hash of the position after the search's move
   , peNodes :: !Int
@@ -249,6 +254,14 @@ mateFact v
   | v < 10000 - S.winScore = FactLoss
   | otherwise = FactOpen
 
+-- | The complete moves (both sides) until the game ends, from a mate score
+-- of a search from the position (@winScore - k@ for a win at ply @k@).
+matePlies :: Int -> Maybe Int
+matePlies v
+  | v > S.winScore - 10000 = Just (S.winScore - v)
+  | v < 10000 - S.winScore = Just (v + S.winScore)
+  | otherwise = Nothing
+
 withFact :: Fact -> Double -> Double
 withFact f w = case f of
   FactWin -> 1
@@ -265,26 +278,26 @@ withFact f w = case f of
 -- with it, once.
 evalAt :: Model -> Int -> B.Position -> PositionEval
 evalAt m n p = case S.genMoves g of
-  [] -> PositionEval True (negate S.winScore) 0 FactLoss False 0 (S.genExpanded g) 0 []
+  [] -> PositionEval True (negate S.winScore) 0 FactLoss False Nothing 0 (S.genExpanded g) 0 []
   ms@((mv0, q0) : _)
-    | S.genWins g -> PositionEval False S.winScore 1 FactWin False (B.hash q0) (S.genExpanded g) 0 [mv0]
+    | S.genWins g -> PositionEval False S.winScore 1 FactWin False (Just 1) (B.hash q0) (S.genExpanded g) 0 [mv0]
     | [(mv, q)] <- ms ->
         let s = scorePosition m n p
             f = if ssForced s then (if ssProb s == 1 then FactWin else FactLoss) else FactOpen
-         in PositionEval True (ssScore s) (ssProb s) f False (B.hash q) (ssNodes s) (ssDepth s) [mv]
+         in PositionEval True (ssScore s) (ssProb s) f False (if isJust (B.ending q) then Just 1 else Nothing) (B.hash q) (ssNodes s) (ssDepth s) [mv]
     | otherwise -> case S.iterationsWithLine (searchOptions (config m n) n) p of
-        [] -> PositionEval False 0 0.5 FactOpen False 0 (S.genExpanded g) 0 []
+        [] -> PositionEval False 0 0.5 FactOpen False Nothing 0 (S.genExpanded g) 0 []
         its ->
           let (it, replies) = last its
               sv = S.solve (solverCap n) p
-              (f, solved) = case S.solvedProof sv of
-                S.ProvenWin _ _ -> (FactWin, True)
-                S.ProvenLoss _ _ -> (FactLoss, True)
-                S.Unknown -> (mateFact (S.itScore it), False)
+              (f, solved, end) = case S.solvedProof sv of
+                S.ProvenWin _ _ -> (FactWin, True, Just (S.solvedPlies sv))
+                S.ProvenLoss _ _ -> (FactLoss, True, Just (S.solvedPlies sv))
+                S.Unknown -> (mateFact (S.itScore it), False, matePlies (S.itScore it))
               top = case [q | (mv, q) <- ms, mv == S.itMove it] of
                 q : _ -> B.hash q
                 [] -> B.hash (foldl (flip B.passUnchecked) p (S.itMove it))
-           in PositionEval False (S.itScore it) (withFact f (chanceOf (S.itScore it))) f solved top (S.itNodes it + S.solvedNodes sv) (S.itDepth it) (S.itMove it : replies)
+           in PositionEval False (S.itScore it) (withFact f (chanceOf (S.itScore it))) f solved end top (S.itNodes it + S.solvedNodes sv) (S.itDepth it) (S.itMove it : replies)
   where
     g = S.moves p
 
@@ -687,6 +700,7 @@ renderEval p me = case (B.ending p, me) of
       , ("chance", printf "%.6f" (peChance e))
       , ("fact", jsonString (factName (peFact e)))
       , ("solved", jsonBool (peSolved e))
+      , ("endIn", maybe "null" show (peEnd e))
       , ("top", jsonString (printf "%016x" (peTop e)))
       , ("nodes", show (peNodes e))
       , ("depth", show (peDepth e))
@@ -716,10 +730,11 @@ parseEval raw = eitherDecode raw >>= parseEither (withObject "Eval" body)
               score <- o .: Key.fromString "score"
               fact <- o .: Key.fromString "fact" >>= factOf
               solved <- o .: Key.fromString "solved"
+              end <- o .:? Key.fromString "endIn"
               top <- o .: Key.fromString "top" >>= hexOf
               nodes <- o .: Key.fromString "nodes"
               depth <- o .: Key.fromString "depth"
-              pure (Just (PositionEval single score (withFact fact (chanceOf score)) fact solved top nodes depth []))
+              pure (Just (PositionEval single score (withFact fact (chanceOf score)) fact solved end top nodes depth []))
     factOf :: String -> Parser Fact
     factOf t = maybe (fail ("fact " <> show t)) pure (lookup t [(factName f, f) | f <- [FactWin, FactLoss, FactOpen]])
     hexOf :: String -> Parser Word64

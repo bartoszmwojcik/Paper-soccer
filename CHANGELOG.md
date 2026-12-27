@@ -8,6 +8,7 @@ section of the tagged version as the GitHub Release notes.
 ## [Unreleased]
 
 ### Added
+- A proven position in the trainer: when the engine has a proof, a small note under the board says "Wygrana w 2 ruchach" / "Przegrana w 3 ruchach" ("Win in 2 moves" / "Lost in 3 moves"), counting your own moves. The engine's Eval gains `endIn`, the complete moves until the game ends (#380).
 - The trainer's proposal: with the trainer on, the "Propozycja trenera" / "Trainer's move" button draws the trainer's best move in its green pen. In the review of an own game it stands in place of one of your moves until you step on. In a training game it shows your next move until your first pass; to get help with a move you have played, use "Cofnij" and ask again. It never plays a pass for you.
 
 ### Changed
