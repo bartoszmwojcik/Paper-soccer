@@ -50,14 +50,15 @@
  * Start screen redesign (E55–E58, spec 2026-12-25-start-screen-redesign): #start is
  * a front page (a pitch, a recorded sample rally from demo-rally.json, two cards,
  * the code row, three rule notes); "Zagraj z botem" opens #new/bot (level chips,
- * games, who starts, then the pitch) and "Zagraj z kimś" #new/person (the
+ * games, who starts, then the pitch), "Trening" (only with the browser engine,
+ * issue #383) #new/training (the same without games) and "Zagraj z kimś" #new/person (the
  * nickname, then the pitch); the choices are remembered in `paper-soccer.setup`.
  * A corner toolbar (PL | EN, the theme button, the account button and its menu)
  * sits on every screen. The host's waiting screen leads with the code and the
  * short link #k/<code> (its QR code when the server sends `qr`), and one share
  * message carries both; a guest opening #k/<code> lands on the join form.
  *
- * Routes (location.hash): #start, #new/bot, #new/person, #k/<code>, #game/<id>, #result/<id>, #match/<id>,
+ * Routes (location.hash): #start, #new/bot, #new/training, #new/person, #k/<code>, #game/<id>, #result/<id>, #match/<id>,
  * #join/<id>, #pvp/<id>, #account, #history, #history/<game|series>/<id>.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
  * admin.html; with a stored token the front page shows a small Admin link (C3).
@@ -107,7 +108,7 @@ try { localStorage.removeItem("paper-soccer.dots"); } catch { /* private mode */
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, training: false, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
+const setup = { nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
 const BEST_OF = [1, 3, 5];
 /* Remembered choices (E55-S02): `paper-soccer.setup` = {level, bestOf, first, size},
  * written when a game, a series or an invite starts. A missing or unparsable value,
@@ -116,7 +117,7 @@ function rememberedSetup() {
   try { const v = JSON.parse(stored("setup") || "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 function rememberSetup() {
-  store("setup", JSON.stringify({ level: setup.level, bestOf: setup.bestOf, first: setup.first, size: setup.size, training: setup.training }));
+  store("setup", JSON.stringify({ level: setup.level, bestOf: setup.bestOf, first: setup.first, size: setup.size }));
 }
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
@@ -126,7 +127,7 @@ let busy = false;                  // a request is out or the bot's passes are b
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
 /* The forms that are not a board: the front page, the setup steps, the PvP waiting and join screens, the account and the history list. */
-const FORM_SCREENS = ["start", "new-bot", "new-person", "pvp-wait", "pvp-join", "account", "history"];
+const FORM_SCREENS = ["start", "new-bot", "new-training", "new-person", "pvp-wait", "pvp-join", "account", "history"];
 let match = null;                  // the last Match the server sent (creator mode)
 let series = null;                 // the last Series the server sent, while a game of it shows
 let mseries = null;                // the last MatchSeries the server sent, while a match of it shows
@@ -234,7 +235,7 @@ function renderTexts() {
     : screen === "match" && match ? s.subMatch(match.first, match.second, sizeLabel(match.size))
     : screen === "own" && ownPv() ? s.subPvp(pvpNick(ownPv(), "first"), pvpNick(ownPv(), "second"), sizeText(ownPv().size))
     : screen === "own" && ownItem() ? s.subGame(botLabel(ownItem().level), sizeText(ownItem().size))
-    : screen === "new-bot" || screen === "new-person" ? ""
+    : screen === "new-bot" || screen === "new-training" || screen === "new-person" ? ""
     : FORM_SCREENS.includes(screen) || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size)) + (game.training ? " · " + s.trainer.subTag : "");
   renderSeriesBar();
   renderCorner();
@@ -270,6 +271,9 @@ function renderFront() {
   $("admin-entry").hidden = !api.adminToken();
   $("card-bot").disabled = !config;
   $("card-person").disabled = !config;
+  // Training (issue #383): its own door, only with the browser engine (Config.engine and WebAssembly).
+  $("card-training").hidden = !engineOk();
+  $("card-training").disabled = !config;
   $("card-bot-hint").textContent = s.cardBotHint(config ? config.levels.length : 5);
   const code = $("join-code");
   if (code.value !== joinCode && document.activeElement !== code) code.value = joinCode;
@@ -291,12 +295,17 @@ function renderSizes(id) {
     "</span></span></label>").join("");
 }
 
-/* #new/bot (§ B): level chips (rank only), games, who starts, "Zacznij grę", the pitch; creator sections last. */
+/* #new/bot (§ B): level chips (rank only), games, who starts, "Zacznij grę", the pitch; creator sections last.
+ * #new/training (issue #383) is the same section for one training game: its own title and
+ * button, no "Rozgrywka" and no creator sections; without the engine it falls back to #new/bot. */
 function renderNewBot() {
   const s = t();
+  const training = screen === "new-training";
+  if (training && config && !engineOk()) { history.replaceState(null, "", "#new/bot"); show("new-bot"); return; }
   renderStartWarn("bot-warn");
+  $("new-bot-h").textContent = training ? s.trainer.newH : s.newBotH;
   $("btn-start").disabled = !config || busy;
-  $("btn-start").textContent = busy ? s.starting : s.startGame;
+  $("btn-start").textContent = busy ? s.starting : training ? s.trainer.start : s.startGame;
   renderSizes("sizes-bot");
   if (!config) { $("levels").innerHTML = ""; return; }
   const levels = config.levels.slice().sort((a, b) => a.rank - b.rank);
@@ -307,16 +316,13 @@ function renderNewBot() {
   if (first) first.checked = true;
   const bo = document.querySelector("input[name=bestof][value=\"" + setup.bestOf + "\"]");
   if (bo) bo.checked = true;
-  // Training (E61-S02): only with the engine; a training game is a single game, so "Rozgrywka" hides.
-  const training = setup.training && engineOk();
-  $("training-choice").hidden = !engineOk();
-  $("training-box").checked = training;
-  $("training-lbl").textContent = s.trainer.checkbox;
+  // A training game is a single game, so "Rozgrywka" hides.
   $("series-choice").hidden = training;
   // A series draws who starts (SR3), so the choice hides (C1).
   $("first-choice").hidden = setup.bestOf > 1 && !training;
   $("series-note").hidden = setup.bestOf === 1 || training;
   renderCreator();
+  if (training) { $("creator-game").hidden = true; $("creator-match").hidden = true; }
 }
 
 /* #new/person (§ C): the nickname (or "Grasz jako …" when logged in), "Utwórz zaproszenie", the pitch. */
@@ -616,7 +622,7 @@ function show(name) {
   $("app").classList.toggle("is-start", form);
   $("app").dataset.screen = name;
   $("start").hidden = name !== "start";
-  $("new-bot").hidden = name !== "new-bot";
+  $("new-bot").hidden = name !== "new-bot" && name !== "new-training";
   $("new-person").hidden = name !== "new-person";
   $("account").hidden = name !== "account";
   $("history").hidden = name !== "history";
@@ -644,7 +650,7 @@ function renderAll() {
   syncProposal();
   renderReplay();
   if (screen === "start") return renderFront();
-  if (screen === "new-bot") return renderNewBot();
+  if (screen === "new-bot" || screen === "new-training") return renderNewBot();
   if (screen === "new-person") return renderNewPerson();
   if (screen === "account") return renderAccount();
   if (screen === "pvp-wait") return renderPvpWait();
@@ -1426,8 +1432,9 @@ async function present(g, from, drawn, started) {
 }
 
 /* A new game, or with "Rozgrywka" set to a series its first game (C1:
- * NewSeries, without `first`: the series draws who starts). */
-async function startGame(single = false, training = single ? false : setup.training) {
+ * NewSeries, without `first`: the series draws who starts). From #new/training
+ * (issue #383) it is one training game. */
+async function startGame(single = false, training = !single && screen === "new-training") {
   if (!config || busy) return;
   closeReplay();
   busy = true; startWarn = null; resultWarn = null; renderAll();
@@ -1449,7 +1456,8 @@ async function startGame(single = false, training = single ? false : setup.train
     await present(g, 0, false, started);
   } catch (e) {
     busy = false; startWarn = failure(e);
-    if (screen !== "new-bot") { history.pushState(null, "", "#new/bot"); show("new-bot"); } else renderAll();
+    const back = training ? "new-training" : "new-bot";
+    if (screen !== back) { history.pushState(null, "", "#" + back.replace("-", "/")); show(back); } else renderAll();
   }
 }
 
@@ -2643,7 +2651,7 @@ async function route() {
   if (hm) return routeHistory(hm[1], hm[2]);
   acc.forHistory = false;
   if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); return; }
-  if (h === "new/bot" || h === "new/person") { busy = false; show(h === "new/bot" ? "new-bot" : "new-person"); return; }
+  if (h === "new/bot" || h === "new/training" || h === "new/person") { busy = false; show(h.replace("/", "-")); return; }
   const k = /^k\/(.*)$/.exec(h);
   if (k) return routeShort(k[1]);
   if (!m) { busy = false; show("start"); return; }
@@ -2704,7 +2712,6 @@ async function loadConfig() {
     if (levels.some((l) => l.id === mem.level) || (config.catalogue || []).some((e) => e.id === mem.level)) setup.level = mem.level;
     if (BEST_OF.includes(mem.bestOf)) setup.bestOf = mem.bestOf;
     if (mem.first === "human" || mem.first === "bot") setup.first = mem.first;
-    setup.training = mem.training === true;
     const cat = config.catalogue || [];
     setup.mFirst = cat.length ? cat[0].id : null;
     setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
@@ -2726,7 +2733,6 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-second") setup.mSecond = n.value;
   else if (n.id === "match-size") setup.mSize = n.value;
   else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; renderAll(); }
-  else if (n.id === "training-box") { setup.training = n.checked; renderAll(); }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "store-games") setStoreGames(n.checked);
@@ -2753,6 +2759,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-account") { if ($("account-menu").hidden) openMenu(false); else closeMenu(true); }
   else if (b.id === "menu-logout") { closeMenu(false); doLogout().then(() => { const l = $("account-login"); if (!l.hidden) l.focus(); }); }
   else if (b.id === "card-bot") go("new/bot");
+  else if (b.id === "card-training") go("new/training");
   else if (b.id === "card-person") go("new/person");
   else if (b.id === "btn-qr") { qrOpen = !qrOpen; renderAll(); }
   else if (b.id === "btn-start") startGame();
@@ -2762,7 +2769,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
   else if (b.id === "rp-trainer" && screen === "own") { tr.on = !tr.on; renderAll(); }
   else if (b.id === "btn-proposal") toggleProposal();
-  else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("new/bot"); }
+  else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go(b.id === "btn-change" && game && game.training ? "new/training" : "new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
     if (!sd.ok) { startWarn = "seed"; renderAll(); $("match-seed").focus(); }

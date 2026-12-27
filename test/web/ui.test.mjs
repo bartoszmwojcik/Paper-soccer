@@ -298,7 +298,7 @@ const frontState = () => {
   return {
     screen: b("app").dataset.screen, title: vis(b("front-h")) ? b("front-h").textContent : null,
     pitch: document.querySelector(".front-pitch").textContent,
-    cards: ["card-bot", "card-person"].filter((id) => vis(b(id))).map((id) => b(id).querySelector(".door-t").textContent),
+    cards: ["card-bot", "card-training", "card-person"].filter((id) => vis(b(id))).map((id) => b(id).querySelector(".door-t").textContent),
     hint: b("card-bot-hint").textContent, code: vis(b("join-code")) && vis(b("btn-join-code")),
     rules: [...document.querySelectorAll("#rules li")].filter(vis).length,
     choices: ["levels", "series-choice", "first-choice", "sizes-bot", "sizes-person"].filter((id) => vis(b(id))),
@@ -972,6 +972,15 @@ async function botSetup(page, url, lang = "pl") {
   await page.evaluate(() => localStorage.removeItem("paper-soccer.setup"));
   await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#new/bot");
   await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled);
+}
+/* The training setup #new/training (issue #383): from the front page's "Trening" door. */
+async function trainingSetup(page, url, lang = "pl") {
+  await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#start");
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.setup"));
+  await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the training door", () => !document.getElementById("card-training").disabled && !!document.getElementById("card-training").offsetParent);
+  await page.click("#card-training");
+  await page.waitFor("the training setup", () => document.getElementById("app").dataset.screen === "new-training" && !document.getElementById("btn-start").disabled);
 }
 /* The person setup step #new/person (E55). */
 async function personSetup(page, url, lang = "pl") {
@@ -2424,7 +2433,7 @@ const watchStatus = () => {
 };
 
 async function trainerAbsent(page, url) {
-  console.log("training mode, engine not served (Config.engine false): no switch, no checkbox, nothing fetched (E60-S02, E61-S02)");
+  console.log("training mode, engine not served (Config.engine false): no switch, no training door, nothing fetched (E60-S02, E61-S02, #383)");
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
   await page.waitFor("the history list", () => document.querySelectorAll("#history-list .history-row[data-kind=game] a").length > 0);
   await page.click("#history-list .history-row[data-kind=game] a");
@@ -2432,9 +2441,12 @@ async function trainerAbsent(page, url) {
   const s = await page.evaluate(trainerState);
   expect(!s.switchShown && !s.bar && !s.evalShown, "with Config.engine false the own replay has no \"Trener\" switch, bar or line", s);
   expect(s.fetched.length === 0, "nothing of the trainer is fetched (no trainer.js, nothing under engine/)", s.fetched);
-  await botSetup(page, url, "pl");
-  const box = await page.evaluate(() => ({ hidden: document.getElementById("training-choice").hidden, shown: !!document.getElementById("training-box").offsetParent }));
-  expect(box.hidden && !box.shown, "the bot setup has no training checkbox", box);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const door = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && { shown: !!document.getElementById("card-training").offsetParent });
+  expect(!door.shown, "the front page has no \"Trening\" door", door);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/training");
+  const fb = await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled && { hash: location.hash, training: !!document.getElementById("training-box") });
+  expect(fb.hash === "#new/bot" && !fb.training, "#new/training falls back to #new/bot, which has no training checkbox", fb);
 }
 
 async function trainerReview(page, url) {
@@ -2522,9 +2534,12 @@ async function trainerReview(page, url) {
   s = await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden).then(() => page.evaluate(trainerState));
   const nw = await page.evaluate(() => typeof WebAssembly);
   expect(nw === "undefined" && !s.switchShown && s.fetched.length === 0, "without WebAssembly the replay has no switch and nothing is fetched", { wasm: nw, s: s.switchShown, fetched: s.fetched });
-  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/bot");
-  const cb = await page.waitFor("the bot setup", () => !document.getElementById("btn-start").disabled && { shown: !!document.getElementById("training-box").offsetParent });
-  expect(!cb.shown, "without WebAssembly the bot setup has no training checkbox", cb);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const cb = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && { shown: !!document.getElementById("card-training").offsetParent });
+  expect(!cb.shown, "without WebAssembly the front page has no \"Trening\" door", cb);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#new/training");
+  const fb = await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled && location.hash);
+  expect(fb === "#new/bot", "without WebAssembly #new/training falls back to #new/bot", fb);
   await page.removeInit(noWasm);
   // Not on the result screen's replay.
   const r = await page.evaluate(longGame, url, 2);
@@ -2688,8 +2703,7 @@ async function proposalReview(page, url) {
 
 async function proposalGame2(page, url) {
   console.log("the trainer's proposal in a training game (E63-S01, #374): the next move only, green, removed by the first pass, \"Cofnij\" then ask");
-  await botSetup(page, url, "pl");
-  if (!(await page.evaluate(() => document.getElementById("training-box").checked))) await page.click("#training-box");
+  await trainingSetup(page, url, "pl");
   await page.click("input[name=size-bot][value=\"10x8\"]");
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
@@ -2765,13 +2779,19 @@ async function playHumanMove(page) {
 }
 
 async function trainingGame(page, url) {
-  console.log("training game (E61-S02/S03, #364, #365): the checkbox, live verdicts of both sides, the last move, Cofnij");
+  console.log("training game (E61-S02/S03, #364, #365, #383): the front page's door, live verdicts of both sides, the last move, Cofnij");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const f = await page.waitFor("the front page", () => !document.getElementById("card-training").disabled).then(() => page.evaluate(frontState));
+  expect(JSON.stringify(f.cards) === JSON.stringify(["Zagraj z botem", "Trening", "Zagraj z kimś"]), "with the engine served the front page has a third door, \"Trening\", between the two", f.cards);
+  await page.shot("90b-training-door");
   await botSetup(page, url, "pl");
-  let box = await page.evaluate(() => ({ shown: !!document.getElementById("training-box").offsetParent, label: document.getElementById("training-lbl").textContent, series: !!document.getElementById("series-choice").offsetParent }));
-  expect(box.shown && box.label === "Trening (ocena ruchów)" && box.series, "with the engine served the bot setup has \"Trening (ocena ruchów)\"", box);
-  await page.click("#training-box");
-  box = await page.evaluate(() => ({ checked: document.getElementById("training-box").checked, series: !!document.getElementById("series-choice").offsetParent, first: !!document.getElementById("first-choice").offsetParent }));
-  expect(box.checked && !box.series && box.first, "ticked, it starts a single game: \"Rozgrywka\" hides, \"Kto zaczyna\" stays", box);
+  let box = await page.evaluate(() => ({ training: !!document.getElementById("training-box"), series: !!document.getElementById("series-choice").offsetParent, title: document.getElementById("new-bot-h").textContent }));
+  expect(!box.training && box.series && box.title === "Gra z botem", "the bot setup has no training checkbox and keeps \"Rozgrywka\"", box);
+  await trainingSetup(page, url, "pl");
+  box = await page.evaluate(() => ({ hash: location.hash, title: document.getElementById("new-bot-h").textContent, btn: document.getElementById("btn-start").textContent, levels: !!document.getElementById("levels").offsetParent, series: !!document.getElementById("series-choice").offsetParent, first: !!document.getElementById("first-choice").offsetParent, sizes: !!document.getElementById("sizes-bot").offsetParent }));
+  expect(box.hash === "#new/training" && box.title === "Trening z botem" && box.btn === "Zacznij trening" && box.levels && !box.series && box.first && box.sizes,
+    "\"Trening\" opens #new/training: level, who starts and the pitch, no \"Rozgrywka\", \"Zacznij trening\"", box);
+  await page.shot("90c-training-setup");
   await page.click("input[name=size-bot][value=\"10x8\"]");
   await page.click("input[name=first][value=human]");
   await page.click("#btn-start");
@@ -2869,7 +2889,7 @@ async function trainingGame(page, url) {
   await page.click("#btn-start");
   await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
   s = await page.evaluate(trainerState);
-  expect(!s.takeback && !s.bar && !s.evalShown && !/trening/.test(s.subtitle), "unticked, the game is ordinary: no Cofnij, no bar", s);
+  expect(!s.takeback && !s.bar && !s.evalShown && !/trening/.test(s.subtitle), "from #new/bot the game is ordinary: no Cofnij, no bar", s);
 }
 
 /* ---------- Main ---------- */
