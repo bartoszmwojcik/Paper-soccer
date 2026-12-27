@@ -503,7 +503,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 
 /* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */
 /* Depth is colour (--depth-0 paper … --depth-3 green) and always also a text label. */
-.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden] { display: none !important; }
+.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
 .board-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
 .eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
 .eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
@@ -519,6 +519,13 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-status { margin: 0; font-family: var(--font-hand); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.5em; }
 .trainer-status[data-state="unavailable"] { color: var(--warn-ink); }
 .trainer-bar .check { min-height: 2.75rem; }
+/* The trainer's proposal (E62, E63): the chip, and its text equivalent in the trainer's green pen. */
+#btn-proposal { min-height: 2.75rem; }
+#btn-proposal[aria-pressed="true"] { border-color: var(--pen-trainer); box-shadow: inset 0 0 0 2px var(--pen-trainer); }
+.proposal-note { flex-basis: 100%; margin: 0; font-size: var(--size-small); line-height: var(--leading); }
+.proposal-note .pn-head { color: var(--pen-trainer); font-weight: 700; }
+.proposal-note .arrows { font-weight: 700; letter-spacing: 0.08em; color: var(--pen-trainer); }
+.proposal-note .pn-rung { color: var(--ink-soft); }
 /* The verdict pill: the icon on the depth tint, the rung label beside it. */
 .verdict { display: inline-flex; align-items: baseline; gap: 0.15rem; margin-left: auto; flex: none; font-family: var(--font-text); font-size: var(--size-small); line-height: 1.2; color: var(--ink); }
 .verdict .vi { display: inline-block; min-width: 1.7rem; padding: 0 0.25rem; text-align: center; font-size: 0.95rem; font-weight: 700; background: var(--depth-0); border: 1.5px solid var(--ink); border-radius: 999px; transition: background-color var(--motion-theme); }

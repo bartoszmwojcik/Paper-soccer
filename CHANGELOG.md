@@ -7,6 +7,9 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- The trainer's proposal: with the trainer on, the "Propozycja trenera" / "Trainer's move" button draws the trainer's best move in its green pen. In the review of an own game it stands in place of one of your moves until you step on. In a training game it shows your next move until your first pass; to get help with a move you have played, use "Cofnij" and ask again. It never plays a pass for you.
+
 ### Changed
 - Game review with the trainer on: the analysis no longer stops at 200k. The whole game goes on to 1M on its own, the move on the board first. On a slow device it still stops at 200k, and clicking a move takes that move to 1M anyway.
 

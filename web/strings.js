@@ -366,7 +366,10 @@ export const STR = {
       subTag: "trening", yourMove: (n) => "Twój ruch " + n, botMove: (n) => "Ruch bota " + n,
       bar: (pct, depth) => "Szansa na wygraną: " + pct + "%" + (depth ? ", " + depth : ""),
       lineTitle: "Linia silnika: przerywane podania", deepening: "pogłębiam do 1M…",
-      nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę."
+      nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę.",
+      proposal: "Propozycja trenera", proposalPending: "Propozycja trenera: analiza w toku…", proposalSay: "Propozycja trenera: ",
+      proposalSame: "Twój ruch był ruchem trenera.", proposalNone: "Trener nie ma tu propozycji.",
+      proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)"
     }
   },
   en: {
@@ -716,7 +719,10 @@ export const STR = {
       subTag: "training", yourMove: (n) => "Your move " + n, botMove: (n) => "Bot's move " + n,
       bar: (pct, depth) => "Win chance: " + pct + "%" + (depth ? ", " + depth : ""),
       lineTitle: "The engine's line: dashed passes", deepening: "deepening to 1M…",
-      nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment."
+      nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment.",
+      proposal: "Trainer's move", proposalPending: "Trainer's move: analysing…", proposalSay: "Trainer's move: ",
+      proposalSame: "Your move was the trainer's move.", proposalNone: "The trainer has no move to propose here.",
+      proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)"
     }
   }
 };

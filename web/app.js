@@ -201,7 +201,7 @@ function shownBall() {
 }
 /* The final position shows (no replay, or replay at its end): only then the goal
  * or stuck mark and the result card (D16). */
-const atFinal = () => !rp || Replay.atEnd(rp);
+const atFinal = () => (!rp || Replay.atEnd(rp)) && propCut < 0;
 const matchSeat = (by) => (by === "first" ? 0 : 1);
 const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce, opening: !!p.opening }));
 const matchIdOf = (m, seat) => (seat === 0 ? m.first : m.second);
@@ -629,6 +629,7 @@ function renderAll() {
   renderTexts();
   syncReplay();
   syncTrainer();
+  syncProposal();
   renderReplay();
   if (screen === "start") return renderFront();
   if (screen === "new-bot") return renderNewBot();
@@ -904,6 +905,7 @@ function closeReplay() {
   stopReplay();
   if (shown) shown = { passes: rp.all, turn: shown.turn };
   rp = null;
+  propCut = -1;
 }
 
 function stopReplay() { if (rp && rp.playing) { rp.playing = false; rp.gen++; } }
@@ -946,6 +948,7 @@ function replayGo(cursor, animate) {
   if (!rp) return;
   cursor = Math.max(0, Math.min(rp.all.length, cursor));
   if (cursor !== rp.cursor) {
+    prop.on = false; // stepping to another move removes the trainer's proposal (E62)
     animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
     // The verdict badge waits for the pen to draw the stepped passes (board.js › draw-in).
     const drawn = animateFrom >= 0 ? 60 + (cursor - animateFrom - 1) * motion("motion-pen-stagger") + motion("motion-pen") : 0;
@@ -1022,7 +1025,7 @@ async function replayToggle() {
 const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
 const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
 const seatName = (seat) => (seat === 0 ? "first" : "second");
-const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null };
+const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null };
 let trainerMod = null;
 const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
 let showLine = stored("show-line") !== "0";
@@ -1058,7 +1061,7 @@ function syncTrainer() {
 
 async function openTrainer(w) {
   const my = ++tr.gen;
-  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over });
+  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over, isHuman: w.isHuman });
   try {
     if (!trainerMod) trainerMod = await import("./trainer.js");
     if (my !== tr.gen) return;
@@ -1079,7 +1082,8 @@ function closeTrainer() {
   if (tr.unsub) tr.unsub();
   if (tr.t) tr.t.close();
   clearTimeout(tr.timer);
-  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null });
+  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null, isHuman: null });
+  prop.on = false;
 }
 
 /* Trainer events come in bursts: redraw its parts (not the whole screen) once. */
@@ -1100,7 +1104,8 @@ const pct = (x) => Math.round(Math.max(0, Math.min(1, x)) * 100);
  * the board stands exactly there (a replay cursor or the live board may stand mid-move). */
 function trainerAt() {
   const ends = trainerMod ? trainerMod.moveBoundaries(tr.passes, tr.over) : [0];
-  const c = rp ? rp.cursor : shown ? shown.passes.length : 0;
+  // A review's proposal stands on the position before the selected move (E62).
+  const c = propCut >= 0 ? propCut : rp ? rp.cursor : shown ? shown.passes.length : 0;
   let i = 0;
   while (i + 1 < ends.length && ends[i + 1] <= c) i++;
   return { i, exact: ends[i] === c, ends };
@@ -1149,7 +1154,7 @@ function renderTrainer() {
   $("trainer-bar").hidden = !on;
   $("eval").hidden = !on;
   const board = $("board");
-  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); Board.badge(board, null); return; }
+  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); Board.badge(board, null); Board.proposal(board, null); return; }
   const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
   // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
   let status = st.loading;
@@ -1166,8 +1171,12 @@ function renderTrainer() {
   $("show-line-lbl").textContent = st.showLine;
   // The bar: the player's win chance in the position on the board.
   const at = trainerAt();
-  // A review analyses the move on the board first, however the player got to it.
-  if (ready && !down && tr.mode === "review") tr.t.look(at.i ? at.i - 1 : null);
+  // A review analyses the move on the board first, however the player got to it; with the
+  // trainer's proposal asked for, the move it stands in for (E62: tr.t.look).
+  const pa = proposalActive();
+  // A review's proposal that has lapsed (the trainer went down) leaves the board cut: redraw it whole.
+  if (!pa && propCut >= 0) { prop.on = false; renderAll(); return; }
+  if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
   const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
   if (ev) {
@@ -1189,12 +1198,100 @@ function renderTrainer() {
     bar.title = down ? st.unavailable : st.pending;
   }
   bar.setAttribute("aria-label", st.winChance);
-  // The line, only when the board stands exactly on that position.
-  const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine
+  // The line, only when the board stands exactly on that position. While the trainer's
+  // proposal is shown, the line steps aside: its first move is the proposal (Addendum, D-P3).
+  const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine && !pa
     ? { start: trainerBall(at.i, at.ends), moves: ev.line, seat: ev.toMove === "second" ? 1 : 0 } : null;
   Board.line(board, line);
-  Board.badge(board, flashBadge(at));
+  Board.badge(board, pa ? null : flashBadge(at));
+  renderProposal(pa);
   renderTrainerLast();
+}
+
+/* ---------- The trainer's proposal (E62, E63; spec 2026-12-26-training-mode › Addendum) ----------
+ * "Propozycja trenera" draws the trainer's best complete move — the first move of the line of
+ * a position the trainer evaluates anyway — in the trainer's green pen (hollow, --pen-trainer).
+ * In a review it stands in place of one of the player's own moves: the board shows the position
+ * before that move, until the player steps to another move. In a training game it is for the
+ * next move only, at the player's turn, until their first pass ("Cofnij", then ask, for a move
+ * already played). It only advises: it never draws, plays or sends a pass, and nothing counts
+ * or limits it (R22, N16). */
+const prop = { on: false, key: null, mode: null, i: -1, cursor: -1, n: -1 };
+let propCut = -1;                     // a review's proposal: the passes shown (the position before the move), or -1
+
+/* Where a proposal could stand now, or null: {mode, i: the position (complete moves before it),
+ * cut: its pass count, own: the move there is the player's, ends, played: a review's played move}. */
+function proposalSpot() {
+  if (!tr.t || !trainerMod || trainerDown()) return null;
+  const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
+  if (tr.mode === "review" && screen === "own" && rp && rp.cursor > 0) {
+    // The move the selected pass belongs to: ends[k] < cursor ≤ ends[k + 1].
+    let k = 0;
+    while (k + 1 < ends.length && ends[k + 1] < rp.cursor) k++;
+    if (k + 1 >= ends.length) return null; // an unfinished last move
+    const first = tr.passes[ends[k]];
+    return { mode: "review", i: k, cut: ends[k], ends, own: !!first && !!tr.isHuman && tr.isHuman(first), played: tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to) };
+  }
+  if (tr.mode === "game" && screen === "game" && humanCanPass() && shown) {
+    // The player's turn, before their first pass: the board stands on a move boundary.
+    const n = shown.passes.length, i = ends.indexOf(n);
+    if (n !== tr.passes.length || i < 0) return null;
+    return { mode: "game", i, cut: n, ends, own: true, played: null };
+  }
+  return null;
+}
+
+/* The proposal on screen, or null: asked for, and the board still where it was asked. */
+function proposalActive() {
+  if (!prop.on || !tr.key || prop.key !== tr.key) return null;
+  const sp = proposalSpot();
+  if (!sp || !sp.own || sp.mode !== prop.mode || sp.i !== prop.i || sp.cut !== prop.n) return null;
+  if (sp.mode === "review" && rp.cursor !== prop.cursor) return null;
+  return sp;
+}
+
+/* A review's proposal (E62): the board shows the position before the selected move, so the
+ * played move is hidden while the proposal stands in its place. After syncReplay and syncTrainer. */
+function syncProposal() {
+  const pa = rp ? proposalActive() : null;
+  propCut = pa && pa.mode === "review" ? pa.cut : -1;
+  if (propCut >= 0) shown.passes = shown.passes.slice(0, propCut);
+}
+
+/* The button: asks for the proposal, or removes it. */
+function toggleProposal() {
+  if (proposalActive()) { prop.on = false; renderAll(); return; }
+  const sp = proposalSpot();
+  if (!sp || !sp.own) return;
+  stopReplay();
+  Object.assign(prop, { on: true, key: tr.key, mode: sp.mode, i: sp.i, cursor: rp ? rp.cursor : -1, n: sp.cut });
+  renderAll();
+}
+
+/* The button, the green move on the board and its text equivalent. */
+function renderProposal(pa) {
+  const st = t().trainer, btn = $("btn-proposal"), note = $("proposal-note"), board = $("board");
+  const where = (tr.mode === "review" && screen === "own") || (tr.mode === "game" && screen === "game");
+  btn.hidden = !where;
+  const off = () => { note.hidden = true; note.innerHTML = ""; delete note.dataset.same; Board.proposal(board, null); };
+  if (!where) return off();
+  const sp = pa || proposalSpot();
+  const pos = pa ? tr.t.position(pa.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
+  const mv = ev && !ev.ended && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
+  btn.disabled = !pa && !(sp && sp.own);
+  btn.setAttribute("aria-pressed", String(!!pa));
+  btn.dataset.state = !pa ? "off" : ev ? "shown" : "pending";
+  btn.textContent = pa && !ev ? st.proposalPending : st.proposal;
+  btn.title = sp && !sp.own ? st.proposalOwnOnly : st.proposalTitle;
+  if (!pa || !ev) return off();
+  if (!mv) { Board.proposal(board, null); note.textContent = st.proposalNone; note.hidden = false; return; }
+  const start = trainerBall(pa.i, pa.ends), label = st.rung[pos.label] || pos.label || "", a = arrowsOf(start, mv, boardFlip());
+  Board.proposal(board, { start, pts: mv, label });
+  const same = !!pa.played && pa.played.length === mv.length && pa.played.every((p, j) => p.x === mv[j].x && p.y === mv[j].y);
+  note.dataset.same = String(same);
+  note.innerHTML = "<span class=\"pn-head\">" + esc(st.proposalSay) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
+    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + (same ? " <span class=\"pn-same\">" + esc(st.proposalSame) + "</span>" : "");
+  note.hidden = false;
 }
 
 /* A training game: the human's latest complete move — its verdict, the win chance
@@ -1230,7 +1327,7 @@ function renderTrainerLast() {
  * Worker), and a finished training game reopens on the game screen. */
 async function takeback() {
   if (!game || !game.training || busy) return;
-  busy = true; warnKey = null; resultWarn = null; renderAll();
+  busy = true; warnKey = null; resultWarn = null; prop.on = false; renderAll();
   try {
     const g = await api.takeback(game.id);
     busy = false; ++epoch;
@@ -1367,6 +1464,7 @@ async function humanPass(p) {
   const ball = shownBall(), started = performance.now(), from = game.passes.length;
   const last = shown.passes[shown.passes.length - 1];
   warnKey = null; busy = true;
+  prop.on = false; // the player's first pass removes the trainer's proposal (E63)
   // Draw the picked pass at once; the server confirms it (it is one of `legal`).
   shown.passes = shown.passes.concat([{ from: ball, to: p, seat: humanSeat(game), move: last ? (last.seat === humanSeat(game) && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
   animateFrom = shown.passes.length - 1;
@@ -1486,6 +1584,8 @@ function drawBoard() {
   else if ((screen === "game" || screen === "result") && game) renderBoard();
   else if (screen === "own" && ownPv()) renderPvpBoard(ownPv());
   else if (screen === "own" && ownItem()) renderBoard(ownItem());
+  // Board.draw cleared the trainer's layers (the line, the badge, the proposal): fill them again.
+  if (tr.key && ["game", "result", "own"].includes(screen)) renderTrainer();
 }
 
 function renderPvpWait() {
@@ -2625,6 +2725,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
   else if (b.id === "rp-trainer" && screen === "own") { tr.on = !tr.on; renderAll(); }
+  else if (b.id === "btn-proposal") toggleProposal();
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
