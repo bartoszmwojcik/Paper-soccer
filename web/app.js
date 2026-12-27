@@ -1356,7 +1356,7 @@ function renderBetter(ba) {
   const a = arrowsOf(ba.from, ba.pts, boardFlip());
   note.dataset.same = "false";
   note.innerHTML = "<span class=\"pn-head\">" + esc(ba.human ? st.better("") : st.botBetter("")) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
-    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + " <span class=\"pn-back\">" + esc(st.betterBack) + "</span>";
+    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + " <span class=\"pn-back\">— " + esc(st.betterBack) + "</span>";
   note.hidden = false;
 }
 

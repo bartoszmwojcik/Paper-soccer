@@ -342,7 +342,7 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
 - **After a move (amended by #385, 2026-12-27):** the button proposes only the next move. The last-move box's better moves can be shown on the board instead. The arrows of "Lepszy był: …" (under the player's move) and of "Bot powinien był: …" (under the bot's) are a toggle button (`aria-pressed`, title "Pokaż na planszy zielonym pisakiem trenera").
   - **Pressing the player's arrows:** the board shows the position before the player's last move, with that move and the bot's reply after it hidden. The better move is drawn there in the trainer's green pen, the same look as the proposal.
   - **Pressing the bot's arrows:** only the bot's last move is hidden.
-  - **While a better move is shown:** the evaluation bar shows the position it stands on, and no target is offered. The text line under the board reads "Lepszy był: ↑↗ · 1M Kliknij planszę lub Esc, by wrócić."
+  - **While a better move is shown:** the evaluation bar shows the position it stands on, and no target is offered. The text line under the board reads "Lepszy był: ↑↗ · 1M — Kliknij planszę lub Esc, by wrócić."
   - **Back to the live board:** pressing the arrows again, Escape, a tap on the board, "Cofnij", or the game moving on. Pressing "Propozycja trenera" also takes the board back, then proposes on the live position. One green move shows at a time.
   - **When it lapses:** if a deeper rung agrees with the played move (the line leaves the box), the board goes back by itself.
   - It never draws, plays or sends a pass (R22).
