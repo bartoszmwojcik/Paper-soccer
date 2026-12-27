@@ -1250,7 +1250,7 @@ function renderTrainer() {
  * already played). It only advises: it never draws, plays or sends a pass, and nothing counts
  * or limits it (R22, N16). */
 const prop = { on: false, key: null, mode: null, i: -1, cursor: -1, n: -1 };
-let propCut = -1;                     // a review's proposal: the passes shown (the position before the move), or -1
+let propCut = -1;                     // the board's cut (cutWanted): a review's proposal or a training game's better move, or -1
 
 /* Where a proposal could stand now, or null: {mode, i: the position (complete moves before it),
  * cut: its pass count, own: the move there is the player's, ends, played: a review's played move}. */
@@ -1336,6 +1336,7 @@ function betterActive() {
 
 /* The arrows in the box: show the better move than move k, or go back to the live board. */
 function toggleBetter(k) {
+  if (busy) return; // the bot's reply is still being drawn: nothing to stand in for yet
   if (betterActive() && better.k === k) better.on = false;
   else if (betterOf(k)) {
     Object.assign(better, { on: true, key: tr.key, k, n: tr.passes.length });
@@ -1431,9 +1432,11 @@ function renderTrainerLast(ba) {
     const bo = betterOf(k);
     if (bo) {
       const b = arrowsOf(from, bo.pts, flip), on = !!ba && ba.k === k;
+      // A toggle keeps one name; aria-pressed carries the state (#385).
       row += "<p class=\"tl-better\">" + esc(m.human ? st.better("") : st.botBetter("")) +
-        "<button type=\"button\" class=\"tl-show\" data-better=\"" + k + "\" aria-pressed=\"" + on + "\" title=\"" + esc(on ? st.betterBack : st.betterShow) + "\">" +
-        "<span class=\"arrows\" aria-label=\"" + esc(b.said + " — " + (on ? st.betterBack : st.betterShow)) + "\">" + esc(b.arrows) + "</span></button></p>";
+        "<button type=\"button\" class=\"tl-show\" data-better=\"" + k + "\" aria-pressed=\"" + on + "\"" + (busy ? " disabled" : "") +
+        " aria-label=\"" + esc(b.said + " — " + st.betterShow) + "\" title=\"" + esc(on ? st.betterBack : st.betterShow) + "\">" +
+        "<span class=\"arrows\" aria-hidden=\"true\">" + esc(b.arrows) + "</span></button></p>";
     }
     return row;
   }).join("");
@@ -2921,7 +2924,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Escape takes a training game's board back from the trainer's better move (#385).
-  if (e.key === "Escape" && betterActive()) { e.preventDefault(); leaveBetter(); return; }
+  if (e.key === "Escape" && betterActive() && !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) { e.preventDefault(); leaveBetter(); return; }
   const act = REPLAY_KEYS[e.key];
   if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;

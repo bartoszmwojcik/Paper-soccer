@@ -2767,7 +2767,7 @@ async function betterGame(page, url) {
   await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
   const btn = await page.waitFor("the better move's arrows", () => {
     const b = document.querySelector("#trainer-last .tl-better .tl-show");
-    return b && { pressed: b.getAttribute("aria-pressed"), k: Number(b.dataset.better), title: b.title, said: b.querySelector(".arrows").getAttribute("aria-label") };
+    return b && { pressed: b.getAttribute("aria-pressed"), k: Number(b.dataset.better), title: b.title, said: b.getAttribute("aria-label") };
   });
   expect(btn.pressed === "false" && btn.k === 0 && btn.title === "Pokaż na planszy zielonym pisakiem trenera" && /Pokaż na planszy/.test(btn.said),
     "the arrows of \"Lepszy był\" are a button that shows the move on the board", btn);
@@ -2780,6 +2780,9 @@ async function betterGame(page, url) {
   expect(s.pens === 0 && live.pens > 0 && v.targets === 0 && v.pressed === "true" && look.green === look.token && look.core === look.paper,
     "the player's move and the bot's reply are hidden, the better move is drawn in the trainer's green pen (hollow), and no target is offered", { pens: [live.pens, s.pens], v, look });
   expect(s.note && s.note.text.startsWith("Lepszy był: ") && /Esc/.test(s.note.text) && !!s.note.said, "a text line under the board says the move and how to go back", s.note);
+  const ballAt = await page.evaluate(() => { const c = document.querySelector("#board .ball circle:last-of-type"); const p = document.querySelector("#board .trainer-proposal .proposal-pen");
+    return { cx: Number(c.getAttribute("cx")), cy: Number(c.getAttribute("cy")), start: p ? p.getAttribute("d").match(/^M\s*(-?[\d.]+)[ ,](-?[\d.]+)/) : null }; });
+  expect(!!ballAt.start && Math.abs(Number(ballAt.start[1]) - ballAt.cx) < 4 && Math.abs(Number(ballAt.start[2]) - ballAt.cy) < 4, "the ball stands at the start point, where the green move begins", ballAt);
   await page.shot("95-better-move");
   await page.click("#trainer-last .tl-show[data-better=\"0\"]");
   s = await page.waitFor("back", () => !document.querySelector("#board .trainer-proposal")?.dataset.passes || document.querySelector("#board .trainer-proposal").dataset.passes === "0").then(() => page.evaluate(trainerState));
@@ -2808,6 +2811,28 @@ async function betterGame(page, url) {
   s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.querySelectorAll("#board .pens path").length > 0).then(() => page.evaluate(trainerState));
   expect(s.pens === live.pens && s.note && s.note.text.startsWith("Propozycja trenera: "), "\"Propozycja trenera\" stands on the live board, replacing the better move", { pens: s.pens, note: s.note });
   await page.click("#btn-proposal");
+  // The keyboard: Enter on the focused arrows shows it and keeps the focus there; Escape goes back.
+  const kb = await page.evaluate(() => {
+    const b = document.querySelector("#trainer-last .tl-show[data-better=\"0\"]");
+    b.focus(); b.click(); // a button's Enter is its click
+    const on = { pressed: document.activeElement?.dataset.better === "0" && document.activeElement.getAttribute("aria-pressed"), pens: document.querySelectorAll("#board .pens path").length };
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return { on, back: { pens: document.querySelectorAll("#board .pens path").length, focus: document.activeElement?.dataset.better ?? null } };
+  });
+  expect(kb.on.pressed === "true" && kb.on.pens === 0 && kb.back.pens === live.pens && kb.back.focus === "0", "from the keyboard: the focus stays on the arrows, Escape brings the live board back", kb);
+  // "Cofnij" while it is shown: the board returns to the live game before the move taken back.
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  await page.waitFor("shown", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
+  await page.click("#btn-takeback");
+  await page.waitFor("the takeback", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .pens path").length === 0 && document.querySelectorAll("#board .target").length > 0);
+  s = await page.evaluate(trainerState);
+  const after = await page.evaluate(() => ({ pressed: document.querySelector("#trainer-last .tl-show[aria-pressed=true]") ? 1 : 0 }));
+  expect(s.prop === 0 && after.pressed === 0, "\"Cofnij\" takes the better move away with the move it stood in for", { prop: s.prop, after });
+  // Playing on afterwards: the view does not come back by itself.
+  await playHumanMove(page);
+  await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
+  s = await page.evaluate(trainerState);
+  expect(s.prop === 0 && s.pens > 0, "after the next move the board is live, nothing green stands in", { prop: s.prop, pens: s.pens });
   // English.
   await page.click("[data-set-lang=en]");
   const en = await page.waitFor("English", () => { const b = document.querySelector("#trainer-last .tl-show"); return b && /Better was/.test(document.getElementById("trainer-last").textContent) && b.title; });
