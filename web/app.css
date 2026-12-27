@@ -541,6 +541,18 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-last p { margin: 0.15rem 0; }
 .trainer-last .verdict { margin-left: 0; }
 .trainer-last .arrows { font-weight: 700; letter-spacing: 0.08em; }
+/* Each side's row: the played arrows in that side's pen; the chance follows on the same line. */
+.trainer-last .tl-head.p0 > .arrows { color: var(--pen-blue); }
+.trainer-last .tl-head.p1 > .arrows { color: var(--pen-red); }
+.trainer-last .tl-chance { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trainer-last .tl-better { padding-left: var(--space-3); font-size: var(--size-small); }
+/* The pill sits in the text here, not in a column: no reserved widths. */
+.trainer-last .verdict .vr { min-width: 0; }
+@media (max-width: 720px) {
+  /* Above the board on a phone: each row stays on one line where it can. */
+  .trainer-last { font-size: var(--size-small); padding: var(--space-1) var(--space-2); }
+  .trainer-last .verdict .vi { min-width: 1.4rem; font-size: 0.85rem; }
+}
 .training-choice { margin-top: var(--space-3); }
 /* The verdict badge on the board after a replayed move (app.js › flash): pops in once the pen has drawn. */
 .badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }

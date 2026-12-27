@@ -47,7 +47,7 @@ export const STR = {
     bounceHint: "Piłka trafiła na zajęty punkt, więc podajesz dalej.",
     lastMove: (who, n, bounces) => {
       let s = who + " zagrał " + n + " " + plural(n, "podanie", "podania", "podań");
-      if (bounces) s += " i odbił się " + bounces + (bounces === 1 ? " raz" : " razy") + " — zajęty punkt oznacza kolejne podanie";
+      if (bounces) s += " i odbił się " + bounces + (bounces === 1 ? " raz" : " razy");
       return s + ".";
     },
     botName: "Bot",
@@ -355,7 +355,8 @@ export const STR = {
       capped: "Wolne urządzenie: analiza do 200k",
       progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
       takeback: "Cofnij",
-      better: (move) => "Lepszy był: " + move,
+      better: (move) => "Lepszy był: " + move, botBetter: (move) => "Bot powinien był: " + move,
+      yourChance: (change) => "Twoja szansa: " + change,
       winChance: "Szansa na wygraną", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
       icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
       verdict: { best: "najlepszy", only: "jedyny ruch", good: "dobry", inaccuracy: "niedokładność", mistake: "błąd", blunder: "poważny błąd",
@@ -409,7 +410,7 @@ export const STR = {
     bounceHint: "The ball landed on an occupied point, so you pass again.",
     lastMove: (who, n, bounces) => {
       let s = who + " made " + n + (n === 1 ? " pass" : " passes");
-      if (bounces) s += " and bounced " + (bounces === 1 ? "once" : bounces + " times") + " — landing on an occupied point means passing again";
+      if (bounces) s += " and bounced " + (bounces === 1 ? "once" : bounces + " times");
       return s + ".";
     },
     botName: "The bot",
@@ -709,7 +710,8 @@ export const STR = {
       capped: "Slow device: analysis up to 200k",
       progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,
       takeback: "Take back",
-      better: (move) => "Better was: " + move,
+      better: (move) => "Better was: " + move, botBetter: (move) => "The bot should have played: " + move,
+      yourChance: (change) => "Your chance: " + change,
       winChance: "Win chance", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
       icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
       verdict: { best: "best", only: "only move", good: "good", inaccuracy: "inaccuracy", mistake: "mistake", blunder: "blunder",
