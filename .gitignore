@@ -15,3 +15,7 @@ learn/runs/*/work/
 learn/runs/*/.lock
 learn/runs/.pod-*/
 __pycache__/
+# the browser engine of training mode: build outputs of wasm/build.sh (E59-S06);
+# the other files in web/engine/ are committed
+web/engine/engine-wasm.wasm
+web/engine/ghc_wasm_jsffi.js

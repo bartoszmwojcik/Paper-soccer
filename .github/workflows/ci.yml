@@ -8,6 +8,11 @@
 #   code  — anything else: `docs` plus the full gate, `haskell` (cabal build
 #           all, cabal test all), `web` (frontend checks) and `learn`.
 #
+# Besides the route, the `wasm` job (the engine built for the browser with
+# ghc-wasm-meta, checked against native: training mode, E59-S05) runs when a
+# file that is not documentation changed under src/, wasm/ or bench/, or the
+# fixture game test/fixtures/training-game*; classify-changes.sh decides it.
+#
 # Pushes to main always take the code route. Branch protection should require
 # the single `ci-ok` job: it passes when every job the route needs passed.
 name: CI
@@ -36,12 +41,13 @@ jobs:
     timeout-minutes: 5
     outputs:
       kind: ${{ steps.classify.outputs.kind }}
+      wasm: ${{ steps.classify.outputs.wasm }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: classify
-        name: docs, learn or code?
+        name: docs, learn or code? the wasm job?
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -169,19 +175,71 @@ jobs:
           done
           exit $fail
 
+  wasm:
+    name: wasm (browser engine identity)
+    needs: changes
+    if: needs.changes.outputs.wasm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # ghc-wasm-meta is pinned in wasm/ghc-wasm-meta.ref: the toolchain and the cache keys follow it
+      FLAVOUR: "9.10"
+    steps:
+      - uses: actions/checkout@v4
+      - name: the pinned ghc-wasm-meta
+        run: echo "GHC_WASM_META_REF=$(tr -d ' \n\r' < wasm/ghc-wasm-meta.ref)" >> "$GITHUB_ENV"
+      - name: cache ghc-wasm-meta
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.ghc-wasm
+          key: ghc-wasm-${{ runner.os }}-${{ env.FLAVOUR }}-${{ env.GHC_WASM_META_REF }}
+      - name: install ghc-wasm-meta
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: wasm/install-toolchain.sh
+      - name: resolve the build plan
+        working-directory: wasm
+        run: |
+          . ~/.ghc-wasm/env
+          wasm32-wasi-cabal update
+          wasm32-wasi-cabal build all --dry-run
+      - name: cache the wasm cabal store
+        uses: actions/cache@v4
+        with:
+          path: ~/.ghc-wasm/.cabal/store
+          key: wasm-store-${{ runner.os }}-${{ env.FLAVOUR }}-${{ env.GHC_WASM_META_REF }}-${{ hashFiles('wasm/dist-newstyle/cache/plan.json') }}
+          restore-keys: wasm-store-${{ runner.os }}-${{ env.FLAVOUR }}-${{ env.GHC_WASM_META_REF }}-
+      - name: build the engine (wasm/build.sh)
+        run: wasm/build.sh
+      - name: identity with native at 20k and 200k (fixture game)
+        run: |
+          . ~/.ghc-wasm/env
+          node wasm/run/identity.mjs
+      - name: the bench corpus at 250k under wasm (search-learned-mlp checksum)
+        run: |
+          . ~/.ghc-wasm/env
+          bin="$(cd wasm && wasm32-wasi-cabal list-bin grade-wasm)"
+          node wasm/run/wasi-run.mjs "$bin" bench bench/corpus.csv search-learned-mlp:250000 > bench-wasm.csv
+          want="$(grep '^checksum,' bench/ref-search-learned-mlp-250000.csv)"
+          got="$(grep '^checksum,' bench-wasm.csv)"
+          echo "reference: $want"
+          echo "wasm:      $got"
+          [ -n "$got" ] && [ "$got" = "$want" ] || { echo "::error::the wasm bench differs from bench/ref-search-learned-mlp-250000.csv"; diff <(grep -v '^#' bench/ref-search-learned-mlp-250000.csv) <(grep -v '^#' bench-wasm.csv) | head -20; exit 1; }
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, docs, haskell, web, learn]
+    needs: [changes, docs, haskell, web, learn, wasm]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: every job the route needs passed
         env:
           KIND: ${{ needs.changes.outputs.kind }}
+          WASM: ${{ needs.changes.outputs.wasm }}
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          echo "route: ${KIND:-unknown}"
+          echo "route: ${KIND:-unknown}, wasm: ${WASM:-unknown}"
           echo "$RESULTS"
           fail=0
           for job in changes docs; do
@@ -195,7 +253,12 @@ jobs:
             docs) needed="" ;;
             *) echo "::error::unknown route '$KIND'"; exit 1 ;;
           esac
-          for job in haskell web learn; do
+          case "$WASM" in
+            true) needed="$needed wasm" ;;
+            false) ;;
+            *) echo "::error::unknown wasm decision '$WASM'"; exit 1 ;;
+          esac
+          for job in haskell web learn wasm; do
             r="$(echo "$RESULTS" | jq -r --arg j "$job" '.[$j].result')"
             if [[ " $needed " == *" $job "* ]]; then
               [ "$r" = success ] || { echo "::error::$job: $r"; fail=1; }

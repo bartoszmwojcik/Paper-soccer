@@ -107,7 +107,7 @@ try { localStorage.removeItem("paper-soccer.dots"); } catch { /* private mode */
 
 /* ---------- State ---------- */
 let config = null;                 // GET /api/v1/config
-const setup = { nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
+const setup = { nickname: stored("nickname") || "", size: null, level: null, first: null, bestOf: 1, training: false, mFirst: null, mSecond: null, mSize: null, mBestOf: 1, mSeed: "" };
 const BEST_OF = [1, 3, 5];
 /* Remembered choices (E55-S02): `paper-soccer.setup` = {level, bestOf, first, size},
  * written when a game, a series or an invite starts. A missing or unparsable value,
@@ -116,7 +116,7 @@ function rememberedSetup() {
   try { const v = JSON.parse(stored("setup") || "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 function rememberSetup() {
-  store("setup", JSON.stringify({ level: setup.level, bestOf: setup.bestOf, first: setup.first, size: setup.size }));
+  store("setup", JSON.stringify({ level: setup.level, bestOf: setup.bestOf, first: setup.first, size: setup.size, training: setup.training }));
 }
 let game = null;                   // the last Game the server sent
 let shown = null;                  // what the board shows: {passes, turn} — lags behind `game` while drawing
@@ -235,7 +235,7 @@ function renderTexts() {
     : screen === "own" && ownPv() ? s.subPvp(pvpNick(ownPv(), "first"), pvpNick(ownPv(), "second"), sizeText(ownPv().size))
     : screen === "own" && ownItem() ? s.subGame(botLabel(ownItem().level), sizeText(ownItem().size))
     : screen === "new-bot" || screen === "new-person" ? ""
-    : FORM_SCREENS.includes(screen) || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size));
+    : FORM_SCREENS.includes(screen) || !game ? s.subStart : s.subGame(botLabel(game.level), sizeLabel(game.size)) + (game.training ? " · " + s.trainer.subTag : "");
   renderSeriesBar();
   renderCorner();
 }
@@ -307,9 +307,15 @@ function renderNewBot() {
   if (first) first.checked = true;
   const bo = document.querySelector("input[name=bestof][value=\"" + setup.bestOf + "\"]");
   if (bo) bo.checked = true;
+  // Training (E61-S02): only with the engine; a training game is a single game, so "Rozgrywka" hides.
+  const training = setup.training && engineOk();
+  $("training-choice").hidden = !engineOk();
+  $("training-box").checked = training;
+  $("training-lbl").textContent = s.trainer.checkbox;
+  $("series-choice").hidden = training;
   // A series draws who starts (SR3), so the choice hides (C1).
-  $("first-choice").hidden = setup.bestOf > 1;
-  $("series-note").hidden = setup.bestOf === 1;
+  $("first-choice").hidden = setup.bestOf > 1 && !training;
+  $("series-note").hidden = setup.bestOf === 1 || training;
   renderCreator();
 }
 
@@ -441,7 +447,12 @@ function renderMoves() {
   const moves = movesOf(passes);
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
   const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : ownPv() ? pvpFlip(ownPv()) : (screen === "own" ? ownItem() : game).human !== "first";
-  ol.innerHTML = moves.map((ps, m) => {
+  // Training mode: each complete move's verdict pill; "Analiza niedostępna" when the engine is down.
+  const graded = !!tr.key && ["game", "result", "own"].includes(screen), nGraded = graded && tr.t ? tr.t.moveCount() : 0;
+  const isDown = graded && trainerDown();
+  const pill = (m) => (graded && !isDown && m < nGraded ? verdictHtml(m) : "");
+  const down = isDown ? "<li class=\"trainer-off\">" + esc(s.trainer.unavailable) + "</li>" : "";
+  ol.innerHTML = down + moves.map((ps, m) => {
     if (!ps) return "";
     // A random opening pass (a bot series, E05) is underlined dashed and the move is labelled.
     const op = ps.some((p) => p.opening);
@@ -450,9 +461,9 @@ function renderMoves() {
     const n = "<span class=\"n\">" + (m + 1) + ".</span>";
     const arrows = ds.map((d, i) => (ps[i].opening ? "<span class=\"op\">" + ARROWS[d] + "</span>" : ARROWS[d])).join("");
     const tag = op ? "<span class=\"tag\" aria-hidden=\"true\">" + esc(s.opening) + "</span>" : "";
-    if (!rp) return "<li class=\"" + cls + "\">" + n + "<span class=\"arrows\" aria-label=\"" + esc(said) + "\">" + arrows + "</span>" + tag + "</li>";
+    if (!rp) return "<li class=\"" + cls + "\">" + n + "<span class=\"arrows\" aria-label=\"" + esc(said) + "\">" + arrows + "</span>" + tag + pill(m) + "</li>";
     return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
-      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span>" + tag + "</button></li>";
+      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span>" + tag + "</button>" + pill(m) + "</li>";
   }).join("");
   if (rp && refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus(); }
   if (rp && rpScroll) {
@@ -517,12 +528,16 @@ function renderGame() {
   }
   const w = $("warn");
   if (warnKey) {
-    $("warn-msg").innerHTML = esc(s.warn[warnKey] || s.warn.server) + (WARN_RULE[warnKey] ? badge(WARN_RULE[warnKey]) : "");
+    $("warn-msg").innerHTML = esc(s.warn[warnKey] || s.trainer[warnKey] || s.warn.server) + (WARN_RULE[warnKey] ? badge(WARN_RULE[warnKey]) : "");
     w.hidden = false;
   } else w.hidden = true;
   $("legend").innerHTML = legendHtml(g);
   drawSamples($("legend"));
   $("btn-resign").disabled = busy || !!g.result;
+  // "Cofnij": a training game only, disabled while a pass request is out (or the bot's passes are drawn).
+  $("btn-takeback").hidden = !g.training;
+  $("btn-takeback").disabled = busy;
+  $("btn-takeback").textContent = s.trainer.takeback;
 }
 
 function resultKind(r) {
@@ -564,7 +579,10 @@ function renderResult() {
   $("btn-new-game").hidden = !inSeries;
   $("btn-new-game").className = goesOn ? "btn-doodle" : "btn-sticky";
   const rw = $("result-warn");
-  if (resultWarn) { $("result-warn-msg").textContent = s.warn[resultWarn] || s.warn.server; rw.hidden = false; } else rw.hidden = true;
+  if (resultWarn) { $("result-warn-msg").textContent = s.warn[resultWarn] || s.trainer[resultWarn] || s.warn.server; rw.hidden = false; } else rw.hidden = true;
+  $("btn-takeback-r").hidden = !g.training;
+  $("btn-takeback-r").disabled = busy;
+  $("btn-takeback-r").textContent = s.trainer.takeback;
 }
 
 function show(name) {
@@ -599,6 +617,7 @@ function renderAll() {
   document.body.dataset.busy = String(busy);
   renderTexts();
   syncReplay();
+  syncTrainer();
   renderReplay();
   if (screen === "start") return renderFront();
   if (screen === "new-bot") return renderNewBot();
@@ -615,6 +634,7 @@ function renderAll() {
     renderBoard();
     if (screen === "game") renderGame(); else renderResult();
   }
+  renderTrainer();
   document.body.dataset.busy = String(busy);
 }
 
@@ -891,6 +911,10 @@ function renderReplay() {
   set("rp-next", rp.cursor === n, s.replayBtn.next);
   set("rp-last", rp.cursor === n, s.replayBtn.last);
   document.querySelectorAll("[data-unit]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === rp.unit)));
+  // The trainer switch (E60-S02): the replay of an own game only, with the engine served and WebAssembly.
+  $("rp-trainer-row").hidden = !(screen === "own" && engineOk());
+  $("rp-trainer").textContent = s.trainer.switch;
+  $("rp-trainer").setAttribute("aria-pressed", String(tr.on));
 }
 
 /* The result card away from the final position: the outcome hides and the card
@@ -952,6 +976,236 @@ async function replayToggle() {
   if (rp === me && me.gen === my) { me.playing = false; renderAll(); }
 }
 
+/* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode › UI/UX) ---------- */
+/* The analysis runs in the browser (web/trainer.js and its Worker), loaded with
+ * import() only when a trainer opens: a training game, or the "Trener" switch in
+ * the replay of an own game. It only advises: nothing it says reaches a game. The
+ * page reads the trainer's display state (trainer.js › API) and draws it: verdict
+ * pills in the move list, the evaluation bar, the line on the board, the progress. */
+const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
+const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
+const seatName = (seat) => (seat === 0 ? "first" : "second");
+const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null };
+let trainerMod = null;
+const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
+let showLine = stored("show-line") !== "0";
+
+/* The game ended on the board (a goal or a stuck ball), not by a resignation or on time:
+ * the last move is complete even when its last pass bounced (trainer.js › moveBoundaries). */
+const boardOver = (r) => !!r && r.kind !== "resign" && r.kind !== "timeout" && r.kind !== "invite-expired";
+
+/* The trainer the screen wants, or null. */
+function trainerWant() {
+  if (!engineOk()) return null;
+  if ((screen === "game" || screen === "result") && game && game.training) {
+    return { key: "g:" + game.id, mode: "game", size: sizeName(game.size), passes: game.passes, over: boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
+  }
+  const it = screen === "own" && tr.on ? ownItem() : null;
+  if (!it) return null;
+  const pv = it.kind === "pvp", you = pv ? youSeat(it) : null;
+  return {
+    key: "h:" + own.kind + "/" + own.id + "/" + own.index, mode: "review", size: sizeName(pv ? it.pv.size : it.size), passes: it.passes,
+    over: boardOver(it.result || (it.pv && it.pv.result)),
+    seat: pv ? pvpSeatIdx(you) : humanSeat(it), isHuman: pv ? (p) => p.by === you : (p) => p.by === "human"
+  };
+}
+
+/* Opens, feeds or closes the trainer to match the screen. A pass that bounces or a
+ * new move only feeds it (nothing is cancelled); a takeback goes through takeback(). */
+function syncTrainer() {
+  const w = trainerWant();
+  if (!w) { closeTrainer(); return; }
+  if (tr.key !== w.key) { closeTrainer(); openTrainer(w); return; }
+  if (w.passes.length !== tr.n || w.over !== tr.over) { tr.passes = w.passes; tr.n = w.passes.length; tr.over = w.over; if (tr.t) tr.t.setPasses(w.passes, w.over); }
+}
+
+async function openTrainer(w) {
+  const my = ++tr.gen;
+  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over });
+  try {
+    if (!trainerMod) trainerMod = await import("./trainer.js");
+    if (my !== tr.gen) return;
+    const t = trainerMod.createTrainer({ size: w.size, passes: tr.passes, over: tr.over, mode: w.mode, isHuman: w.isHuman, cache: trainerCache });
+    if (my !== tr.gen) { t.close(); return; }
+    tr.t = t;
+    tr.unsub = t.subscribe(trainerChanged);
+  } catch (e) {
+    if (my !== tr.gen) return;
+    console.error(e);
+    tr.failed = true;
+  }
+  trainerChanged();
+}
+
+function closeTrainer() {
+  tr.gen++;
+  if (tr.unsub) tr.unsub();
+  if (tr.t) tr.t.close();
+  clearTimeout(tr.timer);
+  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null });
+}
+
+/* Trainer events come in bursts: redraw its parts (not the whole screen) once. */
+function trainerChanged() {
+  if (tr.timer) return;
+  tr.timer = setTimeout(() => {
+    tr.timer = null;
+    if (!tr.key || !["game", "result", "own"].includes(screen)) return;
+    renderMoves();
+    renderTrainer();
+  }, 40);
+}
+
+const trainerDown = () => tr.failed || (!!tr.t && tr.t.status() === "unavailable");
+const pct = (x) => Math.round(Math.max(0, Math.min(1, x)) * 100);
+
+/* The position the board shows, as the trainer counts: i complete moves, and whether
+ * the board stands exactly there (a replay cursor or the live board may stand mid-move). */
+function trainerAt() {
+  const ends = trainerMod ? trainerMod.moveBoundaries(tr.passes, tr.over) : [0];
+  const c = rp ? rp.cursor : shown ? shown.passes.length : 0;
+  let i = 0;
+  while (i + 1 < ends.length && ends[i + 1] <= c) i++;
+  return { i, exact: ends[i] === c, ends };
+}
+/* The ball of position i. */
+function trainerBall(i, ends) {
+  if (i > 0) return tr.passes[ends[i] - 1].to;
+  return tr.passes.length ? tr.passes[0].from : shownBall();
+}
+/* The player's win chance in an Eval (docs/engine-protocol.md: `chance` is the side to move's). */
+function myChance(ev) {
+  const me = seatName(tr.seat);
+  if (ev.ended) return ev.winner === me ? 1 : 0;
+  return ev.toMove === me ? ev.chance : 1 - ev.chance;
+}
+/* The arrows of a move given as the points the ball visits from `from` (screen directions). */
+function arrowsOf(from, pts, flip) {
+  const s = t(), ds = [];
+  let at = from;
+  for (const p of pts) { ds.push(dir(flip, at, p)); at = p; }
+  return { arrows: ds.map((d) => ARROWS[d] || "·").join(""), said: ds.map((d) => s.dirs[d] || d).join(", ") };
+}
+const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : game.human !== "first");
+
+/* The verdict pill of complete move k: the icon tinted by depth, the rung label, the word in aria-label and title. */
+function verdictHtml(k) {
+  const s = t().trainer, st = tr.t ? tr.t.move(k) : null;
+  if (!st) return "";
+  let icon = "·", word = s.pending, label = "", aria = s.pending, mark = "pending";
+  if (st.status === "unavailable") { icon = s.icon.none; word = aria = s.unavailable; mark = "unavailable"; }
+  else if (st.status === "error") { icon = s.icon.none; word = aria = s.verdict.none; mark = "none"; }
+  else if (st.mark) {
+    mark = st.mark; icon = s.icon[mark] || s.icon.none; word = s.verdict[mark] || s.verdict.none;
+    label = s.rung[st.label] || st.label;
+    aria = s.aria(word, s.depthAria[st.label] || st.label);
+  }
+  const running = st.running && st.mark ? " is-running" : "";
+  return "<span class=\"verdict d" + st.depth + running + "\" data-k=\"" + k + "\" data-mark=\"" + mark + "\" data-label=\"" + esc(st.label || "") +
+    "\" role=\"img\" aria-label=\"" + esc(aria) + "\" title=\"" + esc(aria) + "\"><span class=\"vi\" aria-hidden=\"true\">" + esc(icon) +
+    "</span><span class=\"vr\" aria-hidden=\"true\">" + esc(label) + "</span></span>";
+}
+
+/* The bar, the line, the progress and (a training game) the human's latest move. */
+function renderTrainer() {
+  const s = t(), st = s.trainer, on = !!tr.key && ["game", "result", "own"].includes(screen);
+  $("trainer-bar").hidden = !on;
+  $("eval").hidden = !on;
+  const board = $("board");
+  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); return; }
+  const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
+  // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
+  let status = st.loading;
+  if (down) status = st.unavailable;
+  else if (ready) {
+    const p = tr.t.progress();
+    status = p.total ? st.progress(trainerMod.rungLabel(p.rung), p.done, p.total) : "";
+    if (tr.t.capped()) status += (status ? " · " : "") + st.capped;
+  }
+  const el = $("trainer-status");
+  if (el.textContent !== status) el.textContent = status;
+  el.dataset.state = down ? "unavailable" : ready ? "ready" : "loading";
+  $("show-line").checked = showLine;
+  $("show-line-lbl").textContent = st.showLine;
+  // The bar: the player's win chance in the position on the board.
+  const at = trainerAt(), pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
+  const bar = $("eval");
+  if (ev) {
+    const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
+    bar.dataset.depth = String(pos.depth);
+    $("eval-fill").style.height = $("eval-fill").style.width = p + "%";
+    $("eval-pct").textContent = st.chance(p);
+    $("eval-rung").textContent = st.rung[pos.label] || pos.label;
+    bar.setAttribute("aria-valuenow", String(p));
+    bar.setAttribute("aria-valuetext", st.bar(p, depth));
+    bar.title = st.bar(p, depth);
+  } else {
+    bar.dataset.depth = "0";
+    $("eval-fill").style.height = $("eval-fill").style.width = "50%";
+    $("eval-pct").textContent = "—";
+    $("eval-rung").textContent = down ? "" : "…";
+    bar.removeAttribute("aria-valuenow");
+    bar.setAttribute("aria-valuetext", down ? st.unavailable : st.pending);
+    bar.title = down ? st.unavailable : st.pending;
+  }
+  bar.setAttribute("aria-label", st.winChance);
+  // The line, only when the board stands exactly on that position.
+  const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine
+    ? { start: trainerBall(at.i, at.ends), moves: ev.line, seat: ev.toMove === "second" ? 1 : 0 } : null;
+  Board.line(board, line);
+  renderTrainerLast();
+}
+
+/* A training game: the human's latest complete move — its verdict, the win chance
+ * before → after, and "Lepszy był: …" when the engine preferred another move. */
+function renderTrainerLast() {
+  const box = $("trainer-last"), s = t(), st = s.trainer;
+  if (tr.mode !== "game" || screen !== "game" || !tr.t || trainerDown()) { box.hidden = true; return; }
+  let k = tr.t.moveCount() - 1;
+  while (k >= 0 && !tr.t.move(k).human) k--;
+  if (k < 0) { box.hidden = true; return; }
+  const m = tr.t.move(k), ends = trainerMod.moveBoundaries(tr.passes, tr.over), from = trainerBall(k, ends), flip = boardFlip();
+  const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), mine = arrowsOf(from, pts, flip);
+  const v = m.verdict, rows = [];
+  rows.push("<p class=\"tl-head\"><strong>" + esc(st.yourMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(mine.said) + "\">" + esc(mine.arrows) + "</span> " +
+    verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "") + "</p>");
+  if (v && typeof v.before === "number" && typeof v.after === "number") {
+    rows.push("<p class=\"tl-chance\">" + esc(st.winChance + ": " + st.beforeAfter(st.chance(pct(v.before)), st.chance(pct(v.after)))) + "</p>");
+  }
+  // The engine's move in the position before (its line's first move), when the verdict says it differs.
+  const before = tr.t.position(k), bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
+  const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
+  if (v && v.top === false && bl && bl.length && !same) {
+    const b = arrowsOf(from, bl, flip);
+    rows.push("<p class=\"tl-better\">" + esc(st.better("")) + "<span class=\"arrows\" aria-label=\"" + esc(b.said) + "\">" + esc(b.arrows) + "</span></p>");
+  }
+  if (m.running && !m.final) rows.push("<p class=\"note tl-deep\">" + esc(st.pending) + "</p>");
+  box.innerHTML = rows.join("");
+  box.hidden = false;
+}
+
+/* "Cofnij" (E61-S03): takes back the human's unfinished move, or their last complete
+ * move with the bot's reply; the trainer drops the removed grades (cancelling the
+ * Worker), and a finished training game reopens on the game screen. */
+async function takeback() {
+  if (!game || !game.training || busy) return;
+  busy = true; warnKey = null; resultWarn = null; renderAll();
+  try {
+    const g = await api.takeback(game.id);
+    busy = false; ++epoch;
+    game = g;
+    closeReplay();
+    shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
+    if (tr.t && tr.key === "g:" + g.id) { tr.passes = g.passes; tr.n = g.passes.length; tr.over = boardOver(g.result); tr.t.takeback(g.passes, tr.over); }
+    if (screen !== "game") { history.replaceState(null, "", "#game/" + g.id); show("game"); } else renderAll();
+  } catch (e) {
+    busy = false;
+    const k = e instanceof api.ApiError && e.code === "nothing-to-take-back" ? "nothingBack" : e instanceof api.ApiError && e.code === "busy" ? "busyBack" : failure(e);
+    if (screen === "game") warnKey = k; else resultWarn = k;
+    renderAll();
+  }
+}
+
 /* ---------- Play ---------- */
 function failure(e) {
   if (e instanceof api.ApiError) {
@@ -1000,7 +1254,7 @@ async function present(g, from, drawn, started) {
 
 /* A new game, or with "Rozgrywka" set to a series its first game (C1:
  * NewSeries, without `first`: the series draws who starts). */
-async function startGame(single = false) {
+async function startGame(single = false, training = single ? false : setup.training) {
   if (!config || busy) return;
   closeReplay();
   busy = true; startWarn = null; resultWarn = null; renderAll();
@@ -1008,11 +1262,12 @@ async function startGame(single = false) {
   try {
     let g;
     if (!single) rememberSetup();
-    if (setup.bestOf > 1 && !single) {
+    training = !!training && engineOk();
+    if (setup.bestOf > 1 && !single && !training) {
       const se = await api.newSeries({ bestOf: setup.bestOf, size: setup.size, level: setup.level });
       series = se; g = se.game;
     } else {
-      g = await api.newGame({ size: setup.size, level: setup.level, first: setup.first });
+      g = await api.newGame(Object.assign({ size: setup.size, level: setup.level, first: setup.first }, training ? { training: true } : {}));
       series = null;
     }
     busy = false;
@@ -2204,6 +2459,7 @@ async function route() {
   ++epoch;
   playing = false; thinking = false;
   stopReplay(); rp = null;
+  tr.on = false; // leaving the replay closes the trainer
   stopPoll(); pvpId = null;
   const hm = /^history(?:\/(game|series|pvp)\/([A-Za-z0-9_-]+))?$/.exec(h);
   if (hm) return routeHistory(hm[1], hm[2]);
@@ -2270,6 +2526,7 @@ async function loadConfig() {
     if (levels.some((l) => l.id === mem.level) || (config.catalogue || []).some((e) => e.id === mem.level)) setup.level = mem.level;
     if (BEST_OF.includes(mem.bestOf)) setup.bestOf = mem.bestOf;
     if (mem.first === "human" || mem.first === "bot") setup.first = mem.first;
+    setup.training = mem.training === true;
     const cat = config.catalogue || [];
     setup.mFirst = cat.length ? cat[0].id : null;
     setup.mSecond = cat.length > 1 ? cat[1].id : setup.mFirst;
@@ -2290,7 +2547,9 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-first") setup.mFirst = n.value;
   else if (n.id === "match-second") setup.mSecond = n.value;
   else if (n.id === "match-size") setup.mSize = n.value;
-  else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; $("first-choice").hidden = setup.bestOf > 1; $("series-note").hidden = setup.bestOf === 1; }
+  else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; renderAll(); }
+  else if (n.id === "training-box") { setup.training = n.checked; renderAll(); }
+  else if (n.id === "show-line") { showLine = n.checked; store("show-line", showLine ? "1" : "0"); renderTrainer(); }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "store-games") setStoreGames(n.checked);
@@ -2322,7 +2581,9 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-start") startGame();
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
-  else if (b.id === "btn-again") startGame(true); // shown for a single game only: play another single game
+  else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
+  else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
+  else if (b.id === "rp-trainer" && screen === "own") { tr.on = !tr.on; renderAll(); }
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go("new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
@@ -2341,7 +2602,12 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-play") togglePlay();
   else if (b.dataset.rp) replayAction(b.dataset.rp, e.shiftKey);
   else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
-  else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
+  else if (b.classList.contains("move-jump") && rp) {
+    stopReplay();
+    // With the trainer on, selecting a move deepens its verdict to 1M (E60-S02).
+    if (tr.t && tr.mode === "review") tr.t.deepen(Number(b.dataset.move));
+    replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
+  }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.id === "btn-invite") createInvite();
   else if (b.id === "btn-new-invite" && pvp) { setup.size = pvp.size.id; if (!loginNick()) setup.nickname = pvp.host.nickname; createInvite(); }

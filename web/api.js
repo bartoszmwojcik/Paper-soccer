@@ -90,6 +90,9 @@ export const newGame = (opts) => call("POST", "/games", opts || {}, startHeaders
 export const getGame = (id) => call("GET", "/games/" + encodeURIComponent(id));
 export const pass = (id, to) => call("POST", "/games/" + encodeURIComponent(id) + "/passes", { to: { x: to.x, y: to.y } });
 export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + "/resign", {});
+/** A takeback in a training game (E61-S03): the Game with the human to move again;
+ * 409 `not-training`, `nothing-to-take-back` or `busy`. */
+export const takeback = (id) => call("POST", "/games/" + encodeURIComponent(id) + "/takeback", {});
 
 /* Creator mode (docs/api.md, "Match"): two catalogue bots play each other, one
  * complete move per `next` request. The endpoints answer 404 with the switch off. */

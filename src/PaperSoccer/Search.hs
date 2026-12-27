@@ -27,6 +27,7 @@ module PaperSoccer.Search
   , defaultOptions
   , Iteration (..)
   , iterations
+  , iterationsWithLine
   , iterationsAmong
   , bestAtBudget
   , quickMove
@@ -523,13 +524,25 @@ rootSearch o depth ms prevBest p = do
 -- The first iteration ignores the budget, so a move always comes back.
 -- Empty when the game is over or the player to move has no complete move.
 iterations :: SearchOptions -> B.Position -> [Iteration]
-iterations o p
+iterations o p = map fst (iterationsWith False o p)
+
+-- | 'iterations', each with the engine's line after it (training mode,
+-- spec @.ai/specs/2026-12-26-training-mode.md@): up to 4 replies to
+-- 'itMove', read from the transposition table once the iteration has
+-- finished and before the next one starts ('lineAfter'). The iterations
+-- are exactly those of 'iterations': the line costs no node. Empty replies
+-- when there is no search (a single move, or one that scores at once).
+iterationsWithLine :: SearchOptions -> B.Position -> [(Iteration, [Move])]
+iterationsWithLine = iterationsWith True
+
+iterationsWith :: Bool -> SearchOptions -> B.Position -> [(Iteration, [Move])]
+iterationsWith withLine o p
   | isJust (B.ending p) = []
   | otherwise = case genMoves rootGen of
       [] -> []
-      ms | genWins rootGen -> [Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0]
-      [(m, _)] -> [Iteration 1 m 0 (genExpanded rootGen) 0]
-      ms -> iterationsAmong o (genExpanded rootGen) ms p
+      ms | genWins rootGen -> [(Iteration 1 (fst (headOr ms)) (winScore - 1) (genExpanded rootGen) 0, [])]
+      [(m, _)] -> [(Iteration 1 m 0 (genExpanded rootGen) 0, [])]
+      ms -> iterationsAmongWith withLine o (genExpanded rootGen) ms p
   where
     rootGen = moves p
     headOr (x : _) = x
@@ -543,15 +556,18 @@ iterations o p
 -- ("PaperSoccer.Grading") searches the root without the played move to
 -- find the best alternative. Empty for an empty list.
 iterationsAmong :: SearchOptions -> Int -> [(Move, B.Position)] -> B.Position -> [Iteration]
-iterationsAmong _ _ [] _ = []
-iterationsAmong o spent rootMoves p =
+iterationsAmong o spent rootMoves p = map fst (iterationsAmongWith False o spent rootMoves p)
+
+iterationsAmongWith :: Bool -> SearchOptions -> Int -> [(Move, B.Position)] -> B.Position -> [(Iteration, [Move])]
+iterationsAmongWith _ _ _ [] _ = []
+iterationsAmongWith withLine o spent rootMoves p =
   let (safe, cost) = safeRootMoves (min filterCap (soNodes o `div` 4)) (B.toMove p) rootMoves
       searched = if null safe then rootMoves else safe
    in L.runST (L.strictToLazyST (newSt (spent + cost) 0 maxBound) >>= deepen searched 1 0)
   where
     -- lazy 'ST': each iteration runs when the list is forced that far,
     -- after the one before it, on the table it left
-    deepen :: [(Move, B.Position)] -> Int -> Key -> St s -> L.ST s [Iteration]
+    deepen :: [(Move, B.Position)] -> Int -> Key -> St s -> L.ST s [(Iteration, [Move])]
     deepen ms d prevBest st
       | d > soMaxDepth o = pure []
       | otherwise = do
@@ -560,11 +576,44 @@ iterationsAmong o spent rootMoves p =
             Nothing -> pure []
             Just ((v, m), st') -> do
               let it = Iteration d m v (stNodes st') (stCapped st')
-                  best = case [q | (m', q) <- ms, m' == m] of
+                  child = [q | (m', q) <- ms, m' == m]
+                  best = case child of
                     (q : _) -> hashKey q
                     [] -> 0
+              -- the line is read here, in strict 'ST', after this iteration
+              -- and before the next one writes to the table
+              line <- case child of
+                (q : _) | withLine -> L.strictToLazyST (lineAfter (stTable st') p q)
+                _ -> pure []
               next <- if isMate v then pure [] else deepen ms (d + 1) best st' {stLimit = soNodes o, stKillers = IM.empty}
-              pure (length m `seq` (it : next))
+              pure (length m `seq` ((it, line) : next))
+
+-- | The replies after the root move to @q@ (the position after it): from
+-- @q@, the table's best child, as long as the entry is 'Exact' and that
+-- child is one of the position's complete moves, up to 4 replies. It stops
+-- at a missing or non-exact entry, a best child that is none of the moves
+-- (an overwritten entry), a position already on the line, or the end of
+-- the game: the line can end early, never be wrong. The move generation it
+-- needs is not charged to the node count. Read strictly: each entry is
+-- looked up, and its move found, before the next lookup.
+lineAfter :: T.Table s -> B.Position -> B.Position -> ST s [Move]
+lineAfter t root q0 = go (4 :: Int) [hashKey root] q0
+  where
+    go 0 _ _ = pure []
+    go n seen q
+      | isJust (B.ending q) = pure []
+      | k `elem` seen = pure []
+      | otherwise = do
+          entry <- T.lookup t k
+          case entry of
+            Just en
+              | eBound en == Exact
+              , eBest en /= 0
+              , (mv, r) : _ <- [x | x@(_, r') <- genMoves (moves q), hashKey r' == eBest en] ->
+                  length mv `seq` fmap (mv :) (go (n - 1) (k : seen) r)
+            _ -> pure []
+      where
+        k = hashKey q
 
 -- | The root trap filter (R11c): the root moves after which the opponent has
 -- no reply that scores and no reply after which every move of ours loses at

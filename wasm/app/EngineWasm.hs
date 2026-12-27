@@ -1,128 +1,104 @@
--- | @engine-wasm@: the browser reactor of the wasm feasibility test (training
--- mode, step 2, @.ai/specs/research/2026-12-26-wasm-feasibility/@).
+-- | @engine-wasm@: the browser engine of the training mode (spec
+-- @.ai/specs/2026-12-26-training-mode.md@, ADR 0002), a wasm reactor. Its
+-- JS-facing contract is @docs/engine-protocol.md@; the page's Web Worker
+-- (@web/engine/worker.mjs@) loads it.
 --
--- One JS export, @analyse(position, nodes, ms, callback)@: level 5's
--- deepening ('S.iterations' with the options of @search-learned-mlp@ at
--- @nodes@, the compiled-in release model), one finished iteration at a
--- time. After each iteration it calls @callback@ with a JSON string: the
--- depth, the score and win chance for the side to move, the nodes so far,
--- the milliseconds since the call (the line included), the best move and the
--- line (the move and up to 4 replies, each the choice of a 5 000-node
--- search). It stops when the deepening ends (the budget is spent, a forced
--- result or the maximum depth: stop @"budget"@) or when @ms@ milliseconds
--- have passed, checked between iterations (stop @"time"@), and then calls
--- @callback@ once more with @"done":true@. No threads: each iteration is
--- bounded by the node budget, as in the pure 'chooseMove'.
+-- Two synchronous JS exports, each calling its callback once with a JSON
+-- string:
 --
--- @position@ is @SIZE:PASSES@, e.g. @10x8:NE NE SE E@: the passes from the
--- empty board by compass name, as in the bench corpus. Moves in the results
--- are lists of passes by compass name too.
+-- * @evaluate(size, passes, budget, callback)@: the Eval of the position
+--   after the passes, 'G.evalAt' with the compiled-in release model
+--   ('PaperSoccer.Learned.Mlp.releaseModel', it08) at @budget@ nodes;
+-- * @verdict(size, passesBefore, move, before, after, budget, callback)@:
+--   the Verdict of one complete move, 'G.verdictOf'' under scheme 1b with
+--   the default thresholds and no ladder, from the two Evals the page
+--   already has.
+--
+-- Positions travel as the board size and the Game's passes (points, as on
+-- the wire); the reactor replays them, so the browser holds no rules or
+-- geometry. Anything that does not replay, parse or fit gives
+-- @{"ok":false,"error":...}@, never a grade. Every call is independent and
+-- deterministic (each search starts from an empty table), so its answer
+-- equals native @bot-tune grade --scheme 1b --no-ladder@'s.
 module Main (main) where
 
 import Control.Exception qualified as X
-import Data.List (intercalate)
-import GHC.Clock (getMonotonicTime)
+import Data.ByteString.Lazy qualified as BL
+import Data.Text.Lazy qualified as TL
+import Data.Text.Lazy.Encoding qualified as TLE
 import GHC.Wasm.Prim (JSString (..), JSVal, fromJSString, toJSString)
 import PaperSoccer.Bitboard qualified as B
-import PaperSoccer.Board
-import PaperSoccer.Bot (Algorithm (..), Level (..), SearchConfig (..), levelById, searchOptions)
-import PaperSoccer.Search qualified as S
-import Text.Printf (printf)
+import PaperSoccer.Board (parseSize)
+import PaperSoccer.Grading qualified as G
+import PaperSoccer.Learned.Mlp (releaseModel)
 
 foreign import javascript unsafe "$1($2)"
   js_callback :: JSVal -> JSString -> IO ()
 
-foreign export javascript "analyse sync"
-  analyse :: JSString -> Int -> Int -> JSVal -> IO ()
+-- | A JSON argument: a string as it is, any other value through
+-- @JSON.stringify@ (so the Worker may pass arrays and objects as they are).
+foreign import javascript unsafe "(typeof $1 === 'string' ? $1 : (JSON.stringify($1) ?? 'null'))"
+  js_json :: JSVal -> IO JSString
+
+foreign export javascript "evaluate sync"
+  evaluate :: JSString -> JSVal -> Int -> JSVal -> IO ()
+
+foreign export javascript "verdict sync"
+  verdict :: JSString -> JSVal -> JSVal -> JSVal -> JSVal -> Int -> JSVal -> IO ()
 
 main :: IO ()
 main = pure ()
 
--- | Level 5's search configuration at a node budget.
-levelFive :: Int -> SearchConfig
-levelFive n = case levelById "search-learned-mlp" of
-  Just Level {levelAlgorithm = Search c} -> c {scNodes = n}
-  _ -> error "engine-wasm: no level search-learned-mlp"
+-- | The largest node budget a call takes (the ladder's top rung is 1 000 000).
+maxBudget :: Int
+maxBudget = 10000000
 
--- | The position of @SIZE:PASSES@.
-parsePosition :: String -> Either String B.Position
-parsePosition t = case break (== ':') t of
-  (sz, ':' : ps)
-    | Just s <- parseSize sz
-    , Just ds <- traverse (\w -> lookup w [(show d, d) | d <- allDirections]) (words ps) ->
-        either (\(i, e) -> Left ("pass " <> show i <> ": " <> show e)) Right (B.replay s ds)
-  _ -> Left ("expected SIZE:PASSES, got " <> show t)
-
--- | A move as its passes by compass name.
-renderMove :: [Direction] -> String
-renderMove = unwords . map show
-
-analyse :: JSString -> Int -> Int -> JSVal -> IO ()
-analyse jpos nodes ms cb = do
-  t0 <- getMonotonicTime
-  let send s = js_callback cb (toJSString s)
-      elapsed t = round ((t - t0) * 1000) :: Int
-  case parsePosition (fromJSString jpos) of
-    Left e -> send (object [("done", "true"), ("error", str e)])
-    Right p
-      | B.ending p /= Nothing -> send (object [("done", "true"), ("error", str "the game is over")])
-      | otherwise -> do
-          let c = levelFive nodes
-              go [] n = finish n "budget"
-              go (it : rest) _ = do
-                _ <- X.evaluate it
-                -- the line first, so the time below and the check include it
-                line <- X.evaluate (force (lineOf p (S.itMove it)))
-                t <- getMonotonicTime
-                send
-                  ( object
-                      [ ("depth", show (S.itDepth it))
-                      , ("score", show (S.itScore it))
-                      , ("p", printf "%.6f" (chance (S.itScore it)))
-                      , ("nodes", show (S.itNodes it))
-                      , ("ms", show (elapsed t))
-                      , ("move", str (renderMove (S.itMove it)))
-                      , ("line", "[" <> intercalate "," (map (str . renderMove) line) <> "]")
-                      ]
-                  )
-                if elapsed t >= ms then finish (S.itNodes it) "time" else go rest (S.itNodes it)
-              finish n why = do
-                t <- getMonotonicTime
-                send (object [("done", "true"), ("stop", str why), ("nodes", show n), ("ms", show (elapsed t))])
-          go (S.iterations (searchOptions c nodes) p) (0 :: Int)
-
--- | The win chance of a score: 1 or 0 for a mate score.
-chance :: Int -> Double
-chance v
-  | v > S.winScore - 10000 = 1
-  | v < 10000 - S.winScore = 0
-  | otherwise = 1 / (1 + exp (negate (fromIntegral v / 1000)))
-
--- | Forces a line fully.
-force :: [[Direction]] -> [[Direction]]
-force l = sum (map length l) `seq` l
-
--- | The move and up to 4 replies, each the choice of a 5 000-node search.
-lineOf :: B.Position -> [Direction] -> [[Direction]]
-lineOf p0 mv0 = mv0 : go (4 :: Int) (play p0 mv0)
+-- | Sends the answer, fully computed; an exception becomes an Error.
+answer :: JSVal -> Either String String -> IO ()
+answer cb r = do
+  out <- X.try (X.evaluate (force (either G.renderError id r)))
+  js_callback cb (toJSString (either (\e -> G.renderError (show (e :: X.SomeException))) id out))
   where
-    five = searchOptions (levelFive 5000) 5000
-    play = foldl (flip B.passUnchecked)
-    go 0 _ = []
-    go k q
-      | B.ending q /= Nothing = []
-      | otherwise = case S.bestAtBudget five q of
-          Just it -> S.itMove it : go (k - 1) (play q (S.itMove it))
-          Nothing -> []
+    force s = length s `seq` s
 
-object :: [(String, String)] -> String
-object kvs = "{" <> intercalate "," [str k <> ":" <> v | (k, v) <- kvs] <> "}"
+json :: JSVal -> IO BL.ByteString
+json v = TLE.encodeUtf8 . TL.pack . fromJSString <$> js_json v
 
-str :: String -> String
-str s = "\"" <> concatMap esc s <> "\""
-  where
-    esc '"' = "\\\""
-    esc '\\' = "\\\\"
-    esc ch
-      | ch < ' ' = printf "\\u%04x" (fromEnum ch)
-      | otherwise = [ch]
+checkBudget :: Int -> Either String ()
+checkBudget n
+  | n >= 1 && n <= maxBudget = Right ()
+  | otherwise = Left ("the budget must be 1 to " <> show maxBudget <> " nodes, got " <> show n)
+
+evaluate :: JSString -> JSVal -> Int -> JSVal -> IO ()
+evaluate jsize jpasses budget cb = do
+  raw <- json jpasses
+  answer cb $ do
+    checkBudget budget
+    s <- maybe (Left ("unknown size " <> show (fromJSString jsize))) Right (parseSize (fromJSString jsize))
+    pts <- either (Left . ("passes: " <>)) Right (G.parsePasses raw)
+    (p, _, _) <- either (Left . ("passes: " <>)) Right (G.replayPasses s pts)
+    pure (G.renderEval p (if B.ending p == Nothing then Just (G.evalAt releaseModel budget p) else Nothing))
+
+verdict :: JSString -> JSVal -> JSVal -> JSVal -> JSVal -> Int -> JSVal -> IO ()
+verdict jsize jbefore jmove jevBefore jevAfter budget cb = do
+  rawBefore <- json jbefore
+  rawMove <- json jmove
+  rawEvBefore <- json jevBefore
+  rawEvAfter <- json jevAfter
+  answer cb $ do
+    checkBudget budget
+    s <- maybe (Left ("unknown size " <> show (fromJSString jsize))) Right (parseSize (fromJSString jsize))
+    ptsBefore <- either (Left . ("passesBefore: " <>)) Right (G.parsePasses rawBefore)
+    (p, k, atStart) <- either (Left . ("passesBefore: " <>)) Right (G.replayPasses s ptsBefore)
+    if B.ending p /= Nothing then Left "passesBefore: the game is over" else Right ()
+    if atStart then Right () else Left "passesBefore: ends in the middle of a move"
+    ptsMove <- either (Left . ("move: " <>)) Right (G.parsePasses rawMove)
+    q <- either (Left . ("move: " <>)) Right (G.playMove p ptsMove)
+    eb <- either (Left . ("before: " <>)) Right (G.parseEval rawEvBefore)
+    e <- maybe (Left "before: the evaluation is of a game that is over") Right eb
+    ea <- either (Left . ("after: " <>)) Right (G.parseEval rawEvAfter)
+    case (B.ending q, ea) of
+      (Nothing, Nothing) -> Left "after: the evaluation is of a game that is over, the move does not end it"
+      (Just _, Just _) -> Left "after: the move ends the game, the evaluation is of a game that is on"
+      _ -> Right ()
+    pure (G.renderVerdict k (G.verdictOf' G.Scheme1b G.defaultThresholds releaseModel budget (p, e) (q, ea)))

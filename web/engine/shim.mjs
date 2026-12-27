@@ -1,3 +1,5 @@
+// shim.mjs — the minimal WASI shim of the training-mode engine (from step 2,
+// wasm/web/wasi-shim.mjs). Loaded by web/engine/worker.mjs only.
 // The smallest WASI (preview 1) the engine's reactor needs in a browser: no
 // files, no arguments, no environment; clocks from performance.now() and
 // Date.now(); stdout and stderr to the console. Every other call answers

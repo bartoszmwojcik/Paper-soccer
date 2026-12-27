@@ -1,0 +1,12 @@
+20000 nodes: 35 evaluations (8.9 s), 34 verdicts (4.6 s), 13.5 s in all
+200000 nodes: 35 evaluations (67.7 s), 34 verdicts (40.6 s), 108.3 s in all
+error as expected (a pass that is not one step): passes: pass 0 from (4,5) to (4,3) is not one step
+error as expected (a pass that does not start at the ball): passes: pass 0 starts at (1,1), not at the ball (4,5)
+error as expected (a pass back along a line): passes: pass 1: SegmentUsed
+error as expected (passes that are not JSON): passes: Unexpected end-of-input, expecting record key literal or }
+error as expected (an unknown size): unknown size "3x3"
+error as expected (a bad budget): the budget must be 1 to 10000000 nodes, got 0
+error as expected (a move that is not complete): move: the move is not complete
+error as expected (passesBefore in the middle of a move): passesBefore: ends in the middle of a move
+error as expected (an Eval that does not parse): before: Error in $: key "ok" not found
+wasm identity: every evaluation and verdict equals native

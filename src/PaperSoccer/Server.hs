@@ -10,6 +10,9 @@
 -- catalogue to the config and new games, and the Match resource; with it off
 -- the match paths answer 404. The admin endpoints exist only with an admin
 -- token (@--admin-token-file@); without one they answer 404 too (H12).
+-- A training game (E61, spec @.ai/specs/2026-12-26-training-mode.md@) is the
+-- one exception to the history: it lives in memory only and is never
+-- recorded; it alone takes moves back (@takeback@).
 module PaperSoccer.Server
   ( Store
   , StoreConfig (..)
@@ -39,10 +42,15 @@ module PaperSoccer.Server
   , loadAccountsKey
   , sessionCookie
   , clearCookie
+    -- * The browser engine (E59-S06)
+  , engineFile
+  , findEngine
+  , withEngine
+  , mimeType
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, putMVar, readMVar, tryTakeMVar)
 import Control.Monad (forM_, forever, void, when)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
@@ -129,6 +137,9 @@ data Store = Store
   , stToken :: Maybe ByteString
   , stAccounts :: Maybe Accounts
   -- ^ the account store, with @--accounts-key-file@ only (E53, L1)
+  , stEngine :: Bool
+  -- ^ whether the web directory held the browser engine at start
+  -- ('findEngine', E59-S06): @Config.engine@
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -220,11 +231,27 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False)
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
 withAccounts ax st = st {stAccounts = Just ax}
+
+-- | The store with @Config.engine@ set (E59-S06): the answer of
+-- 'findEngine' at the server's start.
+withEngine :: Bool -> Store -> Store
+withEngine on st = st {stEngine = on}
+
+-- | The browser engine's module under the web directory (spec
+-- @.ai/specs/2026-12-26-training-mode.md@, Serving and delivery). It is a
+-- build output of @wasm/build.sh@, never committed.
+engineFile :: FilePath
+engineFile = "engine" </> "engine-wasm.wasm"
+
+-- | Whether the web directory holds the browser engine ('engineFile'); the
+-- server asks once, at start, so a file added later needs a restart.
+findEngine :: FilePath -> IO Bool
+findEngine webDir = doesFileExist (webDir </> engineFile)
 
 isCreator :: Store -> Bool
 isCreator = stCreator
@@ -412,13 +439,14 @@ jsonResponseWith extra code v =
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))
+  ["config"] | m == methodGet -> pure (200, configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store))))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of
       Left e -> pure (fromError e)
       Right ng -> do
-        meta <- playerMarks store req
+        -- a training game is never marked for an own history (R19, E61-S02)
+        meta <- if ngTraining ng then newMarks store req else playerMarks store req
         (g, botMove) <- create store Nothing meta ng
         pure (201, gameJson (lvRecord g) botMove)
   ["games", gid] | m == methodGet -> do
@@ -439,6 +467,11 @@ api store m path req = case path of
         pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
   ["games", gid, "resign"] | m == methodPost -> do
     r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
+    pure (either fromError (\g -> (200, gameJson g [])) r)
+  ["games", gid, "takeback"] | m == methodPost -> do
+    -- the body is ignored, as for resign (E61-S03)
+    _ <- consumeRequestBodyStrict req
+    r <- withGameNow store gid (pure . fmap (\g' -> (g', g')) . takeback)
     pure (either fromError (\g -> (200, gameJson g [])) r)
   "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
@@ -490,6 +523,12 @@ loadAccountsKey path = do
 configWithAccounts :: Bool -> Value -> Value
 configWithAccounts on (Object o) = Object (KeyMap.insert "accounts" (Bool on) o)
 configWithAccounts _ v = v
+
+-- | Config's @engine@ field (E59-S06, additive): whether the browser engine
+-- is served.
+configWithEngine :: Bool -> Value -> Value
+configWithEngine on (Object o) = Object (KeyMap.insert "engine" (Bool on) o)
+configWithEngine _ v = v
 
 cookieName :: ByteString
 cookieName = "ps_session"
@@ -729,7 +768,7 @@ seriesApi store m path req = case path of
 
 -- | The NewGame of game @i@ of a series: the start alternates (R15).
 seriesGame :: SeriesRecord -> Int -> NewGame
-seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot)
+seriesGame sr i = NewGame (srSize sr) (srLevel sr) (if startsGame (srHumanFirst sr) i then Human else Bot) False
 
 -- | Adds a series and starts its first game, the starting side drawn at
 -- random (R15). The game inherits the series' marks (H2).
@@ -959,6 +998,22 @@ withGame store gid f = do
     Nothing -> pure (Left (NotFound "no such game"))
     Just cell -> withCell store True cell f
 
+-- | 'withGame' without waiting: @409 busy@ when a request on the game holds
+-- its lock (a pass the bot answers, E61-S03).
+withGameNow :: Store -> Text -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
+withGameNow store gid f = do
+  found <- Map.lookup gid . games <$> readMVar (stVar store)
+  case found of
+    Nothing -> pure (Left (NotFound "no such game"))
+    Just cell -> X.mask $ \restore -> do
+      taken <- tryTakeMVar cell
+      case taken of
+        Nothing -> pure (Left Busy)
+        Just live -> do
+          (live', r) <- restore (updateCell store True f live) `X.onException` putMVar cell live
+          putMVar cell live'
+          pure r
+
 -- | The game as it is, after any update in progress on it (under its lock).
 peekGame :: Store -> Text -> IO (Either ApiError GameRecord)
 peekGame store gid = do
@@ -968,14 +1023,20 @@ peekGame store gid = do
     Just cell -> withCell store False cell (\g -> pure (Right (g, g)))
 
 withCell :: Store -> Bool -> MVar (Live GameRecord) -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> IO (Either ApiError a)
-withCell store changes cell f = modifyMVar cell $ \(Live g meta) -> do
+withCell store changes cell f = modifyMVar cell (updateCell store changes f)
+
+-- | One update of a game held under its lock. A training game is never
+-- recorded: it lives in memory only, never in the data directory, an own
+-- history or the admin view (E61-S02, R19).
+updateCell :: Store -> Bool -> (GameRecord -> IO (Either ApiError (GameRecord, a))) -> Live GameRecord -> IO (Live GameRecord, Either ApiError a)
+updateCell store changes f (Live g meta) = do
   r <- f g
   case r of
     Left e -> pure (Live g meta, Left e)
     Right (g', a) -> a `seq` g' `seq` do
       meta' <- touched store (length (grPasses g)) (length (grPasses g')) meta
       let live = Live g' meta'
-      if changes then remember store (gameEntry live) else pure ()
+      when (changes && not (grTraining g')) (remember store (gameEntry live))
       pure (live, Right a)
 
 -- Static files ---------------------------------------------------------------------
@@ -998,6 +1059,7 @@ serveFile webDir segments
     allowed c = isAlphaNum c || c `elem` ("-_." :: String)
     missing = responseLBS status404 [(hContentType, "text/plain; charset=utf-8")] "not found"
 
+-- | The @Content-Type@ of a served file, by its extension.
 mimeType :: FilePath -> BC.ByteString
 mimeType p = case takeExtension p of
   ".html" -> "text/html; charset=utf-8"
@@ -1012,6 +1074,8 @@ mimeType p = case takeExtension p of
   ".woff" -> "font/woff"
   ".ttf" -> "font/ttf"
   ".txt" -> "text/plain; charset=utf-8"
+  -- the browser engine (E59-S06): streaming compilation needs this type
+  ".wasm" -> "application/wasm"
   _ -> "application/octet-stream"
 
 -- Person against person (E52) -------------------------------------------------------
@@ -1073,7 +1137,7 @@ pvpApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 pvpApi store m path req = case path of
   [] | m == methodPost -> do
     body <- readJson req
-    case body >>= P.parseNewPvp of
+    case body >>= \b -> mapM_ (noTrainingField "a game between two people") b >> P.parseNewPvp b of
       Left e -> pure (fromError e)
       Right (size, nick, linkBase) -> do
         -- the host's seat is marked by the create's own session (H14)

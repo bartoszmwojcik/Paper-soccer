@@ -44,7 +44,9 @@ After merge, this process stops. Deployment, smoke tests, monitoring, and rollba
 | learn | documentation plus at least one training-tool file at the top of `learn/`: `learn/*.py`, `learn/*.sh`, `learn/runpod-hours.csv` (not `learn/runs/`, whose model files `cabal test` reads) | `docs` plus `learn`: every `learn/test_*.py` with numpy only (the torch tests skip). No Haskell build |
 | code (full) | any other file, every push to `main`, manual runs | `docs` plus `haskell` (`cabal build all`, `cabal test all`), `web` (`node web/check.mjs`, design-system checks) and `learn` |
 
-The single required check is `ci-ok`: it fails when a job the route needs failed, and accepts the skipped jobs of the lighter routes. A docs-only PR still follows the review flow; it usually carries `skip-qa` and `risk-low`.
+Besides the route, the `wasm` job (training mode, E59-S05) builds the browser engine with ghc-wasm-meta (`FLAVOUR=9.10`, pinned and cached) and checks it against native: `node wasm/run/identity.mjs` (the fixture game's Evals and Verdicts at 20 000 and 200 000 nodes) and the bench corpus at 250 000 nodes under wasm (the checksum of `bench/ref-search-learned-mlp-250000.csv`). It runs when a file that is not documentation changed under `src/`, `wasm/` or `bench/`, or the fixture game `test/fixtures/training-game*` (`is_wasm` in `classify-changes.sh`; change the two together), on every push to `main` and on manual runs. Docs-only and learn-only changes never run it.
+
+The single required check is `ci-ok`: it fails when a job the route needs failed (the `wasm` job too, when it was needed), and accepts the skipped jobs of the lighter routes. A docs-only PR still follows the review flow; it usually carries `skip-qa` and `risk-low`.
 
 ## Label state machine
 

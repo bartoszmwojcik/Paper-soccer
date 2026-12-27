@@ -346,6 +346,27 @@ export const STR = {
         count: "Liczba", none: "—",
         barLabel: (when, n) => when + ": " + n
       }
+    },
+    /* Training mode (spec .ai/specs/2026-12-26-training-mode.md › UI/UX; web/trainer.js gives the
+     * mark and label keys). The verdict is always a word in the icon's aria-label and tooltip. */
+    trainer: {
+      title: "Trener", switch: "Trener", checkbox: "Trening (ocena ruchów)",
+      loading: "Wczytuję analizę…", unavailable: "Analiza niedostępna", pending: "analiza w toku",
+      capped: "Wolne urządzenie: analiza do 200k",
+      progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
+      showLine: "Pokaż linię", takeback: "Cofnij",
+      better: (move) => "Lepszy był: " + move,
+      winChance: "Szansa na wygraną", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
+      icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
+      verdict: { best: "najlepszy", only: "jedyny ruch", good: "dobry", inaccuracy: "niedokładność", mistake: "błąd", blunder: "poważny błąd",
+        "missed-win": "przegapiona wygrana", lost: "już przegrana", single: "bez wyboru", early: "bez oceny w otwarciu", none: "bez oceny" },
+      rung: { "20k": "20k", "200k": "200k", "1M": "1M", proof: "✓ dowód" },
+      depthAria: { "20k": "analiza 20k", "200k": "analiza 200k", "1M": "analiza 1M", proof: "dowód" },
+      aria: (word, depth) => word + ", " + depth,
+      subTag: "trening", yourMove: (n) => "Twój ruch " + n, botMove: (n) => "Ruch bota " + n,
+      bar: (pct, depth) => "Szansa na wygraną: " + pct + "%" + (depth ? ", " + depth : ""),
+      lineTitle: "Linia silnika: przerywane podania", deepening: "pogłębiam do 1M…",
+      nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę."
     }
   },
   en: {
@@ -677,6 +698,25 @@ export const STR = {
         count: "Count", none: "—",
         barLabel: (when, n) => when + ": " + n
       }
+    },
+    trainer: {
+      title: "Trainer", switch: "Trainer", checkbox: "Training (move grades)",
+      loading: "Loading the analysis…", unavailable: "Analysis unavailable", pending: "analysing",
+      capped: "Slow device: analysis up to 200k",
+      progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,
+      showLine: "Show the line", takeback: "Take back",
+      better: (move) => "Better was: " + move,
+      winChance: "Win chance", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
+      icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
+      verdict: { best: "best", only: "only move", good: "good", inaccuracy: "inaccuracy", mistake: "mistake", blunder: "blunder",
+        "missed-win": "missed win", lost: "already lost", single: "no choice", early: "not graded in the opening", none: "not graded" },
+      rung: { "20k": "20k", "200k": "200k", "1M": "1M", proof: "✓ proof" },
+      depthAria: { "20k": "20k analysis", "200k": "200k analysis", "1M": "1M analysis", proof: "proof" },
+      aria: (word, depth) => word + ", " + depth,
+      subTag: "training", yourMove: (n) => "Your move " + n, botMove: (n) => "Bot's move " + n,
+      bar: (pct, depth) => "Win chance: " + pct + "%" + (depth ? ", " + depth : ""),
+      lineTitle: "The engine's line: dashed passes", deepening: "deepening to 1M…",
+      nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment."
     }
   }
 };

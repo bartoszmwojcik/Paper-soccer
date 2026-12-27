@@ -1,0 +1,8 @@
+{
+ "browser": "Chrome/160.0.8195.19",
+ "host": "prodesk1, Intel i5-6500T, idle (load 0.2)",
+ "result": {
+  "20000": {"evalMs": 8655.4, "verdictMs": 4773.3, "evals": 35, "identicalEvals": 35, "maxEvalMs": 885.7, "verdictOk": 34},
+  "200000": {"evalMs": 70412.1, "verdictMs": 42083.5, "evals": 35, "identicalEvals": 35, "maxEvalMs": 4920.7, "verdictOk": 34}
+ }
+}

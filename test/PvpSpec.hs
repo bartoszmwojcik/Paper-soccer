@@ -642,11 +642,12 @@ compatTests =
         (a, _, _, _) <- server True Nothing Nothing
         (c1, g) <- request a methodPost "/api/v1/games" [("X-Seat-Token", "x")] (Just (object ["size" .= ("8x8" :: Text)]))
         c1 @?= 201
-        keys g @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result"]
+        -- E61-S02 added Game.training (additive, always present)
+        keys g @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "training"]
         (c2, s) <- request a methodPost "/api/v1/series" [] (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text)]))
         c2 @?= 201
         keys s @?= sort ["id", "bestOf", "size", "level", "score", "games", "winner", "game"]
-        keys (field "game" s) @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "series"]
+        keys (field "game" s) @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "series", "training"]
         (c3, m) <- request a methodPost "/api/v1/matches" [] (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text)]))
         c3 @?= 201
         keys m @?= sort ["id", "size", "first", "second", "seed", "ball", "passes", "lastMove", "turn", "result"]

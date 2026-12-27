@@ -294,3 +294,19 @@ Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-train
 | Q11 | Where is the training game started? | A checkbox on the "Zagraj z botem" card | It reuses the level and size pickers; a third card would crowd the start screen. |
 
 No default weakens a protected surface, so the PR is not gated on confirmation. Phase 3 alone waits for the owner's superseding N04 row.
+
+## Follow-up: phase 1 profiling and acceptance times (E59-S04, 2026-12-26)
+
+Measured on the fixture game of the wasm identity test (`test/fixtures/training-game.txt`, 34 moves) with the reactor as shipped. Note: `.ai/specs/research/2026-12-26-wasm-profiling/`.
+
+- **Where the 0.31 comes from:** the CPU, not the ladder. On prodesk1's processor (i5-6500T) every piece of the grading runs at 0.28–0.30 of native: the search, the alternatives search, the solver, `evaluate` and `verdict`. The bench corpus does too (0.29). Step 2's 0.54 was a bench on hp-g6's i7-8665U. Per move, 57% of the time is the position's search, 37% the alternatives search, 6% the solver; the line costs 0.2–1.3% and the reactor's JSON about 3%.
+- **Cheap fixes:** none helps. `wasm-opt -O2` gives identical results and a 3.2 MB module instead of 4.5 MB, but no speed (2% in the reactor, slower in the command build). Not adopted.
+- **Acceptance times per complete move, prodesk1, Chrome** (one `evaluate` and one `verdict`; measured in headless Chrome 160 at 20k and 200k, estimated from Node at 1M):
+
+  | rung | measured | target: mean per move | target: slowest move |
+  |---|---|---|---|
+  | 20 000 | 0.39 s | ≤ 0.5 s | ≤ 2 s |
+  | 200 000 | 3.3 s | ≤ 4 s | ≤ 12 s |
+  | 1 000 000 | about 15 s | ≤ 18 s | — |
+
+- **What changes in the plan:** nothing structural. A 40-move review takes about 16 s at 20k and about 2.2 minutes at 200k on prodesk1 in Chrome, so 1M stays on demand only. The device cap's 1.5 s at 20k holds: prodesk1's slowest 20k evaluation took 0.89 s. The cost section's estimates (0.3 s, 2.7 s, 12 s) were 20–30% low on this machine; read these numbers instead.
