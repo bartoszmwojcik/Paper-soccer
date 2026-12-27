@@ -47,7 +47,7 @@ export const STR = {
     bounceHint: "Piłka trafiła na zajęty punkt, więc podajesz dalej.",
     lastMove: (who, n, bounces) => {
       let s = who + " zagrał " + n + " " + plural(n, "podanie", "podania", "podań");
-      if (bounces) s += " i odbił się " + bounces + (bounces === 1 ? " raz" : " razy") + " — zajęty punkt oznacza kolejne podanie";
+      if (bounces) s += " i odbił się " + bounces + (bounces === 1 ? " raz" : " razy");
       return s + ".";
     },
     botName: "Bot",
@@ -354,8 +354,9 @@ export const STR = {
       loading: "Wczytuję analizę…", unavailable: "Analiza niedostępna", pending: "analiza w toku",
       capped: "Wolne urządzenie: analiza do 200k",
       progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
-      showLine: "Pokaż linię", takeback: "Cofnij",
-      better: (move) => "Lepszy był: " + move,
+      takeback: "Cofnij",
+      better: (move) => "Lepszy był: " + move, botBetter: (move) => "Bot powinien był: " + move,
+      yourChance: (change) => "Twoja szansa: " + change,
       winChance: "Szansa na wygraną", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
       icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
       verdict: { best: "najlepszy", only: "jedyny ruch", good: "dobry", inaccuracy: "niedokładność", mistake: "błąd", blunder: "poważny błąd",
@@ -369,6 +370,7 @@ export const STR = {
       nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę.",
       proposal: "Propozycja trenera", proposalPending: "Propozycja trenera: analiza w toku…", proposalSay: "Propozycja trenera: ",
       proposalSame: "Twój ruch był ruchem trenera.", proposalNone: "Trener nie ma tu propozycji.",
+      proposalLost: "Pozycja jest przegrana: trener nie ma tu propozycji.",
       proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)",
       // A proven position (#380): N counts the player's own moves until the game ends.
       proofWin: (n) => (n === 1 ? "Wygrana w 1 ruchu" : "Wygrana w " + n + " ruchach"),
@@ -413,7 +415,7 @@ export const STR = {
     bounceHint: "The ball landed on an occupied point, so you pass again.",
     lastMove: (who, n, bounces) => {
       let s = who + " made " + n + (n === 1 ? " pass" : " passes");
-      if (bounces) s += " and bounced " + (bounces === 1 ? "once" : bounces + " times") + " — landing on an occupied point means passing again";
+      if (bounces) s += " and bounced " + (bounces === 1 ? "once" : bounces + " times");
       return s + ".";
     },
     botName: "The bot",
@@ -712,8 +714,9 @@ export const STR = {
       loading: "Loading the analysis…", unavailable: "Analysis unavailable", pending: "analysing",
       capped: "Slow device: analysis up to 200k",
       progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,
-      showLine: "Show the line", takeback: "Take back",
-      better: (move) => "Better was: " + move,
+      takeback: "Take back",
+      better: (move) => "Better was: " + move, botBetter: (move) => "The bot should have played: " + move,
+      yourChance: (change) => "Your chance: " + change,
       winChance: "Win chance", chance: (pct) => pct + "%", beforeAfter: (a, b) => a + " → " + b,
       icon: { best: "✓", only: "!", good: "○", inaccuracy: "?!", mistake: "?", blunder: "??", "missed-win": "✗", lost: "—", single: "—", early: "—", none: "—" },
       verdict: { best: "best", only: "only move", good: "good", inaccuracy: "inaccuracy", mistake: "mistake", blunder: "blunder",
@@ -727,6 +730,7 @@ export const STR = {
       nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment.",
       proposal: "Trainer's move", proposalPending: "Trainer's move: analysing…", proposalSay: "Trainer's move: ",
       proposalSame: "Your move was the trainer's move.", proposalNone: "The trainer has no move to propose here.",
+      proposalLost: "The position is lost: the trainer has no move to propose.",
       proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)",
       proofWin: (n) => (n === 1 ? "Win in 1 move" : "Win in " + n + " moves"),
       proofLoss: (n) => (n === 1 ? "Lost in 1 move" : "Lost in " + n + " moves"),

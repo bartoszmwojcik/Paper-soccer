@@ -1221,7 +1221,7 @@ const pvpState = () => {
     screen: b("app").dataset.screen, busy: document.body.dataset.busy, hash: location.hash, subtitle: b("subtitle").textContent,
     link: b("invite-link").textContent, left: b("invite-left").textContent, waiting: vis(b("pvp-waiting")), expired: vis(b("pvp-wait-expired")),
     copyNote: vis(b("copy-note")) ? b("copy-note").textContent : null, waitH: b("pvp-wait-h").textContent,
-    turn: b("pvp-turn").textContent, explain: b("pvp-explain").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
+    turn: b("pvp-turn").textContent, explain: b("pvp-explain").hidden ? "" : b("pvp-explain").textContent, said: b("pvp-said").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
     legend: b("pvp-legend").textContent, legendPens: [...document.querySelectorAll("#pvp-legend strong.pen-word")].map((x) => x.className + ":" + x.textContent),
     targets: document.querySelectorAll("#board .target").length, pens: document.querySelectorAll("#board .pens path").length,
     moves: document.querySelectorAll("#moves li:not(.empty)").length, board: vis(b("board-col")),
@@ -1317,7 +1317,8 @@ async function pvpHost(page, url) {
   await post(url, "__mock/pvp/" + id + "/move", { seat: "guest" });
   st = await page.waitFor("Ola's move drawn by polling", () => /^(Twój ruch|Odbicie)/.test(document.getElementById("pvp-turn").textContent) && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
   let g = await pvpGet(url, id, seat.token);
-  expect(st.pens === g.passes.length && st.pens > afterMine && /^Ola: \d+ podani/.test(st.explain), "the other side's passes, seen by polling, are drawn and described (J7, W5)", { pens: st.pens, server: g.passes.length, explain: st.explain });
+  expect(st.pens === g.passes.length && st.pens > afterMine && /^Ola: \d+ podani/.test(st.said), "the other side's passes, seen by polling, are drawn and described for screen readers (J7, W5)", { pens: st.pens, server: g.passes.length, said: st.said });
+  expect(st.explain === "", "the pass count is not written on screen: the board shows it", st.explain);
   await page.shot("33-pvp-after-poll");
 
   // A lost connection while waiting: the note shows, then goes when a poll gets through (W4).
@@ -2370,10 +2371,8 @@ const trainerState = () => {
     switchShown: vis(b("rp-trainer-row")), switchText: b("rp-trainer").textContent, switchOn: b("rp-trainer").getAttribute("aria-pressed"),
     bar: vis(b("trainer-bar")), status: vis(b("trainer-bar")) ? b("trainer-status").textContent : null,
     evalShown: vis(ev), pct: b("eval-pct").textContent, rung: b("eval-rung").textContent, evalDepth: ev.dataset.depth, evalText: ev.getAttribute("aria-valuetext"),
-    line: Number(document.querySelector("#board .engine-line")?.dataset.moves || 0),
-    lineDashed: document.querySelectorAll("#board .engine-line path[stroke-dasharray]").length,
+    lineLayer: !!document.querySelector("#board .engine-line"), showLine: !!b("show-line"),
     proof: vis(b("trainer-proof")) ? b("trainer-proof").textContent : null,
-    showLine: b("show-line").checked, showLineText: b("show-line-lbl").textContent,
     off: [...document.querySelectorAll("#moves li.trainer-off")].map((l) => l.textContent),
     moves: document.querySelectorAll("#moves li:not(.empty):not(.trainer-off)").length, pills,
     last: vis(b("trainer-last")) ? b("trainer-last").innerText.replace(/\s+/g, " ").trim() : null,
@@ -2469,16 +2468,12 @@ async function trainerReview(page, url) {
   expect(last.mark === "good" && last.rung === "1M", "the move on the board went to 1M first", last);
   expect(s.evalShown && /^\d+%$/.test(s.pct) && s.rung === "1M" && s.evalDepth === "3" && /^Szansa na wygraną: \d+%, analiza 1M$/.test(s.evalText),
     "the evaluation bar shows the player's win chance as a number with its rung", { pct: s.pct, rung: s.rung, text: s.evalText });
-  expect(s.line === 2 && s.lineDashed >= 2 && s.showLine && s.showLineText === "Pokaż linię", "the engine's line is drawn as dashed passes, with \"Pokaż linię\" on", { line: s.line, dashed: s.lineDashed });
+  expect(!s.lineLayer && !s.showLine, "no engine line on the board and no \"Pokaż linię\" checkbox (the trainer's proposal replaces it)", { lineLayer: s.lineLayer, showLine: s.showLine });
   await page.shot("90-trainer-review");
-  await page.click("#show-line");
-  s = await page.waitFor("the line hidden", () => document.querySelector("#board .engine-line").dataset.moves === "0").then(() => page.evaluate(trainerState));
-  expect(s.line === 0 && !s.showLine, "unticking \"Pokaż linię\" removes the line", s.line);
-  await page.click("#show-line");
   // Replay still works with the trainer on; the bar follows the position on the board.
   await page.click("#rp-first");
   s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
-  expect(/^\d+%$/.test(s.pct) && s.line === 2, "at the empty board the bar and the line show the first position", { pct: s.pct, line: s.line });
+  expect(/^\d+%$/.test(s.pct), "at the empty board the bar shows the first position", { pct: s.pct });
   // Selecting a move takes it to 1M ahead of the rest; then the rest of the game follows on its own.
   await page.click("#moves .move-jump[data-move=\"10\"]");
   s = await page.waitFor("move 11 at 1M", () => document.querySelector("#moves .verdict[data-k=\"10\"]")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
@@ -2569,7 +2564,7 @@ async function trainerDown(page, url) {
   await page.click("#rp-trainer");
   let s = await page.waitFor("the engine down", () => document.getElementById("trainer-status").textContent === "Analiza niedostępna").then(() => page.evaluate(trainerState));
   expect(s.off.length === 1 && s.off[0] === "Analiza niedostępna" && s.pills.length === 0, "the move list says \"Analiza niedostępna\" in place of the grades", s.off);
-  expect(s.pct === "—" && s.line === 0, "no bar value and no line", { pct: s.pct, line: s.line });
+  expect(s.pct === "—", "no bar value", { pct: s.pct });
   const before = s.replayPos;
   await page.click("#rp-first");
   s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
@@ -2646,7 +2641,7 @@ async function proposalReview(page, url) {
   expect(s.proposal && s.proposal.text === "Propozycja trenera" && s.proposal.pressed === "true" && s.proposal.state === "shown",
     "the proposal appears once the evaluation arrives, without a further press", s.proposal);
   expect(s.pens === g.ends[k] && s.current === String(k), "the board shows the position before the move (its passes hidden), and the move list keeps the move selected", { pens: s.pens, before: g.ends[k], after: g.ends[k + 1], current: s.current });
-  expect(s.prop === 1 && s.line === 0, "the trainer's best complete move is drawn in its place, without the line's replies (the line steps aside)", { prop: s.prop, line: s.line });
+  expect(s.prop === 1, "the trainer's best complete move is drawn in its place", { prop: s.prop });
   expect(["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel) && s.note && s.note.text.startsWith("Propozycja trenera: ") && s.note.text.endsWith("· " + s.propLabel) && !!s.note.said && s.note.same === "false",
     "it carries its depth label and a text equivalent (\"Propozycja trenera: ↑ · 20k\", the direction words in aria-label)", { label: s.propLabel, note: s.note });
   const look = await page.evaluate(proposalLook);
@@ -2660,8 +2655,8 @@ async function proposalReview(page, url) {
   const seq = await page.evaluate(lastSeq, url);
   await page.click("#btn-proposal");
   s = await page.waitFor("the proposal removed", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "0").then(() => page.evaluate(trainerState));
-  expect(s.pens === g.ends[k + 1] && s.prop === 0 && !s.note && s.line === 2 && s.proposal.pressed === "false" && s.current === String(k),
-    "pressing it again removes the proposal: the move is back as without it, with the line", { pens: s.pens, prop: s.prop, line: s.line, note: s.note });
+  expect(s.pens === g.ends[k + 1] && s.prop === 0 && !s.note && s.proposal.pressed === "false" && s.current === String(k),
+    "pressing it again removes the proposal: the move is back as without it", { pens: s.pens, prop: s.prop, note: s.note });
   await page.click("#btn-proposal");
   await page.waitFor("the proposal again", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
   await page.click("#rp-next");
@@ -2704,8 +2699,8 @@ async function proposalGame2(page, url) {
   expect(pressed && pressed.pressed === "true" && (pressed.state === "pending" ? pressed.text === "Propozycja trenera: analiza w toku…" : pressed.state === "shown"),
     "at the player's turn the button asks for the proposal (\"analiza w toku…\" until the evaluation arrives)", pressed);
   let s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
-  expect(s.prop === 1 && s.line === 0 && s.note && s.note.text.startsWith("Propozycja trenera: ") && !!s.note.said && ["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel),
-    "the trainer's next move is drawn in green with its depth label and a text equivalent, without the line's replies", { prop: s.prop, line: s.line, note: s.note, label: s.propLabel });
+  expect(s.prop === 1 && s.note && s.note.text.startsWith("Propozycja trenera: ") && !!s.note.said && ["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel),
+    "the trainer's next move is drawn in green with its depth label and a text equivalent", { prop: s.prop, note: s.note, label: s.propLabel });
   s = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
   expect(s.prop === 1 && s.note.text.endsWith("· 1M"), "a deeper rung redraws it in place", s.propLabel);
   await page.shot("94-proposal-game");
@@ -2713,7 +2708,7 @@ async function proposalGame2(page, url) {
   await page.click("#btn-proposal");
   s = await page.waitFor("removed", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "0").then(() => page.evaluate(trainerState));
   const g1 = await page.evaluate(getJson, url + "api/v1/games/" + id);
-  expect(s.prop === 0 && s.line === 2 && !s.note && g1.passes.length === g0.passes.length, "pressing it again removes it (the line is back); no pass was played or sent", { prop: s.prop, line: s.line, passes: [g0.passes.length, g1.passes.length] });
+  expect(s.prop === 0 && !s.note && g1.passes.length === g0.passes.length, "pressing it again removes it; no pass was played or sent", { prop: s.prop, passes: [g0.passes.length, g1.passes.length] });
   // The first pass removes it; while the request is out the button is unavailable.
   await page.click("#btn-proposal");
   await page.waitFor("shown", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
@@ -2730,7 +2725,9 @@ async function proposalGame2(page, url) {
   expect(s.prop === 0 && s.proposal && !s.proposal.disabled && s.proposal.pressed === "false", "after the move nothing is drawn in its place; the button is ready for the next move", { prop: s.prop, proposal: s.proposal });
   s = await page.waitFor("Lepszy był", () => /Lepszy był/.test(document.getElementById("trainer-last").textContent)).then(() => page.evaluate(trainerState));
   expect(/Lepszy był: \S+/.test(s.last), "\"Lepszy był: …\" stays text under the board", s.last);
-  // "Cofnij", then ask: the proposal for the position before that move.
+  // "Cofnij", then ask: the proposal for the position before that move. First let both rows of
+  // the box (the player's move and the bot's reply) reach their last rung, so it stops growing.
+  await page.waitFor("both rows graded", () => { const v = [...document.querySelectorAll("#trainer-last .verdict")]; return v.length === 2 && v.every((x) => x.dataset.label === "1M"); });
   const before = await page.evaluate(getJson, url + "api/v1/games/" + id);
   await page.click("#btn-takeback");
   await page.waitFor("the takeback", (n) => document.body.dataset.busy === "false" && document.querySelectorAll("#board .pens path").length < n, before.passes.length);
@@ -2784,16 +2781,39 @@ async function trainingGame(page, url) {
   expect(gj.training === true && !gj.series, "the game is a training game (training: true), not a series", { training: gj.training, series: gj.series });
   let s = await page.evaluate(trainerState);
   expect(s.bar && s.evalShown && s.takeback && s.takeback.text === "Cofnij" && /· trening$/.test(s.subtitle), "the game screen has the bar, the analysis line, \"Cofnij\" and says \"trening\"", s);
-  for (let i = 0; i < 3; i++) await playHumanMove(page);
+  let bar1M = null;
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) {
+      // The win chance before the last move is the one the bar shows now (1M), at every rung of
+      // that move's verdict: the card never shows a shallower "before" first (a 20k verdict).
+      bar1M = await page.waitFor("the bar at 1M", () => document.getElementById("eval-rung").textContent === "1M" && document.getElementById("eval-pct").textContent);
+      await page.evaluate(() => {
+        const box = document.getElementById("trainer-last"), mine = () => box.querySelector(".tl-head[data-side=\"human\"]");
+        const was = mine()?.textContent || "";
+        window.__chances = [];
+        new MutationObserver(() => { const h = mine(), c = h && h.querySelector(".tl-chance"); if (c && h.textContent !== was) window.__chances.push(c.getAttribute("aria-label")); })
+          .observe(box, { childList: true, subtree: true, characterData: true });
+        return true;
+      });
+    }
+    await playHumanMove(page);
+  }
   s = await page.waitFor("every move graded", () => {
     const n = document.querySelectorAll("#moves li:not(.empty)").length, v = [...document.querySelectorAll("#moves .verdict")];
     return n > 0 && v.length === n && v.every((x) => x.dataset.label === "1M") && !document.getElementById("trainer-last").hidden;
   }).then(() => page.evaluate(trainerState));
   expect(s.pills.some((p) => p.seat === 0) && s.pills.some((p) => p.seat === 1), "both sides' moves get verdicts", s.pills.map((p) => p.seat + ":" + p.mark));
   expect(s.pills.every((p) => p.label === "1M" && p.mark === "early"), "in a training game every move climbs the whole ladder to 1M (early moves still \"—\")", s.pills.slice(0, 2));
-  expect(/^Twój ruch \d+: \S+ — 1M bez oceny w otwarciu Szansa na wygraną: \d+% → \d+% Lepszy był: \S+$/.test(s.last),
-    "the human's latest move: its verdict, the win chance before → after, and \"Lepszy był: …\"", s.last);
-  expect(s.line === 2, "the engine's line from the current position is drawn", s.line);
+  expect(/^Twój ruch (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+%$/.test(s.last),
+    "the latest move of each side: its verdict, the player's win chance before → after, \"Lepszy był: …\" under the player's (none under a bot's move that is not a mistake)", s.last);
+  const lastRows = await page.evaluate(() => [...document.querySelectorAll("#trainer-last .tl-head")].map((r) => ({ side: r.dataset.side, chance: r.querySelector(".tl-chance")?.getAttribute("aria-label") || "" })));
+  expect(lastRows.length === 2 && lastRows[0].side === "human" && lastRows[1].side === "bot" && lastRows.every((r) => /^Twoja szansa: \d+% → \d+%$/.test(r.chance)),
+    "the rows come in game order, each with the player's chance in words", lastRows);
+  const explainShown = await page.evaluate(() => !document.getElementById("explain").hidden);
+  expect(!explainShown, "after the first move no explanation line takes space above the board", explainShown);
+  const chances = await page.evaluate(() => window.__chances);
+  expect(chances.length > 0 && chances.every((c) => c.startsWith("Twoja szansa: " + bar1M + " → ")),
+    "the chance before the move is the one the bar showed before it, at every rung of the verdict (" + bar1M + ")", chances);
   const fillD = await page.evaluate(evalFill);
   expect(!fillD.across && Math.abs(fillD.share * 100 - fillD.pct) < 3 && fillD.other > 0.95, "the bar stands beside the board, filled to the win chance", fillD);
   await page.shot("91-training-game");

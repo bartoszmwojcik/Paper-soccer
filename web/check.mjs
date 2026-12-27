@@ -480,6 +480,34 @@ async function trainerChecks(bad) {
     u.close();
   }
 
+  // 10. A proof found at a deeper rung holds at every rung (game 75dd427822c0a4f8, move 42): the
+  // position before move 2 is proven lost only at 1M, the position after it at 20k already.
+  // Move 2's exact 20k "blunder" is graded again from the proof: "lost", not a blunder.
+  {
+    const evaluate = (msg) => {
+      const i = msg.passes.length; // one pass per move: the position's number
+      if (i === 2 && msg.budget === 1000000) return evalOf(msg.budget, { chance: 0, fact: "L", solved: true });
+      if (i === 3) return evalOf(msg.budget, { chance: 1, fact: "W", solved: true });
+      return evalOf(msg.budget);
+    };
+    const verdict = (msg) => {
+      if (msg.before.fact === "L") return verdictOf("lost", { exact: true, before: 0, after: 0, factBefore: "L", factAfter: "L" });
+      if (msg.after.fact === "W") return verdictOf("blunder", { exact: true, after: 0, factAfter: "L" });
+      if (msg.after.fact === "L") return verdictOf("best", { exact: true, after: 1, factAfter: "W" });
+      return verdictOf("good");
+    };
+    const f = fakeFactory((msg) => ({ result: msg.op === "evaluate" ? evaluate(msg) : verdict(msg), ms: 10 }));
+    const ps = game([["bot", 1], ["human", 1], ["human", 1]]);
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make, constants: { earlyMoves: 0 } });
+    await settle();
+    const m = t.move(2);
+    expect(m.mark === "lost" && m.final && m.label === "proof", "a move from a position proven lost at a deeper rung: " + JSON.stringify(m));
+    expect(t.move(1).mark === "best" && t.move(1).verdict.factAfter === "W", "the move into it graded again from the proof: " + JSON.stringify(t.move(1)));
+    expect([20000, 200000, 1000000].every((b) => f.sent.filter((x) => x.op === "evaluate" && x.passes.length === 2 && x.budget === b).length === 1), "the proven position evaluated once per rung");
+    expect(t.position(2).label === "proof" && T.proven(t.position(2).eval), "the position shows its proof");
+    t.close();
+  }
+
   // Strings: every mark and label the trainer gives has an icon, a word and a rung text.
   for (const lang of ["pl", "en"]) {
     const s = STR[lang].trainer;
@@ -491,6 +519,28 @@ async function trainerChecks(bad) {
   }
   expect(STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]) === "błąd, analiza 200k", "the Polish aria label: " + STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]));
   expect(STR.pl.trainer.progress("200k", 12, 37) === "Analiza 200k: 12 / 37", "the Polish progress text");
+
+  // A training game's last-move box: the latest move of each side, the player's chance, the better move.
+  {
+    const fake = (sides) => ({ moveCount: () => sides.length, move: (k) => ({ k, human: sides[k] }) });
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    expect(same(T.latestMoves(fake([])), []), "latestMoves: no move, no row");
+    expect(same(T.latestMoves(fake([false])), [0]), "latestMoves: the bot started: only its row");
+    expect(same(T.latestMoves(fake([true, false, true, false])), [2, 3]), "latestMoves: the player's move, then the bot's reply");
+    expect(same(T.latestMoves(fake([true, false, true])), [1, 2]), "latestMoves: the bot's move, then the player's, in game order");
+    const v = (o) => Object.assign({ verdict: "good", before: 0.62, after: 0.19, top: true }, o);
+    expect(same(T.playerChance({ human: true, verdict: v() }), { before: 0.62, after: 0.19 }), "playerChance: the player's own move as graded");
+    const flipped = T.playerChance({ human: false, verdict: v() });
+    expect(Math.abs(flipped.before - 0.38) < 1e-9 && Math.abs(flipped.after - 0.81) < 1e-9, "playerChance: the bot's move flipped to the player's chance");
+    expect(T.playerChance({ human: false, verdict: null }) === null, "playerChance: nothing before a verdict");
+    expect(T.showBetter({ human: true, mark: "inaccuracy", verdict: v({ top: false }) }), "showBetter: the player's non-top move");
+    expect(!T.showBetter({ human: true, mark: "best", verdict: v({ top: true }) }), "showBetter: not under the player's top move");
+    for (const mark of ["mistake", "blunder", "missed-win"]) expect(T.showBetter({ human: false, mark, verdict: v({ top: false }) }), "showBetter: under the bot's " + mark);
+    expect(!T.showBetter({ human: true, mark: "lost", verdict: v({ top: false, factBefore: "L" }) }) && !T.showBetter({ human: false, mark: "blunder", verdict: v({ top: false, factBefore: "L" }) }), "showBetter: not from a position proven lost");
+    for (const mark of ["inaccuracy", "good", "early"]) expect(!T.showBetter({ human: false, mark, verdict: v({ top: false }) }), "showBetter: not under the bot's " + mark);
+    expect(STR.pl.trainer.botBetter("↙↓") === "Bot powinien był: ↙↓" && STR.pl.trainer.yourChance("38% → 81%") === "Twoja szansa: 38% → 81%", "the Polish box texts");
+    expect(typeof STR.en.trainer.botBetter === "function" && typeof STR.en.trainer.yourChance === "function", "the English box texts");
+  }
 
   // The Worker's protocol with a fake engine: ready, one job at a time in order, ms, errors.
   {

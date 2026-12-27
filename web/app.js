@@ -514,14 +514,25 @@ function renderBoard(g = game) {
   animateFrom = -1;
 }
 
-function lastMoveText(m) {
-  const s = t();
-  if (m < 0) return esc(s.startHint) + badge("R01");
-  const ps = movesOf(shown.passes)[m];
-  if (!ps || !ps.length) return esc(s.startHint);
-  const bounces = ps.filter((p) => p.bounce).length;
-  const txt = ps[0].seat === humanSeat(game) ? s.youPlayed(ps.length, bounces) : s.lastMove(s.botName, ps.length, bounces);
-  return esc(txt) + (bounces ? badge("R03") : "");
+/* The explanation line under the turn: only what the board and the turn line do not
+ * already show (an empty board's hint, a waiting state). Empty: hidden, no space taken. */
+function setExplain(id, html) {
+  const el = $(id);
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.hidden = !html;
+}
+/* The last move in words, for screen readers only (the section is a polite live region). */
+function setSaid(id, txt) {
+  const el = $(id);
+  if (el.textContent !== txt) el.textContent = txt;
+}
+const bouncesOf = (ps) => ps.filter((p) => p.bounce).length;
+
+function lastMoveSaid(m) {
+  const s = t(), ps = m < 0 ? null : movesOf(shown.passes)[m];
+  if (!ps || !ps.length) return "";
+  const n = ps.length, b = bouncesOf(ps);
+  return ps[0].seat === humanSeat(game) ? s.youPlayed(n, b) : s.lastMove(s.botName, n, b);
 }
 
 function renderGame() {
@@ -530,12 +541,13 @@ function renderGame() {
   if (shown.turn === "bot") {
     $("turn").innerHTML = esc(s.turnBot) + penWord(botSeat) + "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>";
     const botDrawing = last && last.seat === botSeat;
-    $("explain").innerHTML = !passes.length ? esc(s.botStart) : botDrawing ? lastMoveText(last.move - 1) : esc(s.botThinking);
+    setExplain("explain", !passes.length ? esc(s.botStart) : "");
+    setSaid("said", botDrawing ? lastMoveSaid(last.move - 1) : "");
   } else {
     const again = !!(last && last.seat === me && last.bounce);
     $("turn").innerHTML = esc(again ? s.turnAgain : s.turnYou) + penWord(me);
-    if (again) $("explain").innerHTML = esc(s.bounceHint) + badge("R03");
-    else $("explain").innerHTML = lastMoveText(last ? last.move : -1);
+    setExplain("explain", !passes.length ? esc(s.startHint) + badge("R01") : "");
+    setSaid("said", again ? s.bounceHint : last ? lastMoveSaid(last.move) : "");
   }
   const w = $("warn");
   if (warnKey) {
@@ -689,13 +701,11 @@ function renderMatch() {
     const seat = shown.turn === "second" ? 1 : 0, id = matchIdOf(m, seat);
     $("match-turn").innerHTML = esc(s.matchTurn) + "<span class=\"bot-id\">" + esc(id) + "</span> " + penWord(seat) +
       (thinking ? "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>" : "");
-    if (thinking) $("match-explain").innerHTML = esc(s.matchThinking(id));
-    else if (!last) $("match-explain").innerHTML = esc(s.matchStart) + badge("R01");
-    else if (last.opening) $("match-explain").innerHTML = esc(s.openingDone(passes.filter((p) => p.opening).length)) + badge("R16");
-    else {
-      const ps = movesOf(passes)[last.move] || [], bounces = ps.filter((p) => p.bounce).length;
-      $("match-explain").innerHTML = esc(s.lastMove(matchIdOf(m, last.seat), ps.length, bounces)) + (bounces ? badge("R03") : "");
-    }
+    // Only the start and the random opening are explained; a move is in words for screen readers.
+    setExplain("match-explain", !last ? esc(s.matchStart) + badge("R01")
+      : last.opening && !thinking ? esc(s.openingDone(passes.filter((p) => p.opening).length)) + badge("R16") : "");
+    const ps = last && !last.opening ? movesOf(passes)[last.move] || [] : [];
+    setSaid("match-said", thinking ? s.matchThinking(id) : ps.length ? s.lastMove(matchIdOf(m, last.seat), ps.length, bouncesOf(ps)) : "");
   }
   const w = $("match-warn");
   if (matchWarn) { $("match-warn-msg").textContent = s.warn[matchWarn] || s.warn.server; w.hidden = false; } else w.hidden = true;
@@ -1021,14 +1031,13 @@ async function replayToggle() {
  * import() only when a trainer opens: a training game, or the "Trener" switch in
  * the replay of an own game. It only advises: nothing it says reaches a game. The
  * page reads the trainer's display state (trainer.js › API) and draws it: verdict
- * pills in the move list, the evaluation bar, the line on the board, the progress. */
+ * pills in the move list, the evaluation bar, the trainer's proposal, the progress. */
 const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
 const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
 const seatName = (seat) => (seat === 0 ? "first" : "second");
 const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null };
 let trainerMod = null;
 const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
-let showLine = stored("show-line") !== "0";
 
 /* The game ended on the board (a goal or a stuck ball), not by a resignation or on time:
  * the last move is complete even when its last pass bounced (trainer.js › moveBoundaries). */
@@ -1162,13 +1171,13 @@ function verdictHtml(k) {
     "</span><span class=\"vr\" aria-hidden=\"true\">" + esc(label) + "</span></span>";
 }
 
-/* The bar, the line, the progress and (a training game) the human's latest move. */
+/* The bar, the progress, the proposal and (a training game) the human's latest move. */
 function renderTrainer() {
   const s = t(), st = s.trainer, on = !!tr.key && ["game", "result", "own"].includes(screen);
   $("trainer-bar").hidden = !on;
   $("eval").hidden = !on;
   const board = $("board");
-  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); Board.badge(board, null); Board.proposal(board, null); return; }
+  if (!on) { $("trainer-last").hidden = true; Board.badge(board, null); Board.proposal(board, null); return; }
   const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
   // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
   let status = st.loading;
@@ -1181,8 +1190,6 @@ function renderTrainer() {
   const el = $("trainer-status");
   if (el.textContent !== status) el.textContent = status;
   el.dataset.state = down ? "unavailable" : ready ? "ready" : "loading";
-  $("show-line").checked = showLine;
-  $("show-line-lbl").textContent = st.showLine;
   // The bar: the player's win chance in the position on the board.
   const at = trainerAt();
   // A review analyses the move on the board first, however the player got to it; with the
@@ -1218,11 +1225,6 @@ function renderTrainer() {
     bar.title = down ? st.unavailable : st.pending;
   }
   bar.setAttribute("aria-label", st.winChance);
-  // The line, only when the board stands exactly on that position. While the trainer's
-  // proposal is shown, the line steps aside: its first move is the proposal (Addendum, D-P3).
-  const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine && !pa
-    ? { start: trainerBall(at.i, at.ends), moves: ev.line, seat: ev.toMove === "second" ? 1 : 0 } : null;
-  Board.line(board, line);
   Board.badge(board, pa ? null : flashBadge(at));
   renderProposal(pa);
   renderTrainerLast();
@@ -1297,14 +1299,17 @@ function renderProposal(pa) {
   if (!where) return off();
   const sp = pa || proposalSpot();
   const pos = pa ? tr.t.position(pa.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
-  const mv = ev && !ev.ended && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
-  btn.disabled = !pa && !(sp && sp.own);
+  // A position proven lost has no move worth proposing: every move loses.
+  const lostAt = (i) => { const q = tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
+  const lost = !!sp && sp.own && lostAt(sp.i);
+  const mv = ev && !ev.ended && !lost && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
+  btn.disabled = !pa && !(sp && sp.own && !lost);
   btn.setAttribute("aria-pressed", String(!!pa));
   btn.dataset.state = !pa ? "off" : ev ? "shown" : "pending";
   btn.textContent = pa && !ev ? st.proposalPending : st.proposal;
-  btn.title = sp && !sp.own ? st.proposalOwnOnly : st.proposalTitle;
+  btn.title = sp && !sp.own ? st.proposalOwnOnly : lost ? st.proposalLost : st.proposalTitle;
   if (!pa || !ev) return off();
-  if (!mv) { Board.proposal(board, null); note.textContent = st.proposalNone; note.hidden = false; return; }
+  if (!mv) { Board.proposal(board, null); note.textContent = lost ? st.proposalLost : st.proposalNone; note.hidden = false; return; }
   const start = trainerBall(pa.i, pa.ends), label = st.rung[pos.label] || pos.label || "", a = arrowsOf(start, mv, boardFlip());
   Board.proposal(board, { start, pts: mv, label });
   const same = !!pa.played && pa.played.length === mv.length && pa.played.every((p, j) => p.x === mv[j].x && p.y === mv[j].y);
@@ -1314,31 +1319,41 @@ function renderProposal(pa) {
   note.hidden = false;
 }
 
-/* A training game: the human's latest complete move — its verdict, the win chance
- * before → after, and "Lepszy był: …" when the engine preferred another move. */
+/* A training game: the latest complete move of each side, in game order, one line each —
+ * the arrows in the side's pen, the verdict, and the player's win chance before → after
+ * (the verdict counts the mover's chance: flipped for the bot). Under the player's move,
+ * "Lepszy był: …" when the engine preferred another move; under the bot's, "Bot powinien
+ * był: …" only for a mistake or worse (a weak bot's inaccuracies would fill the box). */
 function renderTrainerLast() {
   const box = $("trainer-last"), s = t(), st = s.trainer;
   if (tr.mode !== "game" || screen !== "game" || !tr.t || trainerDown()) { box.hidden = true; return; }
-  let k = tr.t.moveCount() - 1;
-  while (k >= 0 && !tr.t.move(k).human) k--;
-  if (k < 0) { box.hidden = true; return; }
-  const m = tr.t.move(k), ends = trainerMod.moveBoundaries(tr.passes, tr.over), from = trainerBall(k, ends), flip = boardFlip();
-  const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), mine = arrowsOf(from, pts, flip);
-  const v = m.verdict, rows = [];
-  rows.push("<p class=\"tl-head\"><strong>" + esc(st.yourMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(mine.said) + "\">" + esc(mine.arrows) + "</span> " +
-    verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "") + "</p>");
-  if (v && typeof v.before === "number" && typeof v.after === "number") {
-    rows.push("<p class=\"tl-chance\">" + esc(st.winChance + ": " + st.beforeAfter(st.chance(pct(v.before)), st.chance(pct(v.after)))) + "</p>");
-  }
-  // The engine's move in the position before (its line's first move), when the verdict says it differs.
-  const before = tr.t.position(k), bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
-  const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
-  if (v && v.top === false && bl && bl.length && !same) {
-    const b = arrowsOf(from, bl, flip);
-    rows.push("<p class=\"tl-better\">" + esc(st.better("")) + "<span class=\"arrows\" aria-label=\"" + esc(b.said) + "\">" + esc(b.arrows) + "</span></p>");
-  }
-  if (m.running && !m.final) rows.push("<p class=\"note tl-deep\">" + esc(st.pending) + "</p>");
-  box.innerHTML = rows.join("");
+  const ks = trainerMod.latestMoves(tr.t);
+  if (!ks.length) { box.hidden = true; return; }
+  const ends = trainerMod.moveBoundaries(tr.passes, tr.over), flip = boardFlip(), me = humanSeat(game);
+  box.innerHTML = ks.map((k) => {
+    const m = tr.t.move(k), from = trainerBall(k, ends), seat = m.human ? me : 1 - me;
+    const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), played = arrowsOf(from, pts, flip);
+    const v = m.verdict, ch = trainerMod.playerChance(m);
+    // "Before" is the chance the bar showed before the move: the deepest evaluation of that
+    // position (already the player's), not the verdict's own rung (a 20k verdict would
+    // otherwise show a 20k chance before the move, then change it when the 200k one arrives).
+    const before = tr.t.position(k), bev = before && before.eval && before.eval.ok !== false ? before.eval : null;
+    let head = "<strong>" + esc(m.human ? st.yourMove(k + 1) : st.botMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(played.said) + "\">" +
+      esc(played.arrows) + "</span> " + verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "");
+    if (ch) {
+      const change = st.beforeAfter(st.chance(pct(bev ? myChance(bev) : ch.before)), st.chance(pct(ch.after)));
+      head += " <span class=\"tl-chance\" aria-label=\"" + esc(st.yourChance(change)) + "\" title=\"" + esc(st.yourChance(change)) + "\">· " + esc(change) + "</span>";
+    } else if (!v && m.status === "pending") head += " <span class=\"note tl-deep\">· " + esc(st.pending) + "</span>";
+    let row = "<p class=\"tl-head p" + seat + "\" data-side=\"" + (m.human ? "human" : "bot") + "\">" + head + "</p>";
+    // The engine's move in the position before (its line's first move), when the verdict says it differs.
+    const bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
+    const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
+    if (trainerMod.showBetter(m) && bl && bl.length && !same) {
+      const b = arrowsOf(from, bl, flip);
+      row += "<p class=\"tl-better\">" + esc(m.human ? st.better("") : st.botBetter("")) + "<span class=\"arrows\" aria-label=\"" + esc(b.said) + "\">" + esc(b.arrows) + "</span></p>";
+    }
+    return row;
+  }).join("");
   box.hidden = false;
 }
 
@@ -1704,16 +1719,18 @@ function renderPvpGame() {
   if (turn && turn === mine) {
     const me = pvpSeatIdx(mine), again = !!(last && last.seat === me && last.bounce);
     $("pvp-turn").innerHTML = esc(again ? s.turnAgain : s.turnYou) + penWord(me);
-    if (again) $("pvp-explain").innerHTML = esc(s.bounceHint) + badge("R03");
+    setExplain("pvp-explain", last ? "" : esc(s.pvpYouStart) + badge("R01"));
+    if (again) setSaid("pvp-said", s.bounceHint);
     else if (last) {
-      const ps = movesOf(passes)[last.move] || [], bounces = ps.filter((x) => x.bounce).length;
-      $("pvp-explain").innerHTML = esc(s.pvpLastMove(pvpNick(p, pvpOther(mine)), ps.length, bounces)) + (bounces ? badge("R03") : "");
-    } else $("pvp-explain").innerHTML = esc(s.pvpYouStart) + badge("R01");
+      const ps = movesOf(passes)[last.move] || [];
+      setSaid("pvp-said", s.pvpLastMove(pvpNick(p, pvpOther(mine)), ps.length, bouncesOf(ps)));
+    } else setSaid("pvp-said", "");
   } else if (turn) {
     const nick = pvpNick(p, turn);
     $("pvp-turn").innerHTML = esc(s.pvpTurnOther(nick)) + penWord(pvpSeatIdx(turn)) + "<span class=\"thinking\" aria-hidden=\"true\"><i></i><i></i><i></i></span>";
-    $("pvp-explain").textContent = mine ? s.pvpWaitMove(nick) : s.pvpViewer;
-  } else { $("pvp-turn").textContent = ""; $("pvp-explain").textContent = ""; }
+    setExplain("pvp-explain", esc(mine ? s.pvpWaitMove(nick) : s.pvpViewer));
+    setSaid("pvp-said", "");
+  } else { $("pvp-turn").textContent = ""; setExplain("pvp-explain", ""); setSaid("pvp-said", ""); }
   const w = $("pvp-warn");
   if (pvpWarn) {
     const txt = pvpWarn === "theirTurn" && mine ? s.pvpTheirTurn(pvpNick(p, pvpOther(mine))) : s.warn[pvpWarn] || s.warn.server;
@@ -2710,7 +2727,6 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-size") setup.mSize = n.value;
   else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; renderAll(); }
   else if (n.id === "training-box") { setup.training = n.checked; renderAll(); }
-  else if (n.id === "show-line") { showLine = n.checked; store("show-line", showLine ? "1" : "0"); renderTrainer(); }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "store-games") setStoreGames(n.checked);
