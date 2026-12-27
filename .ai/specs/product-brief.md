@@ -1,7 +1,7 @@
 # Paper Soccer vs Bot — product brief
 
-- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot); refreshed 2026-12-06 (admin view of games and statistics); refreshed 2026-12-22 (person vs person, login, own game history)
-- Mode: own (2026-11-27, 2026-12-06 and 2026-12-22, the latter two on the running product, with its compatibility checks added); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; Owner: product owner (session user); Pass: full
+- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot); refreshed 2026-12-06 (admin view of games and statistics); refreshed 2026-12-22 (person vs person, login, own game history); refreshed 2026-12-27 (the trainer's proposal)
+- Mode: own (2026-11-27, 2026-12-06 and 2026-12-22, the latter two on the running product, with its compatibility checks added); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; own for 2026-12-27 (stated by the owner), on the running product with its compatibility checks added; Owner: product owner (session user); Pass: full
 - Evidence basis:
   - There is no user research, usage data or benchmark from anyone other than the owner.
   - Every claim is either the owner's decision (records D01–D37), a measurement of bots against bots (E34 only), an observation of the code or the running server, or an untested belief.
@@ -12,11 +12,12 @@
   - The owner believes paper soccer is fairly popular in Poland and that people would welcome a way to play it (A04). This is a belief about other people, not an observation.
   - The rules are the owner's own house rules, stated directly. The Wikipedia page the owner referenced could not be read in this session, so nothing here is checked against it.
   - The most consequential untested belief is that people other than the owner want to play paper soccer against a bot on the web (A01).
+  - The 2026-12-27 refresh covers the trainer's proposal only. It rests on a fifth direct account from the owner (interview note 2026-12-27): one sentence stating a wish, with no situation described. The owner did not answer the follow-up questions and asked the agent to proceed on its own assumptions, so only D53 is the owner's; every detail of the flow is an agent proposal. It also reads the shipped training mode in `web/app.js` and its spec. The training mode itself (spec `.ai/specs/2026-12-26-training-mode.md`, #367, #368) was specified from a separate brief and is not described in this brief beyond D52 and D53.
   - The 2026-12-01 refresh covered move replay only; the first 2026-12-05 refresh covers series of games only. Creator mode, the bot catalogue and the bot-strength work (E13–E33) shipped after 2026-11-27 and are documented in `README.md`, `docs/engine.md` and `docs/api.md`, not here.
   - The second 2026-12-05 refresh covers E34 only: the owner's decisions D23–D29 about an MLP bot, and the measured results of the learned-evaluation study (E29–E33) they rest on. Those results are measurements of bots against bots, not of players. Whether players want a stronger level 6 is untested (A08).
   - The 2026-12-06 refresh covers the admin view only: the owner's decisions D30–D37, and what `src/PaperSoccer/Server.hs`, `Api.hs`, `docs/api.md` and the running server on prodesk1 show about the games held in memory.
   - The 2026-12-22 refresh covers person vs person, login and each player's own history only. It rests on the owner's decisions D39–D51 and a fourth direct account from the owner (interview note 2026-12-22), with no recent situation described. The request for person vs person is second-hand, from one person not named. It also uses the first usage data: the public server's admin statistics for 2026-12-07 to 2026-12-22, which show no human game by anyone but the owner.
-- Coverage: 190 claims — 156 sourced (interview 9, data 6, document 130, product 11, benchmark 0), 0 synthetic, 34 assumed; 2 entries on the collection plan. Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
+- Coverage: 212 claims — 168 sourced (interview 10, data 6, document 138, product 14, benchmark 0), 0 synthetic, 44 assumed; 2 entries on the collection plan. Before the 2026-12-27 refresh it was 191 by the same rule (the header said 190; the D52 row was added later). Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
@@ -27,12 +28,45 @@
   - E34, the MLP bot (D23–D29): ready for a spec addendum to `.ai/specs/2026-12-01-learned-eval-bot.md` and the backlog of E34. Promotion to level 6 waits for #154 and a passing result. Signed by the owner (session user), 2026-12-05. See the Definition of Ready addendum (existing) — E34.
   - Admin view of games and statistics (D30–D37): ready for a feature spec. Shipping the anonymous browser id to the public server waits for Q16. Signed by the owner (session user), 2026-12-06. See the Definition of Ready addendum — admin view.
   - Person vs person, login and own history (D39–D51): ready for feature specs; login on the public server waits for Q24. Signed by the owner (session user), 2026-12-22. See the Definition of Ready addendum — person vs person, login and own history, 2026-12-22.
+  - The trainer's proposal (D53): the review half is ready for a spec addendum to the training-mode spec, whose proposals the owner confirms there; the training-game half waits for Q30 and Q32. Not signed in the session: the owner asked the agent to proceed without confirmation (2026-12-27). See the Definition of Ready addendum — the trainer's proposal, 2026-12-27.
+- Sources (2026-12-27): `.ai/specs/research/interviews/2026-12-27-owner-trainer-proposal.md`; `research/decisions/D53-trainer-proposal.md`; `web/app.js` (`renderTrainer`, `renderTrainerLast`), `web/board.js` (`line`), `web/strings.js` (`trainer`), `.ai/specs/2026-12-26-training-mode.md`, as read on 2026-12-27.
 - Sources (2026-12-22): `.ai/specs/research/interviews/2026-12-22-owner-history-and-pvp.md`; `research/decisions/D39-person-vs-person-online.md` … `D51-login-month-from-last-visit.md`; `GET /api/v1/admin/stats` on the public server, read 2026-12-22; `docs/api.md` (Request headers, Admin view, Limits), `src/PaperSoccer/History.hs`, `web/api.js`, `docs/adr/0001-frontend-plain-js-svg.md` §5, `BACKWARD_COMPATIBILITY.md`, `~/ps/deploy.sh` on prodesk1, as read on 2026-12-22.
 - Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D37-unfinished-games-history-only.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`, `2026-12-06-owner-admin-traffic.md`; for the admin view, `src/PaperSoccer/Server.hs`, `src/PaperSoccer/Api.hs` (`GameRecord`), `docs/api.md` (Limits, Creator mode), `BACKWARD_COMPATIBILITY.md`, and the server process and `deploy.sh` on prodesk1, as read on 2026-12-06; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
 
 ## Decision summary
 
-**Current decision (2026-12-22): person vs person on separate devices, login, and a history of one's own games, as separate stories (D44; the split into three is the agent's).**
+**Current decision (2026-12-27): the trainer can show its best move in place of the player's move, as a proposal (D53).**
+
+The owner wants this in a training game and in the review of a game. They want to ask the trainer for its best move "instead of my move". It is drawn as a proposal, looks different from the player's moves, and stays until the player goes on to make their move (interview note 2026-12-27). The owner described no case where it was missing. They did not say why today's trainer is not enough. They then asked the agent to proceed on its own assumptions, so everything below beyond D53 is the agent's proposal, not confirmed.
+
+What the shipped training mode already does (`web/app.js`, read 2026-12-27):
+- **The engine's line:** when "Pokaż linię" is on, the default, the board shows the engine's move and up to 4 replies from the position on the board. They are dashed passes in each side's pen. The first move is drawn at full strength with a dashed ring where the ball stops, and the replies are paler. The line disappears with the player's first pass. So in a training game, at the player's turn, the trainer's best move is already on the board. It is set apart from the player's pens and stays until the player moves: most of what D53 asks for in a game exists, unless the owner meant something else (Q30, Q32).
+- **After the player's move in a training game:** "Lepszy był: …" gives the engine's move as arrows under the board, not on it.
+- **In a review:** clicking a move shows the position after it, and the line starts there. The trainer's alternative to a played move appears only one step back, with nothing linking it to that move.
+
+Proposed (Key flows › Trainer's proposal):
+- A "Propozycja trenera" button.
+  - In a review, on one of the player's own moves, the board shows the position before that move. The played move is hidden and the proposal is drawn in its place. Stepping to another move removes it. This half is new: nothing draws the alternative where the played move was.
+  - In a training game at the player's turn, it would add only two things to today's line: being asked for, and dropping the replies. This half waits for the owner's answer to Q30 and Q32.
+- Only the best complete move, with all its passes and no replies. It has a look of its own, not the dashed pens of the line or of a random opening. "Pokaż linię" stays as it is.
+- It reuses the evaluation the trainer already computes and shows its depth label. The change is to `web/` only: no server, wire-format or engine change. It never makes a pass for the player (R22, proposal).
+
+**Cost and risk:** the agent's estimate is small and reversible, in `web/` only. Besides drawing, it touches the trainer's queue: asking for a proposal in a review puts that position first.
+- A proposal shown at 20k can change when the analysis reaches 200k or 1M.
+- Early moves show no grade ("—") because their verdicts were unstable between budgets. Whether the best move itself is stable there was not measured.
+- The proposal overlaps with the line, so it may add little (A14).
+
+**What could change this:**
+- How the proposal should differ from the line in practice (Q30).
+- Whether it also covers the bot's moves in a review (Q31).
+- Whether, in a training game, it also replaces the player's move just played (Q32).
+- Whether it also reaches replays without a trainer today, such as bot matches (Q33).
+
+**Next action:**
+- The owner answers Q30 and Q32: at their turn the first dashed move is already the trainer's best move, so did they mean that, or something after their move?
+- Then an addendum to the training-mode spec (`om-spec-writing`) for the review half, where the owner confirms or changes the proposals. The review half can be specified now; the game half waits for those answers.
+
+**Earlier decision (2026-12-22): person vs person on separate devices, login, and a history of one's own games, as separate stories (D44; the split into three is the agent's).**
 
 The owner wants two things (interview note 2026-12-22):
 - People playing each other. Someone asked the owner for exactly this; who, and how they play today, is unknown.
@@ -230,6 +264,10 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - No player can see past games today: the history is reachable only with the admin token. Every saved entry carries the browser id of the browser that started it, but that id never grants anything. `[PRODUCT]` `docs/api.md` (Request headers, Admin view), read 2026-12-22
 - Every game is a human against a bot, or two bots; there is no game between two people. `[PRODUCT]` `docs/api.md` (Endpoints), read 2026-12-22
 - The owner wants players to be able to review their own games "for training purposes". No recent case of wanting to look back at a game was described. `[INTERVIEW]` owner, 2026-12-22
+- In a training game and in the review of a game, the owner wants to see the trainer's best move in place of their own, as a proposal that looks different from their move and stays until they go on. No case where it was missing was described, nor why the existing line falls short. `[INTERVIEW]` owner, 2026-12-27 (`research/interviews/2026-12-27-owner-trainer-proposal.md`)
+- The trainer draws the engine's line (its move and up to 4 replies) as dashed passes in each side's pen, from the position on the board, only when the board stands on a move boundary and "Pokaż linię" is on; it is on by default and remembered per browser. The first move is drawn at full opacity with a dashed ring where the ball stops, the replies at 0.7; after the player's first pass of a move the board is off the boundary and the line is gone. `[PRODUCT]` `web/app.js` `renderTrainer`, `trainerAt`, `web/board.js` `line`, read 2026-12-27
+- In a training game, after the player's move, the engine's preferred move is given only as arrows under the board ("Lepszy był: …"), and only when the verdict says the move was not the engine's. `[PRODUCT]` `web/app.js` `renderTrainerLast`, read 2026-12-27
+- In a review, selecting a move shows the position after it, so the line starts after the played move; the trainer's alternative to it is drawn only when the player steps back one move, with nothing tying it to the move played. `[PRODUCT]` `web/replay.js` (cursor after the move), `web/app.js` `trainerAt`, read 2026-12-27
 
 ## Product and how it stands out
 
@@ -258,6 +296,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 - Person vs person needs no account. `[DOCUMENT]` D43
 - Play against a bot also stays possible without an account; login is never a step before a game. `[ASSUMPTION]` agent reading of D41 ("for the history") and D01
 - No target was set for how many people should play each other or keep a history.
+- Trainer's proposal outcome (2026-12-27): in a training game and in a review, the player can ask for the trainer's best move in place of their own and see it, distinct from their moves, until they go on. `[DOCUMENT]` D53
+- No target was set for how often the proposal is used.
 
 ## Scope
 
@@ -296,6 +336,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
     - **own history:** for a logged-in player who ticks the consent box, a list of their games, each opened with the replay of a finished game (D40, R19). It depends on login.
 
     See Key flows › Person vs person and › Login and own history.
+  - Added 2026-12-27: the trainer's proposal (D53), in the training game and in the review of an own game, in `web/` only. The owner said "the review of a game"; limiting it to own games, the only replay with a trainer today, is the agent's reading (Q33). The game half waits for Q30 and Q32. See Key flows › Trainer's proposal. The training mode it extends was specified separately (`.ai/specs/2026-12-26-training-mode.md`, shipped in #367 and #368).
 - **Later:**
   - ~~Tournaments of many games, scored per R08–R09 (D03).~~ Moved to Now on 2026-12-05 as series of games (D17).
   - Variety inside the bots themselves (a random choice among equal or nearly equal moves, or evaluation noise), if ever wanted: a measured study, not part of this scope (D22).
@@ -327,6 +368,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | Nickname | the name a player gives to play person vs person; it proves nothing about who they are (D43) | owner | both players |
 | Account | a username a player logs in with, using a 6-digit code from an authenticator app on their phone; no password, no email (D45) | owner | the player; the administrator can reset its password |
 | Own history | the list of a logged-in player's games played while their consent box was ticked (D40, R19) | owner | that player only |
+| Engine line | the engine's preferred move and up to 4 replies from the position on the board, drawn as dashed passes when "Pokaż linię" is on (training-mode spec) | owner | players with the trainer on |
+| Trainer's proposal | the trainer's best complete move, shown on request in place of the player's own move, looking different from the player's moves, until the player goes on (D53) | owner | players with the trainer on |
 
 ## Key flows
 
@@ -411,6 +454,23 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - Creating an account shows a QR code to scan with the phone, and a player who plays on the phone itself can add the code there (owner: "phone either available or user uses it to play directly"). `[ASSUMPTION]` agent reading of D45
   - How the administrator resets an account (a command on the server, or the admin view) is for the spec. `[ASSUMPTION]` agent proposal
 
+### Trainer's proposal (D53)
+
+- Decided:
+  - In a training game and in the review of a game, the player can ask to see the trainer's best move in place of their own move. `[DOCUMENT]` D53
+  - The proposal is shown as a proposal, looking different from the player's moves. `[DOCUMENT]` D53
+  - It stays visible until the player goes on to make their move. `[DOCUMENT]` D53
+- Proposed steps, for the spec to confirm (the owner asked the agent to proceed without confirming them, 2026-12-27):
+  - A "Propozycja trenera" / "Trainer's move" button sits beside "Pokaż linię" whenever the trainer is on. `[ASSUMPTION]` agent proposal
+  - In a training game, the button works at the player's turn, before their first pass. It draws the trainer's best complete move from the current position. The player's first pass removes it; pressing the button again also removes it. Today's line already shows this move, so the difference is only being asked for and having no replies; this step waits for Q30 and Q32. `[ASSUMPTION]` agent reading of "until I go on, that is, I want to make my move"
+  - In a review of an own game (Q33 for other replays), the button works on one of the player's own moves (Q31 for the bot's). The board shows the position before that move, with the played move hidden and the proposal drawn in its place. The move list keeps the move selected. Stepping to another move, or pressing the button again, removes it. `[ASSUMPTION]` agent reading of "instead of my move" in a review
+  - The proposal is the trainer's best complete move, with all its passes, without the replies of the line. `[ASSUMPTION]` agent reading of "the best proposal"
+  - It has a look of its own, not the dashed pen used for the line and for a random opening. The spec picks it from the design system, with a text equivalent ("Propozycja trenera: ↗↗") for screen readers. `[ASSUMPTION]` agent proposal
+  - It reuses the evaluation the trainer already has for the position before the move (the first move of that position's line), and shows its depth label (`20k`, `200k`, `1M`, `✓ dowód`). It redraws in place when a deeper rung finishes. Until the position has an evaluation, the button says the analysis is running, and in a review asking puts that position first. `[ASSUMPTION]` agent proposal
+  - "Pokaż linię" and "Lepszy był: …" stay as they are. `[ASSUMPTION]` agent proposal
+  - A position with one complete move, or with a win in one move, shows that move, as the line does. `[ASSUMPTION]` agent proposal, follows the training-mode spec's line
+  - When the player's move was the trainer's move, the proposal equals it and the screen says so. `[ASSUMPTION]` agent proposal
+
 ## Business rules
 
 | Id | Rule | Applies to | Source | Status | Review by | Required path to change | Owner | Supersedes |
@@ -436,6 +496,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | R19 | A player's own history holds only the games they played while logged in with the box "I want to store my games for future review" ticked. Unticking it stops later games from being added; games already in it stay. Only that player sees their history. The box does not change what the admin view saves. | server, web, own history | `[DOCUMENT]` D40 | active | when Q16 or Q24 is answered | owner approves a superseding row | owner | none |
 | R20 | A person-vs-person game needs only a nickname from each player; no player has to log in to play it. | person vs person | `[DOCUMENT]` D43 | active | when Q20 is answered | owner approves a superseding row | owner | none |
 | R21 | A login keeps the player logged in on that device until a month passes without a visit; each visit starts the month again, and no new code is asked for within it. Logging out ends the login on that device only. The administrator's account reset ends every login of the account. | login | `[DOCUMENT]` D50, D51; the reset ending every login is the agent's reading of D51's consequence | active | unknown | owner approves a superseding row | owner | none |
+| R22 | Showing the trainer's proposal never draws, plays or sends a pass. The player draws every pass of their move, and the server judges it like any pass. | web, training game, review | `[DOCUMENT]` D53 ("I see it as a proposal"); the training-mode spec ("Nothing the Worker says changes a game"); writing it as a rule is the agent's proposal | proposal | with the training-mode addendum | owner approves | owner | none |
 
 ## Non-goals
 
@@ -455,6 +516,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N12 | Matchmaking with strangers: a lobby, a queue or a list of open games | no outside players are seen yet (Problems); an invite link covers a person one already knows | owner | proposal | if people other than the owner play person vs person | owner approves | `[DOCUMENT]` agent proposal in the 2026-12-22 session, not separately confirmed | none |
 | N15 | Storing personal data beyond the account a player creates and the nicknames players type, including IP addresses | narrows N09 now that login exists | owner | active | when Q24 is answered | owner approves a superseding row | `[DOCUMENT]` D46 | N09 |
 | N13 | Email, reset by email, and sign-in through Google or another provider | the owner chose a login with no email (D42, kept by D45) | owner | active | when Q21 is answered | owner approves a superseding row | `[DOCUMENT]` D42 (options b and c not chosen) | none |
+| N16 | Playing the trainer's proposal for the player, and limiting or counting how often it is asked for | D53 asks to see a proposal (R22); a training game counts nowhere, and the review is of a finished game | owner | proposal | if the owner wants a "play it" button | owner approves | `[DOCUMENT]` agent proposal in the 2026-12-27 session, not confirmed | none |
 | N14 | A history for players who are not logged in, tied to the browser | the owner chose login for the history over the browser id (D41) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D41 (option a not chosen) | none |
 
 ## Decisions
@@ -513,6 +575,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D50 | 2026-12-22 | A player who logs in stays logged in for a month (R21) | the owner's requirement ("important"), raised after the brief was confirmed; no alternatives discussed | owner | active | when Q29 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D50-stay-logged-in-a-month.md | none |
 | D51 | 2026-12-22 | The month of a login counts from the last visit; logging out ends only that device's login (R21) | the owner's answer to Q29, over counting from the login and logging out everywhere | owner | active | if a stolen login is used | owner approves a superseding row | `[DOCUMENT]` research/decisions/D51-login-month-from-last-visit.md | none |
 | D52 | 2026-12-26 | N04 is superseded for training games only: a training game (spec `.ai/specs/2026-12-26-training-mode.md`, phase 3) allows unlimited takebacks of the player's last complete move with the bot's reply, and a takeback reopens a finished training game. Ordinary games, series, person vs person and matches keep N04 | the owner chose unlimited takebacks in the training-mode brief (Resolved unknowns, "Where it appears") and asked for phase 3 (E61) to be performed on 2026-12-26; a training game is never saved and counts nowhere, so a takeback changes no live result that matters | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` brief `.ai/specs/briefs/2026-12-26-training-mode-grading-stability.md`; owner's request to perform E59–E61 (2026-12-26) | N04 (training games only) |
+| D53 | 2026-12-27 | In a training game and in the review of a game, the player can ask to see the trainer's best move in place of their own move, shown as a proposal that looks different from their moves, until they go on to make their move | the owner's request in the 2026-12-27 session; reason not stated; no alternatives weighed. The flow's details are agent proposals (Key flows › Trainer's proposal) | owner | active | when the training-mode addendum is written, or if A14 proves false | owner approves a superseding row | `[DOCUMENT]` research/decisions/D53-trainer-proposal.md | none |
 
 ## Riskiest assumptions
 
@@ -530,6 +593,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | A10 | Distinct browser ids approximate distinct players well enough for the owner's purpose `[ASSUMPTION]` no material | low: the count is a rough trend, not a figure anyone relies on | none | the player count overstates people (several devices, private windows, cleared storage) | none needed beyond labelling the count "browsers", not "people" | owner | when the view ships | untested |
 | A11 | The person who asked for person vs person, and others they invite, will play it once it exists `[ASSUMPTION]` one second-hand request, no detail | high for person vs person: it is the only reason given | one request reported by the owner (interview note 2026-12-22); no outside human game seen 2026-12-07 to 2026-12-22 (Problems) | the feature serves nobody, and login built for players has no users either | once person vs person ships, send the requester an invite link and see whether they finish a game; then watch the admin view for person-vs-person games the owner did not start | owner | when person vs person ships | untested |
 | A12 | Players want to review their own past games to improve `[ASSUMPTION]` owner's belief ("for training purposes - quite natural") | medium: it is the reason for login and the history | none; the owner's own use of replay to study bot matches (2026-12-01) is the closest account | login and the history serve few people | ask the requester and any other player what they do after a lost game; after release, count accounts with the box ticked and history games opened | owner | unknown | untested |
+| A14 | Drawing the trainer's best move in place of the player's own move helps the player more than the existing line and the "Lepszy był" text `[ASSUMPTION]` follows from D53; the owner did not say why the line falls short | low: a small change in `web/` only, easy to remove | the owner's request (interview note 2026-12-27) | the button duplicates the line and adds clutter to the trainer bar | before the addendum: show the owner today's line at their turn (its first move is already the trainer's best) and a sketch of the review proposal, and ask which they meant (Q30, Q32); after it ships: the owner notes, over a few training games and reviews, when the proposal showed what the line did not | owner | before the addendum, then after it ships | untested |
 | A13 | Players can set up and use an authenticator code easily, and accept that only the administrator can reset an account whose phone is lost `[ASSUMPTION]` follows from D45, no material | medium: the owner's condition is "very easy to use" | none | players give up at account creation, or ask the owner for resets; D45 is revisited (Q28) | watch one or two people create an account unaided; note every reset the owner is asked for | owner | after login ships | untested |
 
 ## Kill criteria
@@ -537,6 +601,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 Not decided. The owner has not said what result would lead them to stop or change direction. This matters only if public reach is the goal (A01, Q05).
 
 E34: if no MLP variant meets R17 and the CI gate (D27), no public level changes; a failing variant joins the experiment group (D29). The result is recorded in the research record (D23, D24). Whether a slow MLP leaf (A06) stops E34 before the pod blocks is not decided.
+
+Trainer's proposal (2026-12-27): not decided. A natural trigger is the owner finding, in use, that it shows nothing the line did not (A14); the owner did not state one.
 
 Person vs person, login and own history (2026-12-22): not decided. What result would stop the login and history stories, for example no person-vs-person game by anyone but the owner after the requester gets the link (A11), was not discussed.
 
@@ -577,6 +643,10 @@ None. No synthetic walkthrough was run.
 | Q27 | A player unticks the box, plays, then ticks it again: should the games played in between appear in their history? R19 records the agent's reading (no); the owner's words were "only future games won't be visible". | no for person vs person; yes for the history spec | owner | closed: no (D48) |
 | Q28 | The owner chose authenticator codes (D45) and asked for "no looking for an app". Can players get a code on their phone without installing anything, or does the usual setup need an authenticator app first? If it needs an app, does the owner keep codes, or switch to a passkey (fingerprint, face or PIN) or a password? The agent did not check which phones show such codes built in. | yes for the login spec's method; not for person vs person or the history list | the login spec checks; the owner decides | closed: one-time installation is acceptable (D49) |
 | Q29 | Does the month of R21 count from the login or from the last visit, and how does a player log out (on this device, or everywhere)? | no; the login spec proposes | owner | closed: from the last visit; this device only (D51) |
+| Q30 | How should the trainer's proposal differ in practice from the engine's line that is already drawn at the player's turn: only by its look and by being asked for, or also by replacing the played move in a review? The owner described no case where the line fell short. | yes for the training-game half of the addendum; not for the review half | owner | open |
+| Q31 | In a review, does the proposal also cover the bot's moves, or only the player's own ("instead of my move")? The proposal is the player's own moves only. | no; the addendum proposes | owner | open |
+| Q32 | In a training game, after the player's move, should the proposal also be drawn in place of the move just played, as a drawn "Lepszy był"? The agent proposes no: it works before the player's move, and "Lepszy był" stays as text. Because the line already covers the player's turn, this may be what the owner meant. | yes for the training-game half of the addendum | owner | open |
+| Q33 | Should the proposal also work in replays that have no trainer today (a bot match, the admin view's review), or only in the own-history review, where the trainer exists? The owner said "the review of a game"; the agent read it as own games. | no for the own-history review; yes for extending the trainer elsewhere | owner | open |
 
 ## Definition of Ready addendum (own)
 
@@ -688,6 +758,18 @@ None. No synthetic walkthrough was run.
 - **Security for the spec (agent proposals):** each account's code secret stored protected (a stolen secret lets anyone make that account's codes), never logged or shown again after setup; a code accepted once only; a login that lasts a month (R21) is a long-lived session, so it must be revocable (log out, account reset); a session cookie or token that is `HttpOnly` and `Secure`; a limit on failed logins; the browser id never proves an account; an invite link carries an unguessable id and is used once.
 - **Decisions still open:** Q24 blocks login on the public server. Q20, Q22 and Q23 are for the specs to propose. N12 is a proposal. Q21 and Q25–Q29 were settled by D45–D51.
 - **Ready for:** a feature spec of person vs person; a feature spec of login and own history. Not ready for: login on the public server until Q24 is answered; public-launch work (A01, A11). Signed by the owner (session user), 2026-12-22, with A11 and A12 untested.
+
+## Definition of Ready addendum — the trainer's proposal, 2026-12-27
+
+- **Support for the problem:** the owner's one-sentence wish (interview note 2026-12-27). No case was described where it was missing. No player other than the owner asked for it. Like the training mode itself, it rests on A12 and adds A14, both untested.
+- **Affected screens:** the training game screen and the replay of an own game with the trainer on, on desktop and phone. They gain a button, a new drawn layer on the board and its text equivalent. The start screen, ordinary games, series, person vs person and the admin view are unchanged.
+- **Affected users:** players who turn the trainer on. Following the training-mode spec (its Q9), a review needs a logged-in player on their own history, and anyone can play a training game; that this holds for the proposal is the agent's reading.
+- **What stays unchanged:** rules and both engines, the bots, the wasm engine and its exports, the server, the line, the verdicts and "Lepszy był".
+- **Impact on existing data:** none. Nothing is stored, and the proposal is recomputed in the browser like the grades.
+- **Compatibility surfaces touched:** none, if the proposal stays in `web/` (no wire, saved-format or CLI change). New strings in both languages and possibly a design token; `node web/check.mjs` must pass.
+- **Migration and rollback:** a frontend-only change; rollback is reverting `web/`.
+- **Decisions still open:** Q30 and Q32 block the training-game half: today's line already shows the trainer's best move at the player's turn, so what the owner meant there is unknown. Q31, Q33, R22 and N16 are for the addendum to propose and the owner to confirm.
+- **Ready for:** a spec addendum to `.ai/specs/2026-12-26-training-mode.md` for the review half (the proposal in place of a played move), and one story. Not ready for: the training-game half, until Q30 and Q32 are answered. Not signed in the session: the owner asked the agent to proceed without confirmation (2026-12-27).
 
 ## Collection plan
 
