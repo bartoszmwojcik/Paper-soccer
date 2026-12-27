@@ -194,6 +194,10 @@ function drawIn(svg, opts) {
     opts.onMiss(opts.flip ? { x: Wd - vx, y: L - vy } : { x: vx, y: vy });
   } : null;
 
+  // The verdict badge (training mode): an empty top layer, filled by badge().
+  const badgeLayer = el("g", { "aria-hidden": "true", class: "badge-layer" }, svg);
+  svg.__badge = { layer: badgeLayer, px, view, C, Wd, L };
+
   svg.setAttribute("role", targets.length ? "group" : "img");
   if (opts.ariaLabel) svg.setAttribute("aria-label", opts.ariaLabel);
 }
@@ -232,6 +236,35 @@ export function line(svg, ln) {
       });
       if (j === 0) { const c = ctx.px(at); el("circle", { cx: c[0], cy: c[1], r: num("ball-radius") * 0.8, fill: "none", stroke: pn.color, "stroke-width": 1.6, "stroke-dasharray": "3 3" }, g); }
     });
+  } finally { scope = null; }
+}
+
+/** The verdict badge (training mode): a round sticker beside the point a move ended on,
+ * showing its grade icon. `b` = {at: {x,y}, icon, mark, depth: 0…3, delay?: ms
+ * before it pops in} or null (clears it).
+ * It is tinted by the analysis depth (--depth-N), as the verdict pill in the move list,
+ * and sits up and to the right of the point, or inwards near the board's edge. Only this
+ * layer is redrawn, so the pens and their animation are untouched. */
+export function badge(svg, b) {
+  const ctx = svg && svg.__badge;
+  if (!ctx) return;
+  // The same badge again (a burst of trainer events): leave it, so it does not pop twice.
+  const key = b && b.at ? [b.at.x, b.at.y, b.icon, b.depth].join("|") : "";
+  if (ctx.layer.dataset.key === key) return;
+  clear(ctx.layer);
+  ctx.layer.dataset.key = key;
+  if (!key) return;
+  scope = svg;
+  try {
+    const C = ctx.C, v = ctx.view(b.at), c = ctx.px(b.at), r = C * 0.42;
+    const dx = v[0] > ctx.Wd - 1 ? -1 : 1, dy = v[1] < 0.5 ? 1 : -1;
+    const x = c[0] + dx * C * 0.55, y = c[1] + dy * C * 0.55;
+    const g = el("g", { class: "badge", "data-mark": b.mark || "", "data-depth": String(b.depth || 0) }, ctx.layer);
+    const inner = el("g", { class: "badge-pop", style: "transform-origin:" + x + "px " + y + "px;animation-delay:" + Math.max(0, b.delay || 0) + "ms" }, g);
+    el("circle", { cx: x, cy: y, r, fill: css("depth-" + Math.max(0, Math.min(3, b.depth || 0))), stroke: css("ink"), "stroke-width": 2 }, inner);
+    const tx = el("text", { x, y, "text-anchor": "middle", "dominant-baseline": "central", fill: css("ink"), "font-size": String(b.icon || "").length > 1 ? 13 : 17,
+      "font-family": css("font-text"), "font-weight": 700 }, inner);
+    tx.textContent = b.icon || "";
   } finally { scope = null; }
 }
 
