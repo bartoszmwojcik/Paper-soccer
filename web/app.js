@@ -1120,7 +1120,7 @@ function renderTrainer() {
   else if (ready) {
     const p = tr.t.progress();
     status = p.total ? st.progress(trainerMod.rungLabel(p.rung), p.done, p.total) : "";
-    if (tr.t.capped()) status += (status ? " · " : "") + st.capped;
+    if (tr.t.capped()) status += (status ? " · " : "") + (tr.t.deepening() ? st.deepening : st.capped);
   }
   const el = $("trainer-status");
   if (el.textContent !== status) el.textContent = status;
@@ -1128,7 +1128,10 @@ function renderTrainer() {
   $("show-line").checked = showLine;
   $("show-line-lbl").textContent = st.showLine;
   // The bar: the player's win chance in the position on the board.
-  const at = trainerAt(), pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
+  const at = trainerAt();
+  // A review analyses the move on the board first, however the player got to it.
+  if (ready && !down && tr.mode === "review") tr.t.look(at.i ? at.i - 1 : null);
+  const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
   if (ev) {
     const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
@@ -2604,7 +2607,7 @@ document.addEventListener("click", (e) => {
   else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
   else if (b.classList.contains("move-jump") && rp) {
     stopReplay();
-    // With the trainer on, selecting a move deepens its verdict to 1M (E60-S02).
+    // With the trainer on, selecting a move takes it to 1M first, past the device cap too (E60-S02).
     if (tr.t && tr.mode === "review") tr.t.deepen(Number(b.dataset.move));
     replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
   }
