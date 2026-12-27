@@ -59,6 +59,8 @@
       </figure>
       <div class="doors">
         <button type="button" class="door door-bot" id="card-bot" disabled><span class="door-txt"><span class="door-t" data-i18n="cardBot">Zagraj z botem</span><span class="door-h" id="card-bot-hint"></span></span><span class="door-arrow" aria-hidden="true">→</span></button>
+        <!-- Training (issue #383): its own door, only when the server serves the browser engine (Config.engine) and the browser has WebAssembly. -->
+        <button type="button" class="door door-training" id="card-training" disabled hidden><span class="door-txt"><span class="door-t" data-i18n="cardTraining">Trening</span><span class="door-h" data-i18n="cardTrainingHint"></span></span><span class="door-arrow" aria-hidden="true">→</span></button>
         <button type="button" class="door" id="card-person" disabled><span class="door-txt"><span class="door-t" data-i18n="cardPerson">Zagraj z kimś</span><span class="door-h" data-i18n="cardPersonHint"></span></span><span class="door-arrow" aria-hidden="true">→</span></button>
         <div class="warn" id="start-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="start-warn-msg"></span></div>
         <div class="actions" id="retry-row" hidden><button type="button" class="btn-doodle" id="btn-retry" data-i18n="retry">Spróbuj jeszcze raz</button></div>
@@ -81,7 +83,8 @@
       <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
     </section>
 
-    <!-- ===== Screen: bot setup, #new/bot (E55, § B). The pitch is asked last. ===== -->
+    <!-- ===== Screen: bot setup, #new/bot (E55, § B), and the training setup #new/training (issue #383: the same pickers,
+         no series, no creator sections; app.js › renderNewBot). The pitch is asked last. ===== -->
     <section class="screen main start-form setup" id="new-bot" data-screen="new-bot" aria-labelledby="new-bot-h" hidden>
       <p class="back"><a class="back-link" href="#start" data-i18n="back">← Wstecz</a></p>
       <h2 class="t-title" id="new-bot-h" data-i18n="newBotH">Gra z botem</h2>
@@ -103,12 +106,6 @@
         </div>
         <p class="note" id="series-note" data-i18n="seriesNote" hidden></p>
       </fieldset>
-
-      <!-- Training mode (E61-S02): only when the server serves the browser engine (Config.engine) and the browser has WebAssembly.
-           Ticked, the card starts one training game (no series): graded live, never saved. -->
-      <div class="choices training-choice" id="training-choice" hidden>
-        <label class="check"><input type="checkbox" id="training-box"> <span id="training-lbl">Trening (ocena ruchów)</span></label>
-      </div>
 
       <fieldset class="choices" id="first-choice">
         <legend data-i18n="whoFirst">Kto zaczyna</legend>

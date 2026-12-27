@@ -306,6 +306,7 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
   padding: var(--space-3) var(--space-4); box-shadow: 2px 3px 0 var(--shadow); min-height: 2.75rem; }
 .door-bot { background: var(--sticky); color: var(--sticky-ink); border-color: var(--sticky-edge); transform: rotate(-0.6deg); }
 .door:hover { transform: rotate(0deg) translateY(-1px); }
+.door[hidden] { display: none; }
 .door:disabled { opacity: 0.6; cursor: progress; transform: none; }
 .door-txt { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .door-t { font-family: var(--font-hand); font-weight: 700; font-size: 2rem; line-height: 1.05; }

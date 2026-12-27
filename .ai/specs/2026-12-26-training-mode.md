@@ -200,7 +200,7 @@ The project has released (v0.3.0), so the "after the first release" path of `BAC
 
 The strings are Polish and English, as in the rest of the app (`web/strings.js`). The board and the controls follow the design system.
 
-- **Start screen:** the "Zagraj z botem" card gains a checkbox, "Trening (ocena ruchów)" / "Training (move grades)", shown when `Config.engine` is true. With it ticked, the card starts a single training game (no series).
+- **Start screen:** ~~the "Zagraj z botem" card gains a checkbox, "Trening (ocena ruchów)" / "Training (move grades)"~~ — superseded by issue #383: the front page has a third door, "Trening" / "Training", shown when `Config.engine` is true (and WebAssembly is there). It opens `#new/training`, the bot setup's level, who-starts and pitch pickers without "Rozgrywka", and "Zacznij trening" starts a single training game (no series). `#new/bot` always starts an ordinary game or series.
 - **Training game screen:** the game screen with:
   - the **evaluation bar** at the board's long side (the human's win chance), tinted by depth, with the rung label;
   - the **line**: dashed passes from the current position, with a "Pokaż linię" toggle;
@@ -217,7 +217,7 @@ Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-train
 
 ## 📝 Edge Cases & Failure Scenarios
 
-- **No WebAssembly, or `Config.engine` false:** no trainer switch and no training checkbox; everything else works.
+- **No WebAssembly, or `Config.engine` false:** no trainer switch and no "Trening" door (`#new/training` falls back to `#new/bot`); everything else works.
 - **The engine fails to start, crashes or runs out of memory:** "Analiza niedostępna" on the affected moves. The Worker is restarted for the next job, and the cache keeps finished rungs. The game is unaffected.
 - **A slow device:** the device cap stops the ladder at 200k, the colours stay pale and the labels say so. Nothing blocks play.
 - **The player moves on while rungs run:** new positions join the queue; nothing is cancelled. Takebacks and leaving the screen cancel.
@@ -291,7 +291,7 @@ Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-train
 | Q8 | Grade the bot's moves live? | Yes, both sides, with the human's move first in the queue | The brief: both sides, live and in review. |
 | Q9 | Who can use it? | Training game: anyone. Review trainer: logged-in players, on their own history | The brief places review in the own history. The result screen's replay is not extended in v1. |
 | Q10 | Per-device budgets? | A device cap: stop at 200k when a 20k rung takes over 1.5 s | ADR 0002 asks the spec for per-device budgets. One measured signal is the simplest. |
-| Q11 | Where is the training game started? | A checkbox on the "Zagraj z botem" card | It reuses the level and size pickers; a third card would crowd the start screen. |
+| Q11 | Where is the training game started? | ~~A checkbox on the "Zagraj z botem" card~~ Revised by the owner (issue #383, 2026-12-27): its own door "Trening" on the start screen, opening `#new/training` | The checkbox hid the mode on a form about something else. The training setup reuses the bot setup's level, who-starts and pitch pickers. |
 
 No default weakens a protected surface, so the PR is not gated on confirmation. Phase 3 alone waits for the owner's superseding N04 row.
 

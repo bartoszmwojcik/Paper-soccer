@@ -17,6 +17,7 @@ export const STR = {
     /* The front page (E55, spec 2026-12-25-start-screen-redesign § A). */
     pitch: "Szkolna gra z zeszytu w kratkę. Rysujcie kreski na zmianę, odbijajcie piłkę od band i starych linii, wbij ją do bramki rywala.",
     cardBot: "Zagraj z botem", cardBotHint: (n) => n + " " + plural(n, "poziom", "poziomy", "poziomów") + ", od spokojnego do mistrza",
+    cardTraining: "Trening", cardTrainingHint: "gra z botem, a trener ocenia każdy ruch",
     cardPerson: "Zagraj z kimś", cardPersonHint: "wyślij zaproszenie, każdy gra na swoim urządzeniu",
     demoCap: "i jeszcze jedno odbicie… gol!",
     demoLabel: "Przykładowa akcja na boisku, kończy się golem",
@@ -350,7 +351,7 @@ export const STR = {
     /* Training mode (spec .ai/specs/2026-12-26-training-mode.md › UI/UX; web/trainer.js gives the
      * mark and label keys). The verdict is always a word in the icon's aria-label and tooltip. */
     trainer: {
-      title: "Trener", switch: "Trener", checkbox: "Trening (ocena ruchów)",
+      title: "Trener", switch: "Trener", newH: "Trening z botem", start: "Zacznij trening",
       loading: "Wczytuję analizę…", unavailable: "Analiza niedostępna", pending: "analiza w toku",
       capped: "Wolne urządzenie: analiza do 200k",
       progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
@@ -381,6 +382,7 @@ export const STR = {
     subStart: "A game against the bot on squared paper",
     pitch: "The school-notebook game. Take turns drawing lines, bounce the ball off the edges and old lines, and get it into the other goal.",
     cardBot: "Play the bot", cardBotHint: (n) => n + " " + (n === 1 ? "level" : "levels") + ", from gentle to master",
+    cardTraining: "Training", cardTrainingHint: "play the bot while the trainer grades every move",
     cardPerson: "Play a friend", cardPersonHint: "send an invite; each plays on their own device",
     demoCap: "one more bounce… goal!",
     demoLabel: "A sample rally ending in a goal",
@@ -705,7 +707,7 @@ export const STR = {
       }
     },
     trainer: {
-      title: "Trainer", switch: "Trainer", checkbox: "Training (move grades)",
+      title: "Trainer", switch: "Trainer", newH: "Training with the bot", start: "Start training",
       loading: "Loading the analysis…", unavailable: "Analysis unavailable", pending: "analysing",
       capped: "Slow device: analysis up to 200k",
       progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,

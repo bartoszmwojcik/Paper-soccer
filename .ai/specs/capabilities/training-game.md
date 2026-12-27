@@ -16,7 +16,7 @@ This file states the capability as it now stands. A later change edits it throug
 The system SHALL let any player, logged in or not, start a training game against any public level and board size. A training game is graded live, and it does not count anywhere: it is not saved to the data directory, not added to an own history, and not in the admin view or its statistics.
 
 #### Scenario: Starting a training game
-- WHEN a player opens "Zagraj z botem", ticks "Trening (ocena ruchów)", and picks a level and a board size
+- WHEN a player opens "Trening" on the start screen and picks a level and a board size
 - THEN a game starts with the trainer on, and each complete move, the player's and the bot's, gets a verdict that deepens while the player thinks
 
 #### Scenario: Not kept
@@ -51,7 +51,7 @@ Added by the training-mode spec's Addendum (E63-S01 #374, 2026-12-27). The syste
 
 ## As built
 
-- **Start:** the box "Trening (ocena ruchów)" / "Training (move grades)" on `#new/bot` (the "Zagraj z botem" card's setup), shown only with `Config.engine` true and WebAssembly; remembered with the other setup choices. Ticked, "Rozgrywka" hides and the start posts NewGame with `training: true` (a single game, never a series); "Zagraj jeszcze raz" after a training game starts another one.
+- **Start:** the start screen's door "Trening" / "Training" (issue #383), shown only with `Config.engine` true and WebAssembly, opens `#new/training`: the level, who-starts and pitch pickers of the bot setup, without "Rozgrywka" and the creator sections; without the engine `#new/training` falls back to `#new/bot`. "Zacznij trening" posts NewGame with `training: true` (a single game, never a series); "Zagraj jeszcze raz" after a training game starts another one, and "Zmień ustawienia" returns to `#new/training`. `#new/bot` has no training choice.
 - **Screen:** the game screen with "· trening" in the subtitle, the evaluation bar (the human's win chance), "Propozycja trenera" (the engine's line and "Pokaż linię" are gone), the move list with both sides' verdict pills (the whole ladder to 1M, the human's moves first), and a card for the human's latest move: its verdict, "Szansa na wygraną: a% → b%" (a: the deepest evaluation of the position before the move, as the bar showed it; b: the verdict's rung) and "Lepszy był: …" (the arrows of the engine's move, read from its line's points) when the verdict says the engine preferred another move.
 - **"Cofnij":** beside "Poddaj partię", and on the result card of a finished training game. Disabled while a pass request is out or the bot's passes are drawn. It posts the takeback, redraws from the returned Game and calls `trainer.takeback(passes)` (cancel and re-queue; removed grades disappear, the cache keeps the rest); from the result card it reopens the game on `#game/<id>`. `409 nothing-to-take-back` says "Nie ma ruchu do cofnięcia.", `409 busy` asks to try again; neither changes the board.
 - **Server side:** `NewGame.training`, `Game.training`, the takeback endpoint and its cases are specified in `docs/api.md` › Training games and tested in `ApiSpec`, `HistorySpec` and `TakebackSpec` (a takeback equals replaying the prefix in both engines, R10).
