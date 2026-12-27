@@ -497,7 +497,10 @@ function humanCanPass() { return screen === "game" && !busy && !game.result && g
  * E54) an own entry `g`, read-only (no target, no tap). */
 function renderBoard(g = game) {
   const s = t(), L = g.size.length, flip = g.human !== "first";
-  const ball = shownBall(), passes = shown.passes, over = screen === "result" || screen === "own";
+  // A training game's better move (#385) shows the position before the move it stands in for.
+  const cut = !rp && propCut >= 0 && screen === "game";
+  const passes = cut ? shown.passes.slice(0, propCut) : shown.passes, over = screen === "result" || screen === "own";
+  const ball = cut ? (passes.length ? passes[passes.length - 1].to : shown.passes.length ? shown.passes[0].from : shownBall()) : shownBall();
   let goalMark = null;
   const end = g.ball || (g.passes.length ? g.passes[g.passes.length - 1].to : null);
   if (over && end && g.result && atFinal() && (g.result.kind === "goal" || g.result.kind === "own-goal")) {
@@ -510,8 +513,8 @@ function renderBoard(g = game) {
     lastMove: passes.length ? passes[passes.length - 1].move : -1,
     animateFrom: ui.still ? -1 : animateFrom, dots: ui.dots,
     padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
-    targets: humanCanPass() ? g.legal : [], targetSeat: humanSeat(g),
-    onTarget: humanPass, onMiss: screen === "game" ? missTap : null,
+    targets: humanCanPass() && !cut ? g.legal : [], targetSeat: humanSeat(g),
+    onTarget: humanPass, onMiss: screen === "game" ? (cut ? leaveBetter : missTap) : null,
     labels: { top: s.goalTopYou, bottom: s.goalTopBot },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(g.size), passes.length, bv.x, bv.y),
@@ -1098,7 +1101,7 @@ function closeTrainer() {
   if (tr.t) tr.t.close();
   clearTimeout(tr.timer);
   Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null, isHuman: null });
-  prop.on = false;
+  prop.on = false; better.on = false;
 }
 
 /* Trainer events come in bursts: redraw its parts (not the whole screen) once. */
@@ -1200,9 +1203,10 @@ function renderTrainer() {
   const at = trainerAt();
   // A review analyses the move on the board first, however the player got to it; with the
   // trainer's proposal asked for, the move it stands in for (E62: tr.t.look).
-  const pa = proposalActive();
-  // A review's proposal that has lapsed (the trainer went down) leaves the board cut: redraw it whole.
-  if (!pa && propCut >= 0) { prop.on = false; renderAll(); return; }
+  const pa = proposalActive(), ba = betterActive();
+  // A proposal or a better move that has lapsed (the trainer went down, a deeper rung agreed
+  // with the played move) leaves the board cut, and a new one needs it cut: redraw it whole.
+  if (cutWanted() !== propCut) { if (!pa) prop.on = false; if (!ba) better.on = false; renderAll(); return; }
   if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
   const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
@@ -1231,9 +1235,10 @@ function renderTrainer() {
     bar.title = down ? st.unavailable : st.pending;
   }
   bar.setAttribute("aria-label", st.winChance);
-  Board.badge(board, pa ? null : flashBadge(at));
+  Board.badge(board, pa || ba ? null : flashBadge(at));
   renderProposal(pa);
-  renderTrainerLast();
+  renderBetter(ba);
+  renderTrainerLast(ba);
 }
 
 /* ---------- The trainer's proposal (E62, E63; spec 2026-12-26-training-mode › Addendum) ----------
@@ -1245,7 +1250,7 @@ function renderTrainer() {
  * already played). It only advises: it never draws, plays or sends a pass, and nothing counts
  * or limits it (R22, N16). */
 const prop = { on: false, key: null, mode: null, i: -1, cursor: -1, n: -1 };
-let propCut = -1;                     // a review's proposal: the passes shown (the position before the move), or -1
+let propCut = -1;                     // the board's cut (cutWanted): a review's proposal or a training game's better move, or -1
 
 /* Where a proposal could stand now, or null: {mode, i: the position (complete moves before it),
  * cut: its pass count, own: the move there is the player's, ends, played: a review's played move}. */
@@ -1278,17 +1283,88 @@ function proposalActive() {
   return sp;
 }
 
-/* A review's proposal (E62): the board shows the position before the selected move, so the
- * played move is hidden while the proposal stands in its place. After syncReplay and syncTrainer. */
-function syncProposal() {
+/* The board's cut now: a review's proposal (the position before the selected move), a training
+ * game's better move (#385, the position before the move it stands in for), or -1. */
+function cutWanted() {
   const pa = rp ? proposalActive() : null;
-  propCut = pa && pa.mode === "review" ? pa.cut : -1;
-  if (propCut >= 0) shown.passes = shown.passes.slice(0, propCut);
+  if (pa && pa.mode === "review") return pa.cut;
+  const ba = betterActive();
+  return ba ? ba.cut : -1;
+}
+
+/* A review's proposal (E62): the board shows the position before the selected move, so the
+ * played move is hidden while the proposal stands in its place. A training game's better move
+ * (#385) cuts the board at render time instead: `shown` is the live game there, never cut.
+ * After syncReplay and syncTrainer. */
+function syncProposal() {
+  propCut = cutWanted();
+  if (propCut >= 0 && rp) shown.passes = shown.passes.slice(0, propCut);
+}
+
+/* ---------- The trainer's better move on the board (#385) ----------
+ * In a training game the last-move box names the engine's better move under the player's
+ * move ("Lepszy był") and under the bot's ("Bot powinien był"). Pressing its arrows draws it
+ * in the trainer's green pen in place of the played move: the board shows the position before
+ * that move (for the player's move, the bot's reply after it goes too), without targets, until
+ * the player presses the arrows again, presses Escape, taps the board, takes back, or the game
+ * moves on. It only shows: it never draws, plays or sends a pass (R22). */
+const better = { on: false, key: null, k: -1, n: -1 };
+
+/* The engine's better move than complete move k, or null: {k, from, pts, label, cut, ends}.
+ * The same test as the box's "Lepszy był" line. */
+function betterOf(k) {
+  if (!tr.t || !trainerMod || trainerDown()) return null;
+  const m = tr.t.move(k);
+  if (!m || !trainerMod.showBetter(m)) return null;
+  const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
+  if (k + 1 >= ends.length) return null;
+  const before = tr.t.position(k), ev = before && before.eval;
+  const bl = ev && Array.isArray(ev.line) && Array.isArray(ev.line[0]) ? ev.line[0] : null;
+  if (!bl || !bl.length) return null;
+  const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to);
+  if (bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y)) return null;
+  return { k, from: trainerBall(k, ends), pts: bl, label: before.label, cut: ends[k], ends, human: !!m.human };
+}
+
+/* The better move on the board, or null: asked for, on the live training game, still in the box. */
+function betterActive() {
+  if (!better.on || !tr.key || better.key !== tr.key || tr.mode !== "game" || screen !== "game" || rp) return null;
+  if (!game || !shown || busy || tr.passes.length !== better.n || shown.passes.length !== tr.passes.length) return null;
+  if (!trainerMod.latestMoves(tr.t).includes(better.k)) return null;
+  return betterOf(better.k);
+}
+
+/* The arrows in the box: show the better move than move k, or go back to the live board. */
+function toggleBetter(k) {
+  if (busy) return; // the bot's reply is still being drawn: nothing to stand in for yet
+  if (betterActive() && better.k === k) better.on = false;
+  else if (betterOf(k)) {
+    Object.assign(better, { on: true, key: tr.key, k, n: tr.passes.length });
+    prop.on = false; // one green move at a time
+  } else return;
+  renderAll();
+  // The box was redrawn: keep the keyboard on the pressed arrows.
+  const b = document.querySelector("#trainer-last .tl-show[data-better=\"" + k + "\"]");
+  if (b) b.focus();
+}
+function leaveBetter() { if (better.on) { better.on = false; renderAll(); } }
+
+/* The green move, and its text equivalent under the board. After renderProposal. */
+function renderBetter(ba) {
+  if (!ba) return;
+  const st = t().trainer, note = $("proposal-note"), label = st.rung[ba.label] || ba.label || "";
+  Board.proposal($("board"), { start: ba.from, pts: ba.pts, label });
+  const a = arrowsOf(ba.from, ba.pts, boardFlip());
+  note.dataset.same = "false";
+  note.innerHTML = "<span class=\"pn-head\">" + esc(ba.human ? st.better("") : st.botBetter("")) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
+    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + " <span class=\"pn-back\">— " + esc(st.betterBack) + "</span>";
+  note.hidden = false;
 }
 
 /* The button: asks for the proposal, or removes it. */
 function toggleProposal() {
   if (proposalActive()) { prop.on = false; renderAll(); return; }
+  better.on = false; // the proposal stands on the live board
   const sp = proposalSpot();
   if (!sp || !sp.own) return;
   stopReplay();
@@ -1330,13 +1406,13 @@ function renderProposal(pa) {
  * (the verdict counts the mover's chance: flipped for the bot). Under the player's move,
  * "Lepszy był: …" when the engine preferred another move; under the bot's, "Bot powinien
  * był: …" only for a mistake or worse (a weak bot's inaccuracies would fill the box). */
-function renderTrainerLast() {
+function renderTrainerLast(ba) {
   const box = $("trainer-last"), s = t(), st = s.trainer;
   if (tr.mode !== "game" || screen !== "game" || !tr.t || trainerDown()) { box.hidden = true; return; }
   const ks = trainerMod.latestMoves(tr.t);
   if (!ks.length) { box.hidden = true; return; }
   const ends = trainerMod.moveBoundaries(tr.passes, tr.over), flip = boardFlip(), me = humanSeat(game);
-  box.innerHTML = ks.map((k) => {
+  const html = ks.map((k) => {
     const m = tr.t.move(k), from = trainerBall(k, ends), seat = m.human ? me : 1 - me;
     const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), played = arrowsOf(from, pts, flip);
     const v = m.verdict, ch = trainerMod.playerChance(m);
@@ -1351,15 +1427,23 @@ function renderTrainerLast() {
       head += " <span class=\"tl-chance\" aria-label=\"" + esc(st.yourChance(change)) + "\" title=\"" + esc(st.yourChance(change)) + "\">· " + esc(change) + "</span>";
     } else if (!v && m.status === "pending") head += " <span class=\"note tl-deep\">· " + esc(st.pending) + "</span>";
     let row = "<p class=\"tl-head p" + seat + "\" data-side=\"" + (m.human ? "human" : "bot") + "\">" + head + "</p>";
-    // The engine's move in the position before (its line's first move), when the verdict says it differs.
-    const bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
-    const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
-    if (trainerMod.showBetter(m) && bl && bl.length && !same) {
-      const b = arrowsOf(from, bl, flip);
-      row += "<p class=\"tl-better\">" + esc(m.human ? st.better("") : st.botBetter("")) + "<span class=\"arrows\" aria-label=\"" + esc(b.said) + "\">" + esc(b.arrows) + "</span></p>";
+    // The engine's move in the position before (its line's first move), when the verdict says it
+    // differs: its arrows show it on the board in the trainer's green pen (#385).
+    const bo = betterOf(k);
+    if (bo) {
+      const b = arrowsOf(from, bo.pts, flip), on = !!ba && ba.k === k;
+      // A toggle keeps one name; aria-pressed carries the state (#385).
+      row += "<p class=\"tl-better\">" + esc(m.human ? st.better("") : st.botBetter("")) +
+        "<button type=\"button\" class=\"tl-show\" data-better=\"" + k + "\" aria-pressed=\"" + on + "\"" + (busy ? " disabled" : "") +
+        " aria-label=\"" + esc(b.said + " — " + st.betterShow) + "\" title=\"" + esc(on ? st.betterBack : st.betterShow) + "\">" +
+        "<span class=\"arrows\" aria-hidden=\"true\">" + esc(b.arrows) + "</span></button></p>";
     }
     return row;
   }).join("");
+  // Trainer events redraw the box: a focused better-move button keeps the focus (#385).
+  const keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.better : null;
+  if (box.innerHTML !== html) box.innerHTML = html;
+  if (keep != null && !box.contains(document.activeElement)) { const b = box.querySelector(".tl-show[data-better=\"" + keep + "\"]"); if (b) b.focus(); }
   box.hidden = false;
 }
 
@@ -1368,7 +1452,7 @@ function renderTrainerLast() {
  * Worker), and a finished training game reopens on the game screen. */
 async function takeback() {
   if (!game || !game.training || busy) return;
-  busy = true; warnKey = null; resultWarn = null; prop.on = false; renderAll();
+  busy = true; warnKey = null; resultWarn = null; prop.on = false; better.on = false; renderAll();
   try {
     const g = await api.takeback(game.id);
     busy = false; ++epoch;
@@ -1402,6 +1486,7 @@ function failure(e) {
 async function present(g, from, drawn, started) {
   const my = ++epoch;
   game = g;
+  better.on = false; // the game moved on (#385)
   const all = viewPasses(g, g.passes), botStart = all.length - g.botMove.length;
   shown = { passes: all.slice(0, botStart), turn: g.botMove.length ? "bot" : "human" };
   animateFrom = drawn || from >= botStart ? -1 : from;
@@ -1508,6 +1593,7 @@ async function humanPass(p) {
   const last = shown.passes[shown.passes.length - 1];
   warnKey = null; busy = true;
   prop.on = false; // the player's first pass removes the trainer's proposal (E63)
+  better.on = false;
   // Draw the picked pass at once; the server confirms it (it is one of `legal`).
   shown.passes = shown.passes.concat([{ from: ball, to: p, seat: humanSeat(game), move: last ? (last.seat === humanSeat(game) && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
   animateFrom = shown.passes.length - 1;
@@ -2769,6 +2855,7 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
   else if (b.id === "rp-trainer" && screen === "own") { tr.on = !tr.on; renderAll(); }
   else if (b.id === "btn-proposal") toggleProposal();
+  else if (b.dataset.better && screen === "game") toggleBetter(Number(b.dataset.better));
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go(b.id === "btn-change" && game && game.training ? "new/training" : "new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
@@ -2836,6 +2923,8 @@ document.addEventListener("keydown", (e) => {
     if (e.target.id === "nickname") createInvite(); else if (e.target.id === "join-code") joinByCode(); else joinNow();
     return;
   }
+  // Escape takes a training game's board back from the trainer's better move (#385).
+  if (e.key === "Escape" && betterActive() && !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) { e.preventDefault(); leaveBetter(); return; }
   const act = REPLAY_KEYS[e.key];
   if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;
