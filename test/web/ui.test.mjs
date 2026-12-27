@@ -2701,6 +2701,30 @@ async function proposalReview(page, url) {
   expect(!s.proposal && s.prop === 0 && s.pens === g.ends[g.same + 1], "with \"Trener\" off the button goes, and the move is shown as played", { proposal: s.proposal, pens: s.pens });
 }
 
+/* #387: the board has the same size in a game against the bot (no evaluation bar) and in a training game. */
+async function boardSameSize(page, url) {
+  console.log("the board has the same size in a bot game and a training game (#387)");
+  const sheet = () => { const r = document.querySelector(".board-row .sheet").getBoundingClientRect(); return { w: Math.round(r.width), x: Math.round(r.left), bar: !document.getElementById("eval").hidden }; };
+  const onGame = () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false";
+  for (const [name, w, h, mobile] of [["desktop", 1280, 900, false], ["phone", 390, 844, true]]) {
+    await page.viewport(w, h, mobile);
+    try {
+      await botSetup(page, url, "pl");
+      await page.click("input[name=size-bot][value=\"10x8\"]");
+      await page.click("input[name=first][value=human]");
+      await page.click("#btn-start");
+      const game = await page.waitFor("the bot game", onGame).then(() => page.evaluate(sheet));
+      await trainingSetup(page, url, "pl");
+      await page.click("input[name=size-bot][value=\"10x8\"]");
+      await page.click("input[name=first][value=human]");
+      await page.click("#btn-start");
+      const training = await page.waitFor("the training game", onGame).then(() => page.waitFor("the evaluation bar", () => !document.getElementById("eval").hidden)).then(() => page.evaluate(sheet));
+      expect(!game.bar && training.bar && game.w === training.w && game.x === training.x && game.w > (mobile ? 300 : 400),
+        name + ": the board is as large in a bot game (no bar) as in a training game", { game, training });
+    } finally { await page.viewport(1280, 900, false); }
+  }
+}
+
 async function proposalGame2(page, url) {
   console.log("the trainer's proposal in a training game (E63-S01, #374): the next move only, green, removed by the first pass, \"Cofnij\" then ask");
   await trainingSetup(page, url, "pl");
@@ -3042,6 +3066,7 @@ try {
   await proposalReview(page, coach.url);
   await proposalGame2(page, coach.url);
   await betterGame(page, coach.url);
+  await boardSameSize(page, coach.url);
   await trainerDown(page, noEngine.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
