@@ -1021,14 +1021,13 @@ async function replayToggle() {
  * import() only when a trainer opens: a training game, or the "Trener" switch in
  * the replay of an own game. It only advises: nothing it says reaches a game. The
  * page reads the trainer's display state (trainer.js › API) and draws it: verdict
- * pills in the move list, the evaluation bar, the line on the board, the progress. */
+ * pills in the move list, the evaluation bar, the trainer's proposal, the progress. */
 const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
 const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
 const seatName = (seat) => (seat === 0 ? "first" : "second");
 const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null };
 let trainerMod = null;
 const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
-let showLine = stored("show-line") !== "0";
 
 /* The game ended on the board (a goal or a stuck ball), not by a resignation or on time:
  * the last move is complete even when its last pass bounced (trainer.js › moveBoundaries). */
@@ -1148,13 +1147,13 @@ function verdictHtml(k) {
     "</span><span class=\"vr\" aria-hidden=\"true\">" + esc(label) + "</span></span>";
 }
 
-/* The bar, the line, the progress and (a training game) the human's latest move. */
+/* The bar, the progress, the proposal and (a training game) the human's latest move. */
 function renderTrainer() {
   const s = t(), st = s.trainer, on = !!tr.key && ["game", "result", "own"].includes(screen);
   $("trainer-bar").hidden = !on;
   $("eval").hidden = !on;
   const board = $("board");
-  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); Board.badge(board, null); Board.proposal(board, null); return; }
+  if (!on) { $("trainer-last").hidden = true; Board.badge(board, null); Board.proposal(board, null); return; }
   const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
   // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
   let status = st.loading;
@@ -1167,8 +1166,6 @@ function renderTrainer() {
   const el = $("trainer-status");
   if (el.textContent !== status) el.textContent = status;
   el.dataset.state = down ? "unavailable" : ready ? "ready" : "loading";
-  $("show-line").checked = showLine;
-  $("show-line-lbl").textContent = st.showLine;
   // The bar: the player's win chance in the position on the board.
   const at = trainerAt();
   // A review analyses the move on the board first, however the player got to it; with the
@@ -1198,11 +1195,6 @@ function renderTrainer() {
     bar.title = down ? st.unavailable : st.pending;
   }
   bar.setAttribute("aria-label", st.winChance);
-  // The line, only when the board stands exactly on that position. While the trainer's
-  // proposal is shown, the line steps aside: its first move is the proposal (Addendum, D-P3).
-  const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine && !pa
-    ? { start: trainerBall(at.i, at.ends), moves: ev.line, seat: ev.toMove === "second" ? 1 : 0 } : null;
-  Board.line(board, line);
   Board.badge(board, pa ? null : flashBadge(at));
   renderProposal(pa);
   renderTrainerLast();
@@ -1310,11 +1302,16 @@ function renderTrainerLast() {
   const v = m.verdict, rows = [];
   rows.push("<p class=\"tl-head\"><strong>" + esc(st.yourMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(mine.said) + "\">" + esc(mine.arrows) + "</span> " +
     verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "") + "</p>");
-  if (v && typeof v.before === "number" && typeof v.after === "number") {
-    rows.push("<p class=\"tl-chance\">" + esc(st.winChance + ": " + st.beforeAfter(st.chance(pct(v.before)), st.chance(pct(v.after)))) + "</p>");
+  // "Before" is the chance the bar showed before the move: the deepest evaluation of that
+  // position, not the verdict's own rung (a 20k verdict would otherwise show a 20k chance
+  // before the move, then change it when the 200k one arrives).
+  const before = tr.t.position(k), bev = before && before.eval && before.eval.ok !== false ? before.eval : null;
+  const was = bev ? myChance(bev) : v && v.before;
+  if (v && typeof was === "number" && typeof v.after === "number") {
+    rows.push("<p class=\"tl-chance\">" + esc(st.winChance + ": " + st.beforeAfter(st.chance(pct(was)), st.chance(pct(v.after)))) + "</p>");
   }
   // The engine's move in the position before (its line's first move), when the verdict says it differs.
-  const before = tr.t.position(k), bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
+  const bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
   const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
   // Not from a position proven lost: every move there loses, none was better.
   if (v && v.top === false && v.factBefore !== "L" && bl && bl.length && !same) {
@@ -2694,7 +2691,6 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-size") setup.mSize = n.value;
   else if (n.name === "bestof") { setup.bestOf = Number(n.value) || 1; renderAll(); }
   else if (n.id === "training-box") { setup.training = n.checked; renderAll(); }
-  else if (n.id === "show-line") { showLine = n.checked; store("show-line", showLine ? "1" : "0"); renderTrainer(); }
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "store-games") setStoreGames(n.checked);
