@@ -437,7 +437,7 @@ async function trainerChecks(bad) {
     u.close();
   }
 
-  // 9. Review: the whole game at 20k in game order, then 200k; deepen to 1M on demand; progress.
+  // 9. Review: the whole game at 20k in game order, then 200k, then 1M; the move looked at first; past the cap on demand.
   {
     const f = fakeFactory(answer());
     const ps = game([["bot", 1], ["human", 1], ["bot", 1], ["human", 1]]);
@@ -447,24 +447,35 @@ async function trainerChecks(bad) {
     await settle();
     const evals20 = f.sent.filter((m) => m.budget === 20000 && m.op === "evaluate").map((m) => m.passes.length);
     expect(evals20.join() === "0,1,2,3,4", "review 20k in game order: " + evals20);
-    expect(nonDecreasing(f.sent.map((m) => m.budget)) && Math.max(...f.sent.map((m) => m.budget)) === 200000, "review stops at 200k");
-    expect(progressSeen.includes("20000:2/4") && progressSeen.includes("200000:2/4") && progressSeen[progressSeen.length - 1] === "200000:4/4", "review progress: " + progressSeen.join(" "));
-    const n = f.sent.length;
-    t.deepen(2);
-    await settle();
-    const deep = f.sent.slice(n);
-    expect(deep.length === 3 && deep.every((m) => m.budget === 1000000), "deepen(2) ran " + deep.map((m) => m.op + m.budget).join(","));
-    expect(t.move(2).budget === 1000000 && t.move(1).budget === 200000, "deepen reached only that move");
+    expect(nonDecreasing(f.sent.map((m) => m.budget)) && Math.max(...f.sent.map((m) => m.budget)) === 1000000, "review goes on to 1M");
+    expect(progressSeen.includes("20000:2/4") && progressSeen.includes("200000:2/4") && progressSeen[progressSeen.length - 1] === "1000000:4/4", "review progress: " + progressSeen.join(" "));
+    expect([0, 1, 2, 3].every((k) => t.move(k).budget === 1000000), "every reviewed move at 1M");
     t.close();
-    // a deepened move goes ahead of the others' 200k
+    // a slow device stops at 200k; a selected move, and only it, goes past the cap
+    const h = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+    const v = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: h.make });
+    await settle();
+    const n = h.sent.length;
+    expect(v.capped() && !v.deepening() && Math.max(...h.sent.map((m) => m.budget)) === 200000, "a slow device's review stops at 200k");
+    v.look(1);
+    await settle();
+    expect(h.sent.length === n, "looking at a move went past the cap");
+    v.deepen(2);
+    expect(v.deepening(), "deepening() while a selected move runs past the cap");
+    await settle();
+    const deep = h.sent.slice(n);
+    expect(deep.length === 3 && deep.every((m) => m.budget === 1000000), "deepen(2) ran " + deep.map((m) => m.op + m.budget).join(","));
+    expect(v.move(2).budget === 1000000 && v.move(1).budget === 200000 && !v.deepening(), "deepen reached only that move");
+    v.close();
+    // the move looked at goes ahead of the others' 200k
     const g = fakeFactory(answer());
     const u = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: g.make });
-    u.deepen(3);
+    u.look(3);
     await settle();
     const order = g.sent.map((m) => m.budget);
     const first1M = order.indexOf(1000000), last200 = order.lastIndexOf(200000);
-    expect(first1M >= 0 && first1M < last200, "a deepened move waited for the whole 200k pass");
-    expect(order.indexOf(200000) > order.lastIndexOf(20000), "a deepened move jumped the 20k pass");
+    expect(first1M >= 0 && first1M < last200, "the move looked at waited for the whole 200k pass");
+    expect(order.indexOf(200000) > order.lastIndexOf(20000), "the move looked at jumped the 20k pass");
     expect(T.rungLabel(200000) === "200k", "rungLabel");
     u.close();
   }

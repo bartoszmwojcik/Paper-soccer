@@ -21,7 +21,10 @@
  *                        the game moved on: new complete moves join the queue, nothing is
  *                        cancelled. A bouncing pass (an unfinished move) enqueues nothing.
  *   t.takeback(passes)   cancel (terminate and restart the Worker), then setPasses.
- *   t.deepen(k)          take complete move k to the top rung (1M), ahead of the rest.
+ *   t.look(k)            the player looks at complete move k (null: none): after the 20k pass
+ *                        its whole ladder runs ahead of the rest.
+ *   t.deepen(k)          the player selected move k: look(k), and it goes to the top rung (1M)
+ *                        even when the device cap stops the others at 200k.
  *   t.close()            leaving the screen: terminate the Worker; the trainer stops.
  *   t.cancel()           terminate and restart the Worker; the rung in flight is queued again.
  *   t.subscribe(fn)      fn(event) on every change; returns an unsubscribe function. Events:
@@ -50,6 +53,7 @@
  *                        (the bar and the line: eval.chance is the side to move's, eval.line the line)
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget)
  *   t.capped()           the device cap was hit
+ *   t.deepening()        on a capped device: a selected move is still on its way past the cap
  * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
  * defaultWorkerFactory(). The UI's words, icons and aria labels are in strings.js › trainer.
  */
@@ -58,8 +62,7 @@ export const DEFAULTS = Object.freeze({
   rungs: [20000, 200000, 1000000],
   slowRung: 20000,     // the rung whose time decides the device cap
   slowMs: 1500,        // slower than this (not counting a Worker's first job): the device is slow
-  capRung: 200000,     // a slow device stops here
-  reviewRung: 200000,  // a review stops here unless a move is deepened
+  capRung: 200000,     // a slow device stops here, except for a move the player selects
   earlyMoves: 10,      // moves k < earlyMoves show only exact verdicts
 });
 
@@ -107,7 +110,7 @@ export function createTrainer(opts) {
   let positions = [];  // [{key, passes}]
   let moves = [];      // [{k, human, move}]
   let deepened = new Set();
-  let focus = null;    // the move deepened last: its rungs go first
+  let focus = null;    // the move looked at or selected last: its rungs go first
   let capped = false;
   let status = "loading";
   let worker = null;
@@ -125,10 +128,7 @@ export function createTrainer(opts) {
   const verdictKey = (k, b) => "v|" + b + "|" + positions[k + 1].key; // the position after fixes the move
   const top = () => C.rungs[C.rungs.length - 1];
   const limit = () => (capped ? Math.min(C.capRung, top()) : top());
-  const targetOf = (k) => {
-    const base = mode === "review" && !deepened.has(k) ? C.reviewRung : top();
-    return Math.min(base, limit());
-  };
+  const targetOf = (k) => (deepened.has(k) ? top() : limit());
   const rungsUpTo = (t) => C.rungs.filter((b) => b <= t);
 
   /* The deepest rung of move k with a verdict; whether it is final; the first failure. */
@@ -146,7 +146,7 @@ export function createTrainer(opts) {
     return { verdict, budget, failed, final };
   }
 
-  /* The jobs, in order. Breadth first by rung; the deepened move first; in a game the
+  /* The jobs, in order. Breadth first by rung; the focused move first; in a game the
    * human's moves before the others; then game order. */
   function nextJob() {
     const order = moves.map((m) => m.k);
@@ -170,11 +170,11 @@ export function createTrainer(opts) {
     };
     const hasFocus = focus !== null && focus < moves.length;
     for (const b of C.rungs) {
-      // after the first rung's pass, a deepened move runs its whole ladder first
+      // after the first rung's pass, the focused move runs its whole ladder first
       if (hasFocus && b > C.rungs[0]) for (const fb of rungsUpTo(targetOf(focus))) { const j = forMove(focus, fb); if (j) return j; }
       for (const k of order) { const j = forMove(k, b); if (j) return j; }
       // a game with no complete move yet: the position on the board alone
-      if (!moves.length && positions.length && b <= (mode === "review" ? Math.min(C.reviewRung, limit()) : limit())) {
+      if (!moves.length && positions.length && b <= limit()) {
         const j = evalJob(0, b); if (j) return j;
       }
     }
@@ -321,8 +321,7 @@ export function createTrainer(opts) {
   /* The lowest rung (up to the automatic target) that not every move has reached. */
   function progress() {
     const total = moves.length;
-    const auto = mode === "review" ? Math.min(C.reviewRung, limit()) : limit();
-    const rungs = rungsUpTo(auto);
+    const rungs = rungsUpTo(limit());
     const infos = moves.map((m) => moveInfo(m.k));
     for (const b of rungs) {
       const done = infos.filter((x) => x.final || x.failed || (x.budget !== null && x.budget >= b)).length;
@@ -334,6 +333,11 @@ export function createTrainer(opts) {
   const api = {
     setPasses,
     takeback(ps, isOver = false) { cancel(); setPasses(ps, isOver); },
+    look(k) {
+      if (closed) return;
+      focus = k !== null && moves[k] ? k : null;
+      pump();
+    },
     deepen(k) {
       if (closed || !moves[k]) return;
       deepened.add(k); focus = k;
@@ -349,6 +353,10 @@ export function createTrainer(opts) {
     position: positionState,
     progress,
     capped: () => capped,
+    deepening: () => capped && status !== "unavailable" && [...deepened].some((k) => {
+      const x = moveInfo(k);
+      return !x.final && !x.failed && x.budget !== top();
+    }),
   };
   setPasses(opts.passes || [], !!opts.over);
   return api;
