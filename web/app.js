@@ -1277,14 +1277,17 @@ function renderProposal(pa) {
   if (!where) return off();
   const sp = pa || proposalSpot();
   const pos = pa ? tr.t.position(pa.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
-  const mv = ev && !ev.ended && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
-  btn.disabled = !pa && !(sp && sp.own);
+  // A position proven lost has no move worth proposing: every move loses.
+  const lostAt = (i) => { const q = tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
+  const lost = !!sp && sp.own && lostAt(sp.i);
+  const mv = ev && !ev.ended && !lost && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
+  btn.disabled = !pa && !(sp && sp.own && !lost);
   btn.setAttribute("aria-pressed", String(!!pa));
   btn.dataset.state = !pa ? "off" : ev ? "shown" : "pending";
   btn.textContent = pa && !ev ? st.proposalPending : st.proposal;
-  btn.title = sp && !sp.own ? st.proposalOwnOnly : st.proposalTitle;
+  btn.title = sp && !sp.own ? st.proposalOwnOnly : lost ? st.proposalLost : st.proposalTitle;
   if (!pa || !ev) return off();
-  if (!mv) { Board.proposal(board, null); note.textContent = st.proposalNone; note.hidden = false; return; }
+  if (!mv) { Board.proposal(board, null); note.textContent = lost ? st.proposalLost : st.proposalNone; note.hidden = false; return; }
   const start = trainerBall(pa.i, pa.ends), label = st.rung[pos.label] || pos.label || "", a = arrowsOf(start, mv, boardFlip());
   Board.proposal(board, { start, pts: mv, label });
   const same = !!pa.played && pa.played.length === mv.length && pa.played.every((p, j) => p.x === mv[j].x && p.y === mv[j].y);
@@ -1313,7 +1316,8 @@ function renderTrainerLast() {
   // The engine's move in the position before (its line's first move), when the verdict says it differs.
   const before = tr.t.position(k), bl = before && before.eval && Array.isArray(before.eval.line) ? before.eval.line[0] : null;
   const same = bl && bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y);
-  if (v && v.top === false && bl && bl.length && !same) {
+  // Not from a position proven lost: every move there loses, none was better.
+  if (v && v.top === false && v.factBefore !== "L" && bl && bl.length && !same) {
     const b = arrowsOf(from, bl, flip);
     rows.push("<p class=\"tl-better\">" + esc(st.better("")) + "<span class=\"arrows\" aria-label=\"" + esc(b.said) + "\">" + esc(b.arrows) + "</span></p>");
   }

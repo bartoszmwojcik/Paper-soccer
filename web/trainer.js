@@ -55,7 +55,9 @@
  *   t.capped()           the device cap was hit
  *   t.deepening()        on a capped device: a selected move is still on its way past the cap
  * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
- * defaultWorkerFactory(). The UI's words, icons and aria labels are in strings.js › trainer.
+ * proven(eval) (a position proven won or lost for its side to move), defaultWorkerFactory().
+ * A proof found at any rung holds at every rung: the position takes it on all of them, and the
+ * moves next to it graded without it are graded again (a move from a proven loss is "lost"). The UI's words, icons and aria labels are in strings.js › trainer.
  */
 
 export const DEFAULTS = Object.freeze({
@@ -92,6 +94,9 @@ export function moveBoundaries(passes, over = false) {
   }
   return ends;
 }
+
+/** A position proven for its side to move (by the solver or a mate score), not over. */
+export const proven = (ev) => !!ev && ev.ok !== false && !ev.ended && (ev.fact === "W" || ev.fact === "L");
 
 const strip = (ps) => ps.map((p) => ({ from: { x: p.from.x, y: p.from.y }, to: { x: p.to.x, y: p.to.y } }));
 
@@ -228,7 +233,7 @@ export function createTrainer(opts) {
     inflight = null;
     const r = data.result;
     if (!r || r.ok === false) failures.set(job.key, "error");
-    else if (job.op === "evaluate" && r.ended) for (const b of C.rungs) cache.set(evalKey(job.i, b), r);
+    else if (job.op === "evaluate" && (r.ended || proven(r))) adoptProof(job.i, r);
     else cache.set(job.key, r);
     // The device cap; a Worker's first job is left out (it includes the wasm warm-up).
     const warmUp = workerJobs++ === 0;
@@ -239,6 +244,20 @@ export function createTrainer(opts) {
     touched(job);
     emit({ type: "progress", progress: progress() });
     pump();
+  }
+
+  /* A proof holds at every budget (spec › A proof is final): an ended or proven position
+   * takes it on every rung, lower ones included, so nothing deeper runs for it. A move
+   * graded at a lower rung without it is graded again from it: move i (the proof is the
+   * position before it: a proven loss there makes it "lost", not a blunder) and move i - 1
+   * (the position after it). */
+  function adoptProof(i, r) {
+    for (const b of C.rungs) cache.set(evalKey(i, b), r);
+    if (r.ended) return;
+    for (const b of C.rungs) {
+      if (i < moves.length) { const v = cache.get(verdictKey(i, b)); if (v && v.factBefore === "-") cache.delete(verdictKey(i, b)); }
+      if (i > 0) { const v = cache.get(verdictKey(i - 1, b)); if (v && v.factAfter === "-") cache.delete(verdictKey(i - 1, b)); }
+    }
   }
 
   function onCrash() {

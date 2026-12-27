@@ -480,6 +480,34 @@ async function trainerChecks(bad) {
     u.close();
   }
 
+  // 10. A proof found at a deeper rung holds at every rung (game 75dd427822c0a4f8, move 42): the
+  // position before move 2 is proven lost only at 1M, the position after it at 20k already.
+  // Move 2's exact 20k "blunder" is graded again from the proof: "lost", not a blunder.
+  {
+    const evaluate = (msg) => {
+      const i = msg.passes.length; // one pass per move: the position's number
+      if (i === 2 && msg.budget === 1000000) return evalOf(msg.budget, { chance: 0, fact: "L", solved: true });
+      if (i === 3) return evalOf(msg.budget, { chance: 1, fact: "W", solved: true });
+      return evalOf(msg.budget);
+    };
+    const verdict = (msg) => {
+      if (msg.before.fact === "L") return verdictOf("lost", { exact: true, before: 0, after: 0, factBefore: "L", factAfter: "L" });
+      if (msg.after.fact === "W") return verdictOf("blunder", { exact: true, after: 0, factAfter: "L" });
+      if (msg.after.fact === "L") return verdictOf("best", { exact: true, after: 1, factAfter: "W" });
+      return verdictOf("good");
+    };
+    const f = fakeFactory((msg) => ({ result: msg.op === "evaluate" ? evaluate(msg) : verdict(msg), ms: 10 }));
+    const ps = game([["bot", 1], ["human", 1], ["human", 1]]);
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make, constants: { earlyMoves: 0 } });
+    await settle();
+    const m = t.move(2);
+    expect(m.mark === "lost" && m.final && m.label === "proof", "a move from a position proven lost at a deeper rung: " + JSON.stringify(m));
+    expect(t.move(1).mark === "best" && t.move(1).verdict.factAfter === "W", "the move into it graded again from the proof: " + JSON.stringify(t.move(1)));
+    expect([20000, 200000, 1000000].every((b) => f.sent.filter((x) => x.op === "evaluate" && x.passes.length === 2 && x.budget === b).length === 1), "the proven position evaluated once per rung");
+    expect(t.position(2).label === "proof" && T.proven(t.position(2).eval), "the position shows its proof");
+    t.close();
+  }
+
   // Strings: every mark and label the trainer gives has an icon, a word and a rung text.
   for (const lang of ["pl", "en"]) {
     const s = STR[lang].trainer;

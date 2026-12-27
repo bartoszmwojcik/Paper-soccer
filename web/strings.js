@@ -369,6 +369,7 @@ export const STR = {
       nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę.",
       proposal: "Propozycja trenera", proposalPending: "Propozycja trenera: analiza w toku…", proposalSay: "Propozycja trenera: ",
       proposalSame: "Twój ruch był ruchem trenera.", proposalNone: "Trener nie ma tu propozycji.",
+      proposalLost: "Pozycja jest przegrana: trener nie ma tu propozycji.",
       proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)"
     }
   },
@@ -722,6 +723,7 @@ export const STR = {
       nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment.",
       proposal: "Trainer's move", proposalPending: "Trainer's move: analysing…", proposalSay: "Trainer's move: ",
       proposalSame: "Your move was the trainer's move.", proposalNone: "The trainer has no move to propose here.",
+      proposalLost: "The position is lost: the trainer has no move to propose.",
       proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)"
     }
   }

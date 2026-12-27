@@ -13,6 +13,9 @@ section of the tagged version as the GitHub Release notes.
 ### Changed
 - Game review with the trainer on: the analysis no longer stops at 200k. The whole game goes on to 1M on its own, the move on the board first. On a slow device it still stops at 200k, and clicking a move takes that move to 1M anyway.
 
+### Fixed
+- Trainer: a move made from a position that a deeper analysis proves lost is now shown as "already lost" (no grade), not as a blunder. A proof found at any depth now counts at every depth, and the moves next to it are graded again. In a lost position the trainer no longer proposes a move or says "Lepszy był" / "Better was".
+
 ## [0.3.0] - 2026-12-25
 
 Play a friend on their own device, log in with an authenticator app and keep
