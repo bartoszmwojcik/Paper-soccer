@@ -503,7 +503,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 
 /* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */
 /* Depth is colour (--depth-0 paper … --depth-3 green) and always also a text label. */
-.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
+.eval[hidden], .trainer-bar[hidden], .trainer-proof[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
 .board-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
 .eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
 .eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
@@ -518,6 +518,9 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-3); }
 .trainer-status { margin: 0; font-family: var(--font-hand); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.5em; }
 .trainer-status[data-state="unavailable"] { color: var(--warn-ink); }
+/* A proven position (#380): a quiet pill in the proof's tint, shown only with a proof. */
+.trainer-proof { margin: 0; padding: 0 var(--space-2); font-size: var(--size-small); font-weight: 700; line-height: 1.6; background: var(--depth-3); border: 1.5px solid var(--ink); border-radius: 999px; white-space: nowrap; }
+.trainer-proof[data-result="loss"] { background: var(--paper-sheet); }
 .trainer-bar .check { min-height: 2.75rem; }
 /* The trainer's proposal (E62, E63): the chip, and its text equivalent in the trainer's green pen. */
 #btn-proposal { min-height: 2.75rem; }

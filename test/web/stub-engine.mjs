@@ -3,7 +3,7 @@
 // serves it at /engine/worker.mjs with --stub-engine. TEST TOOL ONLY: its answers are
 // canned and deterministic (no search, no rules), shaped like the real reactor's:
 //   evaluate  {ok, ended: false, toMove: "first", chance, line, …}; chance grows with the
-//             number of passes; the line is two made-up moves from the ball (the last
+//             number of passes; the empty 8x8 board alone is proven (fact "W", endIn 3, #380); the line is two made-up moves from the ball (the last
 //             pass's `to`, or the centre of the size).
 //   verdict   "mistake" (not exact) at 20k and 200k, "good" at 1M; `top: false`, so the
 //             page shows "Lepszy był"; before/after are the mover's chances from the Evals.
@@ -21,10 +21,16 @@ function ballOf(size, passes) {
 function evaluate(job) {
   const n = job.passes.length, b = ballOf(job.size, job.passes);
   const up = { x: b.x, y: b.y - 1 }, side = { x: b.x > 0 ? b.x - 1 : b.x + 1, y: b.y - 1 };
+  // The empty 8x8 board is "proven" (#380): a win for the first player in 3 complete
+  // moves (2 of its own); every other position is open (endIn null).
+  if (n === 0 && job.size === "8x8") return {
+    ok: true, ended: false, toMove: "first", single: false, score: 999997, chance: 1, fact: "W", solved: true, endIn: 3,
+    top: "0000000000000000", nodes: job.budget, depth: 5, line: [[up], [side]]
+  };
   const score = (n % 9) * 40 - 120;
   return {
     ok: true, ended: false, toMove: "first", single: false, score,
-    chance: Number((1 / (1 + Math.exp(-score / 1000))).toFixed(6)), fact: "-", solved: false,
+    chance: Number((1 / (1 + Math.exp(-score / 1000))).toFixed(6)), fact: "-", solved: false, endIn: null,
     top: "0000000000000000", nodes: job.budget, depth: 5, line: [[up], [side]]
   };
 }

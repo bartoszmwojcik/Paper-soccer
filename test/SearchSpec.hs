@@ -440,7 +440,15 @@ solverTests =
               ]
         -- up to six of each kind, so proved losses are checked too
         pure (take 6 [x | x@(_, _, ProvenWin _ _) <- found] <> take 6 [x | x@(_, _, ProvenLoss _ _) <- found])
-    check (h, p, r) = case r of
+    check (h, p, r) = do
+      -- the proof's length in complete moves of both sides (#380)
+      let plies = solvedPlies (solve 100000 p)
+      case r of
+        ProvenWin _ k -> assertEqual ("own moves of a win in " <> show plies <> " plies after " <> show h) k ((plies + 1) `div` 2)
+        ProvenLoss _ n -> plies @?= n
+        Unknown -> plies @?= 0
+      checkProof (h, p, r)
+    checkProof (h, p, r) = case r of
       ProvenWin m k -> do
         assertBool ("not a forced win in " <> show k <> " after " <> show h) (provedWin k p)
         -- the fastest win: none in fewer moves

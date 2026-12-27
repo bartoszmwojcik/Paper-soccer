@@ -345,6 +345,8 @@
       <!-- Training mode: the analysis state and the line toggle (a training game, or the trainer of an own game). -->
       <div class="trainer-bar" id="trainer-bar" hidden>
         <p class="trainer-status" id="trainer-status" role="status"></p>
+        <!-- A proven position (#380): "Wygrana w 2 ruchach" / "Przegrana w 3 ruchach", only when the engine has a proof. -->
+        <p class="trainer-proof" id="trainer-proof" hidden></p>
         <label class="check"><input type="checkbox" id="show-line"> <span id="show-line-lbl">Pokaż linię</span></label>
         <!-- The trainer's proposal (E62, E63): the trainer's best move in its green pen, in place of the player's move (a review) or for their next move (a training game). -->
         <button type="button" class="chip" id="btn-proposal" aria-pressed="false" hidden>Propozycja trenera</button>

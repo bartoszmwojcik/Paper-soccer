@@ -2372,6 +2372,7 @@ const trainerState = () => {
     evalShown: vis(ev), pct: b("eval-pct").textContent, rung: b("eval-rung").textContent, evalDepth: ev.dataset.depth, evalText: ev.getAttribute("aria-valuetext"),
     line: Number(document.querySelector("#board .engine-line")?.dataset.moves || 0),
     lineDashed: document.querySelectorAll("#board .engine-line path[stroke-dasharray]").length,
+    proof: vis(b("trainer-proof")) ? b("trainer-proof").textContent : null,
     showLine: b("show-line").checked, showLineText: b("show-line-lbl").textContent,
     off: [...document.querySelectorAll("#moves li.trainer-off")].map((l) => l.textContent),
     moves: document.querySelectorAll("#moves li:not(.empty):not(.trainer-off)").length, pills,
@@ -2535,6 +2536,26 @@ async function trainerReview(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + r.id);
   s = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden).then(() => page.evaluate(trainerState));
   expect(!s.switchShown && !s.bar && !s.proposal, "the result screen's replay of an ordinary game has no trainer switch and no \"Propozycja trenera\"", s);
+}
+
+/* A proven position (#380): the stub proves the empty 8x8 board, a win of the first player in
+ * 3 complete moves. The note under the board counts the player's own moves. */
+async function trainerProof(page, url) {
+  console.log("a proven position (#380): \"Wygrana w 2 ruchach\" / \"Przegrana w 1 ruchu\" in the trainer bar, only with a proof");
+  for (const [first, want] of [["human", "Wygrana w 2 ruchach"], ["bot", "Przegrana w 1 ruchu"]]) {
+    const g = await page.evaluate(longGame, url, 3, { size: "8x8", level: "ab2", first });
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+    await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    await page.click("#rp-trainer");
+    await page.click("#rp-first");
+    let s = await page.waitFor("the proof", () => document.getElementById("rp-first").disabled && !document.getElementById("trainer-proof").hidden).then(() => page.evaluate(trainerState));
+    expect(s.proof === want && s.evalText.endsWith(". " + want) && s.pct === (first === "human" ? "100%" : "0%"),
+      "a proven position says \"" + want + "\" under the board and in the bar's text (" + first + " first)", { proof: s.proof, text: s.evalText, pct: s.pct });
+    if (first === "human") await page.shot("90b-trainer-proof");
+    await page.click("#rp-next");
+    s = await page.waitFor("an open position", () => !document.getElementById("rp-first").disabled && document.getElementById("eval-pct").textContent !== "—").then(() => page.evaluate(trainerState));
+    expect(s.proof === null, "an open position shows no proof note", s.proof);
+  }
 }
 
 async function trainerDown(page, url) {
@@ -2892,6 +2913,7 @@ try {
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);
+  await trainerProof(page, coach.url);
   await proposalReview(page, coach.url);
   await proposalGame2(page, coach.url);
   await trainerDown(page, noEngine.url);

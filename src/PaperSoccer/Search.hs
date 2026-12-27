@@ -755,8 +755,9 @@ data Proof
     Unknown
   deriving (Eq, Show)
 
--- | A proof attempt and the nodes it spent.
-data Solved = Solved {solvedProof :: Proof, solvedNodes :: !Int}
+-- | A proof attempt and the nodes it spent; with a proof, the complete moves
+-- (both sides) until the game ends under best play (0 when unknown).
+data Solved = Solved {solvedProof :: Proof, solvedNodes :: !Int, solvedPlies :: !Int}
   deriving (Eq, Show)
 
 -- | Tries to prove the result of the position exactly: a search that scores
@@ -769,13 +770,13 @@ data Solved = Solved {solvedProof :: Proof, solvedNodes :: !Int}
 -- fastest.
 solve :: Int -> B.Position -> Solved
 solve cap p
-  | isJust (B.ending p) = Solved Unknown 0
+  | isJust (B.ending p) = Solved Unknown 0 0
   | otherwise = case genMoves rootGen of
-      [] -> Solved Unknown (genExpanded rootGen)
+      [] -> Solved Unknown (genExpanded rootGen) 0
       ms
-        | genWins rootGen -> Solved (ProvenWin (fst (headOr ms)) 1) (genExpanded rootGen)
+        | genWins rootGen -> Solved (ProvenWin (fst (headOr ms)) 1) (genExpanded rootGen) 1
         -- an incomplete root list proves nothing
-        | genCapped rootGen -> Solved Unknown (genExpanded rootGen)
+        | genCapped rootGen -> Solved Unknown (genExpanded rootGen) 0
         | otherwise -> runST (newSt (genExpanded rootGen) 0 cap >>= go ms 1)
   where
     o = (defaultOptions (\_ _ -> 0) cap) {soReductions = False}
@@ -784,16 +785,16 @@ solve cap p
     headOr [] = error "solve: no move"
     go :: [(Move, B.Position)] -> Int -> St s -> ST s Solved
     go ms d st
-      | d > 64 = pure (Solved Unknown (stNodes st))
+      | d > 64 = pure (Solved Unknown (stNodes st) 0)
       | otherwise = do
           r <- runM (rootSearch o d ms 0 p) st
           case r of
-            Nothing -> pure (Solved Unknown cap)
+            Nothing -> pure (Solved Unknown cap 0)
             Just ((v, m), st')
               -- a generation past the safety cap was finished greedily, so its
               -- move list may be incomplete: no proof from such a search
-              | stCapped st' > 0 -> pure (Solved Unknown (stNodes st'))
+              | stCapped st' > 0 -> pure (Solved Unknown (stNodes st') 0)
               -- a win at ply k takes (k + 1) `div` 2 of our own moves
-              | v > winScore - 10000 -> pure (Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st'))
-              | v < 10000 - winScore -> pure (Solved (ProvenLoss m (v + winScore)) (stNodes st'))
+              | v > winScore - 10000 -> pure (Solved (ProvenWin m ((winScore - v + 1) `div` 2)) (stNodes st') (winScore - v))
+              | v < 10000 - winScore -> pure (Solved (ProvenLoss m (v + winScore)) (stNodes st') (v + winScore))
               | otherwise -> go ms (d + 1) st' {stKillers = IM.empty}
