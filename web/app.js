@@ -1336,11 +1336,15 @@ function betterActive() {
 
 /* The arrows in the box: show the better move than move k, or go back to the live board. */
 function toggleBetter(k) {
-  if (betterActive() && better.k === k) { better.on = false; renderAll(); return; }
-  if (!betterOf(k)) return;
-  Object.assign(better, { on: true, key: tr.key, k, n: tr.passes.length });
-  prop.on = false; // one green move at a time
+  if (betterActive() && better.k === k) better.on = false;
+  else if (betterOf(k)) {
+    Object.assign(better, { on: true, key: tr.key, k, n: tr.passes.length });
+    prop.on = false; // one green move at a time
+  } else return;
   renderAll();
+  // The box was redrawn: keep the keyboard on the pressed arrows.
+  const b = document.querySelector("#trainer-last .tl-show[data-better=\"" + k + "\"]");
+  if (b) b.focus();
 }
 function leaveBetter() { if (better.on) { better.on = false; renderAll(); } }
 
@@ -1407,7 +1411,7 @@ function renderTrainerLast(ba) {
   const ks = trainerMod.latestMoves(tr.t);
   if (!ks.length) { box.hidden = true; return; }
   const ends = trainerMod.moveBoundaries(tr.passes, tr.over), flip = boardFlip(), me = humanSeat(game);
-  box.innerHTML = ks.map((k) => {
+  const html = ks.map((k) => {
     const m = tr.t.move(k), from = trainerBall(k, ends), seat = m.human ? me : 1 - me;
     const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), played = arrowsOf(from, pts, flip);
     const v = m.verdict, ch = trainerMod.playerChance(m);
@@ -1433,6 +1437,10 @@ function renderTrainerLast(ba) {
     }
     return row;
   }).join("");
+  // Trainer events redraw the box: a focused better-move button keeps the focus (#385).
+  const keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.better : null;
+  if (box.innerHTML !== html) box.innerHTML = html;
+  if (keep != null && !box.contains(document.activeElement)) { const b = box.querySelector(".tl-show[data-better=\"" + keep + "\"]"); if (b) b.focus(); }
   box.hidden = false;
 }
 
