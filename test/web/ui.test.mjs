@@ -2755,6 +2755,66 @@ async function proposalGame2(page, url) {
   expect(!s.proposal && s.prop === 0, "the result screen has no \"Propozycja trenera\"", s.proposal);
 }
 
+async function betterGame(page, url) {
+  console.log("the trainer's better move on the board in a training game (#385): green, in place of the last move(s), and back");
+  await trainingSetup(page, url, "pl");
+  await page.click("input[name=size-bot][value=\"10x8\"]");
+  await page.click("input[name=first][value=human]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
+  const id = (await page.evaluate(() => location.hash)).replace(/^#game\//, "");
+  await playHumanMove(page);
+  await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
+  const btn = await page.waitFor("the better move's arrows", () => {
+    const b = document.querySelector("#trainer-last .tl-better .tl-show");
+    return b && { pressed: b.getAttribute("aria-pressed"), k: Number(b.dataset.better), title: b.title, said: b.querySelector(".arrows").getAttribute("aria-label") };
+  });
+  expect(btn.pressed === "false" && btn.k === 0 && btn.title === "Pokaż na planszy zielonym pisakiem trenera" && /Pokaż na planszy/.test(btn.said),
+    "the arrows of \"Lepszy był\" are a button that shows the move on the board", btn);
+  const g0 = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  const live = await page.evaluate(trainerState);
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  let s = await page.waitFor("the better move", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0).then(() => page.evaluate(trainerState));
+  const v = await page.evaluate(() => ({ targets: document.querySelectorAll("#board .target").length, pressed: document.querySelector("#trainer-last .tl-show[data-better=\"0\"]")?.getAttribute("aria-pressed") }));
+  const look = await page.evaluate(proposalLook);
+  expect(s.pens === 0 && live.pens > 0 && v.targets === 0 && v.pressed === "true" && look.green === look.token && look.core === look.paper,
+    "the player's move and the bot's reply are hidden, the better move is drawn in the trainer's green pen (hollow), and no target is offered", { pens: [live.pens, s.pens], v, look });
+  expect(s.note && s.note.text.startsWith("Lepszy był: ") && /Esc/.test(s.note.text) && !!s.note.said, "a text line under the board says the move and how to go back", s.note);
+  await page.shot("95-better-move");
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  s = await page.waitFor("back", () => !document.querySelector("#board .trainer-proposal")?.dataset.passes || document.querySelector("#board .trainer-proposal").dataset.passes === "0").then(() => page.evaluate(trainerState));
+  let tg = await page.evaluate(() => document.querySelectorAll("#board .target").length);
+  expect(s.pens === live.pens && tg > 0 && !s.note, "pressing the arrows again brings the live board back, with its targets", { pens: s.pens, tg });
+  // Escape and a tap on the board also go back.
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  await page.waitFor("shown", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
+  await page.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; });
+  s = await page.evaluate(trainerState);
+  expect(s.pens === live.pens && s.prop === 0, "Escape brings the live board back", { pens: s.pens, prop: s.prop });
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  await page.waitFor("shown", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
+  await page.evaluate(() => {
+    const r = document.querySelector("#board .ball circle:last-of-type").getBoundingClientRect();
+    document.getElementById("board").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+    return true;
+  });
+  s = await page.evaluate(trainerState);
+  const g1 = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  expect(s.pens === live.pens && s.prop === 0 && g1.passes.length === g0.passes.length, "a tap on the board brings it back; nothing was played or sent", { pens: s.pens, passes: [g0.passes.length, g1.passes.length] });
+  // "Propozycja trenera" takes the board back first, then proposes on the live position.
+  await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+  await page.waitFor("shown", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.querySelectorAll("#board .pens path").length > 0).then(() => page.evaluate(trainerState));
+  expect(s.pens === live.pens && s.note && s.note.text.startsWith("Propozycja trenera: "), "\"Propozycja trenera\" stands on the live board, replacing the better move", { pens: s.pens, note: s.note });
+  await page.click("#btn-proposal");
+  // English.
+  await page.click("[data-set-lang=en]");
+  const en = await page.waitFor("English", () => { const b = document.querySelector("#trainer-last .tl-show"); return b && /Better was/.test(document.getElementById("trainer-last").textContent) && b.title; });
+  expect(en === "Show it on the board in the trainer's green pen", "in English the button reads \"Show it on the board…\"", en);
+  await page.click("[data-set-lang=pl]");
+}
+
 /* Clicks a target that is not straight up from the ball (the stub engine's move), so the engine's move differs. */
 const pickTarget = () => {
   const ts = [...document.querySelectorAll("#board .target")];
@@ -2956,6 +3016,7 @@ try {
   await trainerProof(page, coach.url);
   await proposalReview(page, coach.url);
   await proposalGame2(page, coach.url);
+  await betterGame(page, coach.url);
   await trainerDown(page, noEngine.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
