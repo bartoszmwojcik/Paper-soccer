@@ -38,6 +38,17 @@ The system SHALL let the player take back their last complete move together with
 - WHEN the player has made some passes of an unfinished move and presses "Cofnij"
 - THEN those passes are removed first, back to the start of the player's move
 
+### Requirement: The trainer's proposal for the next move
+Added by the training-mode spec's Addendum (E63-S01 #374, 2026-12-27). The system SHALL let a player in a training game, at their turn and before their first pass, ask for the trainer's best complete move from the current position. It is drawn in the trainer's green pen until the player's first pass, a takeback or a second press. Nothing SHALL be drawn in place of a move already played.
+
+#### Scenario: Help with the next move
+- WHEN the player presses "Propozycja trenera" at their turn
+- THEN the trainer's best move is drawn in green, and their first pass removes it
+
+#### Scenario: Help with the move just played
+- WHEN the player presses "Cofnij" and then the button
+- THEN the proposal is drawn for the position before the move taken back
+
 ## As built
 
 - **Start:** the box "Trening (ocena ruchów)" / "Training (move grades)" on `#new/bot` (the "Zagraj z botem" card's setup), shown only with `Config.engine` true and WebAssembly; remembered with the other setup choices. Ticked, "Rozgrywka" hides and the start posts NewGame with `training: true` (a single game, never a series); "Zagraj jeszcze raz" after a training game starts another one.
@@ -47,3 +58,4 @@ The system SHALL let the player take back their last complete move together with
 - **Code:** `web/app.js` (`startGame`, `takeback`, Training mode section), `web/api.js` (`takeback`), `web/index.html`, `web/strings.js` › `trainer`.
 - **Tests:** `test/web/ui.test.mjs` › training game (the box, `training: true`, live pills of both sides, the last-move card, the phone layout, "Cofnij" with its grades, `busy` and `nothing-to-take-back`, disabled while a pass is out, reopening a resigned game, an unticked start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-02-training-game.png` (the real wasm engine, mid-ladder), `impl-03-training-game-phone.png` (390 px, the UI test's stub engine).
+- **The trainer's proposal (E63-S01):** the same chip on the training game's screen, at the player's turn before their first pass; removed by the first pass, "Cofnij" or a second press. UI test `proposalGame2`. Screenshot: `.ai/specs/assets/training-mode/impl-06-proposal-game.png`.

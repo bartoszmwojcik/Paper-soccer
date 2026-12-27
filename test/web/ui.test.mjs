@@ -2380,6 +2380,12 @@ const trainerState = () => {
     takebackR: vis(b("btn-takeback-r")) ? { text: b("btn-takeback-r").textContent, disabled: b("btn-takeback-r").disabled } : null,
     warn: vis(b("warn")) ? b("warn-msg").textContent : null, resultWarn: vis(b("result-warn")) ? b("result-warn-msg").textContent : null,
     subtitle: b("subtitle").textContent, replayPos: b("replay-pos").textContent,
+    proposal: vis(b("btn-proposal")) ? { text: b("btn-proposal").textContent, disabled: b("btn-proposal").disabled, pressed: b("btn-proposal").getAttribute("aria-pressed"),
+      state: b("btn-proposal").dataset.state, title: b("btn-proposal").title } : null,
+    prop: Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0),
+    propLabel: document.querySelector("#board .trainer-proposal")?.dataset.label || "",
+    note: vis(b("proposal-note")) ? { text: b("proposal-note").textContent, said: b("proposal-note").querySelector(".arrows")?.getAttribute("aria-label") || null, same: b("proposal-note").dataset.same } : null,
+    pens: document.querySelectorAll("#board .pens path").length, current: document.querySelector("#moves [aria-current] .move-jump")?.dataset.move ?? null,
     fetched: performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /trainer\.js$|\/engine\//.test(p))
   };
 };
@@ -2528,7 +2534,7 @@ async function trainerReview(page, url) {
   const r = await page.evaluate(longGame, url, 2);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + r.id);
   s = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden).then(() => page.evaluate(trainerState));
-  expect(!s.switchShown && !s.bar, "the result screen's replay of an ordinary game has no trainer switch", s);
+  expect(!s.switchShown && !s.bar && !s.proposal, "the result screen's replay of an ordinary game has no trainer switch and no \"Propozycja trenera\"", s);
 }
 
 async function trainerDown(page, url) {
@@ -2547,6 +2553,174 @@ async function trainerDown(page, url) {
   await page.click("#rp-first");
   s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
   expect(s.replayPos !== before && s.moves === g.moves, "replay works as before", { before, after: s.replayPos });
+}
+
+/* ---------- The trainer's proposal (E62-S01 #373, E63-S01 #374; spec 2026-12-26-training-mode › Addendum) ---------- */
+/* The stub engine's best move is one pass straight up from the ball (y − 1), so the proposal is one green pass. */
+/* An own game of `want` complete moves or more, through the API, in which one of the human's later moves (k ≥ 10) is
+ * exactly the stub engine's move (one pass straight up, no bounce): the "your move was the trainer's move" case. */
+const proposalGame = async (u, want) => {
+  const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  // The bot may win early: try a few games (each is kept in the history; the test opens the one it returns).
+  for (let tries = 0; tries < 12; tries++) {
+  let g = await post("api/v1/games", { size: "10x8", level: "ab2", first: "human" }), same = -1;
+  const moves = () => new Set(g.passes.map((p) => p.move)).size;
+  for (let i = 0; i < 200 && !g.result && (moves() < want || g.inMove || same < 0); i++) {
+    const ball = g.passes.length ? g.passes[g.passes.length - 1].to : { x: g.size.width / 2, y: g.size.length / 2 };
+    const k = moves(), up = same < 0 && !g.inMove && k >= 10 ? g.legal.find((p) => p.x === ball.x && p.y === ball.y - 1 && p.y >= 0) : null;
+    const inside = g.legal.filter((p) => p.y >= 0 && p.y <= g.size.length);
+    g = await post("api/v1/games/" + g.id + "/passes", { to: up || (inside.length ? inside[(i * 7) % inside.length] : g.legal[0]) });
+    if (up && !g.result && !g.passes[g.passes.length - 1 - g.botMove.length].bounce) same = k;
+  }
+  if (!g.result) g = await post("api/v1/games/" + g.id + "/resign", {});
+  const ends = [0];
+  g.passes.forEach((p, j) => { if (j === g.passes.length - 1 ? !p.bounce : g.passes[j + 1].move !== p.move) ends.push(j + 1); });
+  const by = [...new Set(g.passes.map((p) => p.move))].map((m) => g.passes.find((p) => p.move === m).by);
+  const r = { id: g.id, moves: by.length, ends, by, same, tries: tries + 1 };
+  if ((same >= 10 && by.some((b, k) => b === "bot" && k >= 10) && by.some((b, k) => b === "human" && k >= 10 && k !== same)) || tries === 11) return r;
+  }
+};
+/* Waits for the proposal button to be enabled and presses it in the same task, so the state right after the press is read. */
+const pressProposalSoon = () => new Promise((resolve) => {
+  const b = document.getElementById("btn-proposal"), t0 = Date.now();
+  (function poll() {
+    if (!b.hidden && !b.disabled) { b.click(); resolve({ text: b.textContent, state: b.dataset.state, pressed: b.getAttribute("aria-pressed") }); }
+    else if (Date.now() - t0 > 5000) resolve(null);
+    else setTimeout(poll, 2);
+  })();
+});
+/* The colours of the proposal's strokes and the tokens they must differ from. */
+const proposalLook = () => {
+  const cs = getComputedStyle(document.documentElement), tok = (n) => cs.getPropertyValue("--" + n).trim().toLowerCase();
+  const pen = document.querySelector("#board .trainer-proposal .proposal-pen"), core = document.querySelector("#board .trainer-proposal .proposal-core");
+  return {
+    green: pen && pen.getAttribute("stroke").toLowerCase(), width: pen && Number(pen.getAttribute("stroke-width")), dashed: !!(pen && pen.getAttribute("stroke-dasharray")),
+    core: core && core.getAttribute("stroke").toLowerCase(), coreWidth: core && Number(core.getAttribute("stroke-width")),
+    token: tok("pen-trainer"), paper: tok("paper-sheet"), others: ["pen-blue", "pen-red", "depth-0", "depth-1", "depth-2", "depth-3"].map(tok),
+    blueWidth: Number(tok("stroke-pen-blue")), theme: document.documentElement.dataset.theme
+  };
+};
+
+async function proposalReview(page, url) {
+  console.log("the trainer's proposal in a review (E62-S01, #373): in place of an own move, green, pending then shown, deeper rungs, removed on a step, not on a bot's move");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  await page.evaluate(makeAccount, url, "propozycja");
+  const g = await page.evaluate(proposalGame, url, 14);
+  const own = g.by.map((b, k) => (b === "human" && k >= 10 && k !== g.same ? k : -1)).filter((k) => k >= 0), bot = g.by.findIndex((b, k) => b === "bot" && k >= 10);
+  expect(g.moves >= 12 && own.length > 0 && bot >= 0 && g.same >= 10, "an own game with later moves of both sides, one of them the stub engine's move", { moves: g.moves, same: g.same, own, bot });
+  const k = own[0];
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+  await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+  let s = await page.evaluate(trainerState);
+  expect(!s.proposal, "with \"Trener\" off there is no \"Propozycja trenera\"", s.proposal);
+  await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
+  await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
+  await page.click("#rp-trainer");
+  // Asked for before the position has an evaluation: the button says the analysis is running.
+  const pressed = await page.evaluate(pressProposalSoon);
+  expect(pressed && pressed.pressed === "true" && pressed.state === "pending" && pressed.text === "Propozycja trenera: analiza w toku…",
+    "asked for before the evaluation, the button says \"Propozycja trenera: analiza w toku…\"", pressed);
+  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
+  expect(s.proposal && s.proposal.text === "Propozycja trenera" && s.proposal.pressed === "true" && s.proposal.state === "shown",
+    "the proposal appears once the evaluation arrives, without a further press", s.proposal);
+  expect(s.pens === g.ends[k] && s.current === String(k), "the board shows the position before the move (its passes hidden), and the move list keeps the move selected", { pens: s.pens, before: g.ends[k], after: g.ends[k + 1], current: s.current });
+  expect(s.prop === 1 && s.line === 0, "the trainer's best complete move is drawn in its place, without the line's replies (the line steps aside)", { prop: s.prop, line: s.line });
+  expect(["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel) && s.note && s.note.text.startsWith("Propozycja trenera: ") && s.note.text.endsWith("· " + s.propLabel) && !!s.note.said && s.note.same === "false",
+    "it carries its depth label and a text equivalent (\"Propozycja trenera: ↑ · 20k\", the direction words in aria-label)", { label: s.propLabel, note: s.note });
+  const look = await page.evaluate(proposalLook);
+  expect(look.green === look.token && look.core === look.paper && !look.dashed && look.width > look.blueWidth && look.coreWidth > 0 && !look.others.includes(look.green),
+    "it is drawn in the trainer's green pen, hollow (a paper core: the non-colour cue), solid, unlike both pens, the line's dashes and the depth greens", look);
+  const first = s.propLabel;
+  s = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
+  expect(s.prop === 1 && s.pens === g.ends[k] && s.note.text.endsWith("· 1M"), "a deeper rung redraws the proposal in place with its new label (" + first + " → 1M)", { first, now: s.propLabel });
+  await page.shot("93-proposal-review");
+  // Nothing reaches the server, and nothing plays it: no other button in the trainer bar.
+  const seq = await page.evaluate(lastSeq, url);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal removed", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "0").then(() => page.evaluate(trainerState));
+  expect(s.pens === g.ends[k + 1] && s.prop === 0 && !s.note && s.line === 2 && s.proposal.pressed === "false" && s.current === String(k),
+    "pressing it again removes the proposal: the move is back as without it, with the line", { pens: s.pens, prop: s.prop, line: s.line, note: s.note });
+  await page.click("#btn-proposal");
+  await page.waitFor("the proposal again", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
+  await page.click("#rp-next");
+  s = await page.waitFor("the next move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k + 1)).then(() => page.evaluate(trainerState));
+  expect(s.prop === 0 && !s.note && s.pens === g.ends[k + 2] && s.proposal.pressed === "false", "stepping to another move removes the proposal; the board shows that move as without it", { prop: s.prop, pens: s.pens, want: g.ends[k + 2] });
+  const log = await page.evaluate(logSince, url, seq);
+  const buttons = await page.evaluate(() => [...document.querySelectorAll("#trainer-bar button")].map((b) => b.id));
+  expect(log.filter((e) => /\/api\//.test(e.path || e.url || "")).length === 0 && buttons.join() === "btn-proposal",
+    "showing and removing the proposal sends nothing to the server, and there is no \"play it\" button", { log, buttons });
+  // A bot's move: the button is unavailable.
+  await page.click("#moves .move-jump[data-move=\"" + bot + "\"]");
+  s = await page.waitFor("the bot's move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(bot)).then(() => page.evaluate(trainerState));
+  expect(s.proposal && s.proposal.disabled && s.proposal.title === "Propozycja trenera: tylko dla Twoich ruchów" && s.prop === 0, "on a bot's move the button is unavailable and nothing is drawn", s.proposal);
+  // The player played the trainer's move: the screen says so.
+  await page.click("#moves .move-jump[data-move=\"" + g.same + "\"]");
+  await page.waitFor("the move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(g.same));
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && !document.getElementById("proposal-note").hidden).then(() => page.evaluate(trainerState));
+  expect(s.note && s.note.same === "true" && s.note.text.endsWith("Twój ruch był ruchem trenera."), "when the played move was the trainer's, the proposal is drawn and the screen says so", s.note);
+  // English, and turning the trainer off.
+  await page.click("[data-set-lang=en]");
+  s = await page.waitFor("English", () => document.documentElement.lang === "en").then(() => page.evaluate(trainerState));
+  expect(s.proposal.text === "Trainer's move" && s.note && s.note.text.startsWith("Trainer's move: ") && s.note.text.endsWith("Your move was the trainer's move."), "in English: \"Trainer's move\"", { b: s.proposal.text, note: s.note });
+  await page.click("[data-set-lang=pl]");
+  await page.click("#rp-trainer");
+  s = await page.waitFor("the trainer off", () => document.getElementById("trainer-bar").hidden).then(() => page.evaluate(trainerState));
+  expect(!s.proposal && s.prop === 0 && s.pens === g.ends[g.same + 1], "with \"Trener\" off the button goes, and the move is shown as played", { proposal: s.proposal, pens: s.pens });
+}
+
+async function proposalGame2(page, url) {
+  console.log("the trainer's proposal in a training game (E63-S01, #374): the next move only, green, removed by the first pass, \"Cofnij\" then ask");
+  await botSetup(page, url, "pl");
+  if (!(await page.evaluate(() => document.getElementById("training-box").checked))) await page.click("#training-box");
+  await page.click("input[name=size-bot][value=\"10x8\"]");
+  await page.click("input[name=first][value=human]");
+  await page.click("#btn-start");
+  await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
+  const id = (await page.evaluate(() => location.hash)).replace(/^#game\//, "");
+  const pressed = await page.evaluate(pressProposalSoon);
+  expect(pressed && pressed.pressed === "true" && (pressed.state === "pending" ? pressed.text === "Propozycja trenera: analiza w toku…" : pressed.state === "shown"),
+    "at the player's turn the button asks for the proposal (\"analiza w toku…\" until the evaluation arrives)", pressed);
+  let s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
+  expect(s.prop === 1 && s.line === 0 && s.note && s.note.text.startsWith("Propozycja trenera: ") && !!s.note.said && ["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel),
+    "the trainer's next move is drawn in green with its depth label and a text equivalent, without the line's replies", { prop: s.prop, line: s.line, note: s.note, label: s.propLabel });
+  s = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
+  expect(s.prop === 1 && s.note.text.endsWith("· 1M"), "a deeper rung redraws it in place", s.propLabel);
+  await page.shot("94-proposal-game");
+  const g0 = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("removed", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "0").then(() => page.evaluate(trainerState));
+  const g1 = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  expect(s.prop === 0 && s.line === 2 && !s.note && g1.passes.length === g0.passes.length, "pressing it again removes it (the line is back); no pass was played or sent", { prop: s.prop, line: s.line, passes: [g0.passes.length, g1.passes.length] });
+  // The first pass removes it; while the request is out the button is unavailable.
+  await page.click("#btn-proposal");
+  await page.waitFor("shown", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
+  await page.evaluate(() => { const f = window.fetch; window.__slowP = true; window.fetch = (u, o) => (window.__slowP && /\/passes$/.test(String(u)) ? new Promise((r) => setTimeout(r, 600)).then(() => f(u, o)) : f(u, o)); return true; });
+  await page.evaluate(pickTarget);
+  await page.click("#board .target[data-pick=\"1\"] .ring");
+  s = await page.evaluate(trainerState);
+  expect(s.prop === 0 && s.proposal && s.proposal.disabled && s.proposal.pressed === "false", "the player's first pass removes the proposal, and the button is unavailable while the pass is out", s.proposal);
+  await page.waitFor("the answer", () => document.body.dataset.busy === "false");
+  await page.evaluate(() => { window.__slowP = false; return true; });
+  // Finish the move (bounces) and let the bot reply; nothing is drawn in place of the played move.
+  await playHumanMove(page);
+  s = await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0 && !document.getElementById("trainer-last").hidden).then(() => page.evaluate(trainerState));
+  expect(s.prop === 0 && s.proposal && !s.proposal.disabled && s.proposal.pressed === "false", "after the move nothing is drawn in its place; the button is ready for the next move", { prop: s.prop, proposal: s.proposal });
+  s = await page.waitFor("Lepszy był", () => /Lepszy był/.test(document.getElementById("trainer-last").textContent)).then(() => page.evaluate(trainerState));
+  expect(/Lepszy był: \S+/.test(s.last), "\"Lepszy był: …\" stays text under the board", s.last);
+  // "Cofnij", then ask: the proposal for the position before that move.
+  const before = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  await page.click("#btn-takeback");
+  await page.waitFor("the takeback", (n) => document.body.dataset.busy === "false" && document.querySelectorAll("#board .pens path").length < n, before.passes.length);
+  const back = await page.evaluate(getJson, url + "api/v1/games/" + id);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
+  expect(s.prop === 1 && s.pens === back.passes.length && back.turn === "human", "after \"Cofnij\" the proposal is drawn for the position before the move taken back", { pens: s.pens, passes: back.passes.length });
+  // The result screen of a training game has no proposal button.
+  await page.click("#btn-resign");
+  s = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result").then(() => page.evaluate(trainerState));
+  expect(!s.proposal && s.prop === 0, "the result screen has no \"Propozycja trenera\"", s.proposal);
 }
 
 /* Clicks a target that is not straight up from the ball (the stub engine's move), so the engine's move differs. */
@@ -2718,6 +2892,8 @@ try {
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);
+  await proposalReview(page, coach.url);
+  await proposalGame2(page, coach.url);
   await trainerDown(page, noEngine.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});

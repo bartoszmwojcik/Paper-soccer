@@ -310,3 +310,75 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
   | 1 000 000 | about 15 s | ≤ 18 s | — |
 
 - **What changes in the plan:** nothing structural. A 40-move review takes about 16 s at 20k and about 2.2 minutes at 200k on prodesk1 in Chrome, so 1M stays on demand only (changed by the owner on 2026-12-27: the review goes on to 1M by itself). The device cap's 1.5 s at 20k holds: prodesk1's slowest 20k evaluation took 0.89 s. The cost section's estimates (0.3 s, 2.7 s, 12 s) were 20–30% low on this machine; read these numbers instead.
+
+## Addendum: the trainer's proposal (E62, E63; 2026-12-27)
+
+- **Brief:** `.ai/specs/briefs/2026-12-27-trainer-proposal.md` (#370). **Backlog:** E62 #371 (E62-S01 #373), E63 #372 (E63-S01 #374).
+- **Decisions:** D53 (owner). The owner's answers of 2026-12-27: Q30, the proposal is drawn in the trainer's green pen; Q32, help is for the next move only, and for a move already played the player uses "Cofnij" and asks again.
+- **Proposed rules, for the owner to confirm:** R22, showing the proposal never draws, plays or sends a pass; N16, no "play it" button, and nothing limits or counts its use. The build follows both.
+
+### What the player gets
+
+- **The button.** "Propozycja trenera" / "Trainer's move" is a chip in the trainer bar, beside "Pokaż linię". It shows in the review of an own game with "Trener" on, and on the screen of a training game. It is not on the result screen, in replays without a trainer (Q33) or with "Trener" off. Pressing it again removes the proposal (`aria-pressed`).
+- **What it draws.** The trainer's best complete move: the first move of the line of the position the trainer already evaluates (`Eval.line[0]`), with all its passes and none of the replies. It never adds an engine job.
+  - **Look:** the trainer's green pen, `--pen-trainer`, drawn hollow. A wide green stroke (`--stroke-pen-trainer`, wider than the blue pen) has a paper-coloured core (`--stroke-pen-trainer-core`). The hollow line is the non-colour cue. It differs from both players' solid pens, from the dashes of the line and of a random opening, and from the depth greens: darker than them in the light theme, brighter in the dark theme.
+  - **End:** a green ring where the ball stops, with the rung label beside it (`20k`, `200k`, `1M`, `✓ dowód`).
+  - **Redraw:** it redraws in place when a deeper rung finishes for that position.
+  - **Text equivalent:** a line under the board, "Propozycja trenera: ↑↗ · 200k". The arrows' `aria-label` gives the direction words, as for "Lepszy był".
+- **No evaluation yet.** The button reads "Propozycja trenera: analiza w toku…". The proposal appears when the evaluation arrives, without a further press. In a review, the move it stands in for goes first in the queue (`tr.t.look(k)`).
+- **The line steps aside.** While the proposal is shown, the line is not drawn: its first move is the proposal (D-P3 below). Removing the proposal brings the line back. "Pokaż linię", "Lepszy był" and the verdicts are otherwise unchanged.
+
+#### Review of an own game (E62)
+
+- **Where it works:** on one of the player's own moves. The move is the one the replay cursor is in, so it can also be reached by stepping by pass. On a bot's move (or the other player's, in a PvP game) the button is disabled, with the tooltip "Propozycja trenera: tylko dla Twoich ruchów" (Q31, defaulted to own moves only). It is also disabled on the empty board and on an unfinished last move.
+- **What the board shows:** the position before that move. The played move's passes are hidden and the proposal is drawn from the ball there. The evaluation bar shows that position too, and the move list keeps the move selected.
+- **The trainer's own move:** when the played move equals the proposal, the text line adds "Twój ruch był ruchem trenera."
+- **Removing it:** any step to another position removes it: a replay button, a key, ⏯, or another move in the list. Pressing the button again also removes it. Either way the board shows the position exactly as without the proposal.
+
+#### Training game (E63)
+
+- **When it works:** at the player's turn, before their first pass, with the board on a move boundary. It is disabled while a pass request is out, during the bot's turn and after a bounce (the move has started).
+- **Removing it:** the player's first pass removes it, as does pressing the button again or "Cofnij". After "Cofnij", pressing the button draws the proposal for the position before the move taken back. This is the only way to get help with a move already played (Q32).
+- **After a move:** nothing is drawn in place of the move just played. "Lepszy był: …" stays text in the last-move card.
+
+### Delta
+
+#### Capability: training-review
+
+##### ADDED Requirement: The trainer's proposal in place of an own move
+The system SHALL let a player reviewing their own game with the trainer on ask for the trainer's best complete move in place of one of their own moves. The board then shows the position before that move, without the move, with the proposal drawn in the trainer's green pen, until the player steps to another position or presses the button again. The proposal SHALL never draw, play or send a pass.
+
+###### Scenario: Asking on an own move
+- WHEN the player selects one of their own moves and presses "Propozycja trenera"
+- THEN the board shows the position before that move, the played move is hidden, the trainer's best move is drawn hollow in green with its rung label, and the move list keeps the move selected
+
+###### Scenario: A bot's move
+- WHEN the selected move is the bot's
+- THEN the button is disabled and nothing is drawn
+
+#### Capability: training-game
+
+##### ADDED Requirement: The trainer's proposal for the next move
+The system SHALL let a player in a training game, at their turn and before their first pass, ask for the trainer's best complete move from the current position. It is drawn in the trainer's green pen until the player's first pass, a takeback or a second press. Nothing SHALL be drawn in place of a move already played.
+
+###### Scenario: Help with the next move
+- WHEN the player presses "Propozycja trenera" at their turn
+- THEN the trainer's best move is drawn in green, and their first pass removes it
+
+###### Scenario: Help with the move just played
+- WHEN the player presses "Cofnij" and then the button
+- THEN the proposal is drawn for the position before the move taken back
+
+### Decisions and defaults
+
+| # | Question | Default chosen | Rationale |
+|---|---|---|---|
+| D-P1 | Q31: a review proposal on the bot's moves too? | No: own moves only, the button is disabled on the others | "Instead of my move" (D53); the owner can widen it later without a format change. |
+| D-P2 | The non-colour cue of the green pen | A hollow line: a green stroke with a paper core | Both players' pens are solid and are told apart by width; the line and a random opening are dashed. A hollow line is the one stroke left that reads differently without colour. |
+| D-P3 | E63's open question: does the line stay while the proposal is shown? | It steps aside until the proposal is removed | The line's first move is the proposal. Drawing both would put a dashed pen under the green one and hide the replies' start. Removing the proposal brings the line back, so no player loses the replies. |
+| D-P4 | What removes a review's proposal | Any change of the replay position, or a second press | "Until I go on" (D53); a step is the review's way of going on. |
+
+### Code and tests
+
+- **Code:** `web/app.js` (The trainer's proposal: `proposalSpot`, `proposalActive`, `syncProposal`, `renderProposal`, `toggleProposal`), `web/board.js` (`proposal()` and its layer above the line), `web/tokens.json` (`pen-trainer`, `stroke-pen-trainer`, `stroke-pen-trainer-core`), `web/strings.js` › `trainer.proposal*`, `web/index.html` (`#btn-proposal`, `#proposal-note`), `web/app.css`.
+- **Tests:** `test/web/ui.test.mjs` › `proposalReview` and `proposalGame2`, against the stub engine. They cover pending then shown, the hidden played move, the green hollow pen, a deeper rung redrawn, removal by press and by step, the bot's move, the trainer's own move, English, no API request, and no other button. In a training game they cover removal by the first pass, the disabled state while a pass is out, "Lepszy był" staying text, and "Cofnij" then ask.

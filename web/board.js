@@ -17,7 +17,9 @@
  * its seat's pen but dashed, so it never reads as a move the bot chose.
  *
  * Training mode: line() draws the engine's line (its preferred move and the
- * replies) as dashed passes in a layer of its own, above the pens.
+ * replies) as dashed passes in a layer of its own, above the pens; proposal()
+ * draws the trainer's proposal (one complete move) in the trainer's green pen,
+ * hollow (a paper core inside the green line), in a layer above the line.
  */
 import * as W from "./wobble.js";
 
@@ -134,6 +136,9 @@ function drawIn(svg, opts) {
   // The engine's line (training mode): an empty layer above the pens, filled by line().
   const lineLayer = el("g", { "aria-hidden": "true", class: "engine-line" }, svg);
   svg.__line = { layer: lineLayer, px, wobble };
+  // The trainer's proposal (E62, E63): a layer above the line, below the targets, filled by proposal().
+  const propLayer = el("g", { "aria-hidden": "true", class: "trainer-proposal", "pointer-events": "none" }, svg);
+  svg.__proposal = { layer: propLayer, px, view, wobble, C, Wd };
 
   // Optional setting: dots on occupied points. Side points are occupied anyway
   // and are not dotted; the middle of a goal line (R12) is not a side point, so
@@ -236,6 +241,43 @@ export function line(svg, ln) {
       });
       if (j === 0) { const c = ctx.px(at); el("circle", { cx: c[0], cy: c[1], r: num("ball-radius") * 0.8, fill: "none", stroke: pn.color, "stroke-width": 1.6, "stroke-dasharray": "3 3" }, g); }
     });
+  } finally { scope = null; }
+}
+
+/** The trainer's proposal (E62, E63; spec 2026-12-26-training-mode › Addendum): `p` =
+ * {start: {x,y}, pts: [{x,y}…], label?} — one complete move, the points the ball visits
+ * from `start` (as the engine reports them; nothing is checked here), drawn in the trainer's
+ * green pen, hollow: a wide green stroke with a paper core, so it never reads as either
+ * player's solid pen or as the line's dashes. A ring marks where the ball stops, with the
+ * rung `label` beside it. `null` clears the layer. Only this layer is redrawn. */
+export function proposal(svg, p) {
+  const ctx = svg && svg.__proposal;
+  if (!ctx) return;
+  clear(ctx.layer);
+  const pts = p && Array.isArray(p.pts) ? p.pts.filter((q) => q && typeof q.x === "number" && typeof q.y === "number") : [];
+  ctx.layer.dataset.passes = String(p && p.start ? pts.length : 0);
+  ctx.layer.dataset.label = p && pts.length ? p.label || "" : "";
+  if (!pts.length || !p.start) return;
+  scope = svg;
+  try {
+    const green = css("pen-trainer"), core = css("paper-sheet"), w = num("stroke-pen-trainer"), cw = num("stroke-pen-trainer-core");
+    const g = el("g", { class: "proposal-move" }, ctx.layer);
+    let at = p.start;
+    pts.forEach((q, i) => {
+      const A = ctx.px(at), B = ctx.px(q), d = W.line(A[0], A[1], B[0], B[1], { wobble: ctx.wobble * 0.6, seed: 901 + i * 11 });
+      path(d, { stroke: green, "stroke-width": w, class: "proposal-pen" }, g);
+      path(d, { stroke: core, "stroke-width": cw, class: "proposal-core" }, g);
+      at = q;
+    });
+    const c = ctx.px(at), r = num("ball-radius") * 1.25;
+    el("circle", { cx: c[0], cy: c[1], r, fill: core, stroke: green, "stroke-width": 3, class: "proposal-end" }, g);
+    el("circle", { cx: c[0], cy: c[1], r: r * 0.4, fill: green }, g);
+    if (p.label) {
+      const v = ctx.view(at), dx = v[0] > ctx.Wd - 1.5 ? -1 : 1, x = c[0] + dx * (r + 6);
+      const tx = el("text", { x, y: c[1] - r - 2, "text-anchor": dx > 0 ? "start" : "end", fill: green, stroke: core, "stroke-width": 3, "paint-order": "stroke",
+        "font-size": 15, "font-family": css("font-text"), "font-weight": 700, class: "proposal-label" }, g);
+      tx.textContent = p.label;
+    }
   } finally { scope = null; }
 }
 

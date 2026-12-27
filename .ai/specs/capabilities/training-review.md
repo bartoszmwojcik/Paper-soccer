@@ -48,6 +48,17 @@ The system SHALL show the trainer only when `Config.engine` is true and the brow
 - WHEN the player turns the trainer on and the engine cannot start
 - THEN the move list shows "Analiza niedostępna" and replay works as before
 
+### Requirement: The trainer's proposal in place of an own move
+Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27). The system SHALL let a player reviewing their own game with the trainer on ask for the trainer's best complete move in place of one of their own moves. The board then shows the position before that move, without the move, with the proposal drawn in the trainer's green pen, until the player steps to another position or presses the button again. The proposal SHALL never draw, play or send a pass.
+
+#### Scenario: Asking on an own move
+- WHEN the player selects one of their own moves and presses "Propozycja trenera"
+- THEN the board shows the position before that move, the played move is hidden, the trainer's best move is drawn hollow in green with its rung label, and the move list keeps the move selected
+
+#### Scenario: A bot's move
+- WHEN the selected move is the bot's
+- THEN the button is disabled and nothing is drawn
+
 ## As built
 
 - **Where:** the chip "Trener" in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
@@ -55,3 +66,4 @@ The system SHALL show the trainer only when `Config.engine` is true and the brow
 - **Code:** `web/app.js` (Training mode section), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).
+- **The trainer's proposal (E62-S01):** the chip "Propozycja trenera" in the trainer bar; `web/app.js` › The trainer's proposal, `web/board.js` › `proposal()`, tokens `--pen-trainer`, `--stroke-pen-trainer`, `--stroke-pen-trainer-core`; UI test `proposalReview`. Screenshot: `.ai/specs/assets/training-mode/impl-05-proposal-review.png`.

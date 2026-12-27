@@ -9,6 +9,7 @@
   --ink-soft: #5b5f66;
   --pen-blue: #2340a8;
   --pen-red: #c4241c;
+  --pen-trainer: #0b6e3a;
   --highlighter: rgba(255, 214, 10, 0.5);
   --highlighter-blend: multiply;
   --warn-mark: rgba(255, 140, 0, 0.36);
@@ -41,6 +42,8 @@
   --board-unit: 40;
   --stroke-pen-blue: 4;
   --stroke-pen-red: 1.6;
+  --stroke-pen-trainer: 6;
+  --stroke-pen-trainer-core: 2.2;
   --stroke-outline: 2.4;
   --underline-pen-blue: 3px;
   --underline-pen-red: 1px;
@@ -71,6 +74,7 @@
   --ink-soft: #5b5f66;
   --pen-blue: #2340a8;
   --pen-red: #c4241c;
+  --pen-trainer: #0b6e3a;
   --highlighter: rgba(255, 214, 10, 0.5);
   --highlighter-blend: multiply;
   --warn-mark: rgba(255, 140, 0, 0.36);
@@ -96,6 +100,7 @@
   --ink-soft: #a9adb4;
   --pen-blue: #8ea6ff;
   --pen-red: #ff8a7d;
+  --pen-trainer: #6fe39a;
   --highlighter: rgba(255, 214, 10, 0.3);
   --highlighter-blend: screen;
   --warn-mark: rgba(255, 150, 40, 0.3);
