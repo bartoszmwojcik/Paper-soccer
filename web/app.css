@@ -550,6 +550,11 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-last .tl-head.p1 > .arrows { color: var(--pen-red); }
 .trainer-last .tl-chance { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trainer-last .tl-better { padding-left: var(--space-3); font-size: var(--size-small); }
+/* The better move's arrows (#385): a quiet button in the trainer's green pen; pressed, it stands on the board. */
+.trainer-last .tl-show { font: inherit; color: var(--pen-trainer); background: none; border: 0; border-bottom: 2px dashed var(--pen-trainer); border-radius: 0; padding: 0.1rem 0.25rem; margin-left: 0.15rem; min-height: 1.75rem; cursor: pointer; }
+.trainer-last .tl-show:hover, .trainer-last .tl-show:focus-visible { border-bottom-style: solid; }
+.trainer-last .tl-show[aria-pressed="true"] { border: 2px solid var(--pen-trainer); border-radius: var(--radius-doodle); }
+.proposal-note .pn-back { color: var(--ink-soft); }
 /* The pill sits in the text here, not in a column: no reserved widths. */
 .trainer-last .verdict .vr { min-width: 0; }
 @media (max-width: 720px) {

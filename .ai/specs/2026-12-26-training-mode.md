@@ -339,7 +339,13 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
 
 - **When it works:** at the player's turn, before their first pass, with the board on a move boundary. It is disabled while a pass request is out, during the bot's turn and after a bounce (the move has started).
 - **Removing it:** the player's first pass removes it, as does pressing the button again or "Cofnij". After "Cofnij", pressing the button draws the proposal for the position before the move taken back. This is the only way to get help with a move already played (Q32).
-- **After a move:** nothing is drawn in place of the move just played. "Lepszy był: …" stays text in the last-move card.
+- **After a move (amended by #385, 2026-12-27):** the button proposes only the next move. The last-move box's better moves can be shown on the board instead. The arrows of "Lepszy był: …" (under the player's move) and of "Bot powinien był: …" (under the bot's) are a toggle button (`aria-pressed`, title "Pokaż na planszy zielonym pisakiem trenera").
+  - **Pressing the player's arrows:** the board shows the position before the player's last move, with that move and the bot's reply after it hidden. The better move is drawn there in the trainer's green pen, the same look as the proposal.
+  - **Pressing the bot's arrows:** only the bot's last move is hidden.
+  - **While a better move is shown:** the evaluation bar shows the position it stands on, and no target is offered. The text line under the board reads "Lepszy był: ↑↗ · 1M — Kliknij planszę lub Esc, by wrócić."
+  - **Back to the live board:** pressing the arrows again, Escape, a tap on the board, "Cofnij", or the game moving on. Pressing "Propozycja trenera" also takes the board back, then proposes on the live position. One green move shows at a time.
+  - **When it lapses:** if a deeper rung agrees with the played move (the line leaves the box), the board goes back by itself.
+  - It never draws, plays or sends a pass (R22).
 
 ### Delta
 
@@ -359,11 +365,19 @@ The system SHALL let a player reviewing their own game with the trainer on ask f
 #### Capability: training-game
 
 ##### ADDED Requirement: The trainer's proposal for the next move
-The system SHALL let a player in a training game, at their turn and before their first pass, ask for the trainer's best complete move from the current position. It is drawn in the trainer's green pen until the player's first pass, a takeback or a second press. Nothing SHALL be drawn in place of a move already played.
+The system SHALL let a player in a training game, at their turn and before their first pass, ask for the trainer's best complete move from the current position. It is drawn in the trainer's green pen until the player's first pass, a takeback or a second press. The system SHALL also let the player show the better move named in the last-move box ("Lepszy był", "Bot powinien był") on the board in the trainer's green pen. It is drawn from the position before that move, with that move and any later one hidden, until the player goes back to the live position (#385).
 
 ###### Scenario: Help with the next move
 - WHEN the player presses "Propozycja trenera" at their turn
 - THEN the trainer's best move is drawn in green, and their first pass removes it
+
+###### Scenario: The better move than the one just played (#385)
+- WHEN the player presses the arrows of "Lepszy był: …" in the last-move box
+- THEN the board shows the position before their move, without it and without the bot's reply, with the better move drawn in green and no target; pressing the arrows again brings the live board back
+
+###### Scenario: The bot's better move (#385)
+- WHEN the player presses the arrows of "Bot powinien był: …"
+- THEN only the bot's last move is hidden and its better move is drawn in green
 
 ###### Scenario: Help with the move just played
 - WHEN the player presses "Cofnij" and then the button
@@ -380,5 +394,5 @@ The system SHALL let a player in a training game, at their turn and before their
 
 ### Code and tests
 
-- **Code:** `web/app.js` (The trainer's proposal: `proposalSpot`, `proposalActive`, `syncProposal`, `renderProposal`, `toggleProposal`), `web/board.js` (`proposal()` and its layer above the line), `web/tokens.json` (`pen-trainer`, `stroke-pen-trainer`, `stroke-pen-trainer-core`), `web/strings.js` › `trainer.proposal*`, `web/index.html` (`#btn-proposal`, `#proposal-note`), `web/app.css`.
-- **Tests:** `test/web/ui.test.mjs` › `proposalReview` and `proposalGame2`, against the stub engine. They cover pending then shown, the hidden played move, the green hollow pen, a deeper rung redrawn, removal by press and by step, the bot's move, the trainer's own move, English, no API request, and no other button. In a training game they cover removal by the first pass, the disabled state while a pass is out, "Lepszy był" staying text, and "Cofnij" then ask.
+- **Code:** `web/app.js` (The trainer's proposal: `proposalSpot`, `proposalActive`, `syncProposal`, `renderProposal`, `toggleProposal`; the better move on the board, #385: `betterOf`, `betterActive`, `toggleBetter`, `renderBetter`, `cutWanted`), `web/board.js` (`proposal()` and its layer above the line), `web/tokens.json` (`pen-trainer`, `stroke-pen-trainer`, `stroke-pen-trainer-core`), `web/strings.js` › `trainer.proposal*`, `web/index.html` (`#btn-proposal`, `#proposal-note`), `web/app.css`.
+- **Tests:** `test/web/ui.test.mjs` › `proposalReview` and `proposalGame2`, against the stub engine. They cover pending then shown, the hidden played move, the green hollow pen, a deeper rung redrawn, removal by press and by step, the bot's move, the trainer's own move, English, no API request, and no other button. In a training game they cover removal by the first pass, the disabled state while a pass is out, and "Cofnij" then ask. `betterGame` (#385) covers the better move on the board: the player's move and the bot's reply hidden, the green hollow pen, no targets, the text line, and the way back by a second press, Escape or a board tap. It also checks that no request is sent, that "Propozycja trenera" takes over, and English.
