@@ -51,7 +51,7 @@ Every position is evaluated at a fixed ladder of node budgets: **20 000 → 200 
 - **Cancelling** (terminating and restarting the Worker, about 40 ms) happens only on a takeback, on leaving the screen, or on the device cap below. A pass that bounces does not cancel anything: positions are enqueued only at complete-move boundaries.
 - **A proof is final for the verdict.** When the solver proves the position before or after a move, the verdict is exact and its deeper rungs are skipped. The only-move mark stays as computed at the deepest rung that ran (it uses the search's chances, not the proof).
 - **Device cap.** If a position's 20k rung takes longer than 1.5 s, the device is treated as slow and the ladder stops at 200k there. This is the per-device budget that ADR 0002 asks the spec for. Its numbers are tunable.
-- **Review** grades the whole game at 20k first, which is fast, then at 200k, in game order each time. Clicking a move deepens it to 1M.
+- **Review** grades the whole game at 20k first, which is fast, then at 200k, then at 1M, in game order each time (owner, 2026-12-27; it stopped at 200k before). After the 20k pass, the move on the board goes first. On a slow device the review stops at 200k, and clicking a move still takes that move to 1M.
 - **Cost, at the measured 0.31 of native** for the grading workload (step 1b's native times; ladder bots excluded, though they ran only for the 34 only moves among 1 206): about 0.3 s per graded move at 20k, about 2.7 s at 200k and about 12 s at 1M, on one desktop core. A whole people's game at 200k takes about 2.5–5 minutes on a desktop (native mean 45 s, max 93 s), and longer on a phone. The 20k pass is meant to give a first full picture in well under a minute. **Phase 1 profiles the grading in wasm** and sets acceptance numbers before the UI is built on these times.
 
 ### Alternatives considered
@@ -71,11 +71,11 @@ The system SHALL offer a trainer switch in the replay of a game opened from the 
 
 ##### Scenario: Turning the trainer on
 - WHEN a logged-in player opens a finished game from "Moje gry" and turns the trainer on
-- THEN every move gets a 20k verdict in game order, then a 200k verdict, and the current position shows the win chance and the line
+- THEN every move gets a 20k verdict in game order, then a 200k verdict, then a 1M verdict (the move on the board first after the 20k pass), and the current position shows the win chance and the line
 
 ##### Scenario: Deepening one move
 - WHEN the player selects a move whose verdict comes from 200 000 nodes
-- THEN that move's positions are evaluated to 1 000 000 nodes, and its icon and the bar turn fully green, or change, when the rung finishes
+- THEN that move's positions are evaluated to 1 000 000 nodes ahead of the other moves, on a slow device too, and its icon and the bar turn fully green, or change, when the rung finishes
 
 ##### Scenario: Early moves
 - WHEN a move is among the first 10 complete moves of the game and has no exact verdict
@@ -208,8 +208,8 @@ The strings are Polish and English, as in the rest of the app (`web/strings.js`)
   - **"Cofnij"**, disabled while a pass request is in flight;
   - for the human's latest move: the verdict, the win chance before → after, and "Lepszy był: …" with the engine's move when it differs.
 - **Replay of an own game:** a "Trener" switch in the replay bar.
-  - Turning it on loads the engine ("Wczytuję analizę…"), grades all moves at 20k, then 200k, with a progress text ("Analiza 200k: 12 / 37").
-  - It shows the same bar, line and verdict icons for the position on the board. Selecting a move deepens it to 1M.
+  - Turning it on loads the engine ("Wczytuję analizę…"), grades all moves at 20k, then 200k, then 1M, with a progress text ("Analiza 200k: 12 / 37").
+  - It shows the same bar, line and verdict icons for the position on the board. Selecting a move takes it to 1M first, past the device cap too.
 - **Colours:** new design tokens `--depth-0` … `--depth-3` (paper → green), with a dark-theme ramp from black. The label is always there.
 - **Accessibility:** the verdict is a word in the icon's `aria-label` and tooltip ("błąd, analiza 200k"), and the evaluation is a number as well as a bar.
 
@@ -282,7 +282,7 @@ Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-train
 | # | Question | Default chosen | Rationale |
 |---|---|---|---|
 | Q1 | One spec or two (the review trainer and the training game can each ship alone)? | One spec. Phase 3 gated separately (N04 row) | The owner asked for one training-mode spec; the two share the engine, the Worker and the views. The independent review recommended splitting phase 3; the gate keeps that option cheap. |
-| Q2 | Budgets? | Ladder 20k → 200k → 1M, each deterministic; review at 20k, then 200k, with 1M on demand | Step 1b measured 200k against 1M. The ladder gives a fast provisional verdict, and every rung is identical to native. |
+| Q2 | Budgets? | Ladder 20k → 200k → 1M, each deterministic; review at 20k, 200k, then 1M (1M was on demand until 2026-12-27) | Step 1b measured 200k against 1M. The ladder gives a fast provisional verdict, and every rung is identical to native. |
 | Q3 | How is depth mapped to colour? | Four steps (paper, 20k, 200k, 1M or proof), plus a text label | Discrete rungs match what was measured. The label keeps it accessible. |
 | Q4 | A deadline inside the search? | No; cancel by terminating the Worker | Each rung is node-bounded, so no search change is needed. |
 | Q5 | Does a training game count anywhere? | No: kept in memory only, never saved, not in own history, the admin view or its statistics | The brief says it does not count. It also leaves the saved-entry format untouched. |
@@ -309,4 +309,4 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
   | 200 000 | 3.3 s | ≤ 4 s | ≤ 12 s |
   | 1 000 000 | about 15 s | ≤ 18 s | — |
 
-- **What changes in the plan:** nothing structural. A 40-move review takes about 16 s at 20k and about 2.2 minutes at 200k on prodesk1 in Chrome, so 1M stays on demand only. The device cap's 1.5 s at 20k holds: prodesk1's slowest 20k evaluation took 0.89 s. The cost section's estimates (0.3 s, 2.7 s, 12 s) were 20–30% low on this machine; read these numbers instead.
+- **What changes in the plan:** nothing structural. A 40-move review takes about 16 s at 20k and about 2.2 minutes at 200k on prodesk1 in Chrome, so 1M stays on demand only (changed by the owner on 2026-12-27: the review goes on to 1M by itself). The device cap's 1.5 s at 20k holds: prodesk1's slowest 20k evaluation took 0.89 s. The cost section's estimates (0.3 s, 2.7 s, 12 s) were 20–30% low on this machine; read these numbers instead.
