@@ -504,7 +504,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 
 /* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */
 /* Depth is colour (--depth-0 paper … --depth-3 green) and always also a text label. */
-.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], .training-choice[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
+.eval[hidden], .trainer-bar[hidden], .trainer-last[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
 .board-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
 .eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
 .eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
@@ -554,7 +554,6 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
   .trainer-last { font-size: var(--size-small); padding: var(--space-1) var(--space-2); }
   .trainer-last .verdict .vi { min-width: 1.4rem; font-size: 0.85rem; }
 }
-.training-choice { margin-top: var(--space-3); }
 /* The verdict badge on the board after a replayed move (app.js › flash): pops in once the pen has drawn. */
 .badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
