@@ -55,7 +55,8 @@
  *   t.capped()           the device cap was hit
  *   t.deepening()        on a capped device: a selected move is still on its way past the cap
  * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
- * proven(eval) (a position proven won or lost for its side to move), defaultWorkerFactory().
+ * proven(eval) (a position proven won or lost for its side to move), defaultWorkerFactory(),
+ * and the rules of a training game's last-move box: latestMoves(t), playerChance(st), showBetter(st).
  * A proof found at any rung holds at every rung: the position takes it on all of them, and the
  * moves next to it graded without it are graded again (a move from a proven loss is "lost"). The UI's words, icons and aria labels are in strings.js › trainer.
  */
@@ -71,6 +72,37 @@ export const DEFAULTS = Object.freeze({
 const LABEL = { 20000: "20k", 200000: "200k", 1000000: "1M" };
 /** The label of a rung's budget: "20k", "200k", "1M" (the keys of STR.*.trainer.rung). */
 export const rungLabel = (budget) => LABEL[budget] || String(budget);
+
+/* A training game's last-move box (app.js › renderTrainerLast). */
+
+/** The latest complete move of each side (the human's, the other's), in game order. */
+export function latestMoves(t) {
+  const out = [];
+  for (const human of [true, false]) {
+    let k = t.moveCount() - 1;
+    while (k >= 0 && t.move(k).human !== human) k--;
+    if (k >= 0) out.push(k);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/** The player's win chance before and after move `st` (a t.move(k)), or null before a
+ *  verdict. The verdict counts the mover's chance: a move of the other side is flipped. */
+export function playerChance(st) {
+  const v = st && st.verdict;
+  if (!v || typeof v.before !== "number" || typeof v.after !== "number") return null;
+  return st.human ? { before: v.before, after: v.after } : { before: 1 - v.before, after: 1 - v.after };
+}
+
+/** Whether the box names the engine's better move under move `st`: the player's whenever
+ *  it was not a top move; the other side's only for a mistake or worse (a weak bot's
+ *  inaccuracies would fill the box); neither from a position proven lost. */
+export const BETTER_FOR_OTHER = Object.freeze(["mistake", "blunder", "missed-win"]);
+export function showBetter(st) {
+  if (!st || !st.verdict) return false;
+  if (st.verdict.factBefore === "L") return false; // from a position proven lost every move loses: none was better
+  return st.human ? st.verdict.top === false : BETTER_FOR_OTHER.includes(st.mark);
+}
 
 export function defaultWorkerFactory() {
   return new Worker(new URL("./engine/worker.mjs", import.meta.url), { type: "module" });

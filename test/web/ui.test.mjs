@@ -1221,7 +1221,7 @@ const pvpState = () => {
     screen: b("app").dataset.screen, busy: document.body.dataset.busy, hash: location.hash, subtitle: b("subtitle").textContent,
     link: b("invite-link").textContent, left: b("invite-left").textContent, waiting: vis(b("pvp-waiting")), expired: vis(b("pvp-wait-expired")),
     copyNote: vis(b("copy-note")) ? b("copy-note").textContent : null, waitH: b("pvp-wait-h").textContent,
-    turn: b("pvp-turn").textContent, explain: b("pvp-explain").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
+    turn: b("pvp-turn").textContent, explain: b("pvp-explain").hidden ? "" : b("pvp-explain").textContent, said: b("pvp-said").textContent, clock: b("pvp-clock").textContent, warn: vis(b("pvp-warn")) ? b("pvp-warn-msg").textContent : null,
     legend: b("pvp-legend").textContent, legendPens: [...document.querySelectorAll("#pvp-legend strong.pen-word")].map((x) => x.className + ":" + x.textContent),
     targets: document.querySelectorAll("#board .target").length, pens: document.querySelectorAll("#board .pens path").length,
     moves: document.querySelectorAll("#moves li:not(.empty)").length, board: vis(b("board-col")),
@@ -1317,7 +1317,8 @@ async function pvpHost(page, url) {
   await post(url, "__mock/pvp/" + id + "/move", { seat: "guest" });
   st = await page.waitFor("Ola's move drawn by polling", () => /^(Twój ruch|Odbicie)/.test(document.getElementById("pvp-turn").textContent) && document.body.dataset.busy === "false").then(() => page.evaluate(pvpState));
   let g = await pvpGet(url, id, seat.token);
-  expect(st.pens === g.passes.length && st.pens > afterMine && /^Ola: \d+ podani/.test(st.explain), "the other side's passes, seen by polling, are drawn and described (J7, W5)", { pens: st.pens, server: g.passes.length, explain: st.explain });
+  expect(st.pens === g.passes.length && st.pens > afterMine && /^Ola: \d+ podani/.test(st.said), "the other side's passes, seen by polling, are drawn and described for screen readers (J7, W5)", { pens: st.pens, server: g.passes.length, said: st.said });
+  expect(st.explain === "", "the pass count is not written on screen: the board shows it", st.explain);
   await page.shot("33-pvp-after-poll");
 
   // A lost connection while waiting: the note shows, then goes when a poll gets through (W4).
@@ -2703,7 +2704,9 @@ async function proposalGame2(page, url) {
   expect(s.prop === 0 && s.proposal && !s.proposal.disabled && s.proposal.pressed === "false", "after the move nothing is drawn in its place; the button is ready for the next move", { prop: s.prop, proposal: s.proposal });
   s = await page.waitFor("Lepszy był", () => /Lepszy był/.test(document.getElementById("trainer-last").textContent)).then(() => page.evaluate(trainerState));
   expect(/Lepszy był: \S+/.test(s.last), "\"Lepszy był: …\" stays text under the board", s.last);
-  // "Cofnij", then ask: the proposal for the position before that move.
+  // "Cofnij", then ask: the proposal for the position before that move. First let both rows of
+  // the box (the player's move and the bot's reply) reach their last rung, so it stops growing.
+  await page.waitFor("both rows graded", () => { const v = [...document.querySelectorAll("#trainer-last .verdict")]; return v.length === 2 && v.every((x) => x.dataset.label === "1M"); });
   const before = await page.evaluate(getJson, url + "api/v1/games/" + id);
   await page.click("#btn-takeback");
   await page.waitFor("the takeback", (n) => document.body.dataset.busy === "false" && document.querySelectorAll("#board .pens path").length < n, before.passes.length);
@@ -2764,9 +2767,10 @@ async function trainingGame(page, url) {
       // that move's verdict: the card never shows a shallower "before" first (a 20k verdict).
       bar1M = await page.waitFor("the bar at 1M", () => document.getElementById("eval-rung").textContent === "1M" && document.getElementById("eval-pct").textContent);
       await page.evaluate(() => {
-        const box = document.getElementById("trainer-last"), was = box.querySelector(".tl-head")?.textContent || "";
+        const box = document.getElementById("trainer-last"), mine = () => box.querySelector(".tl-head[data-side=\"human\"]");
+        const was = mine()?.textContent || "";
         window.__chances = [];
-        new MutationObserver(() => { const h = box.querySelector(".tl-head"), c = box.querySelector(".tl-chance"); if (h && c && h.textContent !== was) window.__chances.push(c.textContent); })
+        new MutationObserver(() => { const h = mine(), c = h && h.querySelector(".tl-chance"); if (c && h.textContent !== was) window.__chances.push(c.getAttribute("aria-label")); })
           .observe(box, { childList: true, subtree: true, characterData: true });
         return true;
       });
@@ -2779,10 +2783,15 @@ async function trainingGame(page, url) {
   }).then(() => page.evaluate(trainerState));
   expect(s.pills.some((p) => p.seat === 0) && s.pills.some((p) => p.seat === 1), "both sides' moves get verdicts", s.pills.map((p) => p.seat + ":" + p.mark));
   expect(s.pills.every((p) => p.label === "1M" && p.mark === "early"), "in a training game every move climbs the whole ladder to 1M (early moves still \"—\")", s.pills.slice(0, 2));
-  expect(/^Twój ruch \d+: \S+ — 1M bez oceny w otwarciu Szansa na wygraną: \d+% → \d+% Lepszy był: \S+$/.test(s.last),
-    "the human's latest move: its verdict, the win chance before → after, and \"Lepszy był: …\"", s.last);
+  expect(/^Twój ruch (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+%$/.test(s.last),
+    "the latest move of each side: its verdict, the player's win chance before → after, \"Lepszy był: …\" under the player's (none under a bot's move that is not a mistake)", s.last);
+  const lastRows = await page.evaluate(() => [...document.querySelectorAll("#trainer-last .tl-head")].map((r) => ({ side: r.dataset.side, chance: r.querySelector(".tl-chance")?.getAttribute("aria-label") || "" })));
+  expect(lastRows.length === 2 && lastRows[0].side === "human" && lastRows[1].side === "bot" && lastRows.every((r) => /^Twoja szansa: \d+% → \d+%$/.test(r.chance)),
+    "the rows come in game order, each with the player's chance in words", lastRows);
+  const explainShown = await page.evaluate(() => !document.getElementById("explain").hidden);
+  expect(!explainShown, "after the first move no explanation line takes space above the board", explainShown);
   const chances = await page.evaluate(() => window.__chances);
-  expect(chances.length > 0 && chances.every((c) => c.startsWith("Szansa na wygraną: " + bar1M + " → ")),
+  expect(chances.length > 0 && chances.every((c) => c.startsWith("Twoja szansa: " + bar1M + " → ")),
     "the chance before the move is the one the bar showed before it, at every rung of the verdict (" + bar1M + ")", chances);
   const fillD = await page.evaluate(evalFill);
   expect(!fillD.across && Math.abs(fillD.share * 100 - fillD.pct) < 3 && fillD.other > 0.95, "the bar stands beside the board, filled to the win chance", fillD);

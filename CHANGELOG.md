@@ -11,6 +11,8 @@ section of the tagged version as the GitHub Release notes.
 - The trainer's proposal: with the trainer on, the "Propozycja trenera" / "Trainer's move" button draws the trainer's best move in its green pen. In the review of an own game it stands in place of one of your moves until you step on. In a training game it shows your next move until your first pass; to get help with a move you have played, use "Cofnij" and ask again. It never plays a pass for you.
 
 ### Changed
+- Training game: the card above the board now grades the bot's latest move too, beside yours ("Ruch bota 13: ?? poważny błąd · 54% → 81%"), so a weak bot's mistakes are easy to spot and punish. Both rows show your own win chance. "Bot powinien był: …" names the bot's better move after a mistake or worse.
+- Game screens: the sentence counting the last move's passes and bounces ("Bot zagrał 3 podania i odbił się 2 razy…") is gone from the screen, leaving more room above the board on a phone. Screen readers still hear it.
 - Game review with the trainer on: the analysis no longer stops at 200k. The whole game goes on to 1M on its own, the move on the board first. On a slow device it still stops at 200k, and clicking a move takes that move to 1M anyway.
 
 ### Fixed

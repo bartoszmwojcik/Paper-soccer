@@ -520,6 +520,28 @@ async function trainerChecks(bad) {
   expect(STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]) === "błąd, analiza 200k", "the Polish aria label: " + STR.pl.trainer.aria(STR.pl.trainer.verdict.mistake, STR.pl.trainer.depthAria["200k"]));
   expect(STR.pl.trainer.progress("200k", 12, 37) === "Analiza 200k: 12 / 37", "the Polish progress text");
 
+  // A training game's last-move box: the latest move of each side, the player's chance, the better move.
+  {
+    const fake = (sides) => ({ moveCount: () => sides.length, move: (k) => ({ k, human: sides[k] }) });
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    expect(same(T.latestMoves(fake([])), []), "latestMoves: no move, no row");
+    expect(same(T.latestMoves(fake([false])), [0]), "latestMoves: the bot started: only its row");
+    expect(same(T.latestMoves(fake([true, false, true, false])), [2, 3]), "latestMoves: the player's move, then the bot's reply");
+    expect(same(T.latestMoves(fake([true, false, true])), [1, 2]), "latestMoves: the bot's move, then the player's, in game order");
+    const v = (o) => Object.assign({ verdict: "good", before: 0.62, after: 0.19, top: true }, o);
+    expect(same(T.playerChance({ human: true, verdict: v() }), { before: 0.62, after: 0.19 }), "playerChance: the player's own move as graded");
+    const flipped = T.playerChance({ human: false, verdict: v() });
+    expect(Math.abs(flipped.before - 0.38) < 1e-9 && Math.abs(flipped.after - 0.81) < 1e-9, "playerChance: the bot's move flipped to the player's chance");
+    expect(T.playerChance({ human: false, verdict: null }) === null, "playerChance: nothing before a verdict");
+    expect(T.showBetter({ human: true, mark: "inaccuracy", verdict: v({ top: false }) }), "showBetter: the player's non-top move");
+    expect(!T.showBetter({ human: true, mark: "best", verdict: v({ top: true }) }), "showBetter: not under the player's top move");
+    for (const mark of ["mistake", "blunder", "missed-win"]) expect(T.showBetter({ human: false, mark, verdict: v({ top: false }) }), "showBetter: under the bot's " + mark);
+    expect(!T.showBetter({ human: true, mark: "lost", verdict: v({ top: false, factBefore: "L" }) }) && !T.showBetter({ human: false, mark: "blunder", verdict: v({ top: false, factBefore: "L" }) }), "showBetter: not from a position proven lost");
+    for (const mark of ["inaccuracy", "good", "early"]) expect(!T.showBetter({ human: false, mark, verdict: v({ top: false }) }), "showBetter: not under the bot's " + mark);
+    expect(STR.pl.trainer.botBetter("↙↓") === "Bot powinien był: ↙↓" && STR.pl.trainer.yourChance("38% → 81%") === "Twoja szansa: 38% → 81%", "the Polish box texts");
+    expect(typeof STR.en.trainer.botBetter === "function" && typeof STR.en.trainer.yourChance === "function", "the English box texts");
+  }
+
   // The Worker's protocol with a fake engine: ready, one job at a time in order, ms, errors.
   {
     const scope = () => { const s = { out: [], handlers: [], postMessage: (m) => s.out.push(m), addEventListener: (_t, fn) => s.handlers.push(fn) }; s.send = (data) => s.handlers.forEach((fn) => fn({ data })); return s; };

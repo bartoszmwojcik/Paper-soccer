@@ -206,7 +206,7 @@ The strings are Polish and English, as in the rest of the app (`web/strings.js`)
   - the **line**: dashed passes from the current position, with a "Pokaż linię" toggle;
   - a **move list with verdicts**: each complete move with its icon, tinted by depth;
   - **"Cofnij"**, disabled while a pass request is in flight;
-  - for the human's latest move: the verdict, the win chance before → after, and "Lepszy był: …" with the engine's move when it differs.
+  - for the latest move of each side (amended 2026-12-27): the verdict and the player's win chance before → after, one line per side in game order; "Lepszy był: …" under the player's move when the engine's move differs, and "Bot powinien był: …" under the bot's only for a mistake or worse.
 - **Replay of an own game:** a "Trener" switch in the replay bar.
   - Turning it on loads the engine ("Wczytuję analizę…"), grades all moves at 20k, then 200k, then 1M, with a progress text ("Analiza 200k: 12 / 37").
   - It shows the same bar, line and verdict icons for the position on the board. Selecting a move takes it to 1M first, past the device cap too.

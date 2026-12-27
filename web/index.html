@@ -383,6 +383,8 @@
     <section class="side screen" id="game" data-screen="game" aria-live="polite" hidden>
       <p class="turn" id="turn"></p>
       <p class="explain" id="explain"></p>
+      <!-- The last move in words, for screen readers only (the board shows it). -->
+      <p class="visually-hidden" id="said"></p>
       <!-- A training game: the human's latest move, its verdict, the win chance before → after and the engine's better move. -->
       <div class="trainer-last" id="trainer-last" hidden></div>
       <div class="warn" id="warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="warn-msg"></span></div>
@@ -399,6 +401,8 @@
     <section class="side screen" id="pvp-game" data-screen="pvp-game" aria-live="polite" hidden>
       <p class="turn" id="pvp-turn"></p>
       <p class="explain" id="pvp-explain"></p>
+      <!-- The last move in words, for screen readers only (the board shows it). -->
+      <p class="visually-hidden" id="pvp-said"></p>
       <p class="note" id="pvp-clock" aria-live="off"></p>
       <div class="warn" id="pvp-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="pvp-warn-msg"></span></div>
       <p class="note net-note" id="pvp-net" role="status" hidden></p>
@@ -429,6 +433,8 @@
     <section class="side screen" id="match" data-screen="match" aria-live="polite" hidden>
       <p class="turn" id="match-turn"></p>
       <p class="explain" id="match-explain"></p>
+      <!-- The last move in words, for screen readers only (the board shows it). -->
+      <p class="visually-hidden" id="match-said"></p>
       <div class="warn" id="match-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="match-warn-msg"></span></div>
       <div class="result-card" id="match-result" hidden>
         <h2 class="t-title" id="match-result-h"></h2>
