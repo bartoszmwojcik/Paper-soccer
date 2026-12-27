@@ -276,6 +276,11 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 .app[data-screen="start"] .masthead { justify-content: flex-end; margin-bottom: 0; }
 .app > .margin { grid-area: margin; padding: 0 var(--space-3) 0 var(--space-4); }
 .margin h2 { font-family: var(--font-hand); font-size: var(--size-heading); margin: 0 0 var(--space-1); }
+/* Beside the board the move list scrolls on its own and stays in view, so a long game
+ * never pushes the board out of the window (the phone layout puts it under the board). */
+@media (min-width: 721px) {
+  .app > .margin { position: sticky; top: var(--space-3); align-self: start; max-height: calc(100vh - 2 * var(--space-3)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
 .app > .main { grid-area: main; min-width: 0; }
 .app > .side { grid-area: side; min-width: 0; }
 .app > .tools { grid-area: tools; min-width: 0; }
@@ -531,6 +536,9 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .trainer-last .verdict { margin-left: 0; }
 .trainer-last .arrows { font-weight: 700; letter-spacing: 0.08em; }
 .training-choice { margin-top: var(--space-3); }
+/* The verdict badge on the board after a replayed move (app.js › flash): pops in once the pen has drawn. */
+.badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }
+@keyframes badge-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 720px) {
   /* The bar lies across, above the board. */
   .board-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
@@ -539,4 +547,4 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
   .eval-fill { top: 0; min-width: 0; min-height: 100%; border-top: 0; border-right: 2px solid var(--ink); transition: width var(--motion-pen) ease-out; }
   .eval-num { flex-direction: row; gap: var(--space-2); align-items: baseline; }
 }
-@media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi { transition: none; } .badge-pop { animation: none; } }

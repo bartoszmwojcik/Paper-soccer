@@ -2476,6 +2476,32 @@ async function trainerReview(page, url) {
   const p10 = s.pills.find((p) => p.k === 10);
   expect(p10.mark === "good" && p10.rung === "1M" && p10.depth === "3" && p10.aria === "dobry, analiza 1M", "selecting a move deepens it: its pill turns fully green, labelled 1M (and may change)", p10);
   expect(s.pills.filter((p) => p.label === "1M").length === 1, "only the selected move is deepened", s.pills.filter((p) => p.label === "1M").map((p) => p.k));
+  // The verdict badge: the move just replayed carries its grade beside the ball for a few seconds.
+  const badge = () => { const b = document.querySelector("#board .badge"); return b ? { mark: b.dataset.mark, icon: b.textContent, depth: b.dataset.depth } : null; };
+  let bd = await page.evaluate(badge);
+  expect(bd && bd.mark === "good" && bd.icon === "○" && bd.depth === "3", "the board shows the replayed move's grade as a badge, tinted by its depth", bd);
+  await page.waitFor("the badge gone", () => !document.querySelector("#board .badge"));
+  await page.click("#rp-prev");
+  bd = await page.evaluate(badge);
+  expect(bd === null, "an early move (\"—\", no grade yet) gets no badge", bd);
+  await page.click("#rp-next");
+  bd = await page.waitFor("the badge again", () => document.querySelector("#board .badge")).then(() => page.evaluate(badge));
+  expect(bd && bd.mark === "good", "stepping onto the move again shows its badge again", bd);
+  await new Promise((r) => setTimeout(r, 1500));
+  await page.shot("91-trainer-badge");
+  // A short window: the move list is longer than the window. Stepping with the keys while a
+  // move-list entry has focus never scrolls the window; the list scrolls on its own.
+  await page.viewport(1280, 420, false);
+  try {
+    await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector("#moves .move-jump[data-move=\"0\"]").focus({ preventScroll: true }); });
+    await page.key("Home");
+    for (let i = 0; i < 14; i++) await page.key("ArrowRight");
+    const lay = await page.evaluate(() => { const m = document.getElementById("margin"), c = document.querySelector("#moves [aria-current]").getBoundingClientRect(), r = m.getBoundingClientRect();
+      return { y: window.scrollY, pos: getComputedStyle(m).position, list: m.scrollTop, overflow: m.scrollHeight > m.clientHeight, inList: c.top >= r.top - 1 && c.bottom <= r.bottom + 1 }; });
+    expect(lay.y === 0 && lay.pos === "sticky" && lay.overflow && lay.list > 0 && lay.inList,
+      "stepping through a long game keeps the window still: the move list scrolls on its own and shows the current move", lay);
+    await page.shot("92-trainer-list-scrolls");
+  } finally { await page.viewport(1280, 900, false); }
   // Leaving the replay closes the trainer; coming back, the switch is off.
   await page.click("#btn-own-back");
   await page.waitFor("the history list", () => document.getElementById("app").dataset.screen === "history");

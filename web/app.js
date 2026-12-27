@@ -465,13 +465,24 @@ function renderMoves() {
     return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
       "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\">" + n + "<span class=\"arrows\">" + arrows + "</span>" + tag + "</button>" + pill(m) + "</li>";
   }).join("");
-  if (rp && refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus(); }
+  // preventScroll: focusing must never scroll the window (the board would leave the screen).
+  if (rp && refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus({ preventScroll: true }); }
   if (rp && rpScroll) {
     rpScroll = false;
     const c = ol.querySelector("[aria-current]");
-    // On a phone the list is under the board: scrolling to it would hide the board.
-    if (c && !matchMedia("(max-width: 720px)").matches) c.scrollIntoView({ block: "nearest" });
+    if (c) scrollListTo(c);
   }
+}
+
+/* Brings the current move into view inside the move list only. scrollIntoView would also
+ * scroll the window and push the board up; beside the board the list scrolls on its own
+ * (app.css › .margin), and on a phone (the list under the board) nothing moves. */
+function scrollListTo(c) {
+  const box = $("margin");
+  if (box.scrollHeight <= box.clientHeight) return;
+  const r = c.getBoundingClientRect(), b = box.getBoundingClientRect(), gap = r.height;
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + gap;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + gap;
 }
 
 function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human"; }
@@ -936,10 +947,36 @@ function replayGo(cursor, animate) {
   cursor = Math.max(0, Math.min(rp.all.length, cursor));
   if (cursor !== rp.cursor) {
     animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
+    // The verdict badge waits for the pen to draw the stepped passes (board.js › draw-in).
+    const drawn = animateFrom >= 0 ? 60 + (cursor - animateFrom - 1) * motion("motion-pen-stagger") + motion("motion-pen") : 0;
+    flashMove(cursor, drawn);
     rp.cursor = cursor;
     rpScroll = true;
   }
   renderAll();
+}
+
+/* The verdict badge on the board (training mode): after a replay step or jump that lands
+ * on the end of a complete move, that move's grade shows beside the ball for FLASH_MS,
+ * or until the next step (chess.com-style move feedback). Only while the trainer is on. */
+const FLASH_MS = 3000;
+const flash = { cursor: -1, until: 0, delay: 0, timer: null };
+function flashMove(cursor, delay) {
+  clearTimeout(flash.timer);
+  Object.assign(flash, { cursor, until: Date.now() + delay + FLASH_MS, delay, timer: null });
+  flash.timer = setTimeout(() => { flash.cursor = -1; flash.timer = null; renderTrainer(); }, delay + FLASH_MS);
+}
+/* The badge for the position on the board, or null. */
+function flashBadge(at) {
+  if (!rp || !tr.t || trainerDown() || flash.cursor !== rp.cursor || Date.now() >= flash.until) return null;
+  if (!at.exact || at.i < 1) return null;
+  const st = tr.t.move(at.i - 1);
+  if (!st || !st.mark) return null; // no grade yet: it shows if it arrives in time
+  const icons = t().trainer.icon;
+  if ((icons[st.mark] || icons.none) === icons.none) return null; // "—" (early, no choice, lost): no grade to show
+  // Already on screen (a later trainer event): no pop-in delay left to wait.
+  const delay = Math.max(0, flash.delay - (Date.now() - (flash.until - flash.delay - FLASH_MS)));
+  return { at: trainerBall(at.i, at.ends), icon: icons[st.mark] || icons.none, mark: st.mark, depth: st.depth, delay };
 }
 
 /* A replay control: first, prev, next, last or play. `other` steps by the
@@ -1112,7 +1149,7 @@ function renderTrainer() {
   $("trainer-bar").hidden = !on;
   $("eval").hidden = !on;
   const board = $("board");
-  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); return; }
+  if (!on) { $("trainer-last").hidden = true; Board.line(board, null); Board.badge(board, null); return; }
   const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
   // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
   let status = st.loading;
@@ -1153,6 +1190,7 @@ function renderTrainer() {
   const line = ev && !ev.ended && Array.isArray(ev.line) && ev.line.length && at.exact && showLine
     ? { start: trainerBall(at.i, at.ends), moves: ev.line, seat: ev.toMove === "second" ? 1 : 0 } : null;
   Board.line(board, line);
+  Board.badge(board, flashBadge(at));
   renderTrainerLast();
 }
 
