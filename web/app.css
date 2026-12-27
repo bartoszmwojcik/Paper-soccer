@@ -505,7 +505,11 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 /* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */
 /* Depth is colour (--depth-0 paper … --depth-3 green) and always also a text label. */
 .eval[hidden], .trainer-bar[hidden], .trainer-proof[hidden], .trainer-last[hidden], #rp-trainer-row[hidden], #btn-takeback[hidden], #btn-takeback-r[hidden], #btn-proposal[hidden], .proposal-note[hidden] { display: none !important; }
-.board-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
+/* The bar's column is kept even when the bar is hidden, and the sheet is pinned to the second one,
+ * so the board has the same size in a game, a training game and a review (#387). Without the pin a
+ * hidden bar left the sheet in the first column, sized from the SVG's small intrinsic width. */
+.board-row { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: var(--space-3); align-items: stretch; }
+.board-row > .sheet { grid-column: 2; }
 .eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
 .eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
 /* app.js sets the fill's height and width to the chance; min-width (on a phone, lying across: min-height) keeps the other side full. */
@@ -563,6 +567,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 @media (max-width: 720px) {
   /* The bar lies across, above the board. */
   .board-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .board-row > .sheet { grid-column: 1; }
   .eval { flex-direction: row; width: auto; padding: 0; }
   .eval-track { flex: 1; width: auto; height: 1rem; min-height: 0; }
   .eval-fill { top: 0; min-width: 0; min-height: 100%; border-top: 0; border-right: 2px solid var(--ink); transition: width var(--motion-pen) ease-out; }
