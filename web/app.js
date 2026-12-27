@@ -1174,6 +1174,8 @@ function renderTrainer() {
   // A review analyses the move on the board first, however the player got to it; with the
   // trainer's proposal asked for, the move it stands in for (E62: tr.t.look).
   const pa = proposalActive();
+  // A review's proposal that has lapsed (the trainer went down) leaves the board cut: redraw it whole.
+  if (!pa && propCut >= 0) { prop.on = false; renderAll(); return; }
   if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
   const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
@@ -1582,6 +1584,8 @@ function drawBoard() {
   else if ((screen === "game" || screen === "result") && game) renderBoard();
   else if (screen === "own" && ownPv()) renderPvpBoard(ownPv());
   else if (screen === "own" && ownItem()) renderBoard(ownItem());
+  // Board.draw cleared the trainer's layers (the line, the badge, the proposal): fill them again.
+  if (tr.key && ["game", "result", "own"].includes(screen)) renderTrainer();
 }
 
 function renderPvpWait() {
