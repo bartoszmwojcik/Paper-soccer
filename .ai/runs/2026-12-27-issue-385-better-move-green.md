@@ -34,13 +34,15 @@ In a training game, pressing the arrows of "Lepszy był: …" / "Bot powinien by
 
 ## Progress
 
+PR: #386
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: The better view
 
-- [ ] 1.1 State, cut and drawing; toggle; strings and CSS
-- [ ] 1.2 UI test
+- [x] 1.1 State, cut and drawing; toggle; strings and CSS — d6b7f26, 61b791f
+- [x] 1.2 UI test — d6b7f26
 
 ### Phase 2: Docs
 
-- [ ] 2.1 Spec addendum amended
+- [x] 2.1 Spec addendum amended — fc51f09
