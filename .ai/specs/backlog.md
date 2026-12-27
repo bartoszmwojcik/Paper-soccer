@@ -175,3 +175,16 @@ Last filed: 2026-12-26
 | E61-S01 | #363 | The product brief records the owner's row superseding N04 for training games only | #354 | — | no |
 | E61-S02 | #364 | A player ticks "Trening" on the bot card and plays a game graded live on both sides, kept in memory only | #354 | E61-S01, E60-S02 | no |
 | E61-S03 | #365 | A player takes back moves in a training game ("Cofnij"), with every takeback case of the spec | #354 | E61-S02 | no |
+
+## .ai/specs/briefs/2026-12-27-trainer-proposal.md
+Backlog source: .ai/specs/briefs/2026-12-27-trainer-proposal.md
+Last filed: 2026-12-27
+
+Owner's answers at filing (2026-12-27): Q30, the proposal is drawn in the trainer's green pen; Q32, help is for the next move only ("Cofnij", then ask, for a move already played).
+
+| Id | Issue | Title | Epic / story | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E62 | #371 | The trainer's proposal in the review of an own game | — | — | no |
+| E62-S01 | #373 | In the replay of their own game, a player sees the trainer's best move drawn in green in place of their played move | #371 | none | no |
+| E63 | #372 | The trainer's proposal in a training game: help with the next move | — | — | no |
+| E63-S01 | #374 | In a training game, a player asks for help with their next move and sees the trainer's best move in green until their first pass | #372 | E62-S01 (#373) | no |
