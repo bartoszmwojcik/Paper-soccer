@@ -423,6 +423,14 @@
         <dl id="pvp-result-facts"></dl>
       </div>
       <ul class="legend" id="pvp-legend-r"></ul>
+      <!-- Rematch (#395): only for the two players; drawn by renderRematch(). -->
+      <div class="rematch" id="pvp-rematch" hidden>
+        <p class="rematch-text" id="pvp-rematch-text" role="status"></p>
+        <div class="actions">
+          <button type="button" class="btn-sticky" id="btn-rematch" data-i18n="rematch">Rewanż</button>
+          <button type="button" class="btn-doodle" id="btn-rematch-no" hidden data-i18n="rematchNo">Nie, dziękuję</button>
+        </div>
+      </div>
       <div class="actions">
         <button type="button" class="btn-sticky" id="btn-pvp-new" data-i18n="newGame">Nowa gra</button>
       </div>

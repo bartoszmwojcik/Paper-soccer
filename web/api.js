@@ -175,6 +175,19 @@ export async function joinPvp(id, nickname) {
 }
 export const pvpPass = (id, to) => call("POST", pvpPath(id) + "/passes", { to: { x: to.x, y: to.y } }, seatHeaders(id));
 export const pvpResign = (id) => call("POST", pvpPath(id) + "/resign", {}, seatHeaders(id));
+/* Rematch (#395): POST …/rematch proposes, or accepts the other player's proposal.
+ * Once agreed, its answer (and only this seat's own answer) carries
+ * `rematch.seatToken`, this seat's token of the new game `rematch.game`: it is stored
+ * like a seat taken by create or join. The start headers go along, so the new
+ * game's history marks come from this request (E54). */
+export async function pvpRematch(id) {
+  const g = await call("POST", pvpPath(id) + "/rematch", {}, Object.assign(startHeaders(), seatHeaders(id)));
+  const r = g && g.rematch;
+  if (r && r.state === "agreed" && r.game && r.seatToken && g.you) keepSeat(r.game, g.you, r.seatToken);
+  return g;
+}
+/** pvpRematchCancel(id): declines the other player's proposal, or withdraws this seat's own. */
+export const pvpRematchCancel = (id) => call("POST", pvpPath(id) + "/rematch/cancel", {}, seatHeaders(id));
 
 /* Accounts (spec 2026-12-24-login-authenticator-code, W1): a username and a
  * 6-digit code from an authenticator app. The login is the `ps_session` cookie,

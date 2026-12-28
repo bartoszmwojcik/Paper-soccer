@@ -87,6 +87,14 @@
 //   POST /__mock/pvp/{id}/expire → 200: the current limit (the invite, or the
 //     turn) passes now; the next request on the game ends it.
 //   POST /__mock/pvp/{id}/forget → 200: the game is gone (404), as after a restart.
+//   POST /__mock/pvp/{id}/rematch {"seat": "host"|"guest"} → 200: that seat proposes
+//     or accepts the rematch (#395), as POST …/{id}/rematch with its token would.
+//   POST /__mock/pvp/{id}/rematch-cancel {"seat": "host"|"guest"} → 200: that seat
+//     declines or withdraws the pending proposal.
+//   POST /__mock/pvp/{id}/rematch-lapse → 200: the pending proposal lapses now.
+// Rematch (#395): POST …/{id}/rematch proposes or accepts, POST …/{id}/rematch/cancel
+// declines or withdraws; the field `rematch` is null for a viewer; once agreed, only a
+// seat's own POST …/rematch carries its token of the new game (rematch.seatToken).
 //   POST /__mock/account/expire-setups → 200 {"expired": n}: every pending account
 //     setup expires now, so its confirm answers 404 (with --accounts).
 //   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
@@ -497,7 +505,7 @@ async function mseriesApi(req, res, path) {
 }
 
 /* ---------- Person vs person (E52) ---------- */
-const INVITE_MS = 60 * 60000, TURN_MS = 10 * 60000;
+const INVITE_MS = 60 * 60000, TURN_MS = 10 * 60000, REMATCH_MS = 10 * 60000;
 const pvps = new Map();
 let dropGets = 0;
 const isoAt = (ms) => new Date(ms).toISOString();
@@ -558,7 +566,8 @@ function mockQr(text) {
 function newPvpGame(size, host, account) {
   const g = Object.assign(newGame(size, null, "bot"), { match: true, human: -1 });
   return { id: randomBytes(16).toString("hex"), code: newCode(), size, g, createdAt: Date.now(), host: { nickname: host, seat: null, token: randomBytes(16).toString("hex") },
-    guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS, account: account || null, guestAccount: null, first: null, joinedAt: null, lastAt: null };
+    guest: null, turnStart: null, expiredAt: null, inviteMs: INVITE_MS, turnMs: TURN_MS, account: account || null, guestAccount: null, first: null, joinedAt: null, lastAt: null,
+    rematch: null };
 }
 const seatOfRole = (p, role) => (role === "host" ? p.host.seat : role === "guest" && p.guest ? p.guest.seat : null);
 const roleOfToken = (p, tok) => (tok && tok === p.host.token ? "host" : tok && p.guest && tok === p.guest.token ? "guest" : null);
@@ -571,7 +580,43 @@ function enforce(p) {
   else if (st === "on" && now >= p.turnStart + p.turnMs) {
     const idle = seatToMove(p);
     p.g.result = { kind: "timeout", by: idle, winner: idle === "first" ? "second" : "first", rule: null };
+  } else if (st === "over" && p.rematch && p.rematch.state === "proposed" && now >= p.rematch.until) p.rematch = { state: "lapsed", by: p.rematch.by };
+}
+/* The rematch field (#395): null for a viewer; `seatToken` only in the seat's own POST …/rematch. */
+function rematchView(p, role, withToken) {
+  const r = p.rematch;
+  if (!role || !r) return null;
+  const v = { state: r.state, by: r.by, until: r.state === "proposed" ? isoAt(r.until) : null, game: r.state === "agreed" ? r.game : null };
+  if (withToken && r.state === "agreed") v.seatToken = r.tokens[role];
+  return v;
+}
+/* POST …/rematch by `role` (propose, accept, or repeat): the error, or null. Under
+ * the mock's single thread two proposals at once start one game, as on the server. */
+function rematchBy(p, role) {
+  const st = pvpState(p);
+  if (st === "waiting" || st === "on") return [409, "game-not-over", "a rematch can be proposed only after the game is over"];
+  if (st === "expired") return [409, "no-rematch", "an expired invite has no rematch"];
+  const r = p.rematch;
+  if (r && (r.state === "agreed" || (r.state === "proposed" && r.by === role))) return null;
+  if (r && r.state === "proposed") {
+    // each seat is marked by its own request: the accepter by this one, the proposer by the proposal (E54 H14)
+    const accepterMark = p.lastMark || null, proposerMark = p.rematchMark || null;
+    const q = newPvpGame(p.size, p.host.nickname, role === "host" ? accepterMark : proposerMark);
+    q.code = null; // no join code and no invite link: nobody else can join it
+    joinGuest(q, p.guest.nickname, p.host.seat === "first" ? "guest" : "host", role === "guest" ? accepterMark : proposerMark);
+    keep(pvps, q);
+    p.rematch = { state: "agreed", by: r.by, game: q.id, tokens: { host: q.host.token, guest: q.guest.token } };
+    return null;
   }
+  p.rematch = { state: "proposed", by: role, until: Date.now() + REMATCH_MS };
+  p.rematchMark = p.lastMark;
+  return null;
+}
+function rematchCancel(p, role) {
+  const r = p.rematch;
+  if (!r || r.state !== "proposed") return [409, "no-proposal", "no rematch proposal is pending"];
+  p.rematch = { state: r.by === role ? "withdrawn" : "declined", by: r.by };
+  return null;
 }
 function pvpView(p, role, token) {
   const st = pvpState(p), g = p.g, now = Date.now();
@@ -583,9 +628,10 @@ function pvpView(p, role, token) {
     legal: st === "on" && me && me === seatToMove(p) ? g.M.legal(g.st) : [],
     passes: g.passes, result: st === "expired" ? { kind: "invite-expired", by: null, winner: null, rule: null } : g.result,
     code: st === "waiting" ? p.code : null,
-    now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null
+    now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null,
+    rematch: rematchView(p, role, token === true)
   };
-  if (token) v.seatToken = token;
+  if (token && token !== true) v.seatToken = token;
   // E58: only the host, only while waiting, only with a linkBase; never kept in a saved record
   if (st === "waiting" && role === "host" && p.linkBase) v.qr = mockQr(p.linkBase + "#k/" + p.code);
   return v;
@@ -628,7 +674,7 @@ async function pvpApi(req, res, path) {
     if (st !== "waiting") return fail(res, 409, "game-taken", "the game already has a guest");
     return send(res, 200, pvpView(p, null));
   }
-  const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/resign)?$/);
+  const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/resign|\/rematch|\/rematch\/cancel)?$/);
   const p = m && pvps.get(m[1]);
   if (!m || !p) return fail(res, 404, "not-found", m ? "no such game" : "unknown API path");
   enforce(p);
@@ -649,6 +695,13 @@ async function pvpApi(req, res, path) {
     return send(res, 200, pvpView(p, "guest", p.guest.token));
   }
   if (!role) return fail(res, 403, "not-your-seat", "a pass or resignation needs this game's seat token");
+  if (m[2] === "/rematch" || m[2] === "/rematch/cancel") {
+    // this seat's own request marks its seat of the new game (E54 H14)
+    p.lastMark = startMark(req);
+    const err = m[2] === "/rematch" ? rematchBy(p, role) : rematchCancel(p, role);
+    if (err) return fail(res, err[0], err[1], err[2]);
+    return send(res, 200, pvpView(p, role, m[2] === "/rematch" ? true : null));
+  }
   if (st === "waiting" || st === "expired") return fail(res, 409, "not-started", "the guest has not joined");
   if (st === "over") return fail(res, 409, "game-over", "the game is over (R06)");
   if (m[2] === "/resign") {
@@ -676,7 +729,7 @@ async function pvpMock(req, res, path) {
     keep(pvps, p);
     return send(res, 201, pvpView(p, "host", p.host.token));
   }
-  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget|marks)$/);
+  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget|marks|rematch|rematch-cancel|rematch-lapse)$/);
   const p = m && pvps.get(m[1]);
   if (!p) return fail(res, 404, "not-found", "no such game");
   let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
@@ -684,6 +737,19 @@ async function pvpMock(req, res, path) {
   const st = pvpState(p);
   if (m[2] === "forget") { pvps.delete(p.id); return send(res, 200, { forgotten: p.id }); }
   if (m[2] === "marks") return send(res, 200, { account: p.account, guestAccount: p.guestAccount });
+  if (m[2] === "rematch" || m[2] === "rematch-cancel") {
+    const role = b && b.seat === "guest" ? "guest" : "host";
+    p.lastMark = null;
+    const err = m[2] === "rematch" ? rematchBy(p, role) : rematchCancel(p, role);
+    if (err) return fail(res, err[0], err[1], err[2]);
+    return send(res, 200, pvpView(p, role, true));
+  }
+  if (m[2] === "rematch-lapse") {
+    if (!p.rematch || p.rematch.state !== "proposed") return fail(res, 409, "no-proposal", "nothing to lapse");
+    p.rematch.until = Date.now();
+    enforce(p);
+    return send(res, 200, { lapsed: true });
+  }
   if (m[2] === "expire") {
     if (st === "waiting") p.createdAt = Date.now() - p.inviteMs;
     else if (st === "on") p.turnStart = Date.now() - p.turnMs;
