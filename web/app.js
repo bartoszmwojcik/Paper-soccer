@@ -978,34 +978,30 @@ function replayGo(cursor, animate) {
     animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
     // The verdict badge waits for the pen to draw the stepped passes (board.js › draw-in).
     const drawn = animateFrom >= 0 ? 60 + (cursor - animateFrom - 1) * motion("motion-pen-stagger") + motion("motion-pen") : 0;
-    flashMove(cursor, drawn);
+    badgeAfterStep(cursor, drawn);
     rp.cursor = cursor;
     rpScroll = true;
   }
   renderAll();
 }
 
-/* The verdict badge on the board (training mode): after a replay step or jump that lands
- * on the end of a complete move, that move's grade shows beside the ball for FLASH_MS,
- * or until the next step (chess.com-style move feedback). Only while the trainer is on. */
-const FLASH_MS = 3000;
-const flash = { cursor: -1, until: 0, delay: 0, timer: null };
-function flashMove(cursor, delay) {
-  clearTimeout(flash.timer);
-  Object.assign(flash, { cursor, until: Date.now() + delay + FLASH_MS, delay, timer: null });
-  flash.timer = setTimeout(() => { flash.cursor = -1; flash.timer = null; renderTrainer(); }, delay + FLASH_MS);
-}
+/* The verdict badge on the board (training mode): while the replay rests on the end of a
+ * complete move, that move's grade shows beside the ball, and stays until the cursor
+ * moves on (as chess.com's game review). After a step it waits for the pen to draw the
+ * stepped passes. Only while the trainer is on. */
+const stepped = { cursor: -1, at: 0, delay: 0 };
+function badgeAfterStep(cursor, delay) { Object.assign(stepped, { cursor, at: Date.now(), delay }); }
 /* The badge for the position on the board, or null. */
-function flashBadge(at) {
-  if (!rp || !tr.t || trainerDown() || flash.cursor !== rp.cursor || Date.now() >= flash.until) return null;
+function moveBadge(at) {
+  if (!rp || !tr.t || trainerDown()) return null;
   if (!at.exact || at.i < 1) return null;
   const st = tr.t.move(at.i - 1);
-  if (!st || !st.mark) return null; // no grade yet: it shows if it arrives in time
+  if (!st || !st.mark) return null; // no grade yet: it shows when it arrives
   const icons = t().trainer.icon;
   if ((icons[st.mark] || icons.none) === icons.none) return null; // "—" (early, no choice, lost): no grade to show
-  // Already on screen (a later trainer event): no pop-in delay left to wait.
-  const delay = Math.max(0, flash.delay - (Date.now() - (flash.until - flash.delay - FLASH_MS)));
-  return { at: trainerBall(at.i, at.ends), icon: icons[st.mark] || icons.none, mark: st.mark, depth: st.depth, delay };
+  // The pen still drawing the step: the badge pops in after it; later, at once.
+  const delay = stepped.cursor === rp.cursor ? Math.max(0, stepped.delay - (Date.now() - stepped.at)) : 0;
+  return { at: trainerBall(at.i, at.ends), icon: icons[st.mark], mark: st.mark, depth: st.depth, proof: st.label === "proof", seed: at.i, delay };
 }
 
 /* A replay control: first, prev, next, last or play. `other` steps by the
@@ -1260,7 +1256,7 @@ function renderTrainer() {
     bar.title = said;
   }
   bar.setAttribute("aria-label", st.winChance);
-  Board.badge(board, pa || ba ? null : flashBadge(at));
+  Board.badge(board, pa || ba ? null : moveBadge(at));
   renderProposal(pa);
   renderBetter(ba);
   renderTrainerLast(ba);

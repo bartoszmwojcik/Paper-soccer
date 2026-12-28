@@ -248,32 +248,71 @@ export function proposal(svg, p) {
   } finally { scope = null; }
 }
 
-/** The verdict badge (training mode): a round sticker beside the point a move ended on,
- * showing its grade icon. `b` = {at: {x,y}, icon, mark, depth: 0…3, delay?: ms
- * before it pops in} or null (clears it).
- * It is tinted by the analysis depth (--depth-N), as the verdict pill in the move list,
- * and sits up and to the right of the point, or inwards near the board's edge. Only this
+/* The grade glyphs of the badge, as pen strokes in a box of ±10 around (0, 0), so they are
+ * centred by their own shape and not by a font's metrics. Each part: [path, dots]; the
+ * star is filled. "?" and "!" are drawn at an offset `ox` and scale `s` to pair them. */
+const QUERY = (ox, s) => ["M" + (ox - 3.6 * s) + " " + -3.8 * s + " C" + (ox - 3.6 * s) + " " + -8.6 * s + " " + (ox + 3.8 * s) + " " + -8.6 * s + " " +
+  (ox + 3.8 * s) + " " + -3.8 * s + " C" + (ox + 3.8 * s) + " " + -0.6 * s + " " + ox + " " + -0.8 * s + " " + ox + " " + 2.6 * s, [[ox, 6.6 * s]]];
+const BANG = (ox, s) => ["M" + ox + " " + -7.5 * s + " L" + (ox + 0.3 * s) + " " + 2.6 * s, [[ox + 0.2 * s, 6.6 * s]]];
+const GLYPHS = {
+  best: [["M0 -8 L2.4 -2.6 8 -2.4 3.6 1.2 5.2 7 0 3.8 -5.2 7 -3.6 1.2 -8 -2.4 -2.4 -2.6 Z", []]],
+  only: [BANG(0, 1)],
+  good: [["M-6 0.5 L-1.8 5.5 L7 -6.5", []]],
+  inaccuracy: [QUERY(-3.4, 0.85), BANG(4.4, 0.85)],
+  mistake: [QUERY(0, 1)],
+  blunder: [QUERY(-4.2, 0.82), QUERY(4.4, 0.82)],
+  "missed-win": [["M-5.5 -5.5 L5.5 5.5 M5.6 -5.4 L-5.4 5.6", []]],
+};
+/* Pencil → ink, by the analysis depth: 1 = 20k (a dashed sketch), 2 = 200k (a solid ring),
+ * 3 = 1M (a thicker ring), 4 = a proof (a double ring, a seal). */
+const INK = { 1: { width: 1.6, opacity: 0.6, dash: true }, 2: { width: 2, opacity: 0.85 }, 3: { width: 2.8, opacity: 1 }, 4: { width: 2.2, opacity: 1, seal: true } };
+
+/** The verdict badge (training mode): a pen-drawn ring beside the point a move ended on,
+ * with the grade's glyph inside, both in the grade's colour (--grade-<mark>); the ring is
+ * filled with paper, so the lines beneath do not show through. `b` = {at: {x,y}, mark,
+ * icon (kept in data-icon), depth: 0…3, proof?: bool, seed?: the move, delay?: ms before it
+ * pops in} or null (clears it). A mark without a glyph ("—" grades) draws nothing.
+ * How deep the analysis went shows in the ring (INK). A deeper rung with the same grade
+ * inks the ring in place, without a second pop; a new grade pops in afresh.
+ * It sits up and to the right of the point, or inwards near the board's edge. Only this
  * layer is redrawn, so the pens and their animation are untouched. */
 export function badge(svg, b) {
   const ctx = svg && svg.__badge;
   if (!ctx) return;
+  const spot = b && b.at && GLYPHS[b.mark] ? [b.seed || 0, b.at.x, b.at.y, b.mark].join("|") : "";
+  const level = !spot ? 0 : b.proof ? 4 : Math.max(1, Math.min(3, b.depth || 1));
+  const layer = ctx.layer, same = !!spot && layer.dataset.spot === spot;
   // The same badge again (a burst of trainer events): leave it, so it does not pop twice.
-  const key = b && b.at ? [b.at.x, b.at.y, b.icon, b.depth].join("|") : "";
-  if (ctx.layer.dataset.key === key) return;
-  clear(ctx.layer);
-  ctx.layer.dataset.key = key;
-  if (!key) return;
+  if ((same || !spot && !layer.dataset.spot) && layer.dataset.level === String(level)) return;
+  layer.dataset.spot = spot;
+  layer.dataset.level = String(level);
+  if (!spot) { clear(layer); return; }
   scope = svg;
   try {
     const C = ctx.C, v = ctx.view(b.at), c = ctx.px(b.at), r = C * 0.42;
     const dx = v[0] > ctx.Wd - 1 ? -1 : 1, dy = v[1] < 0.5 ? 1 : -1;
     const x = c[0] + dx * C * 0.55, y = c[1] + dy * C * 0.55;
-    const g = el("g", { class: "badge", "data-mark": b.mark || "", "data-depth": String(b.depth || 0) }, ctx.layer);
-    const inner = el("g", { class: "badge-pop", style: "transform-origin:" + x + "px " + y + "px;animation-delay:" + Math.max(0, b.delay || 0) + "ms" }, g);
-    el("circle", { cx: x, cy: y, r, fill: css("depth-" + Math.max(0, Math.min(3, b.depth || 0))), stroke: css("ink"), "stroke-width": 2 }, inner);
-    const tx = el("text", { x, y, "text-anchor": "middle", "dominant-baseline": "central", fill: css("ink"), "font-size": String(b.icon || "").length > 1 ? 13 : 17,
-      "font-family": css("font-text"), "font-weight": 700 }, inner);
-    tx.textContent = b.icon || "";
+    const ink = INK[level], color = css("grade-" + b.mark), seed = 600 + (b.seed || 0) * 17;
+    // Only deeper: the badge stays (its opacity eases, app.css › .badge) and is redrawn inside.
+    let g = same ? layer.firstChild : null;
+    if (!g) { clear(layer); g = el("g", { class: "badge" }, layer); }
+    g.setAttribute("data-mark", b.mark);
+    g.setAttribute("data-icon", b.icon || "");
+    g.setAttribute("data-depth", String(b.depth || 0));
+    g.setAttribute("data-ink", String(level));
+    g.style.opacity = String(ink.opacity);
+    clear(g);
+    const inner = el("g", same ? {} : { class: "badge-pop", style: "transform-origin:" + x + "px " + y + "px;animation-delay:" + Math.max(0, b.delay || 0) + "ms" }, g);
+    el("circle", { cx: x, cy: y, r: r * 0.98, fill: css("paper-sheet") }, inner);
+    const ring = path(W.ellipse(x, y, 2 * r, 2 * r, { wobble: 1, seed }), { stroke: color, "stroke-width": ink.width }, inner);
+    if (ink.dash) ring.setAttribute("stroke-dasharray", (C * 0.09).toFixed(1) + " " + (C * 0.075).toFixed(1));
+    if (ink.seal) path(W.ellipse(x, y, 2 * r + C * 0.16, 2 * r + C * 0.16, { wobble: 1, seed: seed + 3 }), { stroke: color, "stroke-width": 1.4 }, inner);
+    const s = r / 12, tilt = (W.random(seed)() - 0.5) * 8;
+    const glyph = el("g", { transform: "translate(" + x + " " + y + ") scale(" + s.toFixed(3) + ") rotate(" + tilt.toFixed(1) + ")" }, inner);
+    for (const [d, dots] of GLYPHS[b.mark]) {
+      path(d, { stroke: color, "stroke-width": (2.3 / s).toFixed(2), fill: b.mark === "best" ? color : "none" }, glyph);
+      for (const [cx, cy] of dots) el("circle", { cx, cy, r: 1.25, fill: color }, glyph);
+    }
   } finally { scope = null; }
 }
 

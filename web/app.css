@@ -570,14 +570,22 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .proposal-note .pn-head { color: var(--pen-trainer); font-weight: 700; }
 .proposal-note .arrows { font-weight: 700; letter-spacing: 0.08em; color: var(--pen-trainer); }
 .proposal-note .pn-rung { color: var(--ink-soft); }
-/* The verdict pill: the icon on the depth tint, the rung label beside it. */
+/* The verdict pill: the grade's glyph and ring in its colour (--grade-<mark>), and the depth as the ring's
+ * ink (pencil → ink, as the badge on the board): 20k dashed, 200k solid, 1M thicker, a proof doubled. */
 .verdict { display: inline-flex; align-items: baseline; gap: 0.15rem; margin-left: auto; flex: none; font-family: var(--font-text); font-size: var(--size-small); line-height: 1.2; color: var(--ink); }
-.verdict .vi { display: inline-block; min-width: 1.7rem; padding: 0 0.25rem; text-align: center; font-size: 0.95rem; font-weight: 700; background: var(--depth-0); border: 1.5px solid var(--ink); border-radius: 999px; transition: background-color var(--motion-theme); }
-.verdict.d1 .vi { background: var(--depth-1); }
-.verdict.d2 .vi { background: var(--depth-2); }
-.verdict.d3 .vi { background: var(--depth-3); }
+.verdict .vi { display: inline-block; min-width: 1.7rem; padding: 0 0.25rem; text-align: center; font-size: 0.95rem; font-weight: 700; background: var(--paper-sheet); border: 1.5px solid currentColor; border-radius: 999px; transition: color var(--motion-theme), border-color var(--motion-theme); }
+.verdict.d1 .vi { border-style: dashed; }
+.verdict.d3 .vi { border-width: 2.5px; }
+.verdict[data-label="proof"] .vi { border-width: 3.5px; border-style: double; }
+.verdict[data-mark="best"] .vi { color: var(--grade-best); }
+.verdict[data-mark="only"] .vi { color: var(--grade-only); }
+.verdict[data-mark="good"] .vi { color: var(--grade-good); }
+.verdict[data-mark="inaccuracy"] .vi { color: var(--grade-inaccuracy); }
+.verdict[data-mark="mistake"] .vi { color: var(--grade-mistake); }
+.verdict[data-mark="blunder"] .vi { color: var(--grade-blunder); }
+.verdict[data-mark="missed-win"] .vi { color: var(--grade-missed-win); }
 .verdict .vr { min-width: 1.9rem; color: var(--ink-soft); font-size: 0.72rem; white-space: nowrap; }
-.verdict[data-mark="pending"] .vi { border-style: dashed; color: var(--ink-soft); }
+.verdict[data-mark="pending"] .vi { border-style: dotted; color: var(--ink-soft); }
 .verdict.is-running .vr::after { content: " …"; }
 .moves li.trainer-off { display: block; color: var(--warn-ink); font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading); }
 .moves li:has(.verdict) .move-jump { width: auto; flex: 1 1 auto; min-width: 0; }
@@ -603,7 +611,8 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
   .trainer-last { font-size: var(--size-small); padding: var(--space-1) var(--space-2); }
   .trainer-last .verdict .vi { min-width: 1.4rem; font-size: 0.85rem; }
 }
-/* The verdict badge on the board after a replayed move (app.js › flash): pops in once the pen has drawn. */
+/* The verdict badge on the board (app.js › moveBadge): pops in once the pen has drawn; a deeper rung eases its ink in. */
+.badge { transition: opacity var(--motion-theme); }
 .badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 720px) {
@@ -622,4 +631,4 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
   .eval-pct { font-size: 1.15rem; }
   .eval-rung { font-size: 0.8rem; }
 }
-@media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi { transition: none; } .badge-pop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi, .badge { transition: none; } .badge-pop { animation: none; } }

@@ -20,22 +20,33 @@ The system SHALL offer a trainer switch in the replay of a game opened from the 
 
 #### Scenario: Deepening one move
 - WHEN the player selects a move whose verdict comes from 200 000 nodes
-- THEN that move's positions are evaluated to 1 000 000 nodes ahead of the other moves, on a slow device too, and its icon and the bar turn fully green, or change, when the rung finishes
+- THEN that move's positions are evaluated to 1 000 000 nodes ahead of the other moves, on a slow device too, and its icon's ring inks in (and its grade may change) and the bar turns fully green when the rung finishes
 
 #### Scenario: Early moves
 - WHEN a move is among the first 10 complete moves of the game and has no exact verdict
 - THEN it shows "—", never inaccuracy, mistake or blunder
 
-### Requirement: Depth shown as colour
-The system SHALL tint the evaluation bar and each verdict icon by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it.
+### Requirement: Depth shown as colour and as ink
+The system SHALL tint the evaluation bar by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it. Changed by #402 (2026-12-28): each verdict icon is drawn in its grade's colour (`--grade-<mark>`: best ★ green, only move ! teal blue, good ✓ muted green, inaccuracy ?! amber, mistake ? orange, blunder ?? red, missed win ✗ magenta), and the depth shows as the ink of its ring, pencil → ink: 20k dashed, 200k solid, 1M thicker, a proof doubled; the rung label stays beside it.
 
 #### Scenario: A verdict firming up
 - WHEN a move's verdict comes from the 20 000-node rung only
-- THEN its icon is barely tinted and labelled `20k`; when the 1 000 000-node rung finishes, it is fully green and labelled `1M`
+- THEN its icon's ring is dashed and labelled `20k`; when the 1 000 000-node rung finishes, the ring is solid and thicker and labelled `1M`, in the colour of the grade found then
 
 #### Scenario: A proof
 - WHEN the solver proves the position before or after a move
-- THEN the move's icon is fully green and labelled `✓ dowód`, and no deeper rung runs for its verdict
+- THEN the move's icon has a double ring and is labelled `dowód`, and no deeper rung runs for its verdict
+
+### Requirement: The grade beside the ball
+Added by #402 (2026-12-28). While the replay rests on the end of a complete move with a grade (not "—"), the system SHALL show that grade on the board beside the ball, as a pen-drawn ring filled with paper around the grade's drawn glyph, both in the grade's colour, and SHALL keep it there until the cursor moves to another position, the trainer is turned off or goes down, or the trainer's proposal or a better move is shown. The ring's ink follows the depth as the move list's icon does (20k dashed and faint, 200k solid, 1M thicker, a proof doubled). After a forward step it appears once the pen has drawn the move; a deeper rung with the same grade inks the ring in place, while a changed grade pops in afresh.
+
+#### Scenario: The badge stays
+- WHEN the player steps onto a graded move and waits
+- THEN its badge stays beside the ball until the next step
+
+#### Scenario: No grade, no badge
+- WHEN the position on the board is mid-move, or its move is graded "—"
+- THEN no badge shows
 
 ### Requirement: The bar before a position's first result
 Added by issue #391 (2026-12-28). While the position on the board has no evaluation yet, the system SHALL keep the bar at the player's win chance it showed last, in the same trainer (the same game, without turning the trainer off), until that position's first result; the kept value SHALL be marked provisional: no depth tint, the label "…", and "analiza w toku" for a screen reader, never the old number as this position's result. Only the bar keeps its value: the proof note, the verdict pills, the last-move card and "Propozycja trenera" never carry over from another position. With nothing to keep, with the analysis unavailable, or on a position the engine refused, the bar is neutral (50%, "—").
@@ -88,7 +99,7 @@ Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27). The syste
 ## As built
 
 - **Where:** the chip "Trener" in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
-- **Views:** a verdict pill after each move-list entry (icon on `--depth-N`, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (upright on the long side, filling from the bottom; below 720 px it stands in the sheet's own left margin, as tall as the sheet, with the number in the sheet's bottom-left corner, so it is on screen whenever the pitch is and the pitch keeps its size, #390; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board; past 20k it counts only the moves from k 10 on (#389). A move-list click takes that move to 1M first, past the device cap too; an early move climbs only when opened.
+- **Views:** a verdict pill after each move-list entry (the icon and its ring in `--grade-<mark>`, the ring's ink by depth, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (upright on the long side, filling from the bottom; below 720 px it stands in the sheet's own left margin, as tall as the sheet, with the number in the sheet's bottom-left corner, so it is on screen whenever the pitch is and the pitch keeps its size, #390; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board; past 20k it counts only the moves from k 10 on (#389). A move-list click takes that move to 1M first, past the device cap too; an early move climbs only when opened.
 - **Code:** `web/app.js` (Training mode section), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).

@@ -2768,11 +2768,21 @@ async function trainerReview(page, url) {
   const p10 = s.pills.find((p) => p.k === 10);
   expect(p10.mark === "good" && p10.rung === "1M" && p10.depth === "3" && p10.aria === "dobry, analiza 1M", "selecting a move deepens it: its pill turns fully green, labelled 1M (and may change)", p10);
   expect(s.pills.some((p) => p.label === "200k"), "the selected move did not wait for the whole 1M pass", s.pills.map((p) => p.label));
-  // The verdict badge: the move just replayed carries its grade beside the ball for a few seconds.
-  const badge = () => { const b = document.querySelector("#board .badge"); return b ? { mark: b.dataset.mark, icon: b.textContent, depth: b.dataset.depth } : null; };
+  // The verdict badge: the move on the board carries its grade beside the ball until the cursor moves on.
+  const badge = () => {
+    const b = document.querySelector("#board .badge");
+    if (!b) return null;
+    const ring = b.querySelector(".badge-pop > path, g > path");
+    return { mark: b.dataset.mark, icon: b.dataset.icon, depth: b.dataset.depth, ink: b.dataset.ink, text: b.querySelectorAll("text").length,
+      ring: ring && ring.getAttribute("stroke"), grade: getComputedStyle(document.documentElement).getPropertyValue("--grade-good").trim(), dashed: !!(ring && ring.getAttribute("stroke-dasharray")) };
+  };
   let bd = await page.evaluate(badge);
-  expect(bd && bd.mark === "good" && bd.icon === "○" && bd.depth === "3", "the board shows the replayed move's grade as a badge, tinted by its depth", bd);
-  await page.waitFor("the badge gone", () => !document.querySelector("#board .badge"));
+  expect(bd && bd.mark === "good" && bd.icon === "✓" && bd.depth === "3" && bd.ink === "3" && !bd.dashed,
+    "the board shows the replayed move's grade as a badge, its ring inked solid at 1M", bd);
+  expect(bd && bd.ring === bd.grade && bd.text === 0, "the ring is in the grade's colour (--grade-good) and the glyph is drawn, not set in a font", bd);
+  await new Promise((r) => setTimeout(r, 3500));
+  bd = await page.evaluate(badge);
+  expect(bd && bd.mark === "good", "the badge stays while the move is on the board (no timeout)", bd);
   await page.click("#rp-prev");
   bd = await page.evaluate(badge);
   expect(bd === null, "an early move (\"—\", no grade yet) gets no badge", bd);
@@ -3067,7 +3077,7 @@ async function proposalReview(page, url) {
     "the proposal appears once the evaluation arrives, without a further press", s.proposal);
   expect(s.pens === g.ends[k] && s.current === String(k), "the board shows the position before the move (its passes hidden), and the move list keeps the move selected", { pens: s.pens, before: g.ends[k], after: g.ends[k + 1], current: s.current });
   expect(s.prop === 1, "the trainer's best complete move is drawn in its place", { prop: s.prop });
-  expect(["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel) && s.note && s.note.text.startsWith("Propozycja trenera: ") && s.note.text.endsWith("· " + s.propLabel) && !!s.note.said && s.note.same === "false",
+  expect(["20k", "200k", "1M", "dowód"].includes(s.propLabel) && s.note && s.note.text.startsWith("Propozycja trenera: ") && s.note.text.endsWith("· " + s.propLabel) && !!s.note.said && s.note.same === "false",
     "it carries its depth label and a text equivalent (\"Propozycja trenera: ↑ · 20k\", the direction words in aria-label)", { label: s.propLabel, note: s.note });
   const look = await page.evaluate(proposalLook);
   expect(look.green === look.token && look.core === look.paper && !look.dashed && look.width > look.blueWidth && look.coreWidth > 0 && !look.others.includes(look.green),
@@ -3147,7 +3157,7 @@ async function proposalGame2(page, url) {
   expect(pressed && pressed.pressed === "true" && (pressed.state === "pending" ? pressed.text === "Propozycja trenera: analiza w toku…" : pressed.state === "shown"),
     "at the player's turn the button asks for the proposal (\"analiza w toku…\" until the evaluation arrives)", pressed);
   let s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
-  expect(s.prop === 1 && s.note && s.note.text.startsWith("Propozycja trenera: ") && !!s.note.said && ["20k", "200k", "1M", "✓ dowód"].includes(s.propLabel),
+  expect(s.prop === 1 && s.note && s.note.text.startsWith("Propozycja trenera: ") && !!s.note.said && ["20k", "200k", "1M", "dowód"].includes(s.propLabel),
     "the trainer's next move is drawn in green with its depth label and a text equivalent", { prop: s.prop, note: s.note, label: s.propLabel });
   s = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
   expect(s.prop === 1 && s.note.text.endsWith("· 1M"), "a deeper rung redraws it in place", s.propLabel);
