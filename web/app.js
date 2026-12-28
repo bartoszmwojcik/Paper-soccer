@@ -2589,7 +2589,7 @@ function renderHistory() {
     // #396: the row is one line, so a long nickname is cut with "…" in its own span; the link's
     // aria-label (which replaces the row's text for a screen reader) carries all of it in full.
     const nick = pvpRow ? pvpOpponent(e) : "";
-    const whatHtml = pvpRow ? esc(s.historyPvp("\u0001")).replace("\u0001", "<span class=\"h-nick\" title=\"" + esc(nick) + "\">" + esc(nick) + "</span>") : esc(what);
+    const whatHtml = pvpRow ? esc(s.historyPvp("\u0001")).replace("\u0001", () => "<span class=\"h-nick\" title=\"" + esc(nick) + "\">" + esc(nick) + "</span>") : esc(what);
     const parts = (series ? [what] : []).concat(pvpRow ? [what] : [botTitle(e.level)], [sizeText(e.size)]);
     const label = s.historyOpen(parts.join(" · "), [when, s.outcome[out] + (scoreText ? " " + scoreText : ""), moves].join(", "));
     return "<li class=\"history-row\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-outcome=\"" + out + "\">" +

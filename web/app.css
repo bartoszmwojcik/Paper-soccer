@@ -482,7 +482,7 @@ a.btn-doodle { color: var(--ink); text-decoration: none; display: inline-flex; a
  * its height free (scroll-padding) so a row focused from the keyboard never hides under the bar. */
 .history-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
   min-height: 3.75rem; box-sizing: border-box; margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); background-color: var(--paper); }
-.history-bar .t-title { min-width: 0; overflow-wrap: anywhere; }
+.history-bar .t-title { white-space: nowrap; padding-right: 0.15em; }
 .history-bar .btn-doodle { flex: none; white-space: nowrap; }
 html:has(#history:not([hidden])) { scroll-padding-top: calc(3.75rem + var(--space-2)); scroll-padding-bottom: var(--space-2); }
 /* The list: one ruled notebook line per entry, the whole line opens it. Desktop: one line, the parts in
@@ -506,8 +506,8 @@ html:has(#history:not([hidden])) { scroll-padding-top: calc(3.75rem + var(--spac
  * level and the board stay whole. Spaces are kept (pre): a flex item would drop the one before " · ". */
 .history-open .h-what { display: flex; white-space: pre; overflow: hidden; }
 .history-open .h-what strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* A long nickname is cut with "…", never wrapped; the link's aria-label and the opened game have it in full. */
-.history-open .h-nick { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* A long nickname (in "kontra <nick>", .h-nick, with a title) is cut the same way, never wrapped; the link's
+ * aria-label and the opened game have it in full. */
 .history-open .h-result { font-family: var(--font-hand); font-size: var(--size-body); font-weight: 700; line-height: 1.2; }
 .history-open .h-score { font-family: var(--font-text); font-size: var(--size-small); font-weight: 400; color: var(--ink-soft); margin-left: var(--space-1); }
 .history-open .h-moves { color: var(--ink-soft); font-size: var(--size-small); text-align: right; }
@@ -520,15 +520,19 @@ html:has(#history:not([hidden])) { scroll-padding-top: calc(3.75rem + var(--spac
 #own .series-line { margin: 0; }
 .own-bestof { margin: 0 0 var(--space-3); color: var(--ink-soft); }
 a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; min-height: 2.75rem; }
-/* Phone: two lines at most — what was played and the moves, then the date and the result. */
-@media (max-width: 720px) {
+/* Up to 1100 px the list takes the side column's width too, as the front page does. */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .app[data-screen="history"] { grid-template-columns: var(--margin-x) minmax(0, 1fr); }
+}
+/* Up to 900 px (a phone, a tablet upright) one line does not fit: two lines at most — what was played and
+ * the moves, then the date and the result. */
+@media (max-width: 900px) {
   .history-list, .history-row { display: block; }
   .history-open { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what moves" "when result"; column-gap: var(--space-3); padding: var(--space-1) var(--space-1); }
   .history-open .h-when { grid-area: when; }
   .history-open .h-what { grid-area: what; font-size: var(--size-small); }
   .history-open .h-result { grid-area: result; text-align: right; }
   .history-open .h-moves { grid-area: moves; }
-  .history-open .h-nick { max-width: 7em; }
 }
 
 /* ---------- Training mode (spec 2026-12-26-training-mode › UI/UX; E60-S02, E61-S02/S03) ---------- */

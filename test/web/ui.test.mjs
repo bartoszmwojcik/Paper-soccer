@@ -2347,9 +2347,10 @@ async function historyCompact(page, url) {
   await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "10x8", level: "ab4", first: "human" });
   expect(LONG.length === 20, "the long nickname has 20 characters", LONG.length);
 
-  const views = [[1280, 900, false], [360, 780, true], [390, 844, true]];
+  // [width, height, a phone, two lines]: up to 900 px (a phone, a tablet upright) two lines at most, wider one line.
+  const views = [[1280, 900, false, false], [1024, 768, false, false], [820, 1180, false, true], [360, 780, true, true], [390, 844, true, true]];
   try {
-    for (const [w, hgt, phone] of views) {
+    for (const [w, hgt, phone, two] of views) {
       await page.viewport(w, hgt, phone);
       for (const lang of ["en", "pl"]) {
         const at = lang + " at " + w + " px";
@@ -2359,15 +2360,18 @@ async function historyCompact(page, url) {
         const texts = c.rows.map((r) => r.text).join("\n"), maxLines = Math.max(...c.rows.map((r) => r.lines));
         expect(c.rows.some((r) => r.kind === "series") && c.rows.some((r) => r.nick && r.nick.text === LONG) && (lang === "en" ? /Lost on time/.test(texts) && /Unfinished/.test(texts) : /Przegrana na czas/.test(texts) && /Niedokończona/.test(texts)),
           at + ": the list has a series, the 20-character nickname and the longest results", texts);
-        expect(c.rows.every((r) => !r.wraps.length) && maxLines <= (phone ? 2 : 1),
-          at + ": " + (phone ? "no row takes more than two lines" : "every row's parts share one line") + ", and no part wraps", c.rows.filter((r) => r.wraps.length || r.lines > (phone ? 2 : 1)));
+        expect(c.rows.every((r) => !r.wraps.length) && maxLines <= (two ? 2 : 1),
+          at + ": " + (two ? "no row takes more than two lines" : "every row's parts share one line") + ", and no part wraps", c.rows.filter((r) => r.wraps.length || r.lines > (two ? 2 : 1)));
         expect(c.rows.every((r) => r.h >= 43.5) && c.overflow <= 0, at + ": every row is at least 44 px high and the page does not scroll sideways", { h: c.rows.map((r) => r.h), overflow: c.overflow });
         expect(c.rows.every((r) => !r.tailCut) && (phone || c.rows.every((r) => !r.cut)),
           at + ": the level and the board are never cut" + (phone ? "" : ", and nothing is cut at all"), c.rows.filter((r) => r.tailCut || (!phone && r.cut)));
+        if (phone) expect(c.rows.filter((r) => r.kind === "pvp" && r.nick.text !== LONG).every((r) => !r.cut), at + ": a short nickname is never cut", c.rows.filter((r) => r.kind === "pvp" && r.cut));
         if (w === 1280 && lang === "pl") await page.shot("77-history-compact");
         if (w === 360 && lang === "pl") await page.shot("78-history-compact-360");
         if (w === 390 && lang === "en") await page.shot("79-history-compact-390");
-        if (!phone) {
+        if (w === 820 && lang === "pl") await page.shot("80-history-compact-820");
+        if (w === 1024 && lang === "pl") await page.shot("81-history-compact-1024");
+        if (!two) {
           expect(new Set(c.rows.map((r) => Math.round(r.result))).size === 1 && new Set(c.rows.map((r) => Math.round(r.moves))).size === 1,
             at + ": the results start in one column and the moves end in one, row after row", c.rows.map((r) => [r.result, r.moves]));
         }
@@ -2384,9 +2388,11 @@ async function historyCompact(page, url) {
         }
       }
     }
-    // A row reached by Shift+Tab from the one below it is not hidden under the bar (scroll-padding).
-    await page.viewport(390, 844, true);
-    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
+    // A row reached by Shift+Tab from the one below it is not hidden under the bar (scroll-padding), at 390 px
+    // in Polish and at 320 px in English (the narrowest bar: its title must not wrap and make it taller).
+    for (const [fw, fh, fl] of [[320, 640, "en"], [390, 844, "pl"]]) {
+    await page.viewport(fw, fh, true);
+    await page.goto(url + "?lang=" + fl + "&still=1&load=" + (++loads) + "#history");
     await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 15);
     const k = await page.evaluate(() => {
       const links = [...document.querySelectorAll("#history-list .history-open")];
@@ -2398,7 +2404,8 @@ async function historyCompact(page, url) {
     await page.key("Tab", true);
     const f = await page.evaluate(() => { const a = document.activeElement, bar = document.querySelector("#history .history-bar").getBoundingClientRect();
       return { row: [...document.querySelectorAll("#history-list .history-open")].indexOf(a), top: a.getBoundingClientRect().top, barBottom: bar.bottom }; });
-    expect(k.under && f.row === 4 && f.top >= f.barBottom - 0.5, "a row focused with Shift+Tab is scrolled out from under the bar", { k, f });
+    expect(k.under && f.row === 4 && f.top >= f.barBottom - 0.5, fl + " at " + fw + " px: a row focused with Shift+Tab is scrolled out from under the bar", { k, f });
+    }
     // The way back leads to the start screen, from the middle of the list.
     await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
     await page.click("#btn-history-start");
