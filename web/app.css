@@ -524,9 +524,9 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 @media (min-width: 721px) and (max-width: 1100px) {
   .app[data-screen="history"] { grid-template-columns: var(--margin-x) minmax(0, 1fr); }
 }
-/* Up to 900 px (a phone, a tablet upright) one line does not fit: two lines at most — what was played and
+/* Up to 960 px (a phone, a tablet) one line does not fit: two lines at most — what was played and
  * the moves, then the date and the result. */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .history-list, .history-row { display: block; }
   .history-open { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what moves" "when result"; column-gap: var(--space-3); padding: var(--space-1) var(--space-1); }
   .history-open .h-when { grid-area: when; }

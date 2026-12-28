@@ -2321,7 +2321,7 @@ const compactState = () => {
     [...parts].sort((x, y) => x.top - y.top).forEach((p) => { if (p.top >= bottom - 1) { lines++; bottom = p.bottom; } else bottom = Math.max(bottom, p.bottom); });
     const nick = a.querySelector(".h-nick"), what = a.querySelector(".h-what"), strong = what.querySelector("strong");
     return { id: li.dataset.id, kind: li.dataset.kind, h: r.height, lines, wraps: parts.filter((p) => p.n !== 1).map((p) => p.c), label: a.getAttribute("aria-label"),
-      result: parts[2].left, moves: parts[3].right, tailCut: what.scrollWidth > what.clientWidth + 1, cut: !!strong && strong.scrollWidth > strong.clientWidth + 1, nick: nick ? { text: nick.textContent, cut: nick.scrollWidth > nick.clientWidth } : null,
+      result: parts[2].left, moves: parts[3].right, tailCut: what.scrollWidth > what.clientWidth + 1, cut: !!strong && strong.scrollWidth > strong.clientWidth + 1, nick: nick ? { text: nick.textContent } : null,
       text: a.querySelector(".h-what").textContent + " | " + a.querySelector(".h-result").textContent };
   });
   return { rows, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, scrollable: document.documentElement.scrollHeight - innerHeight,
@@ -2347,8 +2347,8 @@ async function historyCompact(page, url) {
   await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "10x8", level: "ab4", first: "human" });
   expect(LONG.length === 20, "the long nickname has 20 characters", LONG.length);
 
-  // [width, height, a phone, two lines]: up to 900 px (a phone, a tablet upright) two lines at most, wider one line.
-  const views = [[1280, 900, false, false], [1024, 768, false, false], [820, 1180, false, true], [360, 780, true, true], [390, 844, true, true]];
+  // [width, height, a phone, two lines]: up to 960 px (a phone, a tablet) two lines at most, wider one line.
+  const views = [[1280, 900, false, false], [1024, 768, false, false], [961, 800, false, false], [820, 1180, false, true], [360, 780, true, true], [390, 844, true, true]];
   try {
     for (const [w, hgt, phone, two] of views) {
       await page.viewport(w, hgt, phone);
@@ -2403,8 +2403,9 @@ async function historyCompact(page, url) {
     });
     await page.key("Tab", true);
     const f = await page.evaluate(() => { const a = document.activeElement, bar = document.querySelector("#history .history-bar").getBoundingClientRect();
-      return { row: [...document.querySelectorAll("#history-list .history-open")].indexOf(a), top: a.getBoundingClientRect().top, barBottom: bar.bottom }; });
-    expect(k.under && f.row === 4 && f.top >= f.barBottom - 0.5, fl + " at " + fw + " px: a row focused with Shift+Tab is scrolled out from under the bar", { k, f });
+      return { row: [...document.querySelectorAll("#history-list .history-open")].indexOf(a), top: a.getBoundingClientRect().top, barBottom: bar.bottom,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
+    expect(k.under && f.row === 4 && f.top >= f.barBottom - 0.5 && f.overflow <= 0, fl + " at " + fw + " px: a row focused with Shift+Tab is scrolled out from under the bar, and the page does not scroll sideways", { k, f });
     }
     // The way back leads to the start screen, from the middle of the list.
     await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
