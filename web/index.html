@@ -252,7 +252,11 @@
 
     <!-- ===== Screen: own history, the list (E54, R8, R10, R11). Only the session's own entries; no admin token. ===== -->
     <section class="screen main start-form" id="history" data-screen="history" aria-labelledby="history-h" hidden>
-      <h2 class="t-title" id="history-h" data-i18n="historyH">Moje gry</h2>
+      <!-- #396: the heading and the way back stay on screen at any scroll position (a sticky bar on the paper). -->
+      <div class="history-bar">
+        <h2 class="t-title" id="history-h" data-i18n="historyH">Moje gry</h2>
+        <a class="btn-doodle" id="btn-history-start" href="#start" data-i18n="toStart">Na stronę startową</a>
+      </div>
       <p class="t-soft" data-i18n="historyIntro"></p>
       <div class="warn" id="history-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="history-warn-msg"></span></div>
       <ol class="history-list" id="history-list" aria-labelledby="history-h"></ol>
@@ -263,7 +267,6 @@
       <p class="note" id="history-shown" aria-live="polite"></p>
       <div class="actions">
         <button type="button" class="btn-doodle" id="btn-history-more" data-i18n="historyMore" hidden>Więcej</button>
-        <button type="button" class="btn-doodle" id="btn-history-start" data-i18n="toStart">Na stronę startową</button>
       </div>
     </section>
 
