@@ -696,8 +696,8 @@ async function pvpApi(req, res, path) {
   }
   if (!role) return fail(res, 403, "not-your-seat", "a pass or resignation needs this game's seat token");
   if (m[2] === "/rematch" || m[2] === "/rematch/cancel") {
-    // this seat's own request marks its seat of the new game (E54 H14)
-    p.lastMark = startMark(req);
+    // this seat's own POST …/rematch marks its seat of the new game (E54 H14); a cancel marks nothing
+    if (m[2] === "/rematch") p.lastMark = startMark(req);
     const err = m[2] === "/rematch" ? rematchBy(p, role) : rematchCancel(p, role);
     if (err) return fail(res, err[0], err[1], err[2]);
     return send(res, 200, pvpView(p, role, m[2] === "/rematch" ? true : null));

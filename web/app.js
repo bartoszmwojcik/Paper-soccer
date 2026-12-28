@@ -157,6 +157,7 @@ let pollTimer = null, polling = false;
 const POLL_REMATCH_MS = 5000;
 const REMATCH_WATCH_MS = 15 * 60000;
 let rematchWatchEnd = 0, rematchBusy = false, rematchWarn = null, rematchFollowing = false;
+let rematchSeq = 0;                // bumped by each rematch request: a poll sent before it is stale
 /* Accounts (E53). `me` is the logged-in {username, createdAt}, or null; `meKnown`
  * once GET /account has answered. `acc` is the #account screen's state. */
 let me = null, meKnown = false;
@@ -1920,6 +1921,7 @@ async function rematchAct(cancel) {
   if (!pvp || rematchBusy || screen !== "pvp-result" || !myPvpSeat(pvp)) return;
   if (!cancel && pvp.rematch && pvp.rematch.state === "agreed") { followRematch(); return; }
   rematchBusy = true; rematchWarn = null; renderRematch();
+  rematchSeq++;
   const my = epoch, id = pvp.id;
   try {
     const p = cancel ? await api.pvpRematchCancel(id) : await api.pvpRematch(id);
@@ -2006,12 +2008,14 @@ async function pollOnce() {
   pollTimer = null;
   if (!wantPoll() || document.hidden) return;
   if (busy || polling) { schedulePoll(); return; }
-  const id = pvpId, my = epoch;
+  const id = pvpId, my = epoch, seq = rematchSeq;
   polling = true;
   try {
     const p = await api.getPvp(id);
     polling = false;
     if (my !== epoch || id !== pvpId) return;
+    // Sent before this page's own rematch request: its answer may predate it (#395).
+    if (seq !== rematchSeq) { schedulePoll(); return; }
     if (pvpNet) { pvpNet = false; renderAll(); }
     await applyPvp(p);
   } catch (e) {

@@ -1207,8 +1207,10 @@ pvpApi store m path req = case path of
         pure (Right (c {pcGame = g', pcProposer = Just marks}, P.pvpRematchJson now role g'))
       Right (role, P.Accept) -> do
         -- under this game's lock, so two answers at once start one game (R-5)
-        g' <- startRematch store now role marks c
-        pure (Right (c {pcGame = g', pcProposer = Nothing}, P.pvpRematchJson now role g'))
+        started <- startRematch store now role marks c
+        pure $ case started of
+          Nothing -> Left (NotFound "no such game")
+          Just g' -> Right (c {pcGame = g', pcProposer = Nothing}, P.pvpRematchJson now role g')
     pure (either fromError (\v -> (200, v)) r)
   [gid, "rematch", "cancel"] | m == methodPost -> do
     r <- withPvp store False gid $ \now c -> case P.cancelRematch (seatToken req) (pcGame c) of
@@ -1230,8 +1232,10 @@ pvpApi store m path req = case path of
 -- request, and the proposer's by the proposal's ('pcProposer'), never one by
 -- the other's (R-11). The finished game is kept from the 'maxGames' drop, so
 -- the proposer can still read the agreement. Returns the finished game with
--- the rematch agreed.
-startRematch :: Store -> UTCTime -> Role -> Meta -> PvpCell -> IO PvpGame
+-- the rematch agreed, or 'Nothing' (nothing started) when the finished game
+-- was dropped from the store meanwhile: the proposer could never read the
+-- agreement, so the accepter is told the game is gone (404).
+startRematch :: Store -> UTCTime -> Role -> Meta -> PvpCell -> IO (Maybe PvpGame)
 startRematch store now accepter marks c = do
   newId <- decodeUtf8Lenient <$> randomHex
   hostTok <- randomHex
@@ -1244,16 +1248,20 @@ startRematch store now accepter marks c = do
           {mAccount = mAccount hostM}
       cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing
   cell <- newMVar cell0
-  _ <- addPvp store [pgId old] newId Nothing cell
-  remember store (pvpEntry cell0)
-  pure (P.agreeRematch accepter newId hostTok guestTok old)
+  added <- addPvp store [pgId old] newId Nothing cell
+  if not added
+    then pure Nothing
+    else do
+      remember store (pvpEntry cell0)
+      pure (Just (P.agreeRematch accepter newId hostTok guestTok old))
 
 -- | Puts a live PvP game in the store, with its join code if any; the oldest
 -- games but @keep@ are dropped beyond 'maxGames' (P10), their codes with
--- them. 'False' (and nothing changed) when a live game holds the code.
+-- them. 'False' (and nothing changed) when a live game holds the code, or
+-- a game in @keep@ is no longer live.
 addPvp :: Store -> [Text] -> Text -> Maybe Text -> MVar PvpCell -> IO Bool
 addPvp store keep gid code cell = modifyMVar (stVar store) $ \st ->
-  if maybe False (`Map.member` pvpCodes st) code
+  if maybe False (`Map.member` pvpCodes st) code || any (`Map.notMember` pvps st) keep
     then pure (st, False)
     else
       let order = pvpOrder st
