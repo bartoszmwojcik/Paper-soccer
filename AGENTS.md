@@ -29,9 +29,13 @@ for the open questions.
 
 Run in order; any non-zero exit fails the gate:
 
-1. `cabal build all`
-2. `cabal test all` (about a minute: the bot-strength series dominates)
-3. `node web/check.mjs`
+1. `scripts/check.sh haskell` — `cabal build all`, `cabal test all`
+2. `scripts/check.sh web` — `node web/check.mjs`
+
+Run the checks through the script, not as raw commands: on prodesk1 it sends them to an idle machine of
+the home network (`offload`) and runs them in place only when none is free. The working tree goes as it is,
+uncommitted changes included; only the output and the exit code come back. For part of the tests:
+`scripts/check.sh cabal test all --test-options='-p Pvp'`. When you need a binary, use plain `cabal build`.
 
 The Haskell toolchain (GHC 9.10, `cabal`) must be installed (e.g. via `ghcup`); Node 18+ is
 needed only for the frontend check, never to run the app.

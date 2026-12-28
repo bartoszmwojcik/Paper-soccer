@@ -237,9 +237,8 @@ The `om-auto-*` skills run this process unattended and are chainable: each accep
 
 Every PR passes the full validation gate before review sign-off, in this order:
 
-- `cabal build all`
-- `cabal test all`
-- `node web/check.mjs`
+- `scripts/check.sh haskell` (`cabal build all`, `cabal test all`)
+- `scripts/check.sh web` (`node web/check.mjs`)
 
 The frontend is plain JS with no build step (ADR 0001), so its only gate is `node web/check.mjs`: syntax, local references, no runtime CDN, string parity and no rule logic in the browser.
 
