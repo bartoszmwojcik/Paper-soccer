@@ -52,6 +52,8 @@ agreement both browsers move to the new game, with the same board and nicknames.
 
 ## Progress
 
+PR: #397
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: Server
