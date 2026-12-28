@@ -23,29 +23,30 @@ The analysis runs in the player's browser: the server's engine compiled to wasm,
 
 ### What the player gets
 
-1. **A verdict per complete move**, from scheme 1b (`PaperSoccer.Grading.Scheme1b`, default thresholds, the compiled-in it08 model `Learned.Mlp.releaseModel`):
+1. **A verdict per complete move**, from scheme 2 (`PaperSoccer.Grading.Scheme2`, #400; scheme 1b until 2026-12-28; default thresholds, the compiled-in it08 model `Learned.Mlp.releaseModel`):
 
-   | Verdict | Rule (drop in the mover's win chance, before vs after the move) | Icon |
+   | Verdict | Rule (drop in the mover's win chance, after the engine's move vs after the played move, never below 0; #400) | Icon |
    |---|---|---|
-   | best | ≤ 2%, or the search's own move | ✓ |
+   | best | ≤ 2% (the search's own move: 0) | ✓ |
    | only move | best, and every alternative drops ≥ 20% | ! |
    | good | < 5% | ○ |
    | inaccuracy | 5–10% | ?! |
    | mistake | 10–20% | ? |
    | blunder | ≥ 20%, or a position that is not lost becomes a proven loss | ?? |
    | missed win | a proven win was available and the move gives it up (rechecked at the full budget) | ✗ |
-   | already lost | both positions are proven losses: no grade | — |
+   | already lost | both positions are proven losses, or both moves (the played one and the engine's) lead to proven losses: no grade | — |
    | no choice | the mover had one complete move: no grade | — |
 
+   - **Like with like (#400, 2026-12-28).** Under scheme 1b the drop was the chance before the move minus the chance after it: two separate searches, which in a position with very many moves could reach very different depths (depth 1 before, 5 after), so the drop measured the deeper search's correction rather than the move, and the search's own move was best without its result ever being looked at. Scheme 2 evaluates the position after the engine's move at the same rung and compares the two results. A proven win before the move or after the engine's move that the move gives up is a missed win (with 1b's recheck). The only-move test is unchanged: the search's own chance before the move against its best alternative, both root searches of the same position; it runs for the engine's own move only. The grading stability run is `.ai/specs/research/2026-12-28-grading-stability-2/`.
    - **Brilliant is not in v1** (owner, 2026-12-26). It was too rare and too unstable in step 1b. The grader is called with no ladder rungs, so it never runs the weaker bots.
    - **The first 10 complete moves (k 0–9) get only exact verdicts:** a proven missed win, or a move into a proven loss. Any other early move shows "—" (owner, 2026-12-26, as step 1b proposed).
-2. **The win chance of the player** (the seat of the account in a review, the human in a training game), as `sigmoid(score / 1000)` for the position on the board. It is shown as a bar beside the board and as a number, and reads 100% or 0% when the position is proven. It comes from the same per-position evaluation as the grades, so the bar and "before → after" always agree.
+2. **The win chance of the player** (the seat of the account in a review, the human in a training game), as `sigmoid(score / 1000)` for the position on the board. It is shown as a bar beside the board and as a number, and reads 100% or 0% when the position is proven. It comes from the same per-position evaluation as the grades. The last-move box's "a → b" are the player's chance after the better of the two moves (the played one and the engine's) and after the played move, at the verdict's rung (#400), so the numbers match the grade: a best move never stands beside a visible drop. The bar before a move can still be too optimistic and fall after a good move; correcting the live position is out of scope.
 3. **The line:** the move the engine prefers in the position on the board and up to 4 replies, drawn as dashed passes. It is the search's principal variation (see Architecture). A position with one complete move, or with a move that wins at once, has no search and shows only that move.
 4. **The depth behind each verdict, as colour** (owner, 2026-12-26). The evaluation bar and the verdict icon are tinted from the paper colour (white in the light theme, black in the dark one) to green as the analysis deepens, so a shallow verdict is visibly provisional and firms up while the player waits. Colour is never the only signal: a label (`20k` / `200k` / `1M` / `✓ dowód`) carries the same information, also for screen readers.
 
 ### Analysis ladder
 
-Every position is evaluated at a fixed ladder of node budgets: **20 000 → 200 000 → 1 000 000**. Each rung is an independent, deterministic evaluation with an empty table, exactly as in step 1b, so every result equals the native grader's. A move's verdict at a rung combines the evaluations of the position before and after it at that rung, plus the alternatives search and the missed-win recheck at the same budget. The display shows the deepest rung finished.
+Every position is evaluated at a fixed ladder of node budgets: **20 000 → 200 000 → 1 000 000**. Each rung is an independent, deterministic evaluation with an empty table, exactly as in step 1b, so every result equals the native grader's. A move's verdict at a rung combines the evaluations of the position before and after it at that rung and, for a move that is not the engine's, of the position after the engine's move at that rung (#400: the engine's move can change between rungs, so it is cached by its position), plus the alternatives search and the missed-win recheck at the same budget. A suggested move that ends the game needs no search (100% / 0%). The display shows the deepest rung finished.
 
 - **Work is queued per position, breadth first.** All queued positions get 20k, then 200k, then 1M. In a training game the human's move comes first.
 - **Early moves at 20k only** (owner, 2026-12-28, issue #389). A move among the first 10 (k 0–9) shows only an exact verdict, so on its own it is analysed at 20k only: the bar and the proposal work on every position. It goes on to 200k and 1M only on demand: in a review, when it is the move on the board or is clicked (the device cap as for any move); in a training game, the position on the board (the live position, an evaluation only) climbs the whole ladder up to the device cap, so the bar and the proposal keep deepening while the player thinks. Once the game moves on, a position no longer live starts no further rung; the one in flight finishes. Position 10 (before move k = 10) still climbs the whole ladder, because that move's verdict needs it. The progress counts at each rung only the moves due at it (an early move at 20k alone, also when it is opened), and a rung no move is due at is skipped. Trade-off: an early proof that only appears at 200k or 1M is missed unless that move is opened, or its position was analysed that deep while live. Finished rungs are cached in the page by (position, budget), so nothing is computed twice and a Worker restart loses only the rung in flight.
@@ -207,7 +208,7 @@ The strings are Polish and English, as in the rest of the app (`web/strings.js`)
   - the **line**: dashed passes from the current position, with a "Pokaż linię" toggle;
   - a **move list with verdicts**: each complete move with its icon, tinted by depth;
   - **"Cofnij"**, disabled while a pass request is in flight;
-  - for the latest move of each side (amended 2026-12-27): the verdict and the player's win chance before → after, one line per side in game order; "Lepszy był: …" under the player's move when the engine's move differs, and "Bot powinien był: …" under the bot's only for a mistake or worse.
+  - for the latest move of each side (amended 2026-12-27, #400): the verdict and the player's win chance after the better of the two moves → after the played move, one line per side in game order; "Lepszy był: …" under the player's move and "Bot powinien był: …" under the bot's (only for a mistake or worse) when the engine's move leads to a position more than 2 points better for the mover than the played move, at the deepest rung where both are known; a win proven by the engine's move and not by the played one is always named.
 - **Replay of an own game:** a "Trener" switch in the replay bar.
   - Turning it on loads the engine ("Wczytuję analizę…"), grades all moves at 20k, then 200k, then 1M, with a progress text ("Analiza 200k: 12 / 37").
   - It shows the same bar, line and verdict icons for the position on the board. Selecting a move takes it to 1M first, past the device cap too. The first 10 moves stay at 20k until opened (#389).
@@ -332,7 +333,7 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
 #### Review of an own game (E62)
 
 - **Where it works:** on one of the player's own moves. The move is the one the replay cursor is in, so it can also be reached by stepping by pass. On a bot's move (or the other player's, in a PvP game) the button is disabled, with the tooltip "Propozycja trenera: tylko dla Twoich ruchów" (Q31, defaulted to own moves only). It is also disabled on the empty board and on an unfinished last move.
-- **What the board shows:** the position before that move. The played move's passes are hidden and the proposal is drawn from the ball there. The evaluation bar shows that position too, and the move list keeps the move selected.
+- **What the board shows:** the position before that move. The played move's passes are hidden and the proposal is drawn from the ball there. The evaluation bar shows the player's win chance in the position **after** the proposal, with that evaluation's own depth label (#400); until it is ready the bar is in progress, as #391 states, and never presents the position before as the result. The move list keeps the move selected.
 - **The trainer's own move:** when the played move equals the proposal, the text line adds "Twój ruch był ruchem trenera."
 - **Removing it:** any step to another position removes it: a replay button, a key, ⏯, or another move in the list. Pressing the button again also removes it. Either way the board shows the position exactly as without the proposal.
 
@@ -343,7 +344,7 @@ Measured on the fixture game of the wasm identity test (`test/fixtures/training-
 - **After a move (amended by #385, 2026-12-27):** the button proposes only the next move. The last-move box's better moves can be shown on the board instead. The arrows of "Lepszy był: …" (under the player's move) and of "Bot powinien był: …" (under the bot's) are a toggle button (`aria-pressed`, title "Pokaż na planszy zielonym pisakiem trenera").
   - **Pressing the player's arrows:** the board shows the position before the player's last move, with that move and the bot's reply after it hidden. The better move is drawn there in the trainer's green pen, the same look as the proposal.
   - **Pressing the bot's arrows:** only the bot's last move is hidden.
-  - **While a better move is shown:** the evaluation bar shows the position it stands on, and no target is offered. The text line under the board reads "Lepszy był: ↑↗ · 1M — Kliknij planszę lub Esc, by wrócić."
+  - **While a better move is shown:** the evaluation bar shows the player's win chance in the position **after** the green move, with that evaluation's own depth label (#400); until it is ready the bar is in progress, as #391 states, and never presents the position before as the result. Leaving the view brings back the bar of the position on the board. No target is offered. The text line under the board reads "Lepszy był: ↑↗ · 1M — Kliknij planszę lub Esc, by wrócić."
   - **Back to the live board:** pressing the arrows again, Escape, a tap on the board, "Cofnij", or the game moving on. Pressing "Propozycja trenera" also takes the board back, then proposes on the live position. One green move shows at a time.
   - **When it lapses:** if a deeper rung agrees with the played move (the line leaves the box), the board goes back by itself.
   - It never draws, plays or sends a pass (R22).
