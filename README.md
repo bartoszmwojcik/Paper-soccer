@@ -23,21 +23,42 @@ The rules fit in five lines, but every game turns into a duel of traps, bounce c
 ## 📱 The app
 
 <p align="center">
-  <img src="docs/screenshots/start.png" alt="The start screen: the pitch with a demo rally, the cards to play the bot or a friend, and the row to join with a code" width="720">
+  <img src="docs/screenshots/start.png" alt="The start screen: the pitch with a demo rally ending in a goal, the cards to play the bot, train or play a friend, and the row to join with a code" width="720">
 </p>
 
 - 🤖 **Five bot levels.** Level 1 is friendly, level 4 guards the way into its own goal, and level 5 is the strongest bot of all, trained by playing itself. Can you beat them all?
+- 🎓 **A trainer that grades your moves.** Play a training game and see what every move was worth, what would have been better, and take moves back. See [Training mode](#-training-mode).
 - 🏆 **A single game or a series.** Play first to 2 wins (best of 3) or first to 3 wins (best of 5); you take turns to start.
-- 👥 **Play a friend.** Pick "Play a friend", then send the short link, show the QR code or read out the 6-character game code (they type it under "Got a code from a friend?"), and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout.
-- 📚 **Keep your games (optional).** On a server with accounts turned on, create an account with just a username and an authenticator app: no password, no email. Tick "store my games" and every game you play is kept in "My games", ready to replay. Playing never needs an account.
+- 👥 **Play a friend.** Pick "Play a friend", then send the short link, show the QR code or read out the 6-character game code (they type it under "Got a code from a friend?"), and play on your own devices: no login, just a nickname each. An invite waits an hour, and a player who makes no pass for 10 minutes loses by timeout. Lost? Press "Rematch": when your friend agrees, a new game starts for both of you, with no new link or code.
+- 📚 **Keep your games (optional).** On a server with accounts turned on, create an account with just a username and an authenticator app: no password, no email. Tick "store my games" and every game you play is kept in "My games", ready to replay and to go over with the trainer. Playing never needs an account.
 - 📐 **Two pitches:** the classic 10 × 8, or a square 8 × 8 for a shorter game.
 - 💍 **Rings show every legal pass**, so you never have to wonder whether a move is allowed.
 - ⏪ **Replay** any finished game move by move (or pass by pass) and find the moment it slipped away.
 - 🌙 **Light and night themes**, 🇬🇧 English and 🇵🇱 Polish (both in the corner toolbar), and a hand-drawn notebook look that works on a phone, a tablet and a desktop.
 
 <p align="center">
-  <img src="docs/screenshots/series-night.png" alt="The night theme: the bot has just scored in game 1 of a best-of-3 series, with the replay controls under the pitch" width="720">
+  <img src="docs/screenshots/series-night.png" alt="The night theme: the bot is stuck and you win game 1 of a best-of-3 series" width="720">
 </p>
+
+### 🎓 Training mode
+
+<p align="center">
+  <img src="docs/screenshots/training.png" alt="A training game: grades beside every move, the win-chance bar at 68%, a card that calls your last move a blunder (best 68%, this 32%), and the trainer's better move drawn in green on the pitch" width="720">
+</p>
+
+Pick "Training" on the start screen and play any bot level with a trainer looking over your shoulder. The picture shows a move that went wrong: a blunder that cut the chance of winning from 68% to 32%, with the better move drawn in green.
+
+- 🏅 **Every move gets a grade**, yours and the bot's: ★ best, ! the only good move, ✓ good, ?! inaccuracy, ? mistake, ?? blunder, ✗ a missed win. So you also see when the bot slips and how to punish it. The first 10 moves are graded only when a win or a loss is proven.
+- 🌡️ **A win-chance bar** stands beside the pitch and shows how the game is going for you.
+- 💚 **"Better was"** draws a clearly better move on the pitch in green, and the bar shows where it would have led.
+- 💡 **"Trainer's move"** suggests your next move when you are out of ideas. It never plays for you.
+- ↩️ **"Take back"** undoes your last move and the bot's reply, as often as you like. A training game is practice: it isn't saved or counted anywhere.
+- 🏁 **"Win in 3 moves":** when the trainer can prove how the game ends, it says so.
+- 🔎 **Review your own games.** With an account, open a finished game from "My games", turn "Trainer" on and step through it: each move's grade appears beside the ball.
+
+The trainer uses the same engine and learned evaluation as level 5, and it runs **in your browser**: your device does the thinking. Grades arrive quickly and firm up as the analysis goes deeper (20 thousand, then 200 thousand, then 1 million positions; a slow device stops at 200 thousand), so an early grade can still change. The trainer is strong but not perfect: only a result it has proven is certain.
+
+Training appears where the server carries the browser engine, as the release archive does, and in browsers with WebAssembly.
 
 ### 🧪 Creator mode
 
@@ -58,8 +79,8 @@ The quickest way is the online version at **[papersoccer.byst.re](https://papers
 Grab `paper-soccer-<version>-linux-x86_64.tar.gz` from the [Releases page](https://github.com/bartoszmwojcik/Paper-soccer/releases), then:
 
 ```bash
-tar xzf paper-soccer-0.3.0-linux-x86_64.tar.gz
-cd paper-soccer-0.3.0-linux-x86_64
+tar xzf paper-soccer-0.4.0-linux-x86_64.tar.gz
+cd paper-soccer-0.4.0-linux-x86_64
 ./paper-soccer-server --port 8080 +RTS -A64m -RTS
 # then open http://127.0.0.1:8080/
 ```

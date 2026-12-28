@@ -7,25 +7,33 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+A trainer that grades every move, in a training game or in the review of your
+own games, and a rematch against a friend.
+
 ### Added
-- Rematch after a game against a friend: on the result screen either player can press "Rewanż" / "Rematch". The other player sees the proposal at once, without reloading, and answers "Zagraj" / "Play" or "Nie, dziękuję" / "No, thanks". When both agree, both browsers move to the new game by themselves: the same pitch and nicknames, and the player who did not start the last game starts this one. No new link or code is needed, and nobody else can join it. A proposal can be withdrawn and lapses after 10 minutes. The API gains `POST /api/v1/pvp/{id}/rematch`, `…/rematch/cancel` and the PvpGame field `rematch` (additive) (#395).
-- A proven position in the trainer: when the engine has a proof, a small note under the board says "Wygrana w 2 ruchach" / "Przegrana w 3 ruchach" ("Win in 2 moves" / "Lost in 3 moves"), counting your own moves. The engine's Eval gains `endIn`, the complete moves until the game ends (#380).
-- The trainer's proposal: with the trainer on, the "Propozycja trenera" / "Trainer's move" button draws the trainer's best move in its green pen. In the review of an own game it stands in place of one of your moves until you step on. In a training game it shows your next move until your first pass; to get help with a move you have played, use "Cofnij" and ask again. It never plays a pass for you.
+- 🎓 **Training mode** (E59–E63): "Training" on the start screen opens a game against any bot level in which the trainer grades every complete move, yours and the bot's. The door shows only where the server carries the browser engine and the browser has WebAssembly.
+  - **Grades:** ★ best, ! only move, ✓ good, ?! inaccuracy, ? mistake, ?? blunder, ✗ missed win, each hand-drawn in its own colour. A grade compares the position after the move with the position after the trainer's own move, both analysed equally deep (#400). The first 10 moves show only proven verdicts.
+  - **The last-move card** grades the latest move of each side and gives your win chance after the best move and after the one played. "Better was" appears when the trainer's move is more than 2 points better or keeps a proven win, and "The bot should have played" after a bot's mistake or worse; both draw that move on the pitch in green (#385).
+  - **The win-chance bar** stands beside the pitch, on a phone too (#390), and keeps its last value until the new analysis arrives (#391).
+  - **"Trainer's move"** draws the trainer's best move for your next turn in green. It never plays a pass for you.
+  - **"Take back"** undoes your last move with the bot's reply, any number of times, also after the game has ended. A training game is never saved: not in the data directory, not in "My games", not in the admin view.
+  - **A proven position** says "Win in 2 moves" / "Lost in 3 moves", counting your own moves (#380).
+- 🔎 **The trainer in a review**: logged in, open a game from "My games" and turn on "Trainer". The move list and a badge beside the ball show each move's grade, "Trainer's move" shows the better move in place of one of yours, and the whole game is analysed on its own, the move on the board first.
+- 🧠 **The browser engine**: the server's own engine compiled to WebAssembly (ADR 0002), so grading costs the server nothing. The analysis deepens from 20,000 to 200,000 to 1,000,000 nodes; the ring around a grade shows how deep it went, and an earlier grade can still change. A slow device stops at 200,000, and the first 10 moves at 20,000 unless you open them (#389). CI checks that the browser engine and the native one give identical results. The release archive carries it; from a checkout, build it with `wasm/build.sh`.
+- 🤝 **Rematch** after a game against a friend (#395): either player presses "Rematch" on the result screen, the other sees it at once and answers "Play" or "No, thanks". When both agree, both browsers move to a new game with the same pitch and nicknames, and the player who did not start last time starts. No new link or code is needed, and nobody else can join. A proposal can be withdrawn and lapses after 10 minutes.
+- API, all additive: Config `engine`, `NewGame.training`, `Game.training`, `POST /api/v1/games/{id}/takeback`, `POST /api/v1/pvp/{id}/rematch`, `…/rematch/cancel` and the PvpGame field `rematch`. The browser engine's own protocol is in `docs/engine-protocol.md`.
+- `bot-tune`: `grade-games` and `grade`, the trainer's grading offline, used to measure how stable the grades are.
 
 ### Changed
-- Development: `scripts/check.sh haskell` and `scripts/check.sh web` run the validation commands. On prodesk1 they go through `offload` to an idle dedicated machine, so several branches can be checked at once; elsewhere, or with no machine free, they run in place.
-- Training has its own door on the start screen: "Trening" / "Training" sits between "Play the bot" and "Play a friend" and opens its own setup (level, who starts, pitch). The "Training (move grades)" checkbox is gone from the bot setup, which now always starts an ordinary game or series. The door shows only where the trainer can run.
-- Training game: the card above the board now grades the bot's latest move too, beside yours ("Ruch bota 13: ?? poważny błąd · 54% → 81%"), so a weak bot's mistakes are easy to spot and punish. Both rows show your own win chance. "Bot powinien był: …" names the bot's better move after a mistake or worse.
-- Game screens: the sentence counting the last move's passes and bounces ("Bot zagrał 3 podania i odbił się 2 razy…") is gone from the screen, leaving more room above the board on a phone. Screen readers still hear it.
-- Trainer: the first 10 moves are analysed at 20k only, since they show only exact verdicts; one goes deeper when you step to it or click it in a review. In a training game the position on the board still deepens to 1M for the bar and "Propozycja trenera". Past 20k the progress counts only the moves from the 11th on, and a review finishes sooner: 411 s instead of 781 s for a 34-move game (#389).
-- "Moje gry" / "My games": each saved game is one line on a desktop, with the date, the game, the result and the moves in columns that line up from row to row, and at most two lines on a phone, so many more games fit on the screen. A long nickname is shortened with "…" (screen readers still hear it in full). "Na stronę startową" / "To the start screen" now stays at the top of the screen while you scroll, instead of sitting under the last game (#396).
-- Game review with the trainer on: the analysis no longer stops at 200k. The whole game goes on to 1M on its own, the move on the board first. On a slow device it still stops at 200k, and clicking a move takes that move to 1M anyway.
+- "My games": each saved game is one line on a desktop, in columns that line up, and at most two lines on a phone, so many more fit on the screen. "To the start screen" stays at the top while you scroll (#396).
+- The pitch has the same size in a game, a training game and a review (#387).
+- Game screens: the sentence that counted the last move's passes and bounces is gone, which leaves more room above the board on a phone. Screen readers still hear it.
+- Development: `scripts/check.sh haskell` and `scripts/check.sh web` run the validation commands, through `offload` on an idle machine where one is set up, otherwise in place (#399).
 
 ### Fixed
-- Trainer: a move as good as the one the trainer suggests is no longer marked an inaccuracy or worse. The grade now compares the position after your move with the position after the trainer's move, both analysed equally deep, instead of the chance before the move with the chance after it (two separate analyses that could reach very different depths). "Lepszy był" / "Better was" and "Bot powinien był" appear only when the trainer's move is more than 2 points better, the card's two numbers are now your chance after the better of the two moves and after the one played, and while a better move or the trainer's proposal is shown on the board the bar shows the position after it. In the issue's game, move 44 goes from "blunder" to "best". The engine's `verdict` call takes the Eval after the engine's move (`best`) and answers `suggested` / `factSuggested`; `bot-tune grade --scheme 2` gives the same rows (#400).
-- Trainer on a phone: the evaluation bar now stands upright beside the pitch, in the sheet's own margin, instead of lying across above it, so the win chance stays on screen with the pitch during a review or a training game. The pitch keeps its size (#390).
-- Trainer: the evaluation bar no longer goes blank after each move. Until the new position's first result arrives it keeps the last value, marked "…" and untinted, then moves straight to the new one; a new game, or a position the engine could not analyse, starts from a neutral bar (#391).
-- Trainer: a move made from a position that a deeper analysis proves lost is now shown as "already lost" (no grade), not as a blunder. A proof found at any depth now counts at every depth, and the moves next to it are graded again. In a lost position the trainer no longer proposes a move or says "Lepszy był" / "Better was".
+- Replay: the board stays in view while you step through a long game.
 
 ## [0.3.0] - 2026-12-25
 
