@@ -2806,6 +2806,44 @@ async function trainerReview(page, url) {
   await page.click("#rp-next");
   bd = await page.waitFor("the badge again", () => document.querySelector("#board .badge")).then(() => page.evaluate(badge));
   expect(bd && bd.mark === "good", "stepping onto the move again shows its badge again", bd);
+  // The badge's size (#405): about 0.59 of a grid square, a proof's outer ring a little more,
+  // clear of the ball's ring, and inside the board next to an edge.
+  const sizes = await page.evaluate(async () => {
+    const Board = await import("/board.js");
+    const NS = "http://www.w3.org/2000/svg", out = {};
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:absolute;left:-9999px;top:0;width:600px";
+    document.body.appendChild(holder);
+    const measure = (ball, over) => {
+      const svg = document.createElementNS(NS, "svg");
+      holder.appendChild(svg);
+      Board.draw(svg, { size: { width: 8, length: 10 }, passes: [], ball, targets: [] });
+      Board.badge(svg, Object.assign({ at: ball, mark: "mistake", icon: "?", depth: 3, seed: 1 }, over));
+      // The paths' own boxes: the pop animation scales the group while it runs.
+      const C = svg.__badge.C, rings = svg.querySelectorAll(".badge path"), bb = rings[over.proof ? 1 : 0].getBBox();
+      const vb = svg.viewBox.baseVal, bl = svg.querySelector(".ball path").getBBox();
+      // Circle to circle: the badge's outer ring and the ball's ring, centre to centre.
+      const gap = Math.hypot(bb.x + bb.width / 2 - (bl.x + bl.width / 2), bb.y + bb.height / 2 - (bl.y + bl.height / 2)) - bb.width / 2 - bl.width / 2;
+      const r = { w: bb.width / C, h: bb.height / C, gap: gap / C, left: bb.x, right: bb.x + bb.width, top: bb.y, bottom: bb.y + bb.height, vb: [vb.x, vb.y, vb.x + vb.width, vb.y + vb.height], C, boardW: 8 * C, boardL: 10 * C };
+      svg.remove();
+      return r;
+    };
+    out.normal = measure({ x: 4, y: 5 }, {});
+    out.proof = measure({ x: 4, y: 5 }, { proof: true });
+    out.right = measure({ x: 8, y: 5 }, {});
+    out.top = measure({ x: 4, y: 0 }, {});
+    out.corner = measure({ x: 8, y: 10 }, {});
+    holder.remove();
+    return out;
+  });
+  expect(sizes.normal.w > 0.52 && sizes.normal.w < 0.68 && sizes.normal.h > 0.52 && sizes.normal.h < 0.68,
+    "the badge is about 0.6 of a grid square wide and high (was 0.84)", sizes.normal);
+  expect(sizes.proof.w > sizes.normal.w && sizes.proof.w < 0.8, "a proof's outer ring shrinks with it (under 0.8 of a square)", sizes.proof);
+  expect(sizes.normal.gap > 0.08 && sizes.proof.gap > 0.03, "the badge keeps clear of the ball's ring", { n: sizes.normal.gap, p: sizes.proof.gap });
+  for (const k of ["right", "top", "corner"]) {
+    const s = sizes[k];
+    expect(s.left >= 0 && s.right <= s.boardW && s.top >= 0 && s.bottom <= s.boardL, "next to the " + k + " edge the badge stays inside the board", s);
+  }
   await new Promise((r) => setTimeout(r, 1500));
   await page.shot("91-trainer-badge");
   // A short window: the move list is longer than the window. Stepping with the keys while a

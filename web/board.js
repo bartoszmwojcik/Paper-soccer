@@ -265,7 +265,7 @@ const GLYPHS = {
 };
 /* Pencil → ink, by the analysis depth: 1 = 20k (a dashed sketch), 2 = 200k (a solid ring),
  * 3 = 1M (a thicker ring), 4 = a proof (a double ring, a seal). */
-const INK = { 1: { width: 1.6, opacity: 0.6, dash: true }, 2: { width: 2, opacity: 0.85 }, 3: { width: 2.8, opacity: 1 }, 4: { width: 2.2, opacity: 1, seal: true } };
+const INK = { 1: { width: 1.2, opacity: 0.6, dash: true }, 2: { width: 1.5, opacity: 0.85 }, 3: { width: 2.1, opacity: 1 }, 4: { width: 1.7, opacity: 1, seal: true } };
 
 /** The verdict badge (training mode): a pen-drawn ring beside the point a move ended on,
  * with the grade's glyph inside, both in the grade's colour (--grade-<mark>); the ring is
@@ -289,7 +289,7 @@ export function badge(svg, b) {
   if (!spot) { clear(layer); return; }
   scope = svg;
   try {
-    const C = ctx.C, v = ctx.view(b.at), c = ctx.px(b.at), r = C * 0.42;
+    const C = ctx.C, v = ctx.view(b.at), c = ctx.px(b.at), r = C * 0.294;
     const dx = v[0] > ctx.Wd - 1 ? -1 : 1, dy = v[1] < 0.5 ? 1 : -1;
     const x = c[0] + dx * C * 0.55, y = c[1] + dy * C * 0.55;
     const ink = INK[level], color = css("grade-" + b.mark), seed = 600 + (b.seed || 0) * 17;
@@ -305,12 +305,12 @@ export function badge(svg, b) {
     const inner = el("g", same ? {} : { class: "badge-pop", style: "transform-origin:" + x + "px " + y + "px;animation-delay:" + Math.max(0, b.delay || 0) + "ms" }, g);
     el("circle", { cx: x, cy: y, r: r * 0.98, fill: css("paper-sheet") }, inner);
     const ring = path(W.ellipse(x, y, 2 * r, 2 * r, { wobble: 1, seed }), { stroke: color, "stroke-width": ink.width }, inner);
-    if (ink.dash) ring.setAttribute("stroke-dasharray", (C * 0.09).toFixed(1) + " " + (C * 0.075).toFixed(1));
-    if (ink.seal) path(W.ellipse(x, y, 2 * r + C * 0.16, 2 * r + C * 0.16, { wobble: 1, seed: seed + 3 }), { stroke: color, "stroke-width": 1.4 }, inner);
+    if (ink.dash) ring.setAttribute("stroke-dasharray", (C * 0.065).toFixed(1) + " " + (C * 0.055).toFixed(1));
+    if (ink.seal) path(W.ellipse(x, y, 2 * r + C * 0.11, 2 * r + C * 0.11, { wobble: 1, seed: seed + 3 }), { stroke: color, "stroke-width": 1.1 }, inner);
     const s = r / 12, tilt = (W.random(seed)() - 0.5) * 8;
     const glyph = el("g", { transform: "translate(" + x + " " + y + ") scale(" + s.toFixed(3) + ") rotate(" + tilt.toFixed(1) + ")" }, inner);
     for (const [d, dots] of GLYPHS[b.mark]) {
-      path(d, { stroke: color, "stroke-width": (2.3 / s).toFixed(2), fill: b.mark === "best" ? color : "none" }, glyph);
+      path(d, { stroke: color, "stroke-width": (1.8 / s).toFixed(2), fill: b.mark === "best" ? color : "none" }, glyph);
       for (const [cx, cy] of dots) el("circle", { cx, cy, r: 1.25, fill: color }, glyph);
     }
   } finally { scope = null; }
