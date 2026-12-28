@@ -16,7 +16,7 @@ The system SHALL offer a trainer switch in the replay of a game opened from the 
 
 #### Scenario: Turning the trainer on
 - WHEN a logged-in player opens a finished game from "Moje gry" and turns the trainer on
-- THEN every move gets a 20k verdict in game order, then a 200k verdict, then a 1M verdict (the move on the board first after the 20k pass), and the current position shows the win chance and the line
+- THEN every move gets a 20k verdict in game order, then a 200k verdict, then a 1M verdict (the move on the board first after the 20k pass), except the first 10 moves, which stay at 20k until the player steps to or clicks one (#389), and the current position shows the win chance and the line
 
 #### Scenario: Deepening one move
 - WHEN the player selects a move whose verdict comes from 200 000 nodes
@@ -77,7 +77,7 @@ Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27). The syste
 ## As built
 
 - **Where:** the chip "Trener" in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
-- **Views:** a verdict pill after each move-list entry (icon on `--depth-N`, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (across, above it, below 720 px; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board. A move-list click takes that move to 1M first, past the device cap too.
+- **Views:** a verdict pill after each move-list entry (icon on `--depth-N`, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (across, above it, below 720 px; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board; past 20k it counts only the moves from k 10 on (#389). A move-list click takes that move to 1M first, past the device cap too; an early move climbs only when opened.
 - **Code:** `web/app.js` (Training mode section), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).
