@@ -188,6 +188,12 @@ async function asyncChecks() {
     };
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
     for (const theme of ["light", "dark"]) {
+      // The sticky note's text (#404): --sticky-ink is one value for both themes.
+      if (src.sticky && src["sticky-ink"]) {
+        const ink = src["sticky-ink"].value || src["sticky-ink"][theme];
+        const r = ratio(ink, src.sticky[theme]);
+        if (r < 4.5) tokens.problems.push(`sticky-ink on sticky (${theme}): contrast ${r.toFixed(2)} < 4.5`);
+      } else tokens.problems.push("tokens.json: no sticky or sticky-ink");
       let prev = null;
       for (let n = 0; n <= 3; n++) {
         const t = src["depth-" + n];

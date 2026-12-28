@@ -2149,6 +2149,23 @@ async function ownHistory(page, url) {
     "opening a row shows the board at its final position with the replay bar (R9)", { pos: r.pos, pens: r.pens, totalA });
   expect(s.targets === 0 && r.jumps === movesA && s.back === "#history" && s.ownH, "read-only: no target on the board, every move a jump button, and \"Back to my games\" (R9)", { targets: s.targets, jumps: r.jumps, back: s.back });
   await page.shot("63-history-game");
+  // #404: the sticky-note link keeps the sticky note's dark ink in the night theme too.
+  const stickyInk = await page.evaluate(() => {
+    const root = document.documentElement, was = root.getAttribute("data-theme");
+    const probe = document.createElement("span");
+    probe.style.color = "var(--sticky-ink)";
+    document.body.append(probe);
+    const out = {};
+    for (const theme of ["light", "dark"]) {
+      root.setAttribute("data-theme", theme);
+      out[theme] = { link: getComputedStyle(document.getElementById("btn-own-back")).color, ink: getComputedStyle(probe).color };
+    }
+    probe.remove();
+    if (was === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", was);
+    return out;
+  });
+  expect(stickyInk.light.link === stickyInk.light.ink && stickyInk.dark.link === stickyInk.dark.ink,
+    "\"Back to my games\" is written in --sticky-ink on its sticky note, in both themes (#404)", stickyInk);
   await page.click("#rp-prev");
   r = await page.evaluate(replayState);
   expect(r.pens < totalA && !r.next, "◀ steps back", r);
