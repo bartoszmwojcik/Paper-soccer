@@ -8,6 +8,7 @@ section of the tagged version as the GitHub Release notes.
 ## [Unreleased]
 
 ### Added
+- Rematch after a game against a friend: on the result screen either player can press "Rewanż" / "Rematch". The other player sees the proposal at once, without reloading, and answers "Zagraj" / "Play" or "Nie, dziękuję" / "No, thanks". When both agree, both browsers move to the new game by themselves: the same pitch and nicknames, and the player who did not start the last game starts this one. No new link or code is needed, and nobody else can join it. A proposal can be withdrawn and lapses after 10 minutes. The API gains `POST /api/v1/pvp/{id}/rematch`, `…/rematch/cancel` and the PvpGame field `rematch` (additive) (#395).
 - A proven position in the trainer: when the engine has a proof, a small note under the board says "Wygrana w 2 ruchach" / "Przegrana w 3 ruchach" ("Win in 2 moves" / "Lost in 3 moves"), counting your own moves. The engine's Eval gains `endIn`, the complete moves until the game ends (#380).
 - The trainer's proposal: with the trainer on, the "Propozycja trenera" / "Trainer's move" button draws the trainer's best move in its green pen. In the review of an own game it stands in place of one of your moves until you step on. In a training game it shows your next move until your first pass; to get help with a move you have played, use "Cofnij" and ask again. It never plays a pass for you.
 
