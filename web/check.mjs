@@ -565,6 +565,7 @@ async function trainerChecks(bad) {
       const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 3)), workerFactory: f.make });
       await settle();
       expect(held && f.sent[f.sent.length - 1] === held, "the live position's 200k is in flight");
+      expect(!t.move(2).running && t.position(3).running, "the early move into the live position is not shown running while the position climbs past its 20k");
       t.setPasses(game(spec.slice(0, 4)));
       await settle();
       expect(f.sent[f.sent.length - 1] === held, "a job started while one was in flight");

@@ -346,7 +346,9 @@ export function createTrainer(opts) {
     const m = moves[k];
     if (!m) return null;
     const info = moveInfo(k);
-    const running = !!inflight && (inflight.job.k === k || (inflight.job.op === "evaluate" && (inflight.job.i === k || inflight.job.i === k + 1)));
+    // a job above the move's target (the live position climbing past an early move) does not change it
+    const j = inflight && inflight.job;
+    const running = !!j && j.budget <= targetOf(k) && (j.k === k || (j.op === "evaluate" && (j.i === k || j.i === k + 1)));
     const v = info.verdict;
     let st = "pending";
     if (v) st = "ready";
