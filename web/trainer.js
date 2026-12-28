@@ -55,6 +55,12 @@
  *                        (the bar and the line: eval.chance is the side to move's, eval.line the line;
  *                        failed: null, or "crash" | "error" when it has no Eval and never will get one:
  *                        its first rung failed, or every move next to it failed; null while pending)
+ *   t.suggested(k)       the position after the engine's move from position k (#400): the first move
+ *                        of the line of t.position(k).eval (the green move the page draws), in the same
+ *                        shape as position(i) plus {k, key} (eval at the deepest rung it has been
+ *                        evaluated at; failed also when move k failed). null when nothing is known
+ *                        (position k has no Eval, no line, is over or single). When that move is the
+ *                        played one, the state of position k + 1 (a review's proposal of the played move).
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget); a rung
  *                        counts the moves due at it (an early move only at 20k)
  *   t.capped()           the device cap was hit
@@ -64,6 +70,13 @@
  * and the rules of a training game's last-move box: latestMoves(t), playerChance(st), showBetter(st).
  * A proof found at any rung holds at every rung: the position takes it on all of them, and the
  * moves next to it graded without it are graded again (a move from a proven loss is "lost"). The UI's words, icons and aria labels are in strings.js › trainer.
+ *
+ * The verdict compares the positions after both moves (#400, docs/engine-protocol.md › Verdict):
+ * for move k at rung b, after positions k and k + 1, when the played move is not the engine's
+ * (the first move of position k's line at b), one more evaluate runs for the position after the
+ * engine's move (cache key "e|b|" + its positionKey: the suggestion can change between rungs),
+ * and the verdict job carries it as `best` (null for the engine's own move). A proof or a game
+ * over there is kept on every rung too, and the verdicts graded without it are graded again.
  */
 
 export const DEFAULTS = Object.freeze({
@@ -91,22 +104,36 @@ export function latestMoves(t) {
   return out.sort((a, b) => a - b);
 }
 
-/** The player's win chance before and after move `st` (a t.move(k)), or null before a
- *  verdict. The verdict counts the mover's chance: a move of the other side is flipped. */
+/** The player's win chance around move `st` (a t.move(k)), or null before a verdict:
+ *  {before, after, best}, best the chance after the better of the played and the engine's move
+ *  (#400: the mover's max(suggested, after); absent from a verdict without `suggested`, the box
+ *  then shows `before`), so the box's numbers match the grade. The verdict counts the mover's chance: the other side's is flipped. */
 export function playerChance(st) {
   const v = st && st.verdict;
   if (!v || typeof v.before !== "number" || typeof v.after !== "number") return null;
-  return st.human ? { before: v.before, after: v.after } : { before: 1 - v.before, after: 1 - v.after };
+  const flip = (x) => (st.human ? x : 1 - x);
+  const out = { before: flip(v.before), after: flip(v.after) };
+  if (typeof v.suggested === "number") out.best = flip(Math.max(v.suggested, v.after));
+  return out;
 }
 
-/** Whether the box names the engine's better move under move `st`: the player's whenever
- *  it was not a top move; the other side's only for a mistake or worse (a weak bot's
- *  inaccuracies would fill the box); neither from a position proven lost. */
+/** Whether the box names the engine's better move under move `st`: only when, at the shown
+ *  verdict's rung, the engine's move is more than 2 points better for the mover (#400:
+ *  suggested − after > 2%), or it keeps a proven win the played move gave up; then the
+ *  player's whenever it was not a top move; the other side's only for a mistake or worse (a
+ *  weak bot's inaccuracies would fill the box); neither from a position proven lost. A verdict
+ *  without `suggested` (an older shape) skips the 2-point test. */
 export const BETTER_FOR_OTHER = Object.freeze(["mistake", "blunder", "missed-win"]);
+export const BETTER_BY = 0.02;
 export function showBetter(st) {
-  if (!st || !st.verdict) return false;
-  if (st.verdict.factBefore === "L") return false; // from a position proven lost every move loses: none was better
-  return st.human ? st.verdict.top === false : BETTER_FOR_OTHER.includes(st.mark);
+  const v = st && st.verdict;
+  if (!v) return false;
+  if (v.factBefore === "L") return false; // from a position proven lost every move loses: none was better
+  if (typeof v.suggested === "number" && typeof v.after === "number") {
+    const winGivenUp = v.factSuggested === "W" && v.factAfter !== "W";
+    if (!winGivenUp && !(v.suggested - v.after > BETTER_BY + 1e-9)) return false;
+  }
+  return st.human ? v.top === false : BETTER_FOR_OTHER.includes(st.mark);
 }
 
 export function defaultWorkerFactory() {
@@ -136,6 +163,7 @@ export function moveBoundaries(passes, over = false) {
 export const proven = (ev) => !!ev && ev.ok !== false && !ev.ended && (ev.fact === "W" || ev.fact === "L");
 
 const strip = (ps) => ps.map((p) => ({ from: { x: p.from.x, y: p.from.y }, to: { x: p.to.x, y: p.to.y } }));
+const samePoints = (a, b) => a.length === b.length && a.every((p, j) => p.x === b[j].x && p.y === b[j].y);
 
 export function createTrainer(opts) {
   const C = { ...DEFAULTS, ...(opts.constants || {}) };
@@ -152,6 +180,7 @@ export function createTrainer(opts) {
   let positions = [];  // [{key, passes}]
   let moves = [];      // [{k, human, move}]
   let deepened = new Set();
+  let sugMemo = new Map(); // "k|b" → {ev, s}: suggestionOf, while position k's Eval at b is the same object
   let focus = null;    // the move looked at or selected last: its rungs go first
   let capped = false;
   let status = "loading";
@@ -175,12 +204,44 @@ export function createTrainer(opts) {
   const autoTarget = (k) => (k < C.earlyMoves ? C.rungs[0] : limit());
   const targetOf = (k) => (deepened.has(k) ? top() : k === focus ? limit() : autoTarget(k));
   const rungsUpTo = (t) => C.rungs.filter((b) => b <= t);
+  const sugKey = (pos, b) => "e|" + b + "|" + pos;
+
+  /* The engine's move from position k by the Eval `before` (its line's first move): null when
+   * there is none (no Eval, over, single, an empty line); {same: true} when it is the played
+   * move; else {pos, passes}: the position after it (each pass from the point before it, the
+   * first from the ball of position k) and its positionKey. */
+  function suggestionOf(k, before) {
+    if (!before || before.ok === false || before.ended || before.single || !moves[k]) return null;
+    const line = Array.isArray(before.line) && Array.isArray(before.line[0]) ? before.line[0] : null;
+    if (!line || !line.length) return null;
+    if (samePoints(line, moves[k].move.map((p) => p.to))) return { same: true };
+    const base = positions[k].passes, ps = base.slice();
+    let at = base.length ? base[base.length - 1].to : passes[0].from;
+    for (const p of line) { ps.push({ from: { x: at.x, y: at.y }, to: { x: p.x, y: p.y } }); at = p; }
+    return { same: false, pos: positionKey(size, ps), passes: ps };
+  }
+  /* The engine's move from position k at rung b (memoised per Eval object). */
+  function suggestionAt(k, b) {
+    const ev = cache.get(evalKey(k, b)), id = k + "|" + b, m = sugMemo.get(id);
+    if (m && m.ev === ev) return m.s;
+    const s = suggestionOf(k, ev);
+    sugMemo.set(id, { ev, s });
+    return s;
+  }
+  /* The green move the page draws for move k: from position k's deepest Eval (positionState). */
+  function shownSuggestion(k) {
+    let b = null;
+    for (const r of C.rungs) { if (!cache.get(evalKey(k, r))) break; b = r; }
+    return b === null ? null : { b, s: suggestionAt(k, b) };
+  }
 
   /* The deepest rung of move k with a verdict; whether it is final; the first failure. */
   function moveInfo(k) {
     let verdict = null, budget = null, failed = null;
     for (const b of C.rungs) {
-      const f = failures.get(evalKey(k, b)) || failures.get(evalKey(k + 1, b)) || failures.get(verdictKey(k, b));
+      const s = suggestionAt(k, b);
+      const f = failures.get(evalKey(k, b)) || failures.get(evalKey(k + 1, b)) ||
+        (s && !s.same && failures.get(sugKey(s.pos, b))) || failures.get(verdictKey(k, b));
       if (f) { failed = f; break; }
       const v = cache.get(verdictKey(k, b));
       if (!v) break;
@@ -202,7 +263,14 @@ export function createTrainer(opts) {
       const key = evalKey(i, b);
       if (seen.has(key) || cache.has(key) || failures.has(key)) return null;
       seen.add(key);
-      return { op: "evaluate", i, budget: b, key };
+      return { op: "evaluate", i, pos: positions[i].key, budget: b, key };
+    };
+    // The position after the engine's move (#400), when it is not the played one.
+    const sugJob = (k, b, s) => {
+      const key = sugKey(s.pos, b);
+      if (seen.has(key) || cache.has(key) || failures.has(key)) return null;
+      seen.add(key);
+      return { op: "evaluate", k, sug: true, pos: s.pos, passes: s.passes, budget: b, key };
     };
     const forMove = (k, b) => {
       const info = moveInfo(k);
@@ -211,6 +279,8 @@ export function createTrainer(opts) {
       const e = evalJob(k, b) || evalJob(k + 1, b);
       if (e) return e;
       if (!cache.has(evalKey(k, b)) || !cache.has(evalKey(k + 1, b))) return null;
+      const s = suggestionAt(k, b);
+      if (s && !s.same && !cache.has(sugKey(s.pos, b))) return sugJob(k, b, s);
       return { op: "verdict", k, budget: b, key: verdictKey(k, b) };
     };
     const hasFocus = focus !== null && focus < moves.length;
@@ -223,20 +293,33 @@ export function createTrainer(opts) {
       const live = mode === "game" || !moves.length ? positions.length - 1 : -1;
       if (live >= 0 && b <= limit()) { const j = evalJob(live, b); if (j) return j; }
     }
+    // Last: the green move's position never evaluated at any rung (position k's deepest line
+    // differs from the one its verdicts used, e.g. a move final at a lower rung), so the bar
+    // under a better move (t.suggested) gets a result too: at the rung of that line, at most
+    // the move's own target (an early move's position climbs to 1M as the live one).
+    for (const k of order) {
+      const sh = shownSuggestion(k);
+      if (!sh || !sh.s || sh.s.same || moveInfo(k).failed) continue;
+      if (C.rungs.some((b) => cache.has(sugKey(sh.s.pos, b)))) continue;
+      const j = sugJob(k, Math.min(sh.b, targetOf(k)), sh.s);
+      if (j) return j;
+    }
     return null;
   }
 
   function message(job, id) {
-    if (job.op === "evaluate") return { id, op: "evaluate", size, passes: positions[job.i].passes, budget: job.budget };
-    const k = job.k;
+    if (job.op === "evaluate") return { id, op: "evaluate", size, passes: job.sug ? job.passes : positions[job.i].passes, budget: job.budget };
+    const k = job.k, s = suggestionAt(k, job.budget);
     return {
       id, op: "verdict", size, passesBefore: positions[k].passes, move: moves[k].move,
-      before: cache.get(evalKey(k, job.budget)), after: cache.get(evalKey(k + 1, job.budget)), budget: job.budget,
+      before: cache.get(evalKey(k, job.budget)), after: cache.get(evalKey(k + 1, job.budget)),
+      best: s && !s.same ? cache.get(sugKey(s.pos, job.budget)) || null : null, budget: job.budget,
     };
   }
 
   function touched(job) {
-    if (job.op === "evaluate") {
+    if (job.op === "evaluate" && job.sug) emit({ type: "move", index: job.k });
+    else if (job.op === "evaluate") {
       emit({ type: "position", index: job.i });
       if (job.i > 0) emit({ type: "move", index: job.i - 1 });
       if (job.i < moves.length) emit({ type: "move", index: job.i });
@@ -273,7 +356,7 @@ export function createTrainer(opts) {
     inflight = null;
     const r = data.result;
     if (!r || r.ok === false) failures.set(job.key, "error");
-    else if (job.op === "evaluate" && (r.ended || proven(r))) adoptProof(job.i, r);
+    else if (job.op === "evaluate" && (r.ended || proven(r))) adoptProof(job.pos, r);
     else cache.set(job.key, r);
     // The device cap; a Worker's first job is left out (it includes the wasm warm-up).
     const warmUp = workerJobs++ === 0;
@@ -287,16 +370,25 @@ export function createTrainer(opts) {
   }
 
   /* A proof holds at every budget (spec › A proof is final): an ended or proven position
-   * takes it on every rung, lower ones included, so nothing deeper runs for it. A move
-   * graded at a lower rung without it is graded again from it: move i (the proof is the
-   * position before it: a proven loss there makes it "lost", not a blunder) and move i - 1
-   * (the position after it). */
-  function adoptProof(i, r) {
-    for (const b of C.rungs) cache.set(evalKey(i, b), r);
+   * (its positionKey `pos`: a game position or one after the engine's move) takes it on every
+   * rung, lower ones included, so nothing deeper runs for it. A move graded at a lower rung
+   * without it is graded again from it: move i (the proof is the position before it: a proven
+   * loss there makes it "lost", not a blunder), move i - 1 (the position after it), and a move
+   * whose engine's move leads there (#400: factSuggested). */
+  function adoptProof(pos, r) {
+    for (const b of C.rungs) cache.set(sugKey(pos, b), r);
     if (r.ended) return;
-    for (const b of C.rungs) {
-      if (i < moves.length) { const v = cache.get(verdictKey(i, b)); if (v && v.factBefore === "-") cache.delete(verdictKey(i, b)); }
-      if (i > 0) { const v = cache.get(verdictKey(i - 1, b)); if (v && v.factAfter === "-") cache.delete(verdictKey(i - 1, b)); }
+    const drop = (k, b, fact) => { const v = cache.get(verdictKey(k, b)); if (v && v[fact] === "-") { cache.delete(verdictKey(k, b)); emit({ type: "move", index: k }); } };
+    positions.forEach((p, i) => {
+      if (p.key !== pos) return;
+      for (const b of C.rungs) {
+        if (i < moves.length) drop(i, b, "factBefore");
+        if (i > 0) drop(i - 1, b, "factAfter");
+      }
+    });
+    for (const m of moves) for (const b of C.rungs) {
+      const s = suggestionAt(m.k, b);
+      if (s && !s.same && s.pos === pos) drop(m.k, b, "factSuggested");
     }
   }
 
@@ -331,6 +423,7 @@ export function createTrainer(opts) {
     for (let k = 0; k + 1 < ends.length; k++) {
       moves.push({ k, human: isHuman(passes[ends[k]]) ? 1 : 0, move: positions[k + 1].passes.slice(ends[k]) });
     }
+    sugMemo = new Map();
     for (const k of [...deepened]) if (k >= moves.length) deepened.delete(k);
     if (focus !== null && focus >= moves.length) focus = null;
     emit({ type: "progress", progress: progress() });
@@ -377,6 +470,24 @@ export function createTrainer(opts) {
       depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
       running: !!inflight && inflight.job.op === "evaluate" && inflight.job.i === i,
       failed: ev ? null : positionFailed(i),
+    };
+  }
+
+  /* The position after the engine's move from position k (#400; API › t.suggested). */
+  function suggestedState(k) {
+    if (!moves[k]) return null;
+    const sh = shownSuggestion(k);
+    if (!sh || !sh.s) return null;
+    if (sh.s.same) return positionState(k + 1);
+    let ev = null, budget = null;
+    for (const b of C.rungs) { const e = cache.get(sugKey(sh.s.pos, b)); if (e) { ev = e; budget = b; } }
+    const proof = !!ev && (ev.ended || ev.solved);
+    return {
+      k, key: sh.s.pos, eval: ev, budget,
+      label: ev ? (proof ? "proof" : rungLabel(budget)) : null,
+      depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
+      running: !!inflight && !!inflight.job.sug && inflight.job.pos === sh.s.pos,
+      failed: ev ? null : C.rungs.map((b) => failures.get(sugKey(sh.s.pos, b))).find(Boolean) || moveInfo(k).failed || null,
     };
   }
 
@@ -431,6 +542,7 @@ export function createTrainer(opts) {
     moveCount: () => moves.length,
     move: moveState,
     position: positionState,
+    suggested: suggestedState,
     progress,
     capped: () => capped,
     deepening: () => capped && status !== "unavailable" && [...deepened].some((k) => {
