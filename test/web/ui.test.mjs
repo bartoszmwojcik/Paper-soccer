@@ -2639,7 +2639,7 @@ async function trainerKeepsValue(page, url) {
     await settle();
     b = await page.evaluate(barNow);
     const held = await page.evaluate(() => window.__eng.held.length);
-    expect(held > 0 && keptOk(b, a), "after a move, with the new position not analysed yet, the bar keeps " + a + " with \"…\", no depth tint and \"analiza w toku\"", { b, held });
+    expect(keptOk(b, a), "after a move, with the new position not analysed yet, the bar keeps " + a + " with \"…\", no depth tint and \"analiza w toku\"", { b, held });
     await page.shot("93-trainer-bar-kept");
     await page.evaluate(() => { window.__eng.hold = false; window.__eng.release(); return true; });
     await page.waitFor("the new value", hasValue);

@@ -389,7 +389,8 @@ async function trainerChecks(bad) {
     await settle();
     expect(v.move(1).status === "error" && v.move(2).status === "error" && v.move(0).status === "ready", "a refused position: " + [0, 1, 2].map((k) => v.move(k).status));
     // the bar tells a refused position from a pending one (#391): position().failed
-    expect(v.position(2).failed === "error" && !v.position(2).eval && v.position(1).failed === null && v.position(3).failed === null,
+    // (position 3 is never asked for: both moves next to it failed, so it is not pending either)
+    expect(v.position(2).failed === "error" && !v.position(2).eval && v.position(1).failed === null && !v.position(3).eval && v.position(3).failed === "error",
       "position().failed: " + [1, 2, 3].map((i) => v.position(i).failed));
     v.close();
     // and a crash on a position's first rung

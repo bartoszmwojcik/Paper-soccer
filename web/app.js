@@ -1231,11 +1231,12 @@ function renderTrainer() {
     // player's own chance, so it never flips with the side to move), marked provisional: no
     // depth tint, "…", and "analiza w toku" for a screen reader, never the old number as this
     // position's result. Neutral (50%, "—") with nothing to keep, with the trainer down, or on
-    // a position the engine refused (trainer.js › position().failed): those drop the kept value.
+    // a position the engine refused or crashed on (trainer.js › position().failed; a crash says
+    // "Analiza niedostępna" as its move's pill does): those drop the kept value.
     const refused = !down && !!(pos && pos.failed);
     if (down || refused) tr.kept = null;
     const kept = tr.kept && tr.kept.key === tr.key ? tr.kept.p : null;
-    const said = down ? st.unavailable : refused ? st.verdict.none : st.pending;
+    const said = down || (refused && pos.failed === "crash") ? st.unavailable : refused ? st.verdict.none : st.pending;
     bar.dataset.depth = "0";
     $("eval-fill").style.height = $("eval-fill").style.width = (kept === null ? 50 : kept) + "%";
     $("eval-pct").textContent = kept === null ? "—" : st.chance(kept);

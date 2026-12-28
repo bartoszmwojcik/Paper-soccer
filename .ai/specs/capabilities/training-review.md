@@ -49,8 +49,8 @@ Added by issue #391 (2026-12-28). While the position on the board has no evaluat
 - THEN the bar is neutral until the first result: 50%, "—", "…"
 
 #### Scenario: A refused position
-- WHEN the engine refuses the position on the board (or the analysis is unavailable)
-- THEN the bar is neutral ("—", no label; "bez oceny" or "Analiza niedostępna" for a screen reader), not the value of another position
+- WHEN the engine refuses the position on the board or crashes on it (or on both moves next to it, so it is never analysed), or the analysis is unavailable
+- THEN the bar is neutral ("—", no label; "bez oceny" for a refusal, "Analiza niedostępna" for a crash or the engine down, for a screen reader), not the value of another position
 
 ### Requirement: Engine availability
 The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
