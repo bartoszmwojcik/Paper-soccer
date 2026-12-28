@@ -8,9 +8,12 @@
 -- empty transposition table), the endgame solver at a fifth of that budget
 -- ('S.solve', the share the former level @master@ used) and, for the only
 -- moves, a ladder of weaker bots. The win chance of the side to move is
--- @sigmoid(score / 1000)@, exactly 1 or 0 for a proven result. A move's drop
--- is the mover's win chance before the move minus its win chance after it,
--- one minus the opponent's win chance in the next position. Everything is
+-- @sigmoid(score / 1000)@, exactly 1 or 0 for a proven result. Under schemes
+-- 1 and 1b a move's drop is the mover's win chance before the move minus its
+-- win chance after it, one minus the opponent's win chance in the next
+-- position; under scheme 2 (#400, the browser's grading) it is the mover's
+-- win chance after the engine's own move minus the one after the played
+-- move, never below 0 ('Scheme2'). Everything is
 -- pure and depends only on the budget, so a run gives the same rows on any
 -- host.
 module PaperSoccer.Grading
@@ -35,6 +38,8 @@ module PaperSoccer.Grading
     -- * One move
   , MoveVerdict (..)
   , verdictOf'
+  , verdictWith
+  , suggestedAfter
     -- * The ladder
   , Rung (..)
   , ladderSeed
@@ -51,6 +56,7 @@ module PaperSoccer.Grading
   , MoveGrade (..)
   , gradeGame
   , gradeGameEvals
+  , gradeGameAll
   , gradeHeader
   , renderGrade
     -- * The browser engine's JSON (@docs/engine-protocol.md@)
@@ -174,6 +180,25 @@ verdictOf th top (wb, fb) (wa, fa)
   where
     d = wb - wa
 
+-- | Scheme 2's verdict ('Scheme2') from the mover's proven result before the
+-- move, its win chance and proven result after the engine's move, and after
+-- the played move. For the engine's own move the two are the same position.
+verdictOf2 :: Thresholds -> Fact -> (Double, Fact) -> (Double, Fact) -> (Verdict, Bool)
+verdictOf2 th fb (ws, fs) (wa, fa)
+  | fa == FactLoss && (fb == FactLoss || fs == FactLoss) = (Lost, True)
+  | (fb == FactWin || fs == FactWin) && fa /= FactWin = (MissedWin, True)
+  | fa == FactLoss = (Blunder, True)
+  | otherwise = bandOf th (max 0 (ws - wa))
+
+-- | The verdict of a drop that is not a proof.
+bandOf :: Thresholds -> Double -> (Verdict, Bool)
+bandOf th d
+  | d <= thBest th + edge = (Best, False)
+  | d < thGood th - edge = (Good, False)
+  | d < thInaccuracy th - edge = (Inaccuracy, False)
+  | d < thMistake th - edge = (Mistake, False)
+  | otherwise = (Blunder, False)
+
 -- | The tolerance at a band's edge, so that a drop of exactly 2% (0.6 to
 -- 0.58, not exact in binary) is best and one of exactly 20% a blunder.
 edge :: Double
@@ -191,12 +216,27 @@ edge = 1e-9
 -- * an only move compares the search's own chance before the move (not a
 --   solver proof) with the search's best alternative;
 -- * no only-move test when the list of alternatives was cut by the safety cap.
-data Scheme = Scheme1 | Scheme1b
+--
+-- 'Scheme2' (#400) is scheme 1b with a drop that compares like with like:
+-- the mover's win chance after the engine's own move (the search's move from
+-- the position before, 'peTop') minus the chance after the played move, never
+-- below 0, instead of the chance before the move minus the chance after it.
+-- Those were two separate searches that could reach very different depths,
+-- so the drop measured the deeper search's correction rather than the move;
+-- and the search's own move was best without its result ever being seen. The
+-- verdicts from proofs stay first: both positions proven lost, or both moves
+-- (the played one and the engine's) proven lost, 'Lost'; a proven win before
+-- the move or after the engine's move given up, 'MissedWin' (with 1b's
+-- recheck); a move into a proven loss, an exact 'Blunder'. The only-move test
+-- is 1b's: it compares the search's own chance before the move with the
+-- search's best alternative, both root searches of the same position.
+data Scheme = Scheme1 | Scheme1b | Scheme2
   deriving (Eq, Show, Enum, Bounded)
 
 schemeName :: Scheme -> String
 schemeName Scheme1 = "1"
 schemeName Scheme1b = "1b"
+schemeName Scheme2 = "2"
 
 parseScheme :: String -> Maybe Scheme
 parseScheme t = lookup t [(schemeName x, x) | x <- [minBound .. maxBound]]
@@ -476,6 +516,9 @@ data MoveGrade = MoveGrade
   , mgAfter :: !Double
   , mgFactBefore :: !Fact
   , mgFactAfter :: !Fact
+  , mgSuggested :: !(Maybe Double)
+  -- ^ scheme 2: the mover's win chance after the engine's move
+  , mgFactSuggested :: !(Maybe Fact)
   , mgTop :: !Bool
   -- ^ the search's own move
   , mgVerdict :: !Verdict
@@ -488,7 +531,8 @@ data MoveGrade = MoveGrade
   -- ^ which rungs find the move, for an only move
   , mgBrilliant :: !Bool
   , mgNodes :: !Int
-  -- ^ the search's and the solver's nodes behind this row
+  -- ^ the search's and the solver's nodes behind this row (under scheme 2
+  -- also those of the evaluation after the engine's move)
   , mgDepth :: !Int
   }
   deriving (Eq, Show)
@@ -505,6 +549,10 @@ data MoveVerdict = MoveVerdict
   -- ^ the mover's win chance after it
   , mvFactBefore :: !Fact
   , mvFactAfter :: !Fact
+  , mvSuggested :: !(Maybe Double)
+  -- ^ scheme 2: the mover's win chance after the engine's move ('mvAfter'
+  -- for the engine's own move); 'Nothing' under schemes 1 and 1b
+  , mvFactSuggested :: !(Maybe Fact)
   , mvTop :: !Bool
   -- ^ the search's own move
   , mvVerdict :: !Verdict
@@ -515,7 +563,8 @@ data MoveVerdict = MoveVerdict
   , mvOnly :: !Bool
   , mvNodes :: !Int
   -- ^ the nodes of the evaluation before the move, the alternatives search
-  -- and the missed-win recheck (not those of the evaluation after it)
+  -- and the missed-win recheck (not those of the evaluation after it, nor
+  -- of the one after the engine's move)
   , mvDepth :: !Int
   -- ^ the depth of the evaluation before the move
   }
@@ -533,13 +582,35 @@ data MoveVerdict = MoveVerdict
 -- alternatives search ('alternativeChanceWith') and the only-move test. No
 -- ladder: 'gradeGame' asks the rungs about an only move itself.
 verdictOf' :: Scheme -> Thresholds -> Model -> Int -> (B.Position, PositionEval) -> (B.Position, Maybe PositionEval) -> MoveVerdict
-verdictOf' scheme th m n (p, e) (q, e') =
+verdictOf' scheme th m n before after = verdictWith scheme th m n before after Nothing
+
+-- | The position after the engine's move from @p@: the complete move whose
+-- position has the hash 'peTop' of @p@'s evaluation. 'Nothing' when there is
+-- none (no move).
+suggestedAfter :: B.Position -> PositionEval -> Maybe B.Position
+suggestedAfter p e = case [q | (_, q) <- S.genMoves (S.moves p), B.hash q == peTop e] of
+  q : _ -> Just q
+  [] -> Nothing
+
+-- | 'verdictOf'', with the position after the engine's move
+-- ('suggestedAfter') and its evaluation ('Nothing' when that move ends the
+-- game; otherwise 'evalAt' at @n@, from its own side to move's view), which
+-- scheme 2 compares the played move with (#400). It is not read for the
+-- engine's own move, nor under schemes 1 and 1b; under scheme 2 a move that
+-- is not the engine's and comes without it is graded against the chance
+-- before the move, as under 1b. Under scheme 2 the alternatives search (and
+-- so the only-move test) runs for the engine's own move only: another best
+-- move is as good as the engine's, which is among its alternatives.
+verdictWith :: Scheme -> Thresholds -> Model -> Int -> (B.Position, PositionEval) -> (B.Position, Maybe PositionEval) -> Maybe (B.Position, Maybe PositionEval) -> MoveVerdict
+verdictWith scheme th m n (p, e) (q, e') suggested =
   MoveVerdict
     { mvSide = me
     , mvBefore = peChance e
     , mvAfter = wa
     , mvFactBefore = peFact e
     , mvFactAfter = fa
+    , mvSuggested = if scheme == Scheme2 then Just ws else Nothing
+    , mvFactSuggested = if scheme == Scheme2 then Just fs else Nothing
     , mvTop = top
     , mvVerdict = v
     , mvExact = exact
@@ -550,38 +621,51 @@ verdictOf' scheme th m n (p, e) (q, e') =
     }
   where
     me = B.toMove p
-    (wa, fa) = case (B.ending q, e') of
+    -- the mover's chance and proven result in a position after one of its moves
+    mine (x, ex) = case (B.ending x, ex) of
       (Just end, _) -> if winner end == me then (1, FactWin) else (0, FactLoss)
-      (Nothing, Just x)
-        | B.toMove q /= me -> (1 - peChance x, flipFact (peFact x))
-        | otherwise -> (peChance x, peFact x)
+      (Nothing, Just y)
+        | B.toMove x /= me -> (1 - peChance y, flipFact (peFact y))
+        | otherwise -> (peChance y, peFact y)
       (Nothing, Nothing) -> (0.5, FactOpen)
+    (wa, fa) = mine (q, e')
     played = B.hash q
     top = peTop e == played
+    -- scheme 2: the result of the engine's move
+    (ws, fs)
+      | top = (wa, fa)
+      | otherwise = maybe (peChance e, peFact e) mine suggested
+    strict = scheme /= Scheme1
     base
       | peSingle e = (Single, False)
+      | scheme == Scheme2 = verdictOf2 th (peFact e) (ws, fs) (wa, fa)
       | otherwise = verdictOf th top (peChance e, peFact e) (wa, fa)
-    -- scheme 1b: a missed win must be proven or clear
-    ((v, exact), recheckNodes) = case (scheme, base) of
-      (Scheme1b, (MissedWin, _))
-        | fa == FactOpen, B.ending q == Nothing ->
+    -- schemes 1b and 2: a missed win must be proven or clear
+    ((v, exact), recheckNodes) = case base of
+      (MissedWin, _)
+        | strict, fa == FactOpen, B.ending q == Nothing ->
             let sv = S.solve n q
-                mine = B.toMove q == me
+                turn = B.toMove q == me
                 fact' = case S.solvedProof sv of
-                  S.ProvenWin _ _ -> if mine then FactWin else FactLoss
-                  S.ProvenLoss _ _ -> if mine then FactLoss else FactWin
+                  S.ProvenWin _ _ -> if turn then FactWin else FactLoss
+                  S.ProvenLoss _ _ -> if turn then FactLoss else FactWin
                   S.Unknown -> FactOpen
+                again (w, f)
+                  | scheme == Scheme2 = verdictOf2 th (peFact e) (ws, fs) (w, f)
+                  | otherwise = verdictOf th top (peChance e, peFact e) (w, f)
                 verdict' = case fact' of
-                  FactWin -> verdictOf th top (peChance e, peFact e) (1, FactWin)
+                  FactWin -> again (1, FactWin)
                   FactLoss -> (MissedWin, True)
                   FactOpen
-                    | peChance e - wa >= thMistake th - edge -> (MissedWin, False)
+                    -- the win given up is proven: the reference is 1
+                    | (if scheme == Scheme2 then 1 else peChance e) - wa >= thMistake th - edge -> (MissedWin, False)
+                    | scheme == Scheme2 -> bandOf th (1 - wa)
                     | otherwise -> verdictOf th top (peChance e, FactOpen) (wa, FactOpen)
              in (verdict', S.solvedNodes sv)
       _ -> (base, 0)
-    tryAlt = v == Best && B.ending q == Nothing && peFact e /= FactLoss
-    alt = if tryAlt then alternativeChanceWith (scheme == Scheme1b) m n p played else Nothing
-    beforeForOnly = if scheme == Scheme1b then searchChance e else peChance e
+    tryAlt = v == Best && B.ending q == Nothing && peFact e /= FactLoss && (scheme /= Scheme2 || top)
+    alt = if tryAlt then alternativeChanceWith strict m n p played else Nothing
+    beforeForOnly = if strict then searchChance e else peChance e
     only = maybe False (isOnlyMove th beforeForOnly . fst) alt
 
 -- | Every complete move of the game from 'grStart' on, at budget @n@: each
@@ -599,12 +683,25 @@ gradeGame scheme th m n rungs g = fst <$> gradeGameEvals scheme th m n rungs g
 -- position's number (the complete moves before it) and 'Nothing' for a
 -- position where the game is over.
 gradeGameEvals :: Scheme -> Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String ([MoveGrade], [(Int, B.Position, Maybe PositionEval)])
-gradeGameEvals scheme th m n rungs g = do
+gradeGameEvals scheme th m n rungs g = (\(rows, evs, _) -> (rows, evs)) <$> gradeGameAll scheme th m n rungs g
+
+-- | 'gradeGameEvals', with (scheme 2) the evaluations after the engine's
+-- move: for each graded move that is not the engine's, its number, the
+-- position after the engine's move from the position before it, and its
+-- evaluation ('Nothing' when that move ends the game). The engine's move is
+-- the first move of the evaluation's line, so the position is the one
+-- 'suggestedAfter' finds. Empty under schemes 1 and 1b.
+gradeGameAll :: Scheme -> Thresholds -> Model -> Int -> [Rung] -> GameRecord -> Either String ([MoveGrade], [(Int, B.Position, Maybe PositionEval)], [(Int, B.Position, Maybe PositionEval)])
+gradeGameAll scheme th m n rungs g = do
   ps <- gamePositions g
   let evs = [if isJust (B.ending p) then Nothing else Just (evalAt m n p) | p <- ps]
       steps = drop (grStart g) (zip3 [0 :: Int ..] (zip ps (drop 1 ps)) (zip evs (drop 1 evs)))
       lastK = length ps - 2
-  pure ([grade k p q e e' (k == lastK) | (k, (p, q), (Just e, e')) <- steps], drop (grStart g) (zip3 [0 ..] ps evs))
+      sugg = [(k, s, if isJust (B.ending s) then Nothing else Just (evalAt m n s)) | scheme == Scheme2, (k, (p, q), (Just e, _)) <- steps, peTop e /= B.hash q, mv : _ <- [peLine e], let s = foldl (flip B.passUnchecked) p mv]
+      suggOf k = case [(s, x) | (k', s, x) <- sugg, k' == k] of
+        y : _ -> Just y
+        [] -> Nothing
+  pure ([grade k p q e e' (suggOf k) (k == lastK) | (k, (p, q), (Just e, e')) <- steps], drop (grStart g) (zip3 [0 ..] ps evs), sugg)
   where
     gid = gameId g
     who side
@@ -614,8 +711,9 @@ gradeGameEvals scheme th m n rungs g = do
       | otherwise = case break (== '|') (grDetail g) of
           (a, '|' : b) -> if side == First then a else b
           _ -> grDetail g
-    grade k p q e e' isLast =
-      let r = verdictOf' scheme th m n (p, e) (q, e')
+    grade k p q e e' sg isLast =
+      let r = verdictWith scheme th m n (p, e) (q, e') sg
+          suggNodes = maybe 0 (maybe 0 peNodes . snd) sg
           nextNodes = case (B.ending q, e') of
             (Nothing, Just x) -> peNodes x
             _ -> 0
@@ -631,6 +729,8 @@ gradeGameEvals scheme th m n rungs g = do
             , mgAfter = mvAfter r
             , mgFactBefore = mvFactBefore r
             , mgFactAfter = mvFactAfter r
+            , mgSuggested = mvSuggested r
+            , mgFactSuggested = mvFactSuggested r
             , mgTop = mvTop r
             , mgVerdict = mvVerdict r
             , mgExact = mvExact r
@@ -638,14 +738,15 @@ gradeGameEvals scheme th m n rungs g = do
             , mgOnly = mvOnly r
             , mgRungs = found
             , mgBrilliant = brilliant
-            , mgNodes = mvNodes r + (if isLast then nextNodes else 0)
+            , mgNodes = mvNodes r + suggNodes + (if isLast then nextNodes else 0)
             , mgDepth = mvDepth r
             }
 
 gradeHeader :: String
-gradeHeader = "game,k,side,who,before,after,fact_before,fact_after,top,verdict,exact,alt,only,rungs,brilliant,nodes,depth"
+gradeHeader = "game,k,side,who,before,after,fact_before,fact_after,top,verdict,exact,alt,only,rungs,brilliant,nodes,depth,suggested,fact_suggested"
 
--- | One CSV row; chances with 6 decimals, the rungs as one digit each.
+-- | One CSV row; chances with 6 decimals, the rungs as one digit each; the
+-- last two columns empty under schemes 1 and 1b.
 renderGrade :: MoveGrade -> String
 renderGrade r =
   intercalate
@@ -667,6 +768,8 @@ renderGrade r =
     , bit (mgBrilliant r)
     , show (mgNodes r)
     , show (mgDepth r)
+    , maybe "" (printf "%.6f") (mgSuggested r)
+    , maybe "" factName (mgFactSuggested r)
     ]
   where
     bit b = if b then "1" else "0"
@@ -754,8 +857,10 @@ renderVerdict k r =
     , ("exact", jsonBool (mvExact r))
     , ("before", printf "%.6f" (mvBefore r))
     , ("after", printf "%.6f" (mvAfter r))
+    , ("suggested", maybe "null" (printf "%.6f") (mvSuggested r))
     , ("factBefore", jsonString (factName (mvFactBefore r)))
     , ("factAfter", jsonString (factName (mvFactAfter r)))
+    , ("factSuggested", maybe "null" (jsonString . factName) (mvFactSuggested r))
     , ("top", jsonBool (mvTop r))
     , ("alt", maybe "null" (printf "%.6f") (mvAlt r))
     , ("only", jsonBool (mvOnly r))

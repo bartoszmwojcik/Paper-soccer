@@ -29,7 +29,7 @@
 -- > bot-tune bench CORPUS --with LEVEL [--out FILE] [--check REF] [--jobs P]
 -- > bot-tune book-humans OUT DIR ...
 -- > bot-tune grade-games OUT DIR ... [--count N] [--exclude FILE]
--- > bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE] [--scheme 1|1b]
+-- > bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE] [--scheme 1|1b|2]
 -- > bot-tune book-frontier OUT --layer J [--prev FILE] [--book FILE] [--replies L,L,...] [--jitter-seeds K] [--jitter J] [--humans FILE] [--min-human N] [--min-weight P] [--exhaustive E] [--sample N] [--draw S]
 -- > bot-tune book-frontier-merge OUT FILE ... [--min-weight P]
 -- > bot-tune book-entries OUT POSITIONS --nodes N [--range A-B] [--with BASE]
@@ -373,7 +373,7 @@ data Opts = Opts
   , oTimes :: Maybe FilePath
   -- ^ @grade --times FILE@: the timings per game
   , oScheme :: Maybe G.Scheme
-  -- ^ @grade --scheme 1|1b@: the grading (default 1, step 1 as measured)
+  -- ^ @grade --scheme 1|1b|2@: the grading (default 1, step 1 as measured; 2 the comparison of #400)
   , oExclude :: Maybe FilePath
   -- ^ @grade-games --exclude FILE@: games of an earlier games file are left out
   , oNoLadder :: Bool
@@ -448,7 +448,7 @@ parseOpts = go (Opts Size10x8 10 1 [] False Nothing Nothing 1000 Nothing [] Noth
     go o ("--times" : v : r) = go o {oTimes = Just v} r
     go o ("--scheme" : v : r) = case G.parseScheme v of
       Just x -> go o {oScheme = Just x} r
-      Nothing -> Left ("--scheme needs 1 (step 1) or 1b (step 1b), got " <> show v)
+      Nothing -> Left ("--scheme needs 1 (step 1), 1b (step 1b) or 2 (#400), got " <> show v)
     go o ("--exclude" : v : r) = go o {oExclude = Just v} r
     go o ("--no-ladder" : r) = go o {oNoLadder = True} r
     go o ("--evals" : v : r) = go o {oEvals = Just v} r
@@ -497,7 +497,7 @@ usage =
     , "       bot-tune book-verify BOOK POSITIONS ... [--count K] [--draw S]   (K book positions (default 20) drawn with S (default 31001) searched again at the book's budget; fails on any difference)"
     , "       bot-tune book-coverage BOOK [FILE.csv --who ID [--empty] [--random R] [--jitter J] [--first S] [--seeds N]] [--humans FILE]   (the share of positions that hit the book per own move 1-10, in ID's games of a tournament file and in people's games)"
     , "       bot-tune grade-games OUT DIR ... [--count N] [--exclude FILE]   (training mode, step 1; --exclude leaves out the games of an earlier games file, step 1b: the games file from the server's records in DIR: every person's game (game-*, pvp-*) with two complete moves or more, then stored matches of ab-phase:4 against search-learned-mlp, half per seat in sha256 order, up to N games (default 30): source,detail,human,size,start,moves; keep the file on the server)"
-    , "       bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE] [--scheme 1|1b] [--no-ladder] [--evals FILE]   (training mode, step 1; --scheme 1b the redesign of step 1b, default 1: every move of the games graded by the search of FILE at N nodes, the solver at N/5, the best alternative and, for only moves, the ladder ab2, ab4, ab-retreat4, search-access:200000, FILE at 20000 nodes; --no-ladder: no ladder, as the browser grades (nothing brilliant); one row per move, see PaperSoccer.Grading; prints the sha256 of OUT; --times: game,source,moves,rows,nodes,seconds per game; --evals: one JSON line per graded position and the last one, {\"game\":ID,\"k\":K,\"eval\":EVAL} with the browser engine's Eval of docs/engine-protocol.md)"
+    , "       bot-tune grade OUT.csv GAMES --model FILE --nodes N [--times FILE] [--scheme 1|1b|2] [--no-ladder] [--evals FILE]   (training mode, step 1; --scheme 1b the redesign of step 1b, --scheme 2 1b with the drop taken from the position after the engine's move (#400), default 1: every move of the games graded by the search of FILE at N nodes, the solver at N/5, the best alternative and, for only moves, the ladder ab2, ab4, ab-retreat4, search-access:200000, FILE at 20000 nodes; --no-ladder: no ladder, as the browser grades (nothing brilliant); one row per move, see PaperSoccer.Grading; prints the sha256 of OUT; --times: game,source,moves,rows,nodes,seconds per game; --evals: one JSON line per graded position and the last one, {\"game\":ID,\"k\":K,\"eval\":EVAL} with the browser engine's Eval of docs/engine-protocol.md, and under --scheme 2 one per position after the engine's move that differs from the played one, {\"game\":ID,\"k\":K,\"suggested\":true,\"eval\":EVAL}, K the move's number)"
     , "LEVEL: a level id, ab:D, mcts:N, ..., search-learned:N (the release model) or search-learned:N@FILE (a model file)"
     , "       any search LEVEL may end in +lmr:off (no late-move reductions) and/or +order:leaf (moves ordered by the leaf evaluation, not the old one), E49-S02, e.g. search-learned-mlp:500000+lmr:off"
     , "       tournament only: SEARCH+open:K:N1, the search level SEARCH with N1 nodes for its own first K moves of a game (e.g. search-learned-mlp:250000+open:10:2000000)"
@@ -1244,9 +1244,9 @@ run "grade" o = case (oRest o, oModel o, oNodes o) of
     t0 <- getMonotonicTime
     res <- parForIO games $ \g -> do
       s0 <- getMonotonicTime
-      (rows, evs) <- either (\e -> X.throwIO (userError e)) pure (G.gradeGameEvals scheme G.defaultThresholds m nodes rungs g)
+      (rows, evs, sugg) <- either (\e -> X.throwIO (userError e)) pure (G.gradeGameAll scheme G.defaultThresholds m nodes rungs g)
       let rendered = map G.renderGrade rows
-          evalLines = if isJust (oEvals o) then ["{\"game\":\"" <> G.gameId g <> "\",\"k\":" <> show k <> ",\"eval\":" <> G.renderEval p e <> "}" | (k, p, e) <- evs] else []
+          evalLines = if isJust (oEvals o) then ["{\"game\":\"" <> G.gameId g <> "\",\"k\":" <> show k <> ",\"eval\":" <> G.renderEval p e <> "}" | (k, p, e) <- evs] <> ["{\"game\":\"" <> G.gameId g <> "\",\"k\":" <> show k <> ",\"suggested\":true,\"eval\":" <> G.renderEval p e <> "}" | (k, p, e) <- sugg] else []
       _ <- X.evaluate (sum (map length rendered) + sum (map length evalLines))
       s1 <- getMonotonicTime
       printf "  %s %s: %d rows, %d nodes, %.1f s\n" (G.gameId g) (G.grSource g) (length rows) (sum (map G.mgNodes rows)) (s1 - s0)
