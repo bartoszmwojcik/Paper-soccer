@@ -1044,7 +1044,7 @@ async function replayToggle() {
 const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
 const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
 const seatName = (seat) => (seat === 0 ? "first" : "second");
-const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null };
+const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null, kept: null };
 let trainerMod = null;
 const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
 
@@ -1079,7 +1079,7 @@ function syncTrainer() {
 
 async function openTrainer(w) {
   const my = ++tr.gen;
-  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over, isHuman: w.isHuman });
+  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over, isHuman: w.isHuman, kept: null });
   try {
     if (!trainerMod) trainerMod = await import("./trainer.js");
     if (my !== tr.gen) return;
@@ -1100,7 +1100,7 @@ function closeTrainer() {
   if (tr.unsub) tr.unsub();
   if (tr.t) tr.t.close();
   clearTimeout(tr.timer);
-  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null, isHuman: null });
+  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null, isHuman: null, kept: null });
   prop.on = false; better.on = false;
 }
 
@@ -1225,14 +1225,25 @@ function renderTrainer() {
     const said = st.bar(p, depth) + (proof ? ". " + proofText(proof) : "");
     bar.setAttribute("aria-valuetext", said);
     bar.title = said;
+    tr.kept = { key: tr.key, p };
   } else {
+    // No result for this position yet (#391): the bar keeps the value it showed last (the
+    // player's own chance, so it never flips with the side to move), marked provisional: no
+    // depth tint, "…", and "analiza w toku" for a screen reader, never the old number as this
+    // position's result. Neutral (50%, "—") with nothing to keep, with the trainer down, or on
+    // a position the engine refused or crashed on (trainer.js › position().failed; a crash says
+    // "Analiza niedostępna" as its move's pill does): those drop the kept value.
+    const refused = !down && !!(pos && pos.failed);
+    if (down || refused) tr.kept = null;
+    const kept = tr.kept && tr.kept.key === tr.key ? tr.kept.p : null;
+    const said = down || (refused && pos.failed === "crash") ? st.unavailable : refused ? st.verdict.none : st.pending;
     bar.dataset.depth = "0";
-    $("eval-fill").style.height = $("eval-fill").style.width = "50%";
-    $("eval-pct").textContent = "—";
-    $("eval-rung").textContent = down ? "" : "…";
+    $("eval-fill").style.height = $("eval-fill").style.width = (kept === null ? 50 : kept) + "%";
+    $("eval-pct").textContent = kept === null ? "—" : st.chance(kept);
+    $("eval-rung").textContent = down || refused ? "" : "…";
     bar.removeAttribute("aria-valuenow");
-    bar.setAttribute("aria-valuetext", down ? st.unavailable : st.pending);
-    bar.title = down ? st.unavailable : st.pending;
+    bar.setAttribute("aria-valuetext", said);
+    bar.title = said;
   }
   bar.setAttribute("aria-label", st.winChance);
   Board.badge(board, pa || ba ? null : flashBadge(at));

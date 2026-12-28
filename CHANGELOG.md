@@ -19,6 +19,7 @@ section of the tagged version as the GitHub Release notes.
 - Game review with the trainer on: the analysis no longer stops at 200k. The whole game goes on to 1M on its own, the move on the board first. On a slow device it still stops at 200k, and clicking a move takes that move to 1M anyway.
 
 ### Fixed
+- Trainer: the evaluation bar no longer goes blank after each move. Until the new position's first result arrives it keeps the last value, marked "…" and untinted, then moves straight to the new one; a new game, or a position the engine could not analyse, starts from a neutral bar (#391).
 - Trainer: a move made from a position that a deeper analysis proves lost is now shown as "already lost" (no grade), not as a blunder. A proof found at any depth now counts at every depth, and the moves next to it are graded again. In a lost position the trainer no longer proposes a move or says "Lepszy był" / "Better was".
 
 ## [0.3.0] - 2026-12-25

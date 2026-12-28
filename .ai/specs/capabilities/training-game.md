@@ -49,6 +49,13 @@ Added by the training-mode spec's Addendum (E63-S01 #374, 2026-12-27). The syste
 - WHEN the player presses "Cofnij" and then the button
 - THEN the proposal is drawn for the position before the move taken back
 
+### Requirement: The bar between a move and its analysis
+Added by issue #391 (2026-12-28). After each move, the player's or the bot's, the system SHALL keep the bar at the player's win chance it showed last, provisional ("…", no tint), until the new position's first result, as training-review's requirement "The bar before a position's first result" states. A new training game starts with a neutral bar.
+
+#### Scenario: Right after a move
+- WHEN the player makes a move and the bot replies, and the new position is not analysed yet
+- THEN the bar keeps the last value with "…" and then moves straight to the new one, never through 50% or "—"
+
 ## As built
 
 - **Start:** the start screen's door "Trening" / "Training" (issue #383), shown only with `Config.engine` true and WebAssembly, opens `#new/training`: the level, who-starts and pitch pickers of the bot setup, without "Rozgrywka" and the creator sections; without the engine `#new/training` falls back to `#new/bot`. "Zacznij trening" posts NewGame with `training: true` (a single game, never a series); "Zagraj jeszcze raz" after a training game starts another one, and "Zmień ustawienia" returns to `#new/training`. `#new/bot` has no training choice.
