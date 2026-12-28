@@ -1218,7 +1218,7 @@ function renderTrainer() {
   if (ev) {
     const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
     bar.dataset.depth = String(pos.depth);
-    $("eval-fill").style.height = $("eval-fill").style.width = p + "%";
+    $("eval-fill").style.height = p + "%";
     $("eval-pct").textContent = st.chance(p);
     $("eval-rung").textContent = st.rung[pos.label] || pos.label;
     bar.setAttribute("aria-valuenow", String(p));
@@ -1238,7 +1238,7 @@ function renderTrainer() {
     const kept = tr.kept && tr.kept.key === tr.key ? tr.kept.p : null;
     const said = down || (refused && pos.failed === "crash") ? st.unavailable : refused ? st.verdict.none : st.pending;
     bar.dataset.depth = "0";
-    $("eval-fill").style.height = $("eval-fill").style.width = (kept === null ? 50 : kept) + "%";
+    $("eval-fill").style.height = (kept === null ? 50 : kept) + "%";
     $("eval-pct").textContent = kept === null ? "—" : st.chance(kept);
     $("eval-rung").textContent = down || refused ? "" : "…";
     bar.removeAttribute("aria-valuenow");
