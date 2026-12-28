@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Tests of learn/grading_stability.py (training mode, step 1). Standard
+"""Tests of learn/grading_stability.py (training mode, steps 1, 1b and 2). Standard
 library only:
 
     python3 learn/test_grading_stability.py
 """
 
+import contextlib
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -170,6 +172,68 @@ class Scheme1b(unittest.TestCase):
         out = io.StringIO()
         gs.print_report(r, out)
         self.assertIn("rule 1b", out.getvalue())
+
+
+def row2(game, k, verdict, exact="0", before="0.5", after="0.5", suggested="0.5"):
+    r = row1b(game, k, verdict, exact=exact)
+    r.update({"before": before, "after": after, "suggested": suggested, "fact_suggested": "-"})
+    return r
+
+
+class Scheme2(unittest.TestCase):
+    def test_scheme_2_is_read_with_the_1b_measures_and_rule(self):
+        low = [row2(f"e{i}", 0, "good") for i in range(40)] + [row2(f"m{i}", 15, "best") for i in range(40)] + [row2(f"l{i}", 40, "best") for i in range(40)]
+        high = [row2(f"e{i}", 0, "blunder") for i in range(40)] + [row2(f"m{i}", 15, "mistake" if i < 8 else "good") for i in range(40)] + [row2(f"l{i}", 40, "inaccuracy" if i < 9 else "best") for i in range(40)]
+        r2 = gs.report(table(low), table(high), scheme="2")
+        r1b = gs.report(table(low), table(high), scheme="1b")
+        self.assertEqual(r2["scheme"], "2")
+        self.assertEqual(r2["phases"], r1b["phases"])
+        self.assertEqual(r2["rule"], r1b["rule"])
+        # early moves without an exact verdict stay ungraded
+        self.assertEqual(r2["phases"]["early"]["graded_either"], 0)
+        self.assertEqual(r2["rule"]["failing"], ["late"])
+        out = io.StringIO()
+        gs.print_report(r2, out)
+        self.assertIn("rule 1b (scheme 2)", out.getvalue())
+
+    def test_versus_counts_the_moves_that_change_from_1b_to_2(self):
+        # move 12: 1b best (before - after = 0.01), 2 mistake (the engine's
+        # move kept 0.8, the played one 0.65); move 13: good -> best (no
+        # class change); move 14 unchanged; move 3 early, ungraded in both
+        lo1b = table([row1b("g", 12, "best"), row1b("g", 13, "good"), row1b("g", 14, "lost"), row1b("g", 3, "good")])
+        lo2 = table([row2("g", 12, "mistake", before="0.66", after="0.65", suggested="0.8"), row2("g", 13, "best"), row2("g", 14, "lost"), row2("g", 3, "blunder")])
+        r = gs.report(lo2, lo2, scheme="2")
+        v = gs.versus(r, lo2, lo2, lo1b, lo1b, "2", "1b")
+        c = v["changes"]["low"]
+        self.assertEqual((c["moves"], c["grade_changed"], c["class_changed"]), (4, 2, 1))
+        self.assertEqual(c["class_changed_by_phase"], {"early": 0, "middle": 1, "late": 0})
+        self.assertEqual(c["transitions"], {"best->mistake": 1, "good->best": 1})
+        self.assertEqual(c["examples"][0]["k"], 12)
+        self.assertEqual(c["examples"][0]["this_drop"], "0.150")
+        self.assertEqual(v["other"]["overall"]["flips"], 0)
+        out = io.StringIO()
+        r["versus"] = v
+        gs.print_report(r, out)
+        self.assertIn("versus scheme 1b", out.getvalue())
+
+    def test_versus_refuses_different_moves(self):
+        with self.assertRaises(ValueError):
+            gs.scheme_changes(table([row2("g", 12, "best")]), table([row1b("g", 13, "best")]), "2", "1b")
+
+    def test_the_command_line_writes_versus_in_the_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = {}
+            for name, rows in {"lo2": [row2("g", 12, "mistake", suggested="0.8", after="0.65")], "hi2": [row2("g", 12, "mistake")], "lo1b": [row1b("g", 12, "best")], "hi1b": [row1b("g", 12, "mistake")]}.items():
+                p = Path(d) / f"{name}.csv"
+                p.write_text(",".join(rows[0].keys()) + "\n" + "\n".join(",".join(x.values()) for x in rows) + "\n")
+                files[name] = str(p)
+            j = Path(d) / "r.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                gs.main([files["lo2"], files["hi2"], "--scheme", "2", "--versus", files["lo1b"], files["hi1b"], "--json", str(j)])
+            r = json.loads(j.read_text())
+            self.assertEqual(r["versus"]["changes"]["low"]["class_changed"], 1)
+            self.assertEqual(r["versus"]["other"]["overall"]["flips"], 1)
+            self.assertEqual(r["overall"]["flips"], 0)
 
 
 class Interval(unittest.TestCase):

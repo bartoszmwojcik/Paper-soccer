@@ -1,0 +1,33 @@
+group,moves,graded_either,flips,flip_share,flip_interval,fine_flip_share,serious_flip_share,graded_share_low,graded_share_high,missed_win_low,missed_win_high,only_low,only_high,only_both,brilliant_low,brilliant_high,brilliant_both
+overall,1206,974,74,7.6%,6.1%-9.4%,13.4%,3.5%,0.806799336650083,0.8018242122719734,1,5,34,33,31,1,2,0
+early,180,0,0,-,0.0%-0.0%,-,-,0.0,0.0,0,0,0,0,0,0,0,0
+middle,542,525,20,3.8%,2.5%-5.8%,8.2%,1.7%,0.9686346863468634,0.966789667896679,0,1,19,18,18,1,0,0
+late,484,449,54,12.0%,9.3%-15.4%,19.6%,5.6%,0.9256198347107438,0.9152892561983471,1,4,15,15,13,0,2,0
+human,0,0,0,-,0.0%-0.0%,-,-,None,None,0,0,0,0,0,0,0,0
+bot,1206,974,74,7.6%,6.1%-9.4%,13.4%,3.5%,0.806799336650083,0.8018242122719734,1,5,34,33,31,1,2,0
+rule 1b (scheme 2): class flips <= 20.0% in middle and late, each with >= 30 graded moves: PASS (decided: middle, late; failing: -)
+cpu low: 30 games, mean 38.9 s, median 39.2 s, max 64.2 s per game; 0.97 s per move
+cpu high: 30 games, mean 162.7 s, median 172.4 s, max 255.4 s per game; 4.05 s per move
+versus scheme 1b on the same games (its class flip share beside this one's):
+  overall: scheme 2 74/974 7.6%, scheme 1b 85/976 8.7%
+  early: scheme 2 0/0 -, scheme 1b 0/0 -
+  middle: scheme 2 20/525 3.8%, scheme 1b 26/525 5.0%
+  late: scheme 2 54/449 12.0%, scheme 1b 59/451 13.1%
+  low budget, 1b -> 2: grade changed 89/1206 (7.4%), class changed 43 (3.6%); by phase {'early': 0, 'middle': 9, 'late': 34}
+    1c31ecc080b3 k=49 ab-phase:4: good -> inaccuracy (drop 0.035 -> 0.079)
+    20dd996449a8 k=50 ab-phase:4: best -> mistake (drop 0.017 -> 0.122)
+    20dd996449a8 k=52 ab-phase:4: good -> inaccuracy (drop 0.049 -> 0.065)
+    20dd996449a8 k=54 ab-phase:4: mistake -> best (drop 0.165 -> 0.012)
+    20dd996449a8 k=56 ab-phase:4: blunder -> best (drop 0.336 -> 0.000)
+    25c733b265ab k=46 ab-phase:4: mistake -> good (drop 0.101 -> 0.026)
+    25c733b265ab k=47 search-learned-mlp: inaccuracy -> best (drop 0.065 -> 0.015)
+    25c733b265ab k=48 ab-phase:4: inaccuracy -> good (drop 0.058 -> 0.050)
+  high budget, 1b -> 2: grade changed 100/1206 (8.3%), class changed 39 (3.2%); by phase {'early': 0, 'middle': 6, 'late': 33}
+    1c31ecc080b3 k=55 ab-phase:4: mistake -> best (drop 0.121 -> 0.000)
+    20dd996449a8 k=41 search-learned-mlp: good -> inaccuracy (drop 0.021 -> 0.058)
+    20dd996449a8 k=48 ab-phase:4: mistake -> inaccuracy (drop 0.149 -> 0.059)
+    20dd996449a8 k=52 ab-phase:4: good -> inaccuracy (drop 0.049 -> 0.065)
+    20dd996449a8 k=54 ab-phase:4: blunder -> best (drop 0.352 -> 0.002)
+    25c733b265ab k=44 ab-phase:4: mistake -> inaccuracy (drop 0.104 -> 0.093)
+    25c733b265ab k=46 ab-phase:4: mistake -> inaccuracy (drop 0.107 -> 0.084)
+    25c733b265ab k=54 ab-phase:4: blunder -> best (drop 0.265 -> 0.004)
