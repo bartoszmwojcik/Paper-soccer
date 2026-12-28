@@ -40,6 +40,10 @@ module PaperSoccer.Server
     -- * Accounts (E53)
   , withAccounts
   , loadAccountsKey
+    -- * The privacy page's operator (#408)
+  , Operator (..)
+  , loadOperator
+  , withOperator
   , sessionCookie
   , clearCookie
     -- * The browser engine (E59-S06)
@@ -140,6 +144,8 @@ data Store = Store
   , stEngine :: Bool
   -- ^ whether the web directory held the browser engine at start
   -- ('findEngine', E59-S06): @Config.engine@
+  , stOperator :: Maybe Operator
+  -- ^ who runs the site, from @--operator-file@ (#408): @Config.operator@
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -231,11 +237,15 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing)
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
 withAccounts ax st = st {stAccounts = Just ax}
+
+-- | The store with the privacy page's operator set (#408).
+withOperator :: Operator -> Store -> Store
+withOperator o st = st {stOperator = Just o}
 
 -- | The store with @Config.engine@ set (E59-S06): the answer of
 -- 'findEngine' at the server's start.
@@ -439,7 +449,7 @@ jsonResponseWith extra code v =
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store))))
+  ["config"] | m == methodGet -> pure (200, configWithOperator (stOperator store) (configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of
@@ -524,6 +534,51 @@ configWithAccounts :: Bool -> Value -> Value
 configWithAccounts on (Object o) = Object (KeyMap.insert "accounts" (Bool on) o)
 configWithAccounts _ v = v
 
+-- | Who runs the site, for the privacy page (#408): read from the file of
+-- @--operator-file@, never kept in the repository (it is public).
+data Operator = Operator
+  { opName :: Text
+  , opContact :: Text
+  , opBackupDays :: Maybe Int
+  -- ^ how many days backups of the data directory are kept, if the
+  -- operator says
+  }
+  deriving (Eq, Show)
+
+-- | The operator file: a JSON object with @name@ and @contact@ (each 1 to
+-- 200 characters after trimming) and, optionally, @backupDays@ (0 to 3650).
+-- An error names what is wrong.
+loadOperator :: FilePath -> IO (Either String Operator)
+loadOperator path = do
+  r <- X.try (BS.readFile path)
+  pure $ case r of
+    Left (err :: X.IOException) -> Left ("cannot read the operator file " <> path <> ": " <> show err)
+    Right raw -> case decode (BL.fromStrict raw) of
+      Just (Object o)
+        | Just name <- text o "name"
+        , Just contact <- text o "contact"
+        , Just days <- backup (KeyMap.lookup "backupDays" o) ->
+            Right (Operator name contact days)
+      _ -> Left ("the operator file " <> path <> " must be JSON {\"name\": \"…\", \"contact\": \"…\", \"backupDays\": N}: name and contact 1 to 200 characters, backupDays optional, 0 to 3650")
+  where
+    text o k = case KeyMap.lookup k o of
+      Just (String t) | let t' = T.strip t, not (T.null t'), T.length t' <= 200 -> Just t'
+      _ -> Nothing
+    backup Nothing = Just Nothing
+    backup (Just Null) = Just Nothing
+    backup (Just (Number n)) = case properFraction n of
+      (d, 0) | d >= 0, d <= (3650 :: Integer) -> Just (Just (fromIntegral d))
+      _ -> Nothing
+    backup _ = Nothing
+
+-- | Config's @operator@ field (#408, additive): who runs the site, or
+-- @null@ when the server was started without @--operator-file@.
+configWithOperator :: Maybe Operator -> Value -> Value
+configWithOperator op (Object o) = Object (KeyMap.insert "operator" (maybe Null json op) o)
+  where
+    json x = object ["name" .= opName x, "contact" .= opContact x, "backupDays" .= opBackupDays x]
+configWithOperator _ v = v
+
 -- | Config's @engine@ field (E59-S06, additive): whether the browser engine
 -- is served.
 configWithEngine :: Bool -> Value -> Value
@@ -584,6 +639,8 @@ fromAccError e = fromError $ case e of
   A.TooManyAttempts s -> TooManyAttempts s
   A.SetupNotFound -> NotFound "no such setup, or it expired"
   A.NoSuchAccount -> NotFound "no such account"
+  A.NoSession -> NotLoggedIn
+  A.AccountUnreadable -> AccountUnreadable
 
 textField :: Text -> Maybe Value -> Maybe Text
 textField k (Just v) = case jsonField k v of
@@ -600,7 +657,7 @@ accountApi store ax m path req = case path of
     pure $ case found of
       Just a -> (200, accountJson a, maybe [] (\t -> [sessionCookie t]) (requestSession req))
       Nothing -> (200, noAccount, [clearCookie | clear || hasSessionCookie req])
-  [op] | m == methodPost, op `elem` ["setup", "confirm", "login", "logout"] ->
+  [op] | m == methodPost, op `elem` ["setup", "confirm", "login", "logout", "delete"] ->
     if not (jsonContent req)
       then pure (plain (fromError BadContentType))
       else do
@@ -626,6 +683,10 @@ accountApi store ax m path req = case path of
       "login" -> do
         r <- loginAccount ax (fromMaybe "" (textField "username" b)) (fromMaybe "" (textField "code" b))
         pure $ either (plain . fromAccError) (\(a, t) -> (200, accountJson a, [sessionCookie t])) r
+      "delete" -> do
+        -- #408: a fresh code; the history forgets the account before its file goes
+        r <- deleteAccount ax (requestSession req) (fromMaybe "" (textField "code" b)) (forgetPlayer store)
+        pure $ either (plain . fromAccError) (const (200, noAccount, [clearCookie])) r
       _ -> do
         logoutSession ax (requestSession req)
         pure (200, noAccount, [clearCookie])
@@ -702,6 +763,10 @@ adminAccountsApi store ax m path = case path of
     pure $ case r of
       Left e -> fromAccError e
       Right ri -> (200, object ["username" .= riUsername ri, "resetCode" .= riCode ri, "resetExpiresAt" .= formatTimeMs (riExpires ri)])
+  [u, "delete"] | m == methodPost -> do
+    -- #408: the same deletion as the player's; an unreadable account file is refused
+    r <- adminDeleteAccount ax u (forgetPlayer store)
+    pure $ either fromAccError (\name -> (200, object ["username" .= name, "deleted" .= True])) r
   _ -> pure (notFound "unknown API path")
   where
     rowJson r =
@@ -715,6 +780,20 @@ adminAccountsApi store ax m path = case path of
         , "historyGames" .= arHistoryGames r
         , "historyOpens" .= arHistoryOpens r
         ]
+
+-- | What deleting an account forgets outside the account file (#408):
+-- a pending rematch proposal's marks of that account (so an acceptance
+-- after the deletion marks nothing), then every mark, nickname and browser
+-- id of it in the history, waiting for the disk ('forgetAccount').
+forgetPlayer :: Store -> Text -> IO ()
+forgetPlayer store user = do
+  cells <- Map.elems . pvps <$> readMVar (stVar store)
+  forM_ cells $ \cell -> modifyMVar_ cell $ \c -> pure c {pcProposer = strip <$> pcProposer c}
+  void (forgetAccount (stHistory store) user)
+  where
+    strip m
+      | mAccount m == Just user = m {mAccount = Nothing, mBrowser = Nothing}
+      | otherwise = m
 
 -- | The Match resource (spec M1-M4), creator mode only.
 matchApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
@@ -1254,6 +1333,8 @@ startRematch store now accepter marks c = do
   if not added
     then pure Nothing
     else do
+      -- a seat of a deleted account stays forgotten in the next game (#408)
+      inheritForget (stHistory store) (KPvp, pgId old) (KPvp, newId)
       remember store (pvpEntry cell0)
       pure (Just (P.agreeRematch accepter newId hostTok guestTok old))
 

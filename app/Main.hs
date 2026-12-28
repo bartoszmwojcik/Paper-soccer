@@ -1,6 +1,6 @@
 -- | @paper-soccer-server [--port N] [--host H] [--web DIR] [--creator]
 -- [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE]
--- [--book FILE] [--version]@
+-- [--operator-file FILE] [--book FILE] [--version]@
 --
 -- Serves the frontend in DIR (default @web@) and the game API
 -- (@docs/api.md@). The port also comes from the @PORT@ environment variable;
@@ -17,6 +17,11 @@
 -- accounts and login on (E53, spec
 -- @.ai/specs/2026-12-24-login-authenticator-code.md@, L1): the file holds the
 -- 64-hex-character key that encrypts the code secrets in @DIR/accounts@.
+-- @--operator-file FILE@ reads who runs the site for the privacy page
+-- (#408): JSON @{"name": "…", "contact": "…", "backupDays": N}@
+-- (@backupDays@ optional), kept out of the repository. A bad file stops the
+-- server; with accounts on and no such file the server warns at start and
+-- the page says the operator has given no contact.
 -- @--version@ prints the package version and exits. When DIR holds
 -- @engine/engine-wasm.wasm@ at start (built by @wasm/build.sh@), the config
 -- reports the browser engine as served (@Config.engine@, E59-S06).
@@ -29,7 +34,7 @@ import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
 import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (StoreConfig (..), app, bookThinker, findEngine, loadAccountsKey, loadAdminToken, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withEngine)
+import PaperSoccer.Server (StoreConfig (..), app, bookThinker, findEngine, loadAccountsKey, loadAdminToken, loadOperator, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withEngine, withOperator)
 import PaperSoccer.Totp (randomBytes)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
@@ -46,6 +51,7 @@ data Options = Options
   , optTokenFile :: Maybe FilePath
   , optBook :: Maybe FilePath
   , optAccountsKey :: Maybe FilePath
+  , optOperator :: Maybe FilePath
   }
 
 parseArgs :: Options -> [String] -> Either String Options
@@ -59,10 +65,11 @@ parseArgs o args = case args of
   "--admin-token-file" : v : rest -> parseArgs o {optTokenFile = Just v} rest
   "--book" : v : rest -> parseArgs o {optBook = Just v} rest
   "--accounts-key-file" : v : rest -> parseArgs o {optAccountsKey = Just v} rest
+  "--operator-file" : v : rest -> parseArgs o {optOperator = Just v} rest
   a : _ -> Left ("unknown or incomplete option: " <> a)
 
 usage :: String
-usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE] [--book FILE] [--version]"
+usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE] [--operator-file FILE] [--book FILE] [--version]"
 
 -- | Stops the server before it listens (H5, H10).
 orDie :: Either String a -> IO a
@@ -71,7 +78,7 @@ orDie = either (\err -> hPutStrLn stderr ("paper-soccer-server: " <> err) >> exi
 main :: IO ()
 main = do
   envPort <- lookupEnv "PORT"
-  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing Nothing
+  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing Nothing Nothing
   args <- getArgs
   if "--version" `elem` args
     then putStrLn ("paper-soccer-server " <> showVersion version) >> exitSuccess
@@ -97,10 +104,15 @@ main = do
           (ax, logs) <- openAccounts (AccountsConfig dir key getCurrentTime randomBytes) >>= orDie
           mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) logs
           pure (Just ax)
+      -- the privacy page's operator (#408): never in the repository
+      operator <- maybe (pure Nothing) (fmap Just . (orDie =<<) . loadOperator) (optOperator o)
+      case (accounts, operator) of
+        (Just _, Nothing) -> hPutStrLn stderr "paper-soccer-server: warning: accounts are on but no --operator-file was given; the privacy page says the operator has given no contact"
+        _ -> pure ()
       store0 <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
       -- the browser engine is looked for once, at start (E59-S06)
       engine <- findEngine (optWeb o)
-      let store = withEngine engine (maybe store0 (`withAccounts` store0) accounts)
+      let store = maybe id withOperator operator (withEngine engine (maybe store0 (`withAccounts` store0) accounts))
       -- PvP games past their time limits end within 30 s (E52, P23)
       _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
