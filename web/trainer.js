@@ -55,10 +55,14 @@
  *                        (the bar and the line: eval.chance is the side to move's, eval.line the line;
  *                        failed: null, or "crash" | "error" when it has no Eval and never will get one:
  *                        its first rung failed, or every move next to it failed; null while pending)
- *   t.suggested(k)       the position after the engine's move from position k (#400): the first move
- *                        of the line of t.position(k).eval (the green move the page draws), in the same
- *                        shape as position(i) plus {k, key} (eval at the deepest rung it has been
- *                        evaluated at; failed also when move k failed). null when nothing is known
+ *   t.suggested(k, b)    the position after the engine's move from position k (#400): the first move
+ *                        of the line of position k's Eval at rung b (the green move the page draws:
+ *                        a better move from its verdict's rung, t.move(k).budget, so the move, the
+ *                        grade and the numbers agree), or without b of its deepest Eval
+ *                        (t.position(k).eval, a review's proposal), in the same shape as position(i)
+ *                        plus {k, key, pts: the move's points, lineBudget: the rung of that line}
+ *                        (eval at the deepest rung it has been evaluated at; failed also when move k
+ *                        failed). null when nothing is known
  *                        (position k has no Eval, no line, is over or single). When that move is the
  *                        played one, the state of position k + 1 (a review's proposal of the played move).
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget); a rung
@@ -130,7 +134,8 @@ export function showBetter(st) {
   if (!v) return false;
   if (v.factBefore === "L") return false; // from a position proven lost every move loses: none was better
   if (typeof v.suggested === "number" && typeof v.after === "number") {
-    const winGivenUp = v.factSuggested === "W" && v.factAfter !== "W";
+    // a proven win the played move gave up: proven before the move or after the engine's move
+    const winGivenUp = (v.factSuggested === "W" || v.factBefore === "W") && v.factAfter !== "W";
     if (!winGivenUp && !(v.suggested - v.after > BETTER_BY + 1e-9)) return false;
   }
   return st.human ? v.top === false : BETTER_FOR_OTHER.includes(st.mark);
@@ -228,10 +233,12 @@ export function createTrainer(opts) {
     sugMemo.set(id, { ev, s });
     return s;
   }
-  /* The green move the page draws for move k: from position k's deepest Eval (positionState). */
-  function shownSuggestion(k) {
+  /* The green move the page draws for move k: from position k's Eval at rung `at` (a better
+   * move: its verdict's rung), or by default from its deepest Eval (positionState: a proposal). */
+  function shownSuggestion(k, at = null) {
     let b = null;
-    for (const r of C.rungs) { if (!cache.get(evalKey(k, r))) break; b = r; }
+    if (at !== null) b = cache.get(evalKey(k, at)) ? at : null;
+    else for (const r of C.rungs) { if (!cache.get(evalKey(k, r))) break; b = r; }
     return b === null ? null : { b, s: suggestionAt(k, b) };
   }
 
@@ -293,16 +300,17 @@ export function createTrainer(opts) {
       const live = mode === "game" || !moves.length ? positions.length - 1 : -1;
       if (live >= 0 && b <= limit()) { const j = evalJob(live, b); if (j) return j; }
     }
-    // Last: the green move's position never evaluated at any rung (position k's deepest line
-    // differs from the one its verdicts used, e.g. a move final at a lower rung), so the bar
-    // under a better move (t.suggested) gets a result too: at the rung of that line, at most
-    // the move's own target (an early move's position climbs to 1M as the live one).
-    for (const k of order) {
+    // Last, in a review: the proposal's position never evaluated at any rung (position k's
+    // deepest line differs from the one its verdicts used, e.g. a move final at a lower rung),
+    // so the bar under "Propozycja trenera" (t.suggested without a rung) gets a result too: at
+    // the rung of that line, at most the move's own target. A better move needs none: it is
+    // drawn from its verdict's rung, whose position the verdict evaluated.
+    if (mode === "review") for (const k of order) {
       const sh = shownSuggestion(k);
       if (!sh || !sh.s || sh.s.same || moveInfo(k).failed) continue;
       if (C.rungs.some((b) => cache.has(sugKey(sh.s.pos, b)))) continue;
       const j = sugJob(k, Math.min(sh.b, targetOf(k)), sh.s);
-      if (j) return j;
+      if (j) return { ...j, bar: true };
     }
     return null;
   }
@@ -443,7 +451,8 @@ export function createTrainer(opts) {
     const info = moveInfo(k);
     // a job above the move's target (the live position climbing past an early move) does not change it
     const j = inflight && inflight.job;
-    const running = !!j && j.budget <= targetOf(k) && (j.k === k || (j.op === "evaluate" && (j.i === k || j.i === k + 1)));
+    // (the proposal's own bar evaluation does not run the move's verdict)
+    const running = !!j && !j.bar && j.budget <= targetOf(k) && (j.k === k || (j.op === "evaluate" && (j.i === k || j.i === k + 1)));
     const v = info.verdict;
     let st = "pending";
     if (v) st = "ready";
@@ -474,16 +483,17 @@ export function createTrainer(opts) {
   }
 
   /* The position after the engine's move from position k (#400; API › t.suggested). */
-  function suggestedState(k) {
+  function suggestedState(k, at = null) {
     if (!moves[k]) return null;
-    const sh = shownSuggestion(k);
+    const sh = shownSuggestion(k, at);
     if (!sh || !sh.s) return null;
-    if (sh.s.same) return positionState(k + 1);
+    const pts = cache.get(evalKey(k, sh.b)).line[0];
+    if (sh.s.same) { const st = positionState(k + 1); return st && { ...st, pts, lineBudget: sh.b }; }
     let ev = null, budget = null;
     for (const b of C.rungs) { const e = cache.get(sugKey(sh.s.pos, b)); if (e) { ev = e; budget = b; } }
     const proof = !!ev && (ev.ended || ev.solved);
     return {
-      k, key: sh.s.pos, eval: ev, budget,
+      k, key: sh.s.pos, eval: ev, budget, pts, lineBudget: sh.b,
       label: ev ? (proof ? "proof" : rungLabel(budget)) : null,
       depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
       running: !!inflight && !!inflight.job.sug && inflight.job.pos === sh.s.pos,

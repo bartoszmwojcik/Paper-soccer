@@ -112,7 +112,35 @@ export async function run(log = () => {}) {
     const budgets = f.sent.map((m) => m.budget);
     expect(budgets.every((b, i) => i === 0 || budgets[i - 1] <= b), "breadth first by rung", budgets);
     const st = t.suggested(0);
-    expect(st.label === "200k" && st.eval.nodes === 200000, "t.suggested follows the deepest line (the green move drawn)", st);
+    expect(st.label === "200k" && st.eval.nodes === 200000, "t.suggested follows the deepest line (a proposal's green move)", st);
+    // the review's review comment on #401: a better move is drawn from its verdict's rung
+    const at20 = t.suggested(0, 20000);
+    expect(!!at20 && at20.lineBudget === 20000 && JSON.stringify(at20.pts) === JSON.stringify([{ x: 0, y: 1 }, { x: 0, y: 2 }]) && at20.eval.nodes === 20000,
+      "t.suggested(k, b): the move and the position of the line at rung b", at20);
+    expect(JSON.stringify(st.pts) === JSON.stringify([{ x: 0, y: 1 }, { x: 1, y: 1 }]) && st.lineBudget === 200000, "t.suggested(k): the deepest line's move", st);
+    t.close();
+  }
+
+  // 3b. The review of #401: position 0 climbs to 200k while it is the live position; the move then
+  // played from it is early (20k only). Its better move is the 20k line's, the one its verdict
+  // judged, not the deeper line; a training game runs no extra job for the deeper line.
+  {
+    const ps = game([["human", 1]]);
+    const f = fakeFactory((msg) => (msg.op === "verdict" ? verdictOf(msg) : isSug(msg) ? evalOf(msg) :
+      evalOf(msg, msg.budget >= 200000 && msg.passes.length === 0 ? { line: [[{ x: 0, y: 1 }, { x: 1, y: 1 }]] } : {})));
+    const t = T.createTrainer({ size: "10x8", passes: [], mode: "game", workerFactory: f.make, constants: { rungs: [20000, 200000], earlyMoves: 10 } });
+    await settle();
+    expect(t.position(0).budget === 200000, "the live empty board climbed to 200k", t.position(0));
+    t.setPasses(ps);
+    await settle();
+    const m = t.move(0);
+    expect(m.budget === 20000 && !!m.verdict, "the early move's verdict is at 20k", m);
+    const sg = t.suggested(0, m.budget);
+    expect(!!sg && sg.lineBudget === 20000 && JSON.stringify(sg.pts) === JSON.stringify([{ x: 0, y: 1 }, { x: 0, y: 2 }]) && sg.eval && sg.eval.nodes === 20000,
+      "the better move and its bar: the 20k line's move and position", sg);
+    expect(t.suggested(0).lineBudget === 200000, "without a rung: the deepest line (a proposal)", t.suggested(0));
+    const deeper = f.sent.filter((x) => isSug(x) && x.passes[x.passes.length - 1].to.x === 1);
+    expect(deeper.length === 0, "no evaluation for the deeper line's position in a training game", deeper.length);
     t.close();
   }
 
@@ -181,6 +209,7 @@ export async function run(log = () => {}) {
     expect(!T.showBetter(st({ suggested: 0.52, after: 0.5 })), "2 points better: not shown");
     expect(T.showBetter(st({ suggested: 0.53, after: 0.5 })), "3 points better: shown");
     expect(T.showBetter(st({ suggested: 1, after: 1, factSuggested: "W", factAfter: "-" })), "a proven win given up: shown");
+    expect(T.showBetter(st({ suggested: 0.97, after: 0.96, factBefore: "W", factAfter: "-" })), "a win proven before the move and given up: shown, whatever the gap");
     expect(!T.showBetter(st({ suggested: 0.9, after: 0.5, factBefore: "L" })), "from a proven loss: never");
     expect(!T.showBetter({ ...st({ suggested: 0.9, after: 0.5 }), verdict: { ...st({ suggested: 0.9, after: 0.5 }).verdict, top: true } }), "a top move: never for the player");
     expect(!T.showBetter(st({ suggested: 0.9, after: 0.5 }, false, "inaccuracy")) && T.showBetter(st({ suggested: 0.9, after: 0.5 }, false, "mistake")), "the bot's: from a mistake up");

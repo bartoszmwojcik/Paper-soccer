@@ -1218,8 +1218,10 @@ function renderTrainer() {
   // A green move on the board stands in for a played one (a training game's better move, a
   // review's proposal): the bar shows the position after it (#400), until then in progress (#391).
   // The live proposal of a training game keeps the position on the board.
-  const green = ba ? ba.k : pa && pa.mode === "review" ? pa.i : null;
-  const pos = tr.t && !down ? (green !== null ? tr.t.suggested(green) : tr.t.position(at.i)) : null;
+  // A review's proposal on a position proven lost draws no move: the bar stays on the board.
+  const lostAt = (i) => { const q = tr.t && tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
+  const green = ba ? ba : pa && pa.mode === "review" && !lostAt(pa.i) ? { k: pa.i, budget: null } : null;
+  const pos = tr.t && !down ? (green ? tr.t.suggested(green.k, green.budget) : tr.t.position(at.i)) : null;
   const ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
   // A proof: "Wygrana w 2 ruchach" in the trainer bar under the board (#380).
@@ -1341,12 +1343,14 @@ function betterOf(k) {
   if (!m || !trainerMod.showBetter(m)) return null;
   const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
   if (k + 1 >= ends.length) return null;
-  const before = tr.t.position(k), ev = before && before.eval;
-  const bl = ev && Array.isArray(ev.line) && Array.isArray(ev.line[0]) ? ev.line[0] : null;
+  // The move the verdict judged: the first move of the line at the verdict's own rung (#400), so
+  // the green move, its bar and the box's numbers are the same engine move whatever deeper rung
+  // position k reached since (an early move's verdict stays at 20k while the board climbs).
+  const sg = tr.t.suggested(k, m.budget), bl = sg && Array.isArray(sg.pts) ? sg.pts : null;
   if (!bl || !bl.length) return null;
   const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to);
   if (bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y)) return null;
-  return { k, from: trainerBall(k, ends), pts: bl, label: before.label, cut: ends[k], ends, human: !!m.human };
+  return { k, from: trainerBall(k, ends), pts: bl, label: trainerMod.rungLabel(m.budget), budget: m.budget, cut: ends[k], ends, human: !!m.human };
 }
 
 /* The better move on the board, or null: asked for, on the live training game, still in the box. */

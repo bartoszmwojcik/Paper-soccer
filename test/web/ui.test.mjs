@@ -3322,7 +3322,7 @@ const barAt = (b, pct, rung, depth, aria) => b.pct === pct && b.fill === pct && 
 const inProgress = (b) => b.rung === "…" && b.depth === "0" && b.text === "analiza w toku";
 
 async function betterBar(page, url) {
-  console.log("the better move's bar (#400): the position after the green move, its own rung; in progress until it is evaluated; back on closing");
+  console.log("the better move's bar (#400, review of #401): the green move is the one its verdict judged (its rung's line), and the bar shows the position after it with that rung; back on closing");
   const init = await page.addInit(TAP_ENGINE({ downAt1M: true, holdDown: true }));
   try {
     await trainingSetup(page, url, "pl");
@@ -3336,29 +3336,31 @@ async function betterBar(page, url) {
     await playHumanMove(page);
     await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
     await page.waitFor("the better move's arrows", () => !!document.querySelector("#trainer-last .tl-show[data-better=\"0\"]"));
-    await page.waitFor("the green move's position asked for and held", () => window.__tap.held.length >= 1);
     await page.waitFor("the live position at 1M", () => document.getElementById("eval-rung").textContent === "1M");
+    await settle(400);
     const live = await page.evaluate(barNow);
     const v0 = await page.evaluate(() => window.__tap.log.find((e) => e.op === "verdict" && e.n === 0));
     expect(!!v0 && v0.best && v0.result.suggested > v0.result.after + 0.02, "the human's move is graded against the position after the engine's move (`best`), more than 2 points better", v0 && v0.result);
+    const held = await page.evaluate(() => window.__tap.held.length);
+    expect(held === 0, "a training game asks for no position of the deeper line (straight down) the verdict did not use", held);
     await page.evaluate(watchBar);
     await page.click("#trainer-last .tl-show[data-better=\"0\"]");
     await page.waitFor("the better move", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
     await settle();
-    let b = await page.evaluate(barNow);
-    expect(keptOk(b, live.pct), "with the green move's position not evaluated yet the bar is in progress (\"…\", no tint, \"analiza w toku\"), keeping " + live.pct + ", not the position before the move", b);
-    const seen = await page.evaluate(() => window.__bar);
-    expect(seen.slice(1).every((x) => x.rung === "…" && x.depth === "0" && x.pct === live.pct), "from the live value straight to in progress: no other value (the position before the move) in between", seen);
-    await page.evaluate(() => { window.__tap.cfg.holdDown = false; window.__tap.release(); return true; });
-    b = await page.waitFor("the green move's result", hasValue).then(() => page.evaluate(barNow));
-    const sug = await page.evaluate(() => window.__tap.log.filter((e) => e.sug && e.n === 1 && e.to[0] === "4,6"));
+    const b = await page.evaluate(barNow);
+    // the position after the verdict's own (20k) engine's move: the one the verdict received as `best`
+    const sug = await page.evaluate((best) => window.__tap.log.filter((e) => e.sug && e.budget === 20000 && JSON.stringify(e.result) === JSON.stringify(best)), v0.best);
     const want = sug.length ? pctOf(sug[sug.length - 1].result.chance) : null;
-    expect(sug.length === 1 && sug[0].budget === 20000 && barAt(b, want, "20k", "1", "analiza 20k") && !b.proof,
-      "then the bar shows the player's chance after the green move (" + want + ") with that evaluation's own rung (20k, data-depth 1)", { b, sug: sug.map((e) => e.budget + ":" + e.to.join(" ")) });
+    expect(sug.length === 1 && barAt(b, want, "20k", "1", "analiza 20k") && !b.proof,
+      "the bar shows the player's chance after the green move the verdict judged (" + want + ") with its rung (20k, data-depth 1), not the 1M line's position", { b, sug: sug.map((e) => e.budget + ":" + e.to.join(" ")) });
+    const seen = await page.evaluate(() => window.__bar);
+    expect(seen.slice(1).every((x) => (x.pct === live.pct && x.rung === live.rung) || x.pct === want), "from the live value straight to the green move's: no other value (the position before the move) in between", seen);
+    const drawn = await page.evaluate(() => document.querySelector("#board .trainer-proposal").dataset.passes);
+    expect(sug.length === 1 && drawn === String(sug[0].n), "the green move drawn is the verdict's line's move (its passes: the suggested position's)", { drawn, sug: sug.map((e) => e.n) });
     await page.shot("95b-better-move-bar");
     await page.click("#trainer-last .tl-show[data-better=\"0\"]");
-    b = await page.waitFor("back", () => !document.querySelector("#board .trainer-proposal") || document.querySelector("#board .trainer-proposal").dataset.passes === "0").then(() => page.evaluate(barNow));
-    expect(b.pct === live.pct && b.rung === live.rung && b.depth === live.depth && b.text === live.text, "closing it brings back the bar of the position on the board", { b, live });
+    const back = await page.waitFor("back", () => !document.querySelector("#board .trainer-proposal") || document.querySelector("#board .trainer-proposal").dataset.passes === "0").then(() => page.evaluate(barNow));
+    expect(back.pct === live.pct && back.rung === live.rung && back.depth === live.depth && back.text === live.text, "closing it brings back the bar of the position on the board", { back, live });
     const g = await page.evaluate(getJson, url + "api/v1/games/" + id);
     expect(g.passes.length > 0, "the game is unchanged", g.passes.length);
   } finally { await page.removeInit(init); }
