@@ -56,15 +56,15 @@ agreement both browsers move to the new game, with the same board and nicknames.
 
 ### Phase 1: Server
 
-- [ ] 1.1 Pure rules and JSON in Pvp.hs, error codes in Api.hs
-- [ ] 1.2 Routes and atomic creation in Server.hs
-- [ ] 1.3 Server tests
+- [x] 1.1 Pure rules and JSON in Pvp.hs, error codes in Api.hs — 2ee6db3
+- [x] 1.2 Routes and atomic creation in Server.hs — 2ee6db3
+- [x] 1.3 Server tests — 2ee6db3
 
 ### Phase 2: Client
 
-- [ ] 2.1 Result-screen controls and polling
-- [ ] 2.2 Mock server and UI tests
+- [x] 2.1 Result-screen controls and polling — f32ebc1
+- [x] 2.2 Mock server and UI tests — f32ebc1
 
 ### Phase 3: Docs
 
-- [ ] 3.1 Spec addendum, api.md, web/README.md, CHANGELOG.md
+- [x] 3.1 Spec addendum, api.md, web/README.md, CHANGELOG.md — e3376a3
