@@ -18,7 +18,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 
 - No player can see past games today; the history opens only with the admin token (`docs/api.md`, Admin view). The owner wants players to review their own games "for training purposes" (D40, A12 untested).
 - E53 gave accounts and a session but no link from games to an account (E53 spec, L16). This spec adds that link, under the player's consent (the box), and a read-only view of the linked games.
-- The link is personal data tied to an account. It is made only with the box ticked, shown only to that account, and kept on the same three-year retention as every saved entry (D36). Deleting an account and what it removes stays with Q24.
+- The link is personal data tied to an account. It is made only with the box ticked, shown only to that account, and kept on the same three-year retention as every saved entry (D36). Deleting an account keeps its entries but removes every link to the person (H13, #408; the Q24 answer is proposed, pending the owner's confirmation).
 
 ## 📝 Decisions
 
@@ -39,7 +39,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 | H15 | Which PvP games show | A pvp entry is own for an account when its `account` or its `guestAccount` is that username, and only once the guest has joined (an invite nobody took is not a game; `invite-expired` entries never show). Both players may each have it in their own history; each sees only that it is theirs, never the other's account (only the nickname they played under, which the game already showed). | owner, 2026-12-25; R19, N15 |
 | H16 | Whose side | The own list item and EntryDetail of a pvp entry gain `you`: `"first"` or `"second"`, the seat of the reading account (the host's when the same account holds both). The client draws the board from that seat, as the live PvP game does, and names the other player by nickname. | Q20 ("does the other player's nickname show there": yes) |
 | H12 | Accounts off | Without `--accounts-key-file` nothing changes: no entry is ever marked, the history paths answer `404` as every `/account` path does, and the admin view's `account` is always `null`. | E53 L1 |
-| H13 | Retention and deletion | Own entries are ordinary saved entries: the three-year retention (D36, V10) removes them as any other. Deleting an account, and whether that removes its history, waits for Q24. | D36, Q24 |
+| H13 | Retention and deletion | Own entries are ordinary saved entries: the three-year retention (D36, V10) removes them as any other. Deleting an account (#408, Q24 answer proposed, pending the owner's confirmation) keeps its entries for the statistics but removes every link to the person: the `account` / `guestAccount` mark, and in the person-vs-person seats marked with it the nickname (replaced by `(deleted account)`) and the browser id, on disk and in memory, also for a game still in progress. The username is free at once and a new account with it starts with an empty history. | D36, Q24, #408 |
 
 ## 📝 Requirements
 
@@ -132,7 +132,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 
 ## 📝 Risks
 
-- **Personal data linked to an account.** Only with the player's consent (the box), only the username in the entry, only that account can read it, three-year retention as everything saved. Account deletion and the privacy notice are Q24, which already blocks login on the public server.
+- **Personal data linked to an account.** Only with the player's consent (the box), only the username in the entry, only that account can read it, three-year retention as everything saved. Account deletion and the privacy page came with #408 (H13); their Q24 answer is proposed, pending the owner's confirmation, and login on the public server waits for it.
 - **An E53 server rewriting an account file drops `storeGames`** (downgrade), unticking the box. That direction loses no consent; it can stop recording until the player ticks again. Accepted.
 - **A stolen session cookie now also reads the history.** Same exposure as E53's stolen cookie (until logout, the reset or 30 days without use).
 - **Entry enumeration.** Ids are random as today; `404` is the same for another account's entry and an unknown one, so the endpoint cannot be used to test which ids exist.

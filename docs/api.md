@@ -68,11 +68,13 @@ When the human's pass ends their move (the pass landed on a free point), the ser
   "levels": [{"id": "ab2", "rank": 1, "algorithm": "alpha-beta", "depth": 2}, …],
   "defaults": {"size": "10x8", "level": "ab2", "first": "human"},
   "accounts": false,
-  "engine": false
+  "engine": false,
+  "operator": null
 }
 ```
 
 - `accounts` (E53, additive) says whether this server has accounts and login ([Accounts and login](#accounts-and-login)).
+- `operator` (#408, additive, always present) is who runs this server, for the privacy page (`web/privacy.html`): `{"name": "…", "contact": "…", "backupDays": 14}` from the server's `--operator-file FILE` (`README.md`; `backupDays` is `null` when the file does not give it), or `null` without the file. The server never invents it; a client shows "no contact given" for `null`.
 - `engine` (E59-S06, additive, always present) says whether this server serves the browser engine of training mode (spec `.ai/specs/2026-12-26-training-mode.md`, ADR 0002): `true` when the server found `engine/engine-wasm.wasm` in its web directory at start. Its files are then plain [static files](#endpoints) under `/engine/`: `engine-wasm.wasm` (served as `application/wasm`) and its JSFFI glue `ghc_wasm_jsffi.js`, next to the committed Worker files. With `false` the client shows no trainer and no training option; everything else is unchanged. The server looks once, at start: a file added later needs a restart. The engine is advisory only, and the server stays the only judge of legal passes.
 
 - `sizes` lists exactly the sizes R05 allows.
@@ -500,6 +502,8 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 | `GET /api/v1/account/history/{kind}/{id}` | — | `200` [EntryDetail](#entrydetail) | `401 unauthorized`, `404` |
 | `GET /api/v1/admin/accounts` | — | `200 {"accounts": [AccountRow]}` | `401` |
 | `POST /api/v1/admin/accounts/{username}/reset` | — | `200` Reset | `401`, `404` |
+| `POST /api/v1/account/delete` | `{"code": "123456"}` (#408) | `200 {"account": null}` + clearing cookie | `400` (`content-type`, `code`), `401 unauthorized` (no valid session), `401 bad-code`, `429 too-many-attempts` |
+| `POST /api/v1/admin/accounts/{username}/delete` | — (#408) | `200 {"username": "ala", "deleted": true}` | `401`, `404`, `409 account-unreadable` |
 
 - Every account `POST` needs `Content-Type: application/json`. Without it the answer is `400 bad-request`, reason `content-type`.
 - A username is trimmed and lowercased, then must be 3–20 characters of `a–z 0–9 _ - .` starting with a letter or a digit. Otherwise the answer is `400 bad-request`, reason `username`.
@@ -528,7 +532,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 {"account": {"username": "ala", "createdAt": "2026-12-24T10:15:00.123Z", "storeGames": true}}
 ```
 
-`storeGames` (additive, E54) is the box "I want to store my games for future review": `false` until the player ticks it ([Own history](#own-history)).
+`storeGames` (additive, E54) is the box "I want to store my games for future review", as `confirm` set it and the player changed it since (#409, [Own history](#own-history)).
 
 **Setup** is the only answer that carries the secret:
 
@@ -562,6 +566,18 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 - The player sends it as `resetCode` with `setup`. Case, spaces and `-` are ignored. A `confirm` with a correct code then gives the account its new secret and logs in.
 - A `setup` without the reset code for an account in state `reset` answers `409 username-taken`. A later reset replaces the code.
 
+### Deleting an account
+
+Added by #408 (additive). A logged-in player deletes their own account with a **fresh** code from the app; the administrator deletes any account with the admin token.
+
+- `POST /api/v1/account/delete` needs `Content-Type: application/json`, a valid session (otherwise `401 unauthorized`) and `code`, checked as at login: a code already accepted once is refused, a wrong code answers `401 bad-code` and counts toward the username's lock, and while it is locked the answer is `429 too-many-attempts` without checking the code. The answer clears the cookie.
+- `POST /api/v1/admin/accounts/{username}/delete` (the username as typed: trimmed and lowercased) needs only the admin token. An unknown username is `404`. An account whose file could not be read at start (logged and skipped, its username kept taken) answers `409 account-unreadable`: the server deletes nothing it could not read, and the file stays for the operator.
+- **What goes.** The account and its encrypted key, every session (each ends at once, on every device), its lock count and its history-open count. The username is free at once: a new account with it starts with an empty own history.
+- **What stays.** The saved entries, for the admin view's statistics, without the person: the entry's `account` / `guestAccount` mark is removed, and in each person-vs-person seat marked with the account the nickname becomes the text `(deleted account)` (not a valid nickname, so nobody can play under it; the web client shows it translated) and the seat's browser id is removed. The other player keeps the game in their own history, with their own nickname. A game or series in progress goes on and is saved without the mark; a later game of such a series, and the next game of a rematch, carry nothing of the person either. A rematch proposal of the deleted player loses its mark.
+- **Order.** The marks are removed first (in memory and, through the history writer, on disk), then the account file, then the sessions in memory. A deletion stopped half-way (the server stopped between the two) is completed by deleting again; a later write of an entry never brings a mark back.
+- The 3-year retention of saved entries is unchanged. Entry files the server could not read at start are not rewritten.
+- With accounts off both paths answer `404`, like every `/account` and `/admin/accounts` path.
+
 ### Own history
 
 Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logged-in player keeps their own games against a bot, and their person-vs-person games, for review.
@@ -586,14 +602,15 @@ Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logg
 | Status | `code` | When |
 |---|---|---|
 | `400` | `bad-request`, `reason: "username"`, `"code"`, `"content-type"` or `"on"` (E54) | as above |
-| `401` | `unauthorized` | an own-history path without a valid session (E54) |
+| `401` | `unauthorized` | an own-history path, or `account/delete`, without a valid session (E54, #408) |
 | `401` | `bad-code` | a wrong, used or unknown code or reset code, or an unknown username at login |
 | `409` | `username-taken` | the username has an account |
+| `409` | `account-unreadable` | the admin deletion of an account whose file could not be read at start (#408) |
 | `429` | `too-many-attempts` (with `retryAfter`) | the username is locked |
 
 ## Admin view
 
-With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET`, except the account reset (`POST`, see [Accounts and login](#accounts-and-login)), and every response carries `Cache-Control: no-store`, as every API response does.
+With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET`, except the account reset and the account deletion (`POST`, see [Accounts and login](#accounts-and-login)), and every response carries `Cache-Control: no-store`, as every API response does.
 
 The admin view reads the **history**: every game, series, match, bot series and PvP game this server recorded (with `--data-dir`, also those saved by earlier runs). The history never makes an entry playable: an entry of an earlier run answers `404` on the player endpoints.
 
