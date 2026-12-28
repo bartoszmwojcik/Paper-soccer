@@ -49,8 +49,9 @@
  *                          final    a proof (exact) or no choice: no deeper rung will run
  *                          failed   null, "crash" or "error": a deeper rung failed, the shown
  *                                   verdict (if any) stays
- *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running}
- *                        (the bar and the line: eval.chance is the side to move's, eval.line the line)
+ *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running, failed}
+ *                        (the bar and the line: eval.chance is the side to move's, eval.line the line;
+ *                        failed: null, or "crash" | "error" when it has no Eval and never will: not pending)
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget)
  *   t.capped()           the device cap was hit
  *   t.deepening()        on a capped device: a selected move is still on its way past the cap
@@ -366,6 +367,8 @@ export function createTrainer(opts) {
       label: ev ? (proof ? "proof" : rungLabel(budget)) : null,
       depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
       running: !!inflight && inflight.job.op === "evaluate" && inflight.job.i === i,
+      // no Eval and its first rung failed: the engine refused it or crashed on it (not pending)
+      failed: ev ? null : failures.get(evalKey(i, C.rungs[0])) || null,
     };
   }
 

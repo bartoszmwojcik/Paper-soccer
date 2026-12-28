@@ -37,6 +37,21 @@ The system SHALL tint the evaluation bar and each verdict icon by the deepest ru
 - WHEN the solver proves the position before or after a move
 - THEN the move's icon is fully green and labelled `✓ dowód`, and no deeper rung runs for its verdict
 
+### Requirement: The bar before a position's first result
+Added by issue #391 (2026-12-28). While the position on the board has no evaluation yet, the system SHALL keep the bar at the player's win chance it showed last, in the same trainer (the same game, without turning the trainer off), until that position's first result; the kept value SHALL be marked provisional: no depth tint, the label "…", and "analiza w toku" for a screen reader, never the old number as this position's result. Only the bar keeps its value: the proof note, the verdict pills, the last-move card and "Propozycja trenera" never carry over from another position. With nothing to keep, with the analysis unavailable, or on a position the engine refused, the bar is neutral (50%, "—").
+
+#### Scenario: Stepping to a position not analysed yet
+- WHEN the bar shows 62% and the player steps to a position the trainer has not evaluated yet
+- THEN the bar stays at 62% with "…" and no tint, then moves straight to the new value when its first rung finishes, never through 50% or "—"
+
+#### Scenario: Nothing to keep
+- WHEN the trainer has just been turned on, or another game is opened
+- THEN the bar is neutral until the first result: 50%, "—", "…"
+
+#### Scenario: A refused position
+- WHEN the engine refuses the position on the board (or the analysis is unavailable)
+- THEN the bar is neutral ("—", no label; "bez oceny" or "Analiza niedostępna" for a screen reader), not the value of another position
+
 ### Requirement: Engine availability
 The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
 

@@ -2568,6 +2568,130 @@ async function trainerProof(page, url) {
   }
 }
 
+/* ---------- The bar keeps its last value until a position's first result (#391) ---------- */
+/* A page-side wrapper of the engine Worker (test only): it holds the engine's answers until the test
+ * releases them (window.__eng.release(n)), and with __eng.refuse it turns each released answer into
+ * a refusal ({ok: false}, as the reactor refuses a position). Holding starts on. */
+const HOLD_ENGINE = `(() => {
+  const W = window.Worker, E = window.__eng = { hold: true, refuse: false, held: [] };
+  E.release = (n) => { let k = 0; while (E.held.length && (n === undefined || k < n)) { E.held.shift()(); k++; } return k; };
+  window.Worker = function (url, opts) {
+    const w = new W(url, opts);
+    if (!/\\/engine\\/worker\\.mjs/.test(String(url))) return w;
+    const f = { onmessage: null, onerror: null, onmessageerror: null, postMessage: (m) => w.postMessage(m), terminate: () => w.terminate() };
+    w.onmessage = (ev) => {
+      const d = ev.data;
+      const go = () => f.onmessage && f.onmessage({ data: E.refuse && d && "id" in d ? { id: d.id, result: { ok: false, error: "refused (test)" }, ms: 5 } : d });
+      if (d && "id" in d && E.hold) E.held.push(go); else go();
+    };
+    w.onerror = (ev) => f.onerror && f.onerror(ev);
+    w.onmessageerror = (ev) => f.onmessageerror && f.onmessageerror(ev);
+    return f;
+  };
+})();`;
+/* Records every state the bar shows from now on (each one a whole redraw). */
+const watchBar = () => {
+  const b = document.getElementById("eval");
+  window.__bar = [];
+  const rec = () => {
+    const s = { pct: document.getElementById("eval-pct").textContent, rung: document.getElementById("eval-rung").textContent, depth: b.dataset.depth,
+      text: b.getAttribute("aria-valuetext"), fill: document.getElementById("eval-fill").style.height };
+    const l = window.__bar[window.__bar.length - 1];
+    if (!l || JSON.stringify(l) !== JSON.stringify(s)) window.__bar.push(s);
+  };
+  rec();
+  new MutationObserver(rec).observe(b, { subtree: true, childList: true, characterData: true, attributes: true });
+  return true;
+};
+const barNow = () => { const b = document.getElementById("eval"); return { pct: document.getElementById("eval-pct").textContent, rung: document.getElementById("eval-rung").textContent,
+  depth: b.dataset.depth, text: b.getAttribute("aria-valuetext"), fill: document.getElementById("eval-fill").style.height, proof: !document.getElementById("trainer-proof").hidden }; };
+const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+/* Releases the held engine answers one at a time until `fn` holds in the page. */
+async function releaseUntil(page, fn, max = 40) {
+  for (let i = 0; i < max; i++) {
+    if (await page.evaluate(fn)) return true;
+    await page.evaluate(() => window.__eng.release(1));
+    await settle(120);
+  }
+  return page.evaluate(fn);
+}
+const hasValue = () => document.getElementById("eval-rung").textContent !== "…" && /^\d+%$/.test(document.getElementById("eval-pct").textContent);
+/* The bar while a value is kept: the old number, provisional (no tint, "…", "analiza w toku"). */
+const keptOk = (b, pct) => b.pct === pct && b.fill === pct && b.rung === "…" && b.depth === "0" && b.text === "analiza w toku" && !b.proof;
+const neutralOk = (b) => b.pct === "—" && b.fill === "50%" && b.depth === "0";
+
+async function trainerKeepsValue(page, url) {
+  console.log("the bar keeps its last value, provisional, until the new position's first result (#391); never another game's; never on a refused position");
+  const init = await page.addInit(HOLD_ENGINE);
+  try {
+    // A training game: after a move the bar keeps the old value, then moves straight to the new one.
+    await trainingSetup(page, url, "pl");
+    await page.click("input[name=size-bot][value=\"10x8\"]");
+    await page.click("input[name=first][value=human]");
+    await page.click("#btn-start");
+    await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
+    let b = await page.waitFor("the bar", () => !document.getElementById("eval").hidden && document.getElementById("trainer-status").textContent !== "Wczytuję analizę…").then(() => page.evaluate(barNow));
+    expect(neutralOk(b) && b.rung === "…", "a new training game starts with a neutral bar (nothing to keep): 50%, \"—\", \"…\"", b);
+    expect(await releaseUntil(page, hasValue), "the first result shows in the bar", await page.evaluate(barNow));
+    const a = (await page.evaluate(barNow)).pct;
+    await page.evaluate(watchBar);
+    await playHumanMove(page);
+    await settle();
+    b = await page.evaluate(barNow);
+    const held = await page.evaluate(() => window.__eng.held.length);
+    expect(held > 0 && keptOk(b, a), "after a move, with the new position not analysed yet, the bar keeps " + a + " with \"…\", no depth tint and \"analiza w toku\"", { b, held });
+    await page.shot("93-trainer-bar-kept");
+    await page.evaluate(() => { window.__eng.hold = false; window.__eng.release(); return true; });
+    await page.waitFor("the new value", hasValue);
+    let seen = await page.evaluate(() => window.__bar);
+    expect(seen.length >= 2 && seen.every((x) => x.pct !== "—") && seen.filter((x) => x.rung === "…").every((x) => x.pct === a && x.depth === "0"),
+      "from the old value straight to the new one: never 50% / \"—\" in between", seen);
+
+    // A review: stepping to a position without a result keeps the value; a refused one is neutral.
+    const g = await page.evaluate(longGame, url, 8);
+    expect(g.moves >= 6, "an own game to review", g);
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+    await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    await page.click("#rp-trainer");
+    b = await page.waitFor("the bar", () => !document.getElementById("eval").hidden && document.getElementById("trainer-status").textContent !== "Wczytuję analizę…").then(() => page.evaluate(barNow));
+    expect(neutralOk(b) && b.rung === "…", "turning the trainer on, the bar starts neutral", b);
+    expect(await releaseUntil(page, hasValue), "the position on the board gets its first result", await page.evaluate(barNow));
+    const r = (await page.evaluate(barNow)).pct, atStart = await page.evaluate(() => document.getElementById("rp-first").disabled);
+    // Only the position on the board and its neighbour are analysed: jump far from it.
+    await page.evaluate(watchBar);
+    await page.click("#moves .move-jump[data-move=\"" + (atStart ? g.moves - 1 : 1) + "\"]");
+    await settle();
+    b = await page.evaluate(barNow);
+    expect(keptOk(b, r), "a step to a position without a result keeps " + r + ", provisional", b);
+    await page.evaluate(() => { window.__eng.hold = false; window.__eng.release(); return true; });
+    await page.waitFor("the new value", hasValue);
+    seen = await page.evaluate(() => window.__bar);
+    expect(seen.every((x) => x.pct !== "—") && seen.filter((x) => x.rung === "…").every((x) => x.pct === r), "then the new value, never \"—\" in between", seen);
+    // Another game: nothing is kept. (Its pitch differs, so no position of it is in the page's cache.)
+    await page.click("#rp-trainer");
+    await page.evaluate(() => { window.__eng.hold = true; return true; });
+    const g2 = await page.evaluate(longGame, url, 8, { size: "8x8", level: "ab2", first: "bot" });
+    await page.evaluate((id) => { location.hash = "#history/game/" + id; return true; }, g2.id);
+    await page.waitFor("the other entry", (id) => document.getElementById("app").dataset.screen === "own" && location.hash.endsWith(id) && !document.getElementById("replay").hidden, g2.id);
+    await page.click("#rp-trainer");
+    await settle();
+    b = await page.evaluate(barNow);
+    expect(b.pct === "—" && b.fill === "50%", "another game opens with a neutral bar, never the last game's value", b);
+    // A refused position drops the kept value: neutral, "bez oceny".
+    expect(await releaseUntil(page, hasValue), "the other game's position gets a result", await page.evaluate(barNow));
+    const c = (await page.evaluate(barNow)).pct, start2 = await page.evaluate(() => document.getElementById("rp-first").disabled);
+    await page.click("#moves .move-jump[data-move=\"" + (start2 ? g2.moves - 1 : 1) + "\"]");
+    await settle();
+    b = await page.evaluate(barNow);
+    expect(keptOk(b, c), "kept again before the refusal", b);
+    await page.evaluate(() => { window.__eng.refuse = true; return true; });
+    expect(await releaseUntil(page, () => document.getElementById("eval-pct").textContent === "—"), "the refusal arrives", await page.evaluate(barNow));
+    b = await page.evaluate(barNow);
+    expect(neutralOk(b) && b.rung === "" && b.text === "bez oceny", "a position the engine refused shows the neutral bar, not the old value", b);
+    await page.evaluate(() => { window.__eng.refuse = false; window.__eng.hold = false; window.__eng.release(); return true; });
+  } finally { await page.removeInit(init); }
+}
+
 async function trainerDown(page, url) {
   console.log("review trainer, engine fails at start (E60-S02): \"Analiza niedostępna\", replay as before");
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
@@ -3067,6 +3191,7 @@ try {
   await proposalGame2(page, coach.url);
   await betterGame(page, coach.url);
   await boardSameSize(page, coach.url);
+  await trainerKeepsValue(page, coach.url);
   await trainerDown(page, noEngine.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
