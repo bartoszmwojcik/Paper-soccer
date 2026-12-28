@@ -611,7 +611,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
   .trainer-last { font-size: var(--size-small); padding: var(--space-1) var(--space-2); }
   .trainer-last .verdict .vi { min-width: 1.4rem; font-size: 0.85rem; }
 }
-/* The verdict badge on the board (app.js › moveBadge): pops in once the pen has drawn; a deeper rung eases its ink in. */
+/* The verdict badge on the board (trainer-view.js › moveBadge): pops in once the pen has drawn; a deeper rung eases its ink in. */
 .badge { transition: opacity var(--motion-theme); }
 .badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }

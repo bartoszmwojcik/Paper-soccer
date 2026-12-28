@@ -332,6 +332,15 @@ export const STR = {
       gamesH: "Gry serii", gameN: (n) => "Gra " + n,
       goalPlayer: "tu strzela gracz", goalBot: "tu strzela bot",
       unfinished: "To nie jest koniec: widać pozycję z chwili otwarcia, tylko do oglądania.",
+      // The trainer in the review (#407): the administrator is not a player, so the bar names whose chance it shows.
+      trainer: {
+        winChance: (who) => "Szansa na wygraną: " + who,
+        bar: (who, pct, depth) => "Szansa na wygraną (" + who + "): " + pct + "%" + (depth ? ", " + depth : ""),
+        proposalSame: "Ten ruch był ruchem trenera.",
+        proposalOwnOnly: "Propozycja trenera: tylko dla ruchów gracza",
+        proposalTitle: "Najlepszy ruch trenera w miejscu zagranego (zielony pisak)",
+        proofTitle: "Wynik udowodniony przez silnik; liczą się ruchy strony z paska"
+      },
       facts: { kind: "Rodzaj", id: "Id", started: "Start", lastMove: "Ostatni ruch", size: "Boisko", level: "Poziom", bots: "Boty",
         human: "Gracz gra", starter: "Zaczyna", state: "Stan", moves: "Ruchy", passes: "Podania", seed: "Ziarno", opening: "Otwarcie", admin: "Moja gra",
         players: "Gracze", host: "Zaprasza", guest: "Dołącza", hostSeat: "Zapraszający gra", account: "Konto gracza", guestAccount: "Konto gościa" },
@@ -709,6 +718,15 @@ export const STR = {
       gamesH: "Games of the series", gameN: (n) => "Game " + n,
       goalPlayer: "the player scores here", goalBot: "the bot scores here",
       unfinished: "Not the end: this is the position when it was opened, read-only.",
+      // The trainer in the review (#407): the administrator is not a player, so the bar names whose chance it shows.
+      trainer: {
+        winChance: (who) => "Win chance: " + who,
+        bar: (who, pct, depth) => "Win chance (" + who + "): " + pct + "%" + (depth ? ", " + depth : ""),
+        proposalSame: "This move was the trainer's move.",
+        proposalOwnOnly: "Trainer's move: for the player's moves only",
+        proposalTitle: "The trainer's best move in place of the played one (green pen)",
+        proofTitle: "Result proven by the engine; the moves of the side on the bar are counted"
+      },
       facts: { kind: "Kind", id: "Id", started: "Started", lastMove: "Last move", size: "Pitch", level: "Level", bots: "Bots",
         human: "The player plays", starter: "Starts", state: "State", moves: "Moves", passes: "Passes", seed: "Seed", opening: "Opening", admin: "My game",
         players: "Players", host: "Host", guest: "Guest", hostSeat: "The host plays", account: "Player account", guestAccount: "Guest account" },
