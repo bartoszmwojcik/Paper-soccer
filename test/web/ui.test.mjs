@@ -2406,7 +2406,7 @@ const evalFill = () => {
 };
 /* #390: on a phone the bar stands upright beside the pitch, in the sheet's own left margin, as tall as the
  * sheet. With the pitch scrolled into view the bar and its number are on screen, the fill grows upwards,
- * and the bar takes no taps and no width from the pitch. Checked at 390 × 844 and 360 × 640; leaves the
+ * and the bar takes no taps and no width from the pitch. Checked at 390 × 844, 360 × 640 and 320 × 640; leaves the
  * desktop viewport. `where` names the screen ("a review", "a training game") and the screenshots. */
 async function evalBesidePitch(page, where, shotName) {
   const lay = () => {
@@ -2415,20 +2415,23 @@ async function evalBesidePitch(page, where, shotName) {
     sheet.scrollIntoView({ block: "center" });
     const s = r(sheet), g = r(svg), vb = svg.viewBox.baseVal;
     // The pitch inside the SVG: the side pads are -vb.x, the top and bottom ones -vb.y each (board.js).
-    const field = { left: g.left + (-vb.x / vb.width) * g.width, bottom: g.top + ((vb.height + vb.y) / vb.height) * g.height, dot: (5 / vb.width) * g.width };
+    const field = { left: g.left + (-vb.x / vb.width) * g.width, bottom: g.top + ((vb.height + vb.y) / vb.height) * g.height, ball: (7.5 / vb.width) * g.width };
     return { vw: innerWidth, vh: innerHeight, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       sheet: s, bar: r(bar), track: r(bar.querySelector(".eval-track")), num: r(bar.querySelector(".eval-num")), fill: r(document.getElementById("eval-fill")), field,
       taps: getComputedStyle(bar).pointerEvents, pct: document.getElementById("eval-pct").textContent, pctPx: parseFloat(getComputedStyle(document.getElementById("eval-pct")).fontSize),
       rung: document.getElementById("eval-rung").textContent, rungPx: parseFloat(getComputedStyle(document.getElementById("eval-rung")).fontSize) };
   };
   try {
-    for (const [w, h] of [[390, 844], [360, 640]]) {
+    for (const [w, h] of [[390, 844], [360, 640], [320, 640]]) {
       await page.viewport(w, h, true);
-      const L = await page.waitFor("the phone layout at " + w + " px", (vw) => { const b = document.getElementById("eval").getBoundingClientRect(); return innerWidth === vw && b.height > b.width * 5; }, w).then(() => page.evaluate(lay));
+      const L = await page.waitFor("the phone layout at " + w + " px", (vw) => {
+        // The board is redrawn with the phone's side pad 150 ms after the resize (app.js): wait for it.
+        const b = document.getElementById("eval").getBoundingClientRect(), pad = Number(getComputedStyle(document.documentElement).getPropertyValue("--board-pad-x-phone"));
+        return innerWidth === vw && b.height > b.width * 5 && document.getElementById("board").viewBox.baseVal.x === -pad; }, w).then(() => page.evaluate(lay));
       const f = await page.evaluate(evalFill);
       const at = where + " at " + w + " × " + h + ": ";
-      expect(Math.abs(L.bar.top - L.sheet.top) <= 2 && Math.abs(L.bar.bottom - L.sheet.bottom) <= 2 && L.bar.left >= L.sheet.left - 1 && L.track.right <= L.field.left - L.field.dot,
-        at + "the bar stands beside the pitch, in the sheet's left margin, as tall as the sheet (not above it)", L);
+      expect(Math.abs(L.bar.top - L.sheet.top) <= 2 && Math.abs(L.bar.bottom - L.sheet.bottom) <= 2 && L.bar.left >= L.sheet.left - 1 && L.track.right <= L.field.left - L.field.ball,
+        at + "the bar stands beside the pitch, in the sheet's left margin, clear of a ball on the touchline, as tall as the sheet (not above it)", L);
       expect(L.sheet.top >= 0 && L.sheet.bottom <= L.vh && L.track.top >= 0 && L.num.bottom <= L.vh && L.num.left >= 0 && L.num.right <= L.vw,
         at + "with the pitch scrolled into view, the bar and its number are inside the viewport", { sheet: L.sheet, track: L.track, num: L.num, vh: L.vh });
       expect(L.num.top >= L.field.bottom || L.num.right <= L.field.left, at + "the number sits beside or below the pitch, never on it", { num: L.num, field: L.field });
@@ -2436,12 +2439,12 @@ async function evalBesidePitch(page, where, shotName) {
       expect(!f.across && Math.abs(f.share * 100 - f.pct) < 3 && f.other > 0.95 && Math.abs(L.fill.bottom - (L.track.bottom - 2)) <= 1,
         at + "the fill grows upwards from the bottom, to the win chance", { f, fill: L.fill, track: L.track });
       expect(L.overflow <= 0 && L.taps === "none", at + "no horizontal scroll, and taps on the edge points reach the pitch", { overflow: L.overflow, taps: L.taps });
-      if (shotName) {
-        // Light, then dark through the app's own switch (it redraws the board), then back.
+      if (shotName && w !== 320) {
+        // The current theme, then the other through the app's own switch (it redraws the board), then back.
         const theme = () => new Promise((ok) => { document.getElementById("btn-theme").click(); setTimeout(() => ok(document.documentElement.dataset.theme), 700); });
-        await page.shot(shotName + "-" + w + "-light");
-        const dark = await page.evaluate(theme);
-        await page.shot(shotName + "-" + w + "-" + dark);
+        await page.shot(shotName + "-" + w + "-" + await page.evaluate(() => document.documentElement.dataset.theme));
+        const other = await page.evaluate(theme);
+        await page.shot(shotName + "-" + w + "-" + other);
         await page.evaluate(theme);
       }
     }

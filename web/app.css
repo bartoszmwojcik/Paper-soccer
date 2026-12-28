@@ -574,12 +574,13 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
    * as the sheet, so it is on screen whenever the pitch is (#390). It lies over the sheet and takes no
    * column, so the pitch keeps the size it has without the bar (#387); taps pass through to the points.
    * The number sits in the sheet's empty bottom-left corner, under the bar. The sheet bleeds to 4 px from
-   * the screen edge (see .sheet above); the bar starts 3 px inside it. */
+   * the screen edge (see .sheet above); the bar starts 2 px inside it and stays clear of a ball on the
+   * left touchline down to 320 px. */
   .board-row { position: relative; grid-template-columns: minmax(0, 1fr); gap: 0; }
   .board-row > .sheet { grid-column: 1; }
   .eval { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(-1 * (var(--margin-x) + 0.7rem) + 4px); width: auto;
-    align-items: flex-start; gap: 0.15rem; padding: var(--space-2) 0 var(--space-1) 3px; pointer-events: none; }
-  .eval-track { width: 0.7rem; min-height: 0; }
+    align-items: flex-start; gap: 0.15rem; padding: var(--space-2) 0 var(--space-1) 2px; pointer-events: none; }
+  .eval-track { width: 0.6rem; min-height: 0; }
   .eval-num { align-items: flex-start; }
   .eval-pct { font-size: 1.15rem; }
   .eval-rung { font-size: 0.8rem; }
