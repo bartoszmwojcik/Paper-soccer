@@ -2398,12 +2398,58 @@ const trainerState = () => {
     fetched: performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /trainer\.js$|\/engine\//.test(p))
   };
 };
-/* The evaluation bar's fill as a share of its track, along the bar (upright on a desktop, across on a phone). */
+/* The evaluation bar's fill as a share of its track, along the bar (upright on a desktop and on a phone, #390). */
 const evalFill = () => {
   const t = document.querySelector("#eval .eval-track").getBoundingClientRect(), f = document.getElementById("eval-fill").getBoundingClientRect();
   const across = t.width > t.height, inner = (x) => x - 4; // the track's 2 px border
   return { across, share: across ? f.width / inner(t.width) : f.height / inner(t.height), other: across ? f.height / inner(t.height) : f.width / inner(t.width), pct: Number(document.getElementById("eval-pct").textContent.replace("%", "")) };
 };
+/* #390: on a phone the bar stands upright beside the pitch, in the sheet's own left margin, as tall as the
+ * sheet. With the pitch scrolled into view the bar and its number are on screen, the fill grows upwards,
+ * and the bar takes no taps and no width from the pitch. Checked at 390 × 844 and 360 × 640; leaves the
+ * desktop viewport. `where` names the screen ("a review", "a training game") and the screenshots. */
+async function evalBesidePitch(page, where, shotName) {
+  const lay = () => {
+    const r = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+    const sheet = document.querySelector(".board-row .sheet"), svg = document.getElementById("board"), bar = document.getElementById("eval");
+    sheet.scrollIntoView({ block: "center" });
+    const s = r(sheet), g = r(svg), vb = svg.viewBox.baseVal;
+    // The pitch inside the SVG: the side pads are -vb.x, the top and bottom ones -vb.y each (board.js).
+    const field = { left: g.left + (-vb.x / vb.width) * g.width, bottom: g.top + ((vb.height + vb.y) / vb.height) * g.height, dot: (5 / vb.width) * g.width };
+    return { vw: innerWidth, vh: innerHeight, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      sheet: s, bar: r(bar), track: r(bar.querySelector(".eval-track")), num: r(bar.querySelector(".eval-num")), fill: r(document.getElementById("eval-fill")), field,
+      taps: getComputedStyle(bar).pointerEvents, pct: document.getElementById("eval-pct").textContent, pctPx: parseFloat(getComputedStyle(document.getElementById("eval-pct")).fontSize),
+      rung: document.getElementById("eval-rung").textContent, rungPx: parseFloat(getComputedStyle(document.getElementById("eval-rung")).fontSize) };
+  };
+  try {
+    for (const [w, h] of [[390, 844], [360, 640]]) {
+      await page.viewport(w, h, true);
+      const L = await page.waitFor("the phone layout at " + w + " px", (vw) => { const b = document.getElementById("eval").getBoundingClientRect(); return innerWidth === vw && b.height > b.width * 5; }, w).then(() => page.evaluate(lay));
+      const f = await page.evaluate(evalFill);
+      const at = where + " at " + w + " × " + h + ": ";
+      expect(Math.abs(L.bar.top - L.sheet.top) <= 2 && Math.abs(L.bar.bottom - L.sheet.bottom) <= 2 && L.bar.left >= L.sheet.left - 1 && L.track.right <= L.field.left - L.field.dot,
+        at + "the bar stands beside the pitch, in the sheet's left margin, as tall as the sheet (not above it)", L);
+      expect(L.sheet.top >= 0 && L.sheet.bottom <= L.vh && L.track.top >= 0 && L.num.bottom <= L.vh && L.num.left >= 0 && L.num.right <= L.vw,
+        at + "with the pitch scrolled into view, the bar and its number are inside the viewport", { sheet: L.sheet, track: L.track, num: L.num, vh: L.vh });
+      expect(L.num.top >= L.field.bottom || L.num.right <= L.field.left, at + "the number sits beside or below the pitch, never on it", { num: L.num, field: L.field });
+      expect(/^\d+%$/.test(L.pct) && L.pctPx >= 16 && L.rung !== "" && L.rungPx >= 12, at + "the number and the rung label stay readable", { pct: L.pct, px: L.pctPx, rung: L.rung, rungPx: L.rungPx });
+      expect(!f.across && Math.abs(f.share * 100 - f.pct) < 3 && f.other > 0.95 && Math.abs(L.fill.bottom - (L.track.bottom - 2)) <= 1,
+        at + "the fill grows upwards from the bottom, to the win chance", { f, fill: L.fill, track: L.track });
+      expect(L.overflow <= 0 && L.taps === "none", at + "no horizontal scroll, and taps on the edge points reach the pitch", { overflow: L.overflow, taps: L.taps });
+      if (shotName) {
+        // Light, then dark through the app's own switch (it redraws the board), then back.
+        const theme = () => new Promise((ok) => { document.getElementById("btn-theme").click(); setTimeout(() => ok(document.documentElement.dataset.theme), 700); });
+        await page.shot(shotName + "-" + w + "-light");
+        const dark = await page.evaluate(theme);
+        await page.shot(shotName + "-" + w + "-" + dark);
+        await page.evaluate(theme);
+      }
+    }
+  } finally {
+    await page.viewport(1280, 900, false);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+}
 /* A new account, logged in on this page, with "store my games" ticked (E53, E54). */
 const makeAccount = async (u, name) => {
   const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.json() }));
@@ -2482,6 +2528,7 @@ async function trainerReview(page, url) {
     "the evaluation bar shows the player's win chance as a number with its rung", { pct: s.pct, rung: s.rung, text: s.evalText });
   expect(!s.lineLayer && !s.showLine, "no engine line on the board and no \"Pokaż linię\" checkbox (the trainer's proposal replaces it)", { lineLayer: s.lineLayer, showLine: s.showLine });
   await page.shot("90-trainer-review");
+  await evalBesidePitch(page, "a review", "90a-trainer-review-phone");
   // Replay still works with the trainer on; the bar follows the position on the board.
   await page.click("#rp-first");
   s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
@@ -2946,13 +2993,7 @@ async function trainingGame(page, url) {
   const fillD = await page.evaluate(evalFill);
   expect(!fillD.across && Math.abs(fillD.share * 100 - fillD.pct) < 3 && fillD.other > 0.95, "the bar stands beside the board, filled to the win chance", fillD);
   await page.shot("91-training-game");
-  await page.viewport(390, 844, true);
-  const ph = await page.waitFor("the phone layout", () => { const r = document.getElementById("eval").getBoundingClientRect(); return r.width > 200 && r.height < 80 && { w: r.width, h: r.height, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
-  const fillP = await page.evaluate(evalFill);
-  expect(ph.overflow <= 0 && fillP.across && Math.abs(fillP.share * 100 - fillP.pct) < 3 && fillP.other > 0.95,
-    "on a 390 px phone the bar lies across above the board, filled to the win chance, with no horizontal scroll", { ph, fillP });
-  await page.shot("92-training-game-phone");
-  await page.viewport(1280, 900, false);
+  await evalBesidePitch(page, "a training game", "92-training-game-phone");
   // Cofnij: the human's last move and the bot's reply go, with their grades.
   const n0 = s.pills.length, g0 = await page.evaluate(getJson, url + "api/v1/games/" + id);
   await page.click("#btn-takeback");

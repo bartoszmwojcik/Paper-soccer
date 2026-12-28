@@ -512,7 +512,7 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .board-row > .sheet { grid-column: 2; }
 .eval { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 2.6rem; padding: var(--space-4) 0 var(--space-2); }
 .eval-track { position: relative; flex: 1; width: 1.3rem; min-height: 8rem; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper-sheet); overflow: hidden; }
-/* app.js sets the fill's height and width to the chance; min-width (on a phone, lying across: min-height) keeps the other side full. */
+/* app.js sets the fill's height to the chance; min-width keeps it as wide as the track (upright on a phone too, #390). */
 .eval-fill { position: absolute; left: 0; bottom: 0; min-width: 100%; background: var(--depth-0); border-top: 2px solid var(--ink); transition: height var(--motion-pen) ease-out, background-color var(--motion-theme); }
 .eval[data-depth="1"] .eval-fill { background: var(--depth-1); }
 .eval[data-depth="2"] .eval-fill { background: var(--depth-2); }
@@ -570,12 +570,18 @@ a.btn-sticky { color: var(--ink); text-decoration: none; display: inline-flex; a
 .badge-pop { animation: badge-pop var(--motion-pen) ease-out backwards; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 720px) {
-  /* The bar lies across, above the board. */
-  .board-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  /* The bar stands upright beside the pitch, in the sheet's own left margin (board-pad-x-phone), as tall
+   * as the sheet, so it is on screen whenever the pitch is (#390). It lies over the sheet and takes no
+   * column, so the pitch keeps the size it has without the bar (#387); taps pass through to the points.
+   * The number sits in the sheet's empty bottom-left corner, under the bar. The sheet bleeds to 4 px from
+   * the screen edge (see .sheet above); the bar starts 3 px inside it. */
+  .board-row { position: relative; grid-template-columns: minmax(0, 1fr); gap: 0; }
   .board-row > .sheet { grid-column: 1; }
-  .eval { flex-direction: row; width: auto; padding: 0; }
-  .eval-track { flex: 1; width: auto; height: 1rem; min-height: 0; }
-  .eval-fill { top: 0; min-width: 0; min-height: 100%; border-top: 0; border-right: 2px solid var(--ink); transition: width var(--motion-pen) ease-out; }
-  .eval-num { flex-direction: row; gap: var(--space-2); align-items: baseline; }
+  .eval { position: absolute; z-index: 1; top: 0; bottom: 0; left: calc(-1 * (var(--margin-x) + 0.7rem) + 4px); width: auto;
+    align-items: flex-start; gap: 0.15rem; padding: var(--space-2) 0 var(--space-1) 3px; pointer-events: none; }
+  .eval-track { width: 0.7rem; min-height: 0; }
+  .eval-num { align-items: flex-start; }
+  .eval-pct { font-size: 1.15rem; }
+  .eval-rung { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi { transition: none; } .badge-pop { animation: none; } }

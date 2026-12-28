@@ -1218,7 +1218,7 @@ function renderTrainer() {
   if (ev) {
     const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
     bar.dataset.depth = String(pos.depth);
-    $("eval-fill").style.height = $("eval-fill").style.width = p + "%";
+    $("eval-fill").style.height = p + "%";
     $("eval-pct").textContent = st.chance(p);
     $("eval-rung").textContent = st.rung[pos.label] || pos.label;
     bar.setAttribute("aria-valuenow", String(p));
