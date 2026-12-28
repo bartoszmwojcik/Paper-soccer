@@ -301,7 +301,7 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 /* Desktop (≥ 900 px): choices on the left, the sample rally on the right, the rule notes in a row below. */
 .front { display: grid; max-width: 70rem; column-gap: var(--space-6);
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "rules rules" "admin admin"; }
+  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "rules rules" "admin admin" "foot foot"; }
 .front-title { grid-area: title; font-size: calc(var(--size-display) * 1.4); margin: var(--space-2) 0 var(--space-2); }
 .front-pitch { grid-area: pitch; font-size: 1.3rem; margin: 0 0 var(--space-4); }
 .doors { grid-area: doors; display: grid; gap: var(--space-3); align-content: start; }
@@ -330,8 +330,11 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 .rules li { background: var(--paper-sheet); border: 1.5px solid var(--grid); box-shadow: 1px 2px 0 var(--shadow); padding: var(--space-3) var(--space-4); }
 .rule-n { font-family: var(--font-hand); font-size: 1.7rem; font-weight: 700; color: var(--pen-blue); margin-right: var(--space-2); line-height: 1; }
 .front .admin-entry { grid-area: admin; }
+/* #408: the start screen's footer with "Prywatność". */
+.front-foot { grid-area: foot; margin: var(--space-5) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--grid); font-size: var(--size-small); }
+.foot-link { color: var(--ink-soft); text-underline-offset: 0.15em; display: inline-flex; align-items: center; min-height: 2.75rem; }
 @media (max-width: 899px) {
-  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "rules" "admin"; max-width: 40rem; }
+  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "rules" "admin" "foot"; max-width: 40rem; }
   .demo { max-width: 100%; margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-2) var(--space-1); transform: rotate(0.6deg); }
   .sheet #demo-board { max-height: 150px; }
   .demo-cap { font-size: 1.15rem; margin: 0; }
@@ -479,6 +482,32 @@ a.btn-doodle { color: var(--ink); text-decoration: none; display: inline-flex; a
 .store-games .check { align-items: flex-start; }
 .store-games .check input { margin-top: 0.3rem; flex: none; }
 .store-games .note { margin-top: var(--space-1); }
+/* #409: the same box in the create-account form, part of the form (no rule above it). */
+#create-store-box { margin: var(--space-2) 0 var(--space-3); padding-top: 0; border-top: 0; }
+.privacy-note { margin: 0 0 var(--space-2); }
+/* #408: "Usuń konto", apart from "Wyloguj", and its dialog. */
+.account-delete { margin-top: var(--space-6); }
+.btn-danger { color: var(--pen-red); border-color: var(--pen-red); }
+.btn-sticky.btn-danger { color: var(--sticky-ink); border-color: var(--pen-red); }
+.app-dialog { max-width: min(32rem, calc(100vw - 2rem)); box-sizing: border-box; border: 2px solid var(--ink); border-radius: var(--radius-doodle); background: var(--paper-sheet); color: var(--ink); padding: var(--space-4) var(--space-5); box-shadow: 0 6px 24px var(--shadow); }
+.app-dialog::backdrop { background: var(--shadow); }
+.app-dialog [hidden] { display: none !important; }
+.app-dialog .t-title { margin-bottom: var(--space-3); }
+.app-dialog .verdict { font-family: var(--font-hand); font-size: var(--size-heading); font-weight: 700; }
+@media (max-width: 480px) { .app-dialog { padding: var(--space-3); } }
+#account-deleted:focus { outline: none; }
+/* #408: the privacy page (web/privacy.html): one readable column, from 360 px up, in both themes. */
+.privacy-page { max-width: 46rem; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-6) calc(var(--margin-x) * 0.5); }
+.privacy-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.privacy-tools { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.privacy .t-display { margin: var(--space-3) 0 var(--space-4); }
+.privacy-part { margin: var(--space-5) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--ink-soft); }
+.privacy-part .t-heading { margin-bottom: var(--space-3); }
+.privacy-sub { font-family: var(--font-text); font-weight: 700; margin: var(--space-3) 0 var(--space-1); }
+.privacy ul { margin: 0 0 var(--space-3); padding-left: 1.3rem; }
+.privacy li { margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
+.storage-key, .storage-cookie { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .privacy-page { padding: var(--space-3) var(--space-3) var(--space-5); } .privacy .t-display { font-size: var(--size-title); } }
 #history [hidden], #own [hidden] { display: none; }
 .account-why { font-family: var(--font-hand); font-size: var(--size-heading); margin: 0 0 var(--space-2); }
 /* The heading and the way back to the start screen (#396): a bar on the paper that sticks to the top of

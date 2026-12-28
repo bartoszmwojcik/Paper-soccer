@@ -211,6 +211,8 @@ export const logout = () => call("POST", "/account/logout", {});
  * reads are not a visit (H3). */
 /** storeGames(on) → {account} with the saved `storeGames` (R1); 401 without a login. */
 export const storeGames = (on) => call("POST", "/account/store-games", { on: !!on });
+/** deleteAccount(code) → {account: null} (#408): a fresh code deletes the session's account; the server clears the cookie. */
+export const deleteAccount = (code) => call("POST", "/account/delete", { code });
 /** ownHistory(offset, limit) → EntryList of the own games and series, newest first (H6); 401 without a login. */
 export const ownHistory = (offset, limit) => call("GET", "/account/history" + query({ offset, limit }));
 /** ownEntry(kind, id) → EntryDetail (H7); 401 without a login, 404 for anything not the account's own. */
@@ -220,3 +222,5 @@ export const adminAccounts = () => call("GET", "/admin/accounts", undefined, adm
 /** adminReset(username) → {username, resetCode, resetExpiresAt} (S14). It sends
  * `{}` so it carries Content-Type: application/json like every account POST. */
 export const adminReset = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reset", {}, adminHeaders());
+/** adminDeleteAccount(username) → {username, deleted: true} (#408); `409 account-unreadable` for a file the server could not read. */
+export const adminDeleteAccount = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/delete", {}, adminHeaders());

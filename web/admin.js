@@ -69,6 +69,8 @@ let speed = "normal";
 let accountsOn = false;
 const accts = { rows: [], loaded: false, gen: 0 };
 const reset = { username: null, busy: false, warn: null, result: null };
+/* #408: the account deletion's dialog, and the line saying which account went. */
+const del = { username: null, busy: false, warn: null, done: null };
 
 const t = () => STR[ui.lang];
 const A = () => t().admin;
@@ -164,6 +166,7 @@ function renderAll() {
   else if (view === "accounts") renderAccounts();
   else renderStats();
   renderReset();
+  renderDelete();
   document.body.dataset.busy = String(list.busy);
 }
 
@@ -525,7 +528,11 @@ function renderAccounts() {
     "<td class=\"store-games\">" + esc(r.storeGames === true ? A().yes : A().no) + "</td>" +
     "<td class=\"num history-games\">" + esc(num(r.historyGames)) + "</td>" +
     "<td class=\"num history-opens\">" + esc(num(r.historyOpens)) + "</td>" +
-    "<td><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button></td></tr>").join("");
+    "<td class=\"account-actions\"><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button>" +
+    // #408: beside the reset, behind a confirmation
+    " <button type=\"button\" class=\"btn-doodle delete-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.deleteLabel(r.username)) + "\">" + esc(a.delete) + "</button></td></tr>").join("");
+  $("accounts-note").hidden = !del.done;
+  $("accounts-note").textContent = del.done ? a.deleted(del.done) : "";
 }
 async function loadAccounts() {
   const my = ++accts.gen;
@@ -587,6 +594,44 @@ async function doReset() {
   } catch (e) {
     reset.busy = false;
     reset.warn = e instanceof api.ApiError && e.status === 401 ? "refused" : e instanceof api.ApiError && e.status === 0 ? "network" : e instanceof api.ApiError && e.status === 404 ? "lost" : "server";
+    renderAll();
+  }
+}
+
+/* #408: the deletion's dialog: what goes, what stays, that it cannot be undone. */
+function renderDelete() {
+  const d = $("delete-dialog"), a = A().accounts;
+  if (!del.username) { if (d.open) d.close(); return; }
+  $("delete-text").textContent = a.deleteText(del.username);
+  $("btn-delete-yes").disabled = del.busy;
+  $("btn-delete-yes").textContent = del.busy ? a.deleting : a.deleteBtn;
+  $("delete-warn").hidden = !del.warn;
+  if (del.warn) $("delete-warn-msg").textContent = del.warn === "refused" ? A().refused : del.warn === "unreadable" ? a.unreadable : del.warn === "gone" ? a.gone : t().warn[del.warn] || t().warn.server;
+  if (!d.open) d.showModal();
+}
+function openDelete(username) {
+  Object.assign(del, { username, busy: false, warn: null, done: null });
+  renderAll();
+  $("btn-delete-no").focus();
+}
+function closeDelete() {
+  const u = del.username;
+  Object.assign(del, { username: null, busy: false, warn: null });
+  renderAll();
+  const b = u && document.querySelector(".delete-account[data-username=\"" + CSS.escape(u) + "\"]");
+  if (b) b.focus();
+}
+async function doDelete() {
+  if (!del.username || del.busy) return;
+  del.busy = true; del.warn = null; renderAll();
+  try {
+    const r = await api.adminDeleteAccount(del.username);
+    Object.assign(del, { username: null, busy: false, warn: null, done: (r && r.username) || del.username });
+    renderAll();
+    loadAccounts();
+  } catch (e) {
+    del.busy = false;
+    del.warn = !(e instanceof api.ApiError) ? "server" : e.status === 401 ? "refused" : e.status === 0 ? "network" : e.status === 404 ? "gone" : e.status === 409 && e.code === "account-unreadable" ? "unreadable" : "server";
     renderAll();
   }
 }
@@ -671,9 +716,13 @@ document.addEventListener("click", (e) => {
   else if (b.classList.contains("reset-account")) openReset(b.dataset.username);
   else if (b.id === "btn-reset-yes") doReset();
   else if (b.id === "btn-reset-no" || b.id === "btn-reset-close") closeReset();
+  else if (b.classList.contains("delete-account")) openDelete(b.dataset.username);
+  else if (b.id === "btn-delete-yes") doDelete();
+  else if (b.id === "btn-delete-no") closeDelete();
 });
 /* Escape closes the dialog as Cancel or Close does. */
 $("reset-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!reset.busy) closeReset(); });
+$("delete-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!del.busy) closeDelete(); });
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
   const act = REPLAY_KEYS[e.key];

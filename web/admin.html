@@ -147,6 +147,7 @@
       <!-- ===== Accounts (E53, S13, S14): the list and the reset ===== -->
       <section class="accounts" id="view-accounts" aria-labelledby="tab-accounts" hidden>
         <p class="t-soft" data-i18n="admin.accounts.intro"></p>
+        <p class="note" id="accounts-note" aria-live="polite" hidden></p>
         <div class="table-wrap">
           <table class="admin-table" id="accounts-table">
             <thead><tr id="accounts-head"></tr></thead>
@@ -189,6 +190,16 @@
       <p class="note" id="reset-until"></p>
       <p class="note" data-i18n="admin.accounts.codeOnce"></p>
       <div class="actions"><button type="button" class="btn-sticky" id="btn-reset-close" data-i18n="admin.accounts.close">Zamknij</button></div>
+    </div>
+  </dialog>
+  <!-- #408: deleting an account, after a confirmation that says what goes and what stays. -->
+  <dialog class="admin-dialog" id="delete-dialog" aria-labelledby="delete-h">
+    <h2 class="t-title" id="delete-h" data-i18n="admin.accounts.deleteH">Usunąć konto?</h2>
+    <p id="delete-text"></p>
+    <div class="warn" id="delete-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="delete-warn-msg"></span></div>
+    <div class="actions">
+      <button type="button" class="btn-sticky" id="btn-delete-yes" data-i18n="admin.accounts.deleteBtn">Usuń konto</button>
+      <button type="button" class="btn-doodle" id="btn-delete-no" data-i18n="admin.accounts.cancel">Anuluj</button>
     </div>
   </dialog>
   <noscript><p class="noscript">Ta strona wymaga JavaScriptu. · This page needs JavaScript.</p></noscript>

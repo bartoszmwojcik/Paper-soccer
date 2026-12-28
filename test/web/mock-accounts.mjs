@@ -17,8 +17,8 @@
 // 10 minutes and its five tries, the reset code's 7 days and `username-taken`
 // follow the spec.
 //
-//   createAccounts({ now, historyGames }) → { handle(method, path, body, token) → {status, body, cookie?} | null,
-//                               adminList(), adminReset(username), expireSetups(),
+//   createAccounts({ now, historyGames, forget }) → { handle(method, path, body, token) → {status, body, cookie?} | null,
+//                               adminList(), adminReset(username), adminDelete(username), expireSetups(),
 //                               sessionUser(token), markFor(token), stores(username), countOpen(username) }
 // Own history (spec 2026-12-25-own-game-history, E54): every account has the box
 // `storeGames` (confirm's `storeGames: true` ticks it at creation, #409; POST /api/v1/account/store-games
@@ -26,7 +26,11 @@
 // counter `historyOpens`; `historyGames(username)` (from mock-server.mjs) counts
 // its own entries for the admin AccountRow. markFor/stores/sessionUser are the
 // read-only session lookups the game start and the history endpoints use (H2, H3).
-// `now()` gives the time in ms. A 5th wrong code in a row is still answered 401;
+// Deleting an account (#408): POST /api/v1/account/delete {"code"} with a valid
+// session and a fresh code (a wrong or used one counts toward the lock, as a login),
+// and POST /api/v1/admin/accounts/{username}/delete; both call `forget(username)`
+// (from mock-server.mjs: the history drops the marks, nicknames and browser ids)
+// before the account goes. `now()` gives the time in ms. A 5th wrong code in a row is still answered 401;
 // from then on every try is 429 until the lock ends (L7).
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
@@ -76,7 +80,7 @@ function fakeQr(text) {
   return m.map((r) => r.join(""));
 }
 
-export function createAccounts({ now, historyGames = () => 0 }) {
+export function createAccounts({ now, historyGames = () => 0, forget = () => {} }) {
   const accounts = new Map();      // username → {username, createdAt, state, used: Set, lastStep, sessions: Map(token → {createdAt, lastSeenAt}), reset: {code, expiresAt} | null}
   const pending = new Map();       // setupId → {username, expiresAt, tries, reset: bool}
   const failures = new Map();      // username → {n, until}
@@ -212,6 +216,7 @@ export function createAccounts({ now, historyGames = () => 0 }) {
       a.storeGames = b.on;
       return { status: 200, body: accountBody(a) };
     }
+    if (path === "/api/v1/account/delete") return del(b, token);
     if (path === "/api/v1/account/setup") return setup(b);
     if (path === "/api/v1/account/confirm") return confirm(b);
     if (path === "/api/v1/account/login") return login(b);
@@ -221,6 +226,33 @@ export function createAccounts({ now, historyGames = () => 0 }) {
       return { status: 200, body: { account: null }, cookie: clearCookie };
     }
     return null;
+  }
+
+  /* #408: the marks first, the account last; every session ends and the name is free. */
+  function remove(a) {
+    forget(a.username);
+    for (const t of a.sessions.keys()) tokenOwner.delete(t);
+    accounts.delete(a.username);
+    failures.delete(a.username);
+  }
+  /* POST /api/v1/account/delete (#408): a valid session, then a fresh code as at login. */
+  function del(b, token) {
+    const cur = current(token);
+    if (!cur) return err(401, "unauthorized", "no valid session");
+    const c = code(b.code);
+    if (c === null) return bad("code");
+    const u = cur.a.username;
+    if (lockLeft(u)) return tooMany(u);
+    if (cur.a.state !== "active" || !accept(cur.a, c)) { failed(u); return err(401, "bad-code", "wrong code"); }
+    remove(cur.a);
+    return { status: 200, body: { account: null }, cookie: clearCookie };
+  }
+  /* POST /api/v1/admin/accounts/{username}/delete (#408). */
+  function adminDelete(name) {
+    const a = accounts.get(String(name).toLowerCase());
+    if (!a) return err(404, "not-found", "no such account");
+    remove(a);
+    return { status: 200, body: { username: a.username, deleted: true } };
   }
 
   /* GET /api/v1/admin/accounts (S13). */
@@ -260,5 +292,5 @@ export function createAccounts({ now, historyGames = () => 0 }) {
   /* E54 (H10): one more own entry opened by `u`. */
   function countOpen(u) { const a = accounts.get(u); if (a) a.historyOpens = (a.historyOpens || 0) + 1; }
 
-  return { handle, adminList, adminReset, expireSetups, sessionUser, markFor, stores, countOpen };
+  return { handle, adminList, adminReset, adminDelete, expireSetups, sessionUser, markFor, stores, countOpen };
 }
