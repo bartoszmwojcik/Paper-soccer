@@ -27,7 +27,7 @@ The system SHALL offer a trainer switch in the replay of a game opened from the 
 - THEN it shows "—", never inaccuracy, mistake or blunder
 
 ### Requirement: Depth shown as colour and as ink
-The system SHALL tint the evaluation bar by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it. Changed by #PRNUM (2026-12-28): each verdict icon is drawn in its grade's colour (`--grade-<mark>`: best ★ green, only move ! teal blue, good ✓ muted green, inaccuracy ?! amber, mistake ? orange, blunder ?? red, missed win ✗ magenta), and the depth shows as the ink of its ring, pencil → ink: 20k dashed, 200k solid, 1M thicker, a proof doubled; the rung label stays beside it.
+The system SHALL tint the evaluation bar by the deepest rung finished, from the paper colour (white in the light theme, black in the dark theme) to green, and SHALL show the rung as text beside it. Changed by #402 (2026-12-28): each verdict icon is drawn in its grade's colour (`--grade-<mark>`: best ★ green, only move ! teal blue, good ✓ muted green, inaccuracy ?! amber, mistake ? orange, blunder ?? red, missed win ✗ magenta), and the depth shows as the ink of its ring, pencil → ink: 20k dashed, 200k solid, 1M thicker, a proof doubled; the rung label stays beside it.
 
 #### Scenario: A verdict firming up
 - WHEN a move's verdict comes from the 20 000-node rung only
@@ -38,7 +38,7 @@ The system SHALL tint the evaluation bar by the deepest rung finished, from the 
 - THEN the move's icon has a double ring and is labelled `dowód`, and no deeper rung runs for its verdict
 
 ### Requirement: The grade beside the ball
-Added by #PRNUM (2026-12-28). While the replay rests on the end of a complete move with a grade (not "—"), the system SHALL show that grade on the board beside the ball, as a pen-drawn ring filled with paper around the grade's drawn glyph, both in the grade's colour, and SHALL keep it there until the cursor moves to another position, the trainer is turned off or goes down, or the trainer's proposal or a better move is shown. The ring's ink follows the depth as the move list's icon does (20k dashed and faint, 200k solid, 1M thicker, a proof doubled). After a forward step it appears once the pen has drawn the move; a deeper rung with the same grade inks the ring in place, while a changed grade pops in afresh.
+Added by #402 (2026-12-28). While the replay rests on the end of a complete move with a grade (not "—"), the system SHALL show that grade on the board beside the ball, as a pen-drawn ring filled with paper around the grade's drawn glyph, both in the grade's colour, and SHALL keep it there until the cursor moves to another position, the trainer is turned off or goes down, or the trainer's proposal or a better move is shown. The ring's ink follows the depth as the move list's icon does (20k dashed and faint, 200k solid, 1M thicker, a proof doubled). After a forward step it appears once the pen has drawn the move; a deeper rung with the same grade inks the ring in place, while a changed grade pops in afresh.
 
 #### Scenario: The badge stays
 - WHEN the player steps onto a graded move and waits
