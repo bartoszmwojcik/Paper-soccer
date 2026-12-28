@@ -388,7 +388,24 @@ async function trainerChecks(bad) {
     const v = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1], ["human", 1]]), workerFactory: h.make, constants: { rungs: [20000] } });
     await settle();
     expect(v.move(1).status === "error" && v.move(2).status === "error" && v.move(0).status === "ready", "a refused position: " + [0, 1, 2].map((k) => v.move(k).status));
+    // the bar tells a refused position from a pending one (#391): position().failed. In a training
+    // game position 3 is the live one: asked for on its own (#389), so analysed, never "failed"
+    expect(v.position(2).failed === "error" && !v.position(2).eval && v.position(1).failed === null && !!v.position(3).eval && v.position(3).failed === null,
+      "position().failed: " + [1, 2, 3].map((i) => v.position(i).failed));
     v.close();
+    // in a review position 3 is never asked for: both moves next to it failed, so it is not pending either
+    const vr = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1], ["human", 1]]), mode: "review", workerFactory: h.make, constants: { rungs: [20000] } });
+    await settle();
+    expect(!vr.position(3).eval && vr.position(3).failed === "error", "review: a position no one asks for: " + vr.position(3).failed);
+    vr.close();
+    // and a crash on a position's first rung
+    let ec = 0;
+    const cr = fakeFactory((msg) => (msg.op === "evaluate" && msg.passes.length === 1 && !ec++ ? "crash" : answer()(msg)));
+    const w = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1]]), workerFactory: cr.make, constants: { rungs: [20000] } });
+    expect(w.position(1).failed === null, "a pending position is not failed");
+    await settle();
+    expect(w.position(1).failed === "crash" && w.position(0).failed === null, "a crashed position: " + w.position(1).failed);
+    w.close();
   }
 
   // 7. An engine that fails to start: unavailable, nothing asked.

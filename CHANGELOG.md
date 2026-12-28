@@ -20,6 +20,7 @@ section of the tagged version as the GitHub Release notes.
 
 ### Fixed
 - Trainer on a phone: the evaluation bar now stands upright beside the pitch, in the sheet's own margin, instead of lying across above it, so the win chance stays on screen with the pitch during a review or a training game. The pitch keeps its size (#390).
+- Trainer: the evaluation bar no longer goes blank after each move. Until the new position's first result arrives it keeps the last value, marked "…" and untinted, then moves straight to the new one; a new game, or a position the engine could not analyse, starts from a neutral bar (#391).
 - Trainer: a move made from a position that a deeper analysis proves lost is now shown as "already lost" (no grade), not as a blunder. A proof found at any depth now counts at every depth, and the moves next to it are graded again. In a lost position the trainer no longer proposes a move or says "Lepszy był" / "Better was".
 
 ## [0.3.0] - 2026-12-25

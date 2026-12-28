@@ -51,8 +51,10 @@
  *                          final    a proof (exact) or no choice: no deeper rung will run
  *                          failed   null, "crash" or "error": a deeper rung failed, the shown
  *                                   verdict (if any) stays
- *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running}
- *                        (the bar and the line: eval.chance is the side to move's, eval.line the line)
+ *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running, failed}
+ *                        (the bar and the line: eval.chance is the side to move's, eval.line the line;
+ *                        failed: null, or "crash" | "error" when it has no Eval and never will get one:
+ *                        its first rung failed, or every move next to it failed; null while pending)
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget); a rung
  *                        counts the moves due at it (an early move only at 20k)
  *   t.capped()           the device cap was hit
@@ -374,7 +376,20 @@ export function createTrainer(opts) {
       label: ev ? (proof ? "proof" : rungLabel(budget)) : null,
       depth: ev ? (proof ? 3 : C.rungs.indexOf(budget) + 1) : 0,
       running: !!inflight && inflight.job.op === "evaluate" && inflight.job.i === i,
+      failed: ev ? null : positionFailed(i),
     };
+  }
+
+  /* A position with no Eval that will never get one (not pending): its first rung failed, or
+   * every move next to it failed, so nothing asks for it (nextJob › forMove skips a failed move).
+   * The live position of a training game is asked for on its own (nextJob), so only its own
+   * failure counts. */
+  function positionFailed(i) {
+    const own = failures.get(evalKey(i, C.rungs[0]));
+    if (own) return own;
+    if (mode === "game" && i === positions.length - 1) return null;
+    const fs = [i - 1, i].filter((k) => k >= 0 && k < moves.length).map((k) => moveInfo(k).failed);
+    return fs.length && fs.every(Boolean) ? fs[0] : null;
   }
 
   /* The lowest rung (up to the automatic target) that not every move due at it has reached.
