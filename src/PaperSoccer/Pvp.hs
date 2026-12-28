@@ -34,6 +34,15 @@ module PaperSoccer.Pvp
   , joinable
   , pvpPass
   , pvpResign
+    -- * Rematch (#395)
+  , Rematch (..)
+  , RematchMove (..)
+  , rematchSeconds
+  , rematchMove
+  , proposeRematch
+  , agreeRematch
+  , rematchGame
+  , cancelRematch
     -- * Time limits (Q23, P20-P23)
   , inviteSeconds
   , turnSeconds
@@ -48,6 +57,7 @@ module PaperSoccer.Pvp
   , parseJoin
     -- * JSON
   , pvpJson
+  , pvpRematchJson
   , pvpPassesJson
   , pvpResultJson
   , roleText
@@ -89,6 +99,20 @@ data PvpEnd
 data PvpState = Waiting | On | Over | Expired
   deriving (Eq, Show)
 
+-- | The rematch of a finished game (#395, spec addendum R-1..R-12): one of
+-- the two players proposes the next game and the other accepts, declines or
+-- lets it lapse. Every constructor names the proposer.
+data Rematch
+  = Proposed Role UTCTime
+  -- ^ waiting for the other player's answer until the given time
+  | Agreed Role Text ByteString ByteString
+  -- ^ the new game's id and its host and guest seat tokens: each seat's
+  -- token goes only to that seat's own @POST …/rematch@ (R-4)
+  | Declined Role
+  | Withdrawn Role
+  | Lapsed Role
+  deriving (Eq, Show)
+
 -- | One PvP game. The seat tokens live here and nowhere else: they are never
 -- in a GET answer, never saved and never logged (P2).
 data PvpGame = PvpGame
@@ -119,6 +143,8 @@ data PvpGame = PvpGame
   -- ^ the page address the host's client sent ('validLinkBase', E58): the
   -- invite link is @linkBase#k/code@. Kept with the live game only: never
   -- saved and never shown to the guest or the admin
+  , pgRematch :: Maybe Rematch
+  -- ^ the rematch after the end (#395); live only, never saved
   }
   deriving (Eq, Show)
 
@@ -143,6 +169,7 @@ newPvp gid jc token now s nick lb =
     , pgJoinedAt = Nothing
     , pgTurnSince = truncateMs now
     , pgLinkBase = lb
+    , pgRematch = Nothing
     }
 
 pvpState :: PvpGame -> PvpState
@@ -284,6 +311,80 @@ pvpResign tok g = do
   seat <- actingSeat tok g
   pure g {pgEnd = Just (Resigned seat)}
 
+-- Rematch (#395) ---------------------------------------------------------------------------
+
+-- | A rematch proposal lapses this long after it was made (R-6), the same as
+-- the time for a turn (P21).
+rematchSeconds :: NominalDiffTime
+rematchSeconds = 600
+
+-- | What a seat's @POST …/rematch@ does (R-2, R-3).
+data RematchMove
+  = Propose
+  -- ^ nothing pending: this seat proposes
+  | Accept
+  -- ^ the other seat proposed: this agrees, so the new game starts (both
+  -- proposing at once comes to this too, R-5)
+  | Again
+  -- ^ this seat's own pending proposal, or the agreed rematch: nothing
+  -- changes, the answer repeats (with this seat's new token once agreed)
+  deriving (Eq, Show)
+
+-- | The request's seat and what its @POST …/rematch@ does: @403
+-- not-your-seat@ without a seat's token, @409 game-not-over@ while the game
+-- is waiting or on, @409 no-rematch@ for an expired invite (R-7). Call
+-- 'expire' first.
+rematchMove :: Maybe ByteString -> PvpGame -> Either ApiError (Role, RematchMove)
+rematchMove tok g = case roleOf tok g of
+  Nothing -> Left NotYourSeat
+  Just r -> case pvpState g of
+    Waiting -> Left PvpNotOver
+    On -> Left PvpNotOver
+    Expired -> Left NoRematch
+    Over -> Right . (,) r $ case pgRematch g of
+      Just (Proposed p _) | p == r -> Again | otherwise -> Accept
+      Just Agreed {} -> Again
+      _ -> Propose
+
+-- | The seat @r@ proposes at @now@ (R-2): the proposal lapses after
+-- 'rematchSeconds'.
+proposeRematch :: UTCTime -> Role -> PvpGame -> PvpGame
+proposeRematch now r g = g {pgRematch = Just (Proposed r (addUTCTime rematchSeconds (truncateMs now)))}
+
+-- | The rematch is agreed: the new game's id and seat tokens (R-3). The
+-- proposer stays the pending proposal's, or @accepter@'s other seat.
+agreeRematch :: Role -> Text -> ByteString -> ByteString -> PvpGame -> PvpGame
+agreeRematch accepter gid hostTok guestTok g = g {pgRematch = Just (Agreed proposer gid hostTok guestTok)}
+  where
+    proposer = case pgRematch g of
+      Just (Proposed p _) -> p
+      _ -> if accepter == Host then Guest else Host
+
+-- | The next game of a finished one (R-8, R-9): the same board and
+-- nicknames, each person in the same role with a new seat token, already
+-- @on@ at @now@ (the first turn's clock starts at the agreement). The seat
+-- that did not start the finished game starts this one. It has no join code
+-- and no invite link, and its guest seat is taken, so nobody can join it.
+rematchGame :: Text -> UTCTime -> ByteString -> ByteString -> PvpGame -> PvpGame
+rematchGame gid now hostTok guestTok old =
+  (newPvp gid "" hostTok now (pgSize old) (pgHost old) Nothing)
+    { pgGuest = pgGuest old
+    , pgGuestToken = Just guestTok
+    , pgHostSeat = Just (maybe First other (pgHostSeat old))
+    , pgJoinedAt = Just (truncateMs now)
+    }
+
+-- | Declines (the other seat) or withdraws (the proposer) a pending
+-- proposal (R-6): @403 not-your-seat@ without a seat's token, @409
+-- no-proposal@ when none is pending.
+cancelRematch :: Maybe ByteString -> PvpGame -> Either ApiError PvpGame
+cancelRematch tok g = case roleOf tok g of
+  Nothing -> Left NotYourSeat
+  Just r -> case pgRematch g of
+    Just (Proposed p _)
+      | pvpState g == Over -> Right g {pgRematch = Just (if p == r then Withdrawn p else Declined p)}
+    _ -> Left NoProposal
+
 -- Time limits ---------------------------------------------------------------------------
 
 -- | An invite with no guest expires this long after it was created (P20,
@@ -308,6 +409,7 @@ expire :: UTCTime -> PvpGame -> PvpGame
 expire now g = case pvpState g of
   Waiting | now >= inviteExpiresAt g -> g {pgEnd = Just InviteExpired}
   On | now >= turnDeadline g -> g {pgEnd = Just (TimedOut (R.toMove (pgPosition g)))}
+  Over | Just (Proposed r t) <- pgRematch g, now >= t -> g {pgRematch = Just (Lapsed r)}
   _ -> g
 
 -- Nicknames and bodies --------------------------------------------------------------------
@@ -416,7 +518,35 @@ inviteLink g = (\lb -> lb <> "#k/" <> pgCode g) <$> pgLinkBase g
 -- request carried, or 'Nothing' for a viewer). @token@ is the seat token to
 -- send back, only in the answers of create and join (P2).
 pvpJson :: UTCTime -> Maybe Role -> Maybe ByteString -> PvpGame -> Value
-pvpJson now you token g =
+pvpJson now you token = pvpJsonWith False now you token
+
+-- | The PvpGame as the answer to a seat's own @POST …/rematch@ (R-4): once
+-- the rematch is agreed, @rematch.seatToken@ carries that seat's token of
+-- the new game. No other answer ever carries it.
+pvpRematchJson :: UTCTime -> Role -> PvpGame -> Value
+pvpRematchJson now you = pvpJsonWith True now (Just you) Nothing
+
+tokenText :: ByteString -> Text
+tokenText = T.pack . map (toEnum . fromIntegral) . BS.unpack
+
+-- | The @rematch@ field (R-10): @null@ for a viewer and before any proposal.
+rematchJson :: Bool -> Maybe Role -> PvpGame -> Value
+rematchJson withToken you g = case (you, pgRematch g) of
+  (Just r, Just rm) -> object $ case rm of
+    Proposed p t -> fields "proposed" p (String (formatTimeMs t)) Null
+    Agreed p gid ht gt ->
+      fields "agreed" p Null (String gid)
+        <> ["seatToken" .= tokenText (if r == Host then ht else gt) | withToken]
+    Declined p -> fields "declined" p Null Null
+    Withdrawn p -> fields "withdrawn" p Null Null
+    Lapsed p -> fields "lapsed" p Null Null
+  _ -> Null
+  where
+    fields :: Text -> Role -> Value -> Value -> [(Key.Key, Value)]
+    fields st p deadline gid = ["state" .= st, "by" .= roleText p, "until" .= deadline, "game" .= gid]
+
+pvpJsonWith :: Bool -> UTCTime -> Maybe Role -> Maybe ByteString -> PvpGame -> Value
+pvpJsonWith withToken now you token g =
   object $
     [ "id" .= pgId g
     , "size" .= sizeJson (pgSize g)
@@ -434,8 +564,9 @@ pvpJson now you token g =
     , "code" .= (if st == Waiting then String (pgCode g) else Null)
     , "inviteExpiresAt" .= (if st == Waiting then String (formatTimeMs (inviteExpiresAt g)) else Null)
     , "turnDeadline" .= (if st == On then String (formatTimeMs (turnDeadline g)) else Null)
+    , "rematch" .= rematchJson withToken you g
     ]
-      <> ["seatToken" .= T.pack (map (toEnum . fromIntegral) (BS.unpack t)) | Just t <- [token]]
+      <> ["seatToken" .= tokenText t | Just t <- [token]]
       -- the QR code of the invite link, only for the host while waiting (E58)
       <> ["qr" .= Qr.toRows rows | st == Waiting, you == Just Host, Just l <- [inviteLink g], Just rows <- [Qr.encode (encodeUtf8 l)]]
   where

@@ -151,6 +151,13 @@ let clockSkew = 0;                 // the server's clock minus this browser's (T
 const POLL_MS = 2000;
 const POLL_OWN_MS = 10000;         // on this browser's own turn: slowly, so an opponent's resignation still shows (J8)
 let pollTimer = null, polling = false;
+/* Rematch (#395): the result screen polls for the other player's proposal while it
+ * is pending, and otherwise for REMATCH_WATCH_MS after the game ended or the last
+ * change of the proposal; then it stops (no endless polling of a finished game). */
+const POLL_REMATCH_MS = 5000;
+const REMATCH_WATCH_MS = 15 * 60000;
+let rematchWatchEnd = 0, rematchBusy = false, rematchWarn = null, rematchFollowing = false;
+let rematchSeq = 0;                // bumped by each rematch request: a poll sent before it is stale
 /* Accounts (E53). `me` is the logged-in {username, createdAt}, or null; `meKnown`
  * once GET /account has answered. `acc` is the #account screen's state. */
 let me = null, meKnown = false;
@@ -1869,6 +1876,86 @@ function renderPvpResult() {
     (mine ? "<dt>" + esc(s.facts.pen) + "</dt><dd>" + penWord(pvpSeatIdx(mine)) + "</dd>" : "");
   $("pvp-legend-r").innerHTML = pvpLegend(p);
   drawSamples($("pvp-legend-r"));
+  renderRematch();
+}
+
+/* The rematch controls of the result screen (#395): only for the two players of a
+ * game that was played (a viewer and an expired invite see nothing). A poll redraws
+ * only this part, so the end is not replayed. */
+function renderRematch() {
+  const s = t(), p = pvp, box = $("pvp-rematch");
+  const mine = p ? myPvpSeat(p) : null;
+  const on = !!p && screen === "pvp-result" && p.state === "over" && !!mine && p.result && p.result.kind !== "invite-expired";
+  box.hidden = !on;
+  $("btn-pvp-new").className = on ? "btn-doodle" : "btn-sticky";
+  if (!on) return;
+  const r = p.rematch, other = pvpNick(p, pvpOther(mine));
+  const byMe = !!r && r.by === p.you;
+  const yes = $("btn-rematch"), no = $("btn-rematch-no");
+  let text = "";
+  yes.hidden = false; no.hidden = true;
+  yes.textContent = s.rematch;
+  if (r && r.state === "proposed" && byMe) { text = s.rematchWaiting(other); yes.hidden = true; no.hidden = false; no.textContent = s.rematchWithdraw; }
+  else if (r && r.state === "proposed") { text = s.rematchOffer(other); yes.textContent = s.rematchPlay; no.hidden = false; no.textContent = s.rematchNo; }
+  else if (r && r.state === "agreed" && rematchFollowing) { text = s.rematchAgreed; yes.hidden = true; }
+  // Agreed earlier (a reload, or back from the new game): no jump, a button instead.
+  else if (r && r.state === "agreed") { text = s.rematchAgreedEarlier; yes.textContent = s.rematchGo; }
+  else if (r && r.state === "declined") text = byMe ? s.rematchDeclinedOther(other) : s.rematchDeclinedYou;
+  else if (r && r.state === "withdrawn") text = byMe ? s.rematchWithdrawnYou : s.rematchWithdrawnOther(other);
+  else if (r && r.state === "lapsed") text = s.rematchLapsed;
+  if (rematchWarn) text = s.warn[rematchWarn] || s.warn.server;
+  $("pvp-rematch-text").textContent = text;
+  $("pvp-rematch-text").hidden = !text;
+  box.dataset.state = r ? r.state + (byMe ? "-mine" : "-theirs") : "none";
+  yes.disabled = rematchBusy; no.disabled = rematchBusy;
+}
+const rematchPending = (p) => !!(p && p.rematch && p.rematch.state === "proposed");
+/* The result screen of this browser's seat: show it and start watching for a rematch. */
+function showPvpResult() {
+  rematchWarn = null; rematchWatchEnd = Date.now() + REMATCH_WATCH_MS;
+  show("pvp-result");
+  schedulePoll();
+}
+/* "Rewanż" / "Zagraj" (propose or accept) and "Nie, dziękuję" / "Wycofaj" (decline or withdraw). */
+async function rematchAct(cancel) {
+  if (!pvp || rematchBusy || screen !== "pvp-result" || !myPvpSeat(pvp)) return;
+  if (!cancel && pvp.rematch && pvp.rematch.state === "agreed") { followRematch(); return; }
+  rematchBusy = true; rematchWarn = null; renderRematch();
+  rematchSeq++;
+  const my = epoch, id = pvp.id;
+  try {
+    const p = cancel ? await api.pvpRematchCancel(id) : await api.pvpRematch(id);
+    rematchBusy = false;
+    if (my !== epoch || id !== pvpId) return;
+    await applyPvp(p);
+  } catch (e) {
+    rematchBusy = false;
+    if (my !== epoch || id !== pvpId) return;
+    if (e instanceof api.ApiError && e.status === 404) { pvpGone(); return; }
+    // The other side changed it first (withdrew, accepted): show the server's state.
+    if (e instanceof api.ApiError && e.code === "no-proposal") await reloadPvp();
+    else { rematchWarn = failure(e); renderRematch(); }
+  }
+  schedulePoll();
+}
+/* Agreed: fetch this seat's token of the new game by its own request if this browser
+ * has none yet (the proposer learns of the agreement by polling), then go there. */
+async function followRematch() {
+  const p = pvp, r = p && p.rematch;
+  if (!r || r.state !== "agreed" || !r.game || rematchFollowing || screen !== "pvp-result" || !myPvpSeat(p)) return;
+  rematchFollowing = true;
+  renderRematch();
+  const my = epoch;
+  try {
+    if (!api.pvpSeat(r.game)) await api.pvpRematch(p.id);
+    if (my !== epoch) return;
+    go("pvp/" + r.game);
+  } catch (e) {
+    if (my !== epoch) return;
+    if (e instanceof api.ApiError && e.status === 404) { pvpGone(); return; }
+    rematchFollowing = false;
+    rematchWarn = failure(e); renderRematch();
+  } finally { rematchFollowing = false; }
 }
 
 /* The countdowns (C4, J7) from the server's times, once a second without a full redraw. */
@@ -1892,7 +1979,10 @@ setInterval(tickClocks, 1000);
 
 /* ---- Polling (P5, W4) ---- */
 function wantPoll() {
-  if (!pvp || !pvpId || pvp.id !== pvpId || (screen !== "pvp-wait" && screen !== "pvp-game")) return false;
+  if (!pvp || !pvpId || pvp.id !== pvpId) return false;
+  // The result (#395): a seat holder watches for the other player's rematch proposal, with an end.
+  if (screen === "pvp-result") return pvp.state === "over" && !!myPvpSeat(pvp) && !rematchFollowing && !(pvp.rematch && pvp.rematch.state === "agreed") && (rematchPending(pvp) || Date.now() < rematchWatchEnd);
+  if (screen !== "pvp-wait" && screen !== "pvp-game") return false;
   if (pvp.state === "waiting") return true;
   if (pvp.state !== "on") return false;
   return true;
@@ -1901,6 +1991,7 @@ function wantPoll() {
  * this browser's own turn (the other side may resign), and at once past the
  * deadline of that turn, so the timeout shows (T2). */
 function pollDelay() {
+  if (screen === "pvp-result") return rematchPending(pvp) ? POLL_MS : POLL_REMATCH_MS;
   if (pvp && pvp.state === "on" && pvpMyTurn(pvp)) {
     const left = pvp.turnDeadline ? Date.parse(pvp.turnDeadline) - serverNow() : Infinity;
     return left <= 0 ? POLL_MS : Math.min(POLL_OWN_MS, Math.max(POLL_MS, left));
@@ -1917,12 +2008,14 @@ async function pollOnce() {
   pollTimer = null;
   if (!wantPoll() || document.hidden) return;
   if (busy || polling) { schedulePoll(); return; }
-  const id = pvpId, my = epoch;
+  const id = pvpId, my = epoch, seq = rematchSeq;
   polling = true;
   try {
     const p = await api.getPvp(id);
     polling = false;
     if (my !== epoch || id !== pvpId) return;
+    // Sent before this page's own rematch request: its answer may predate it (#395).
+    if (seq !== rematchSeq) { schedulePoll(); return; }
     if (pvpNet) { pvpNet = false; renderAll(); }
     await applyPvp(p);
   } catch (e) {
@@ -1953,6 +2046,16 @@ async function applyPvp(p, fresh) {
   if (p.now) { const n = Date.parse(p.now); if (!isNaN(n)) clockSkew = n - Date.now(); }
   const same = !fresh && pvp && pvp.id === p.id;
   if (same && p.passes.length < pvp.passes.length) return; // an older answer than the one shown
+  // On the result screen a poll or a rematch answer updates only the rematch (#395): the end is not replayed.
+  if (same && screen === "pvp-result" && pvp.state === "over" && p.state === "over") {
+    const was = pvp.rematch;
+    if (JSON.stringify(p.rematch) !== JSON.stringify(was)) { rematchWatchEnd = Date.now() + REMATCH_WATCH_MS; rematchWarn = null; }
+    pvp = p;
+    // Agreed while this screen was open: both browsers move to the new game by themselves.
+    if (p.rematch && p.rematch.state === "agreed" && !(was && was.state === "agreed") && !rematchFollowing) followRematch();
+    renderRematch();
+    return;
+  }
   const before = !same ? null : pvp.state === "waiting" ? 0 : isPvpBoard() && shown ? shown.passes.length : null;
   pvp = p; pvpId = p.id;
   if (p.state === "waiting" || p.state === "expired") {
@@ -1965,7 +2068,7 @@ async function applyPvp(p, fresh) {
   const all = pvpView(p), from = before === null ? all.length : Math.min(before, all.length);
   const ep = epoch;
   shown = { passes: all.slice(0, from), turn: from < all.length ? p.passes[from].by : p.turn };
-  if (before === null && p.state === "over") { show("pvp-result"); return; }
+  if (before === null && p.state === "over") { showPvpResult(); return; }
   if (screen !== "pvp-game") show("pvp-game"); else renderAll();
   if (from < all.length) {
     busy = true; renderAll();
@@ -1985,7 +2088,7 @@ async function applyPvp(p, fresh) {
     await sleep(motion("motion-pen") + 250);
     if (ep !== epoch || pvp !== p) return;
     stopPoll();
-    show("pvp-result");
+    showPvpResult();
     return;
   }
   if (pvpWarn === "theirTurn" && pvpMyTurn(p)) pvpWarn = null;
@@ -2913,6 +3016,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-history-more") loadHistory(false);
   else if (b.classList.contains("own-tab") && own.detail && own.detail.items) { stopReplay(); rp = null; own.index = Number(b.dataset.game) || 0; rpScroll = true; renderAll(); }
   else if (b.id === "btn-pvp-new") { startWarn = null; go("new/person"); }
+  else if (b.id === "btn-rematch") rematchAct(false);
+  else if (b.id === "btn-rematch-no") rematchAct(true);
   else if (b.id === "btn-wait-start" || b.id === "btn-join-start") { startWarn = null; go("start"); }
 });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */

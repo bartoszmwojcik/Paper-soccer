@@ -1,6 +1,6 @@
 # Person vs person: two people on their own devices play one game by invite link
 
-Extends: `docs/api.md` (the PvpGame resource, new error codes, the `pvp` kind in the admin view; all additive), `BACKWARD_COMPATIBILITY.md` (the `pvp` kind of saved entry), `README.md`, `app/Main.hs`, `web/`
+Extends: `docs/api.md` (the PvpGame resource, new error codes, the `pvp` kind in the admin view, the rematch (#395); all additive), `BACKWARD_COMPATIBILITY.md` (the `pvp` kind of saved entry), `README.md`, `app/Main.hs`, `web/`
 Design authority: `.ai/specs/product-brief.md` (Key flows › Person vs person, › Admin view; D39, D43, D44, D46, D47, R20, N12, N15, Q20, Q23; Definition of Ready addendum — person vs person, login and own history, 2026-12-22)
 Epic: E52 (#305): E52-S01 (#308), E52-S02 (#309), E52-S03 (#310), E52-S04 (#311)
 Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner approved the Q23 values (P20–P23) on 2026-12-24: an invite expires after 1 hour, 10 minutes per turn, and a loss by timeout. The other resolved assumptions (section A) are defaults the owner can override.
@@ -220,6 +220,29 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 - **Clock skew.** The countdowns use the server's `now` (T4).
 - **Nicknames as an XSS vector.** Escaped everywhere they are shown. The server also limits the allowed characters (P6).
 - **A deploy ends running games.** This is accepted (D21, D37): after a restart both players see `404` and the "game is gone" message.
+
+## 📝 Addendum — Rematch (#395, 2026-12-28)
+
+The owner asked for a rematch button for both players (2026-12-28). Until now a finished game offered only "New game": to play again, one player had to make a new invite and send a new link or code to the person they had just played. The defaults below were chosen when #395 was filed and stand unless the owner overrides them there.
+
+| # | Requirement |
+|---|---|
+| R-1 | After a game played to an end (`goal`, `own-goal`, `stuck`, `resign`, `timeout`), either player's result screen has **"Rewanż"** (PL) / **"Rematch"** (EN). Not for an expired invite, and never for a viewer. |
+| R-2 | **Propose:** `POST /api/v1/pvp/{id}/rematch` with the seat's `X-Seat-Token`. The proposer sees "Czekamy na odpowiedź: <nick>…" and can withdraw. The other player sees "<nick> proponuje rewanż." with "Zagraj" / "Play" and "Nie, dziękuję" / "No, thanks", by polling, without reloading. |
+| R-3 | **Accept:** the same `POST …/rematch` by the other seat agrees, and the next game starts at once. Both browsers move to it by themselves; no new link, code or nickname. |
+| R-4 | **Seat tokens:** each seat gets its token of the next game only in the answer to its own `POST …/rematch` (`rematch.seatToken`): the accepter in the acceptance's answer, the proposer by repeating its `POST …/rematch` once its poll shows `agreed`. Never in a GET answer, a cancel answer, the history or a log. |
+| R-5 | **Both at once:** two proposals at about the same time are one agreement and exactly one new game. `Server.hs` › `pvpApi` creates it under the finished game's own lock (the per-game `MVar`), so the second request sees the first's proposal and accepts it. |
+| R-6 | **Decline, withdraw, lapse:** `POST …/rematch/cancel` declines the other's proposal or withdraws one's own; a proposal **lapses after 10 minutes** (as P21), applied before every request like the other limits (P23). Both see a short note, the result stays, and a new proposal is possible. Cancelling with nothing pending is `409 no-proposal`. |
+| R-7 | **Refused:** no valid seat token → `403 not-your-seat`; a game `waiting` or `on` → `409 game-not-over`; an expired invite → `409 no-rematch`. A refused request changes nothing. |
+| R-8 | **The next game:** a new PvpGame (new id, new seat tokens), already `on`, the same size, each person in the same role and nickname; the seat that did **not** start the finished game starts (instead of a new draw). The first turn's 10 minutes start at the agreement. No join code, no invite link, the guest seat taken: `POST …/join` is `409 game-taken`. |
+| R-9 | The finished game and its result stay as they are. The next game is a separate `pvp` entry in the history, and a rematch can follow a rematch. The finished game is kept from the 1000-game drop (P10) while its rematch starts, so the proposer can still read the agreement. |
+| R-10 | **Wire format, additive** (`BACKWARD_COMPATIBILITY.md`): two endpoints and the PvpGame field `rematch`: `null` for a viewer and before any proposal, otherwise `{"state": "proposed" \| "agreed" \| "declined" \| "withdrawn" \| "lapsed", "by": "host" \| "guest" (the proposer), "until": time \| null, "game": id \| null}`, plus `seatToken` (R-4). New error codes `no-rematch` and `no-proposal`; `game-not-over` gains this use. The rematch lives in memory only and is never saved. |
+| R-11 | **Own history (E54, H14):** each seat of the next game is marked by its own request: the proposer's by the proposal (its session, browser id, admin token), the accepter's by the acceptance. One player's request never marks the other's seat. The admin mark is set when either request or the finished game carries it. |
+| R-12 | **Client:** `web/app.js` polls on `pvp-result` for a seat holder only: every 2 s while a proposal is pending, otherwise every 5 s for 15 minutes after the end or the last change of the proposal; never in a hidden tab. A poll there redraws only the rematch controls (`renderRematch()`), so the end is not replayed. A gone game (restart, the 1000 limit) shows the "game is gone" note with the way to the start screen. Opening an old result whose rematch was agreed earlier offers "Przejdź do rewanżu" instead of jumping. |
+
+**Out of scope:** a best-of-N series or a running score between two people; changing the size or nickname for the rematch; chat or notifications with the page closed; matchmaking (N12); games against a bot (they have "Zagraj jeszcze raz").
+
+**Acceptance:** `test/PvpSpec.hs` (propose, accept, decline, withdraw, lapse on a fake clock, both at once over 20 rounds, a viewer's or foreign token refused, a game not over refused, one new game only, no token in any GET, the store limit), `test/ApiSpec.hs` (the additive field and the endpoints' errors), `test/AccountSpec.hs` (R-11), `test/web/ui.test.mjs` (two pages in their own browser contexts, PL and EN, desktop and 390 px: the button, the proposal by polling, withdraw, decline, accept moving both pages, both at once, lapse, a gone game, a viewer), `cabal test all` and `node web/check.mjs`.
 
 ## 📝 Resolved assumptions (autonomous defaults)
 

@@ -138,8 +138,9 @@ function launchChrome(bin) {
 }
 
 /* One page (tab) with the helpers a test needs. */
-async function openPage(chrome) {
-  const { targetId } = await chrome.send("Target.createTarget", { url: "about:blank" });
+async function openPage(chrome, browserContextId) {
+  // An own browser context (#395: two players) has its own localStorage, so each page holds one seat.
+  const { targetId } = await chrome.send("Target.createTarget", browserContextId ? { url: "about:blank", browserContextId } : { url: "about:blank" });
   const { sessionId } = await chrome.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (m, p) => chrome.send(m, p, sessionId);
   const errors = [];
@@ -1349,7 +1350,7 @@ async function pvpHost(page, url) {
   mark = await lastSeq(url);
   await pause(2400);
   log = await logSince(url, mark);
-  expect(!log.some((l) => l.path === "/api/v1/pvp/" + id), "polling stops once the game is over", log.length);
+  expect(!log.some((l) => l.path === "/api/v1/pvp/" + id), "once the game is over the page stops the 2 s polling (the result watches for a rematch only every 5 s, #395)", log.length);
   // The guest's browser sees the same ending.
   g = await pvpGet(url, id, guest.body.seatToken);
   expect(g.state === "over" && g.result.kind === "timeout" && g.result.by === "second" && g.you === "guest", "the server ended it as timeout by the idle seat", g.result);
@@ -1501,6 +1502,123 @@ async function pvpOpponentResigns(page, url) {
   expect(r.status === 200 && r.body.result && r.body.result.kind === "resign", "the guest resigns on the host's turn", r.status);
   const screen = await page.waitFor("the result after the opponent resigned", () => document.getElementById("app").dataset.screen === "pvp-result" && document.getElementById("app").dataset.screen).catch(() => null);
   expect(screen === "pvp-result", "within the slow poll of its own turn, the host sees the result screen (J8)", screen);
+}
+
+/* #395: the rematch with two players, each in an own browser context (own localStorage, own seat):
+ * the host's page in Polish and the guest's in English. Desktop: propose, withdraw, propose,
+ * decline, the guest proposes, the host accepts, both pages move to the new game. 390 px: both
+ * press "Rewanż" at once (one game), then a lapse and a game that is gone. A viewer sees nothing. */
+const rematchState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  return { screen: b("app").dataset.screen, hash: location.hash, box: vis(b("pvp-rematch")), state: b("pvp-rematch").dataset.state || null,
+    text: vis(b("pvp-rematch-text")) ? b("pvp-rematch-text").textContent : "", yes: vis(b("btn-rematch")) ? b("btn-rematch").textContent : null,
+    no: vis(b("btn-rematch-no")) ? b("btn-rematch-no").textContent : null, resultH: b("pvp-result-h").textContent, joinH: b("pvp-join-h").textContent,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function pvpRematch(chrome, viewer, url) {
+  console.log("person vs person: the rematch, two browsers (#395)");
+  const ctxA = (await chrome.send("Target.createBrowserContext")).browserContextId;
+  const ctxB = (await chrome.send("Target.createBrowserContext")).browserContextId;
+  const A = await openPage(chrome, ctxA), B = await openPage(chrome, ctxB);
+  const seat = (pg, id, role, token) => pg.goto(url + "?lang=" + (pg === A ? "pl" : "en") + "&still=1#start")
+    .then(() => pg.evaluate((i, r, tk) => localStorage.setItem("paper-soccer.pvp." + i, JSON.stringify({ role: r, token: tk })), id, role, token));
+  const open = (pg, id) => pg.goto(url + "?lang=" + (pg === A ? "pl" : "en") + "&still=1&load=" + (++loads) + "#pvp/" + id);
+  const until = (pg, what, fn, ...args) => pg.waitFor(what, fn, ...args).then(() => pg.evaluate(rematchState));
+  const onResult = () => document.getElementById("app").dataset.screen === "pvp-result" && !document.getElementById("pvp-rematch").hidden;
+  const textIs = (t) => document.getElementById("pvp-rematch-text").textContent === t;
+  /* A finished game: Ala hosts and starts, Ola joins and resigns; both pages on its result. */
+  async function finishedGame() {
+    const host = (await post(url, "api/v1/pvp", { nickname: "Ala", size: "8x8" })).body;
+    const guest = (await post(url, "__mock/pvp/" + host.id + "/join", { nickname: "Ola", first: "host" })).body;
+    await post(url, "api/v1/pvp/" + host.id + "/resign", {}, { "X-Seat-Token": guest.seatToken });
+    await seat(A, host.id, "host", host.seatToken);
+    await seat(B, host.id, "guest", guest.seatToken);
+    await open(A, host.id); await open(B, host.id);
+    return host.id;
+  }
+  try {
+    for (const [name, w, h, mobile] of [["desktop", 1280, 900, false], ["phone", 390, 844, true]]) {
+      await A.viewport(w, h, mobile); await B.viewport(w, h, mobile);
+      const id = await finishedGame();
+      let a = await until(A, "the host's result", onResult), b = await until(B, "the guest's result", onResult);
+      expect(a.yes === "Rewanż" && !a.no && a.text === "" && b.yes === "Rematch" && !b.no && a.overflow <= 0 && b.overflow <= 0,
+        name + ": both players' result screens offer \"Rewanż\" / \"Rematch\"", { a, b });
+      if (name === "desktop") {
+        await A.shot("110-rematch-offer-pl");
+        await A.click("#btn-rematch");
+        a = await until(A, "the host waiting", textIs, "Czekamy na odpowiedź: Ola…");
+        expect(!a.yes && a.no === "Wycofaj propozycję" && a.screen === "pvp-result", "the proposer sees \"Czekamy na odpowiedź: Ola…\" and can withdraw", a);
+        b = await until(B, "the proposal by polling", textIs, "Ala proposes a rematch.");
+        expect(b.yes === "Play" && b.no === "No, thanks" && b.screen === "pvp-result" && b.resultH === "Resigned",
+          "the other player sees it without reloading: \"Ala proposes a rematch.\" with Play / No, thanks; the result stays", b);
+        await A.shot("111-rematch-waiting-pl");
+        await B.shot("112-rematch-proposed-en");
+        await A.click("#btn-rematch-no");
+        b = await until(B, "the withdrawal", textIs, "Ala withdrew the rematch proposal.");
+        a = await A.evaluate(rematchState);
+        expect(a.text === "Wycofujesz propozycję rewanżu." && a.yes === "Rewanż" && b.yes === "Rematch", "a withdrawal: both see a note and can propose again", { a, b });
+        await A.click("#btn-rematch");
+        b = await until(B, "the second proposal", textIs, "Ala proposes a rematch.");
+        await B.click("#btn-rematch-no");
+        a = await until(A, "the decline", textIs, "Ola nie chce teraz rewanżu.");
+        b = await B.evaluate(rematchState);
+        expect(a.yes === "Rewanż" && a.resultH === "Partia poddana" && b.text === "You declined the rematch. The result stays on the screen.",
+          "a decline: \"Ola nie chce teraz rewanżu.\" for the proposer, the result stays, a new proposal is possible", { a, b });
+        await A.shot("113-rematch-declined-pl");
+        // The guest proposes this time; the host accepts: both move to the new game by themselves.
+        await B.click("#btn-rematch");
+        a = await until(A, "the guest's proposal", textIs, "Ola proponuje rewanż.");
+        expect(a.yes === "Zagraj" && a.no === "Nie, dziękuję", "\"Ola proponuje rewanż.\" with Zagraj / Nie, dziękuję", a);
+        await A.click("#btn-rematch");
+      } else {
+        // Both press at about the same time: one new game.
+        await Promise.all([A.click("#btn-rematch"), B.click("#btn-rematch")]);
+      }
+      const onNew = (old) => /^#pvp\/[0-9a-f]{32}$/.test(location.hash) && location.hash !== "#pvp/" + old && document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false";
+      a = await until(A, "the host in the new game", onNew, id);
+      b = await until(B, "the guest in the new game", onNew, id);
+      const nid = a.hash.slice(5);
+      const sa = await seatOf(A, nid), sb = await seatOf(B, nid);
+      const g = await pvpGet(url, nid, sa && sa.token);
+      expect(b.hash === a.hash && sa && sa.role === "host" && sb && sb.role === "guest" && sa.token !== sb.token,
+        name + ": both browsers are in the same new game, each with its own seat stored", { a: a.hash, b: b.hash, sa: sa && sa.role, sb: sb && sb.role });
+      expect(g.state === "on" && g.you === "host" && g.host.nickname === "Ala" && g.guest.nickname === "Ola" && g.size.id === "8x8" && g.host.seat === "second" && g.turn === "first" && g.code === null,
+        name + ": the same board and nicknames, the other player starts, no join code", g);
+      const ps = (await fetch(url + "__mock/log").then((r) => r.json())).filter((l) => l.method === "POST" && /\/rematch/.test(l.path));
+      expect(ps.every((l) => l.status === 200), name + ": every rematch request was accepted", ps.map((l) => l.status));
+      await A.shot(name === "desktop" ? "114-rematch-new-game-pl" : "116-rematch-new-game-390-pl");
+      await B.shot(name === "desktop" ? "115-rematch-new-game-en" : "117-rematch-new-game-390-en");
+      const old = await pvpGet(url, id);
+      expect(old.state === "over" && old.result.kind === "resign" && old.rematch === null, name + ": the finished game keeps its result; a viewer sees no rematch", { state: old.state, rematch: old.rematch });
+      if (name === "phone") {
+        // A lapsed proposal, then the game is gone.
+        const id2 = await finishedGame();
+        await until(A, "the result", onResult); await until(B, "the result", onResult);
+        await A.click("#btn-rematch");
+        await until(B, "the proposal", textIs, "Ala proposes a rematch.");
+        await B.shot("118-rematch-proposed-390-en");
+        await post(url, "__mock/pvp/" + id2 + "/rematch-lapse");
+        b = await until(B, "the lapse", textIs, "The rematch proposal lapsed after 10 minutes without an answer.");
+        a = await until(A, "the lapse", textIs, "Propozycja rewanżu wygasła po 10 minutach bez odpowiedzi.");
+        expect(a.yes === "Rewanż" && b.yes === "Rematch", "a lapsed proposal: both see a note and can propose again", { a, b });
+        await post(url, "__mock/pvp/" + id2 + "/forget");
+        await A.click("#btn-rematch");
+        a = await until(A, "the gone message", () => document.getElementById("app").dataset.screen === "pvp-join" && !document.getElementById("pvp-join-back").hidden);
+        expect(a.joinH === "Nie ma takiej gry", "a game that is gone: the player is told and can go to the start screen", a.joinH);
+      }
+    }
+    // A viewer (no seat) of a finished game sees no rematch controls.
+    const vid = await finishedGame();
+    await viewer.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + vid);
+    const v = await until(viewer, "the viewer's result", () => document.getElementById("app").dataset.screen === "pvp-result");
+    expect(!v.box && !v.yes, "a viewer without a seat token sees no rematch controls", v);
+    expect(A.errors.length === 0 && B.errors.length === 0, "no uncaught errors in the two players' pages", [A.errors, B.errors]);
+  } finally {
+    await A.viewport(1280, 900, false).catch(() => {}); await B.viewport(1280, 900, false).catch(() => {});
+    await A.close().catch(() => {}); await B.close().catch(() => {});
+    await chrome.send("Target.disposeBrowserContext", { browserContextId: ctxA }).catch(() => {});
+    await chrome.send("Target.disposeBrowserContext", { browserContextId: ctxB }).catch(() => {});
+  }
 }
 
 /* T1: an expired invite (the link, and the host's waiting screen with a new invite), and a game that is gone (404). */
@@ -3323,6 +3441,7 @@ try {
   await pvpShortLink(page, plain.url);
   await pvpInviteScreen(page, plain.url);
   await pvpExpired(page, plain.url);
+  await pvpRematch(chrome, page, plain.url);
   await creatorGame(page, creator.url, "ab-trap:4");
   await creatorMatch(page, creator.url, "ab-trap:4", "ab:3");
   await creatorMatchSeries(page, creator.url, "ab-trap:4", "ab:3");

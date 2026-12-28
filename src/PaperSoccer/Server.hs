@@ -1088,10 +1088,14 @@ data PvpCell = PvpCell
   , pcMeta :: !Meta
   , pcGuestBrowser :: !(Maybe Text)
   , pcGuestAccount :: !(Maybe Text)
+  , pcProposer :: !(Maybe Meta)
+  -- ^ the marks of the pending rematch proposal's own request (#395, R-11):
+  -- its browser id, admin mark and account mark go to the proposer's seat of
+  -- the new game
   }
 
 pvpEntry :: PvpCell -> Entry
-pvpEntry (PvpCell g m gb ga) =
+pvpEntry (PvpCell g m gb ga _) =
   Entry (pgId g) m . BPvp $
     PvpDoc
       { pdSize = pgSize g
@@ -1192,6 +1196,27 @@ pvpApi store m path req = case path of
             let c' = c {pcGame = g', pcMeta = (pcMeta c) {mLastMoveAt = Just (truncateMs now)}}
             pure (Right (c', P.pvpJson now you Nothing g'))
     pure (either fromError (\v -> (200, v)) r)
+  [gid, "rematch"] | m == methodPost -> do
+    -- this seat's marks come from this request only (E54 H14, R-11)
+    marks <- playerMarks store req
+    r <- withPvp store False gid $ \now c -> case P.rematchMove (seatToken req) (pcGame c) of
+      Left e -> pure (Left e)
+      Right (role, P.Again) -> pure (Right (c, P.pvpRematchJson now role (pcGame c)))
+      Right (role, P.Propose) -> do
+        let g' = P.proposeRematch now role (pcGame c)
+        pure (Right (c {pcGame = g', pcProposer = Just marks}, P.pvpRematchJson now role g'))
+      Right (role, P.Accept) -> do
+        -- under this game's lock, so two answers at once start one game (R-5)
+        started <- startRematch store now role marks c
+        pure $ case started of
+          Nothing -> Left (NotFound "no such game")
+          Just g' -> Right (c {pcGame = g', pcProposer = Nothing}, P.pvpRematchJson now role g')
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "rematch", "cancel"] | m == methodPost -> do
+    r <- withPvp store False gid $ \now c -> case P.cancelRematch (seatToken req) (pcGame c) of
+      Left e -> pure (Left e)
+      Right g' -> pure (Right (c {pcGame = g', pcProposer = Nothing}, P.pvpJson now (P.roleOf (seatToken req) g') Nothing g'))
+    pure (either fromError (\v -> (200, v)) r)
   [gid, "resign"] | m == methodPost -> do
     r <- withPvp store True gid $ \now c -> case P.pvpResign (seatToken req) (pcGame c) of
       Left e -> pure (Left e)
@@ -1200,6 +1225,56 @@ pvpApi store m path req = case path of
   _ -> pure (notFound "unknown API path")
   where
     clock = historyClock (stHistory store)
+
+-- | Starts the agreed rematch of the finished game in @c@ (#395, R-3, R-8):
+-- a new live game with new seat tokens and no join code, entered in the
+-- history at once. The accepter's seat is marked by @marks@, its own
+-- request, and the proposer's by the proposal's ('pcProposer'), never one by
+-- the other's (R-11). The finished game is kept from the 'maxGames' drop, so
+-- the proposer can still read the agreement. Returns the finished game with
+-- the rematch agreed, or 'Nothing' (nothing started) when the finished game
+-- was dropped from the store meanwhile: the proposer could never read the
+-- agreement, so the accepter is told the game is gone (404).
+startRematch :: Store -> UTCTime -> Role -> Meta -> PvpCell -> IO (Maybe PvpGame)
+startRematch store now accepter marks c = do
+  newId <- decodeUtf8Lenient <$> randomHex
+  hostTok <- randomHex
+  guestTok <- randomHex
+  let old = pcGame c
+      proposer = fromMaybe (newMeta now False Nothing) (pcProposer c)
+      (hostM, guestM) = if accepter == Host then (marks, proposer) else (proposer, marks)
+      meta =
+        (newMeta now (mAdmin (pcMeta c) || mAdmin hostM || mAdmin guestM) (mBrowser hostM))
+          {mAccount = mAccount hostM}
+      cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing
+  cell <- newMVar cell0
+  added <- addPvp store [pgId old] newId Nothing cell
+  if not added
+    then pure Nothing
+    else do
+      remember store (pvpEntry cell0)
+      pure (Just (P.agreeRematch accepter newId hostTok guestTok old))
+
+-- | Puts a live PvP game in the store, with its join code if any; the oldest
+-- games but @keep@ are dropped beyond 'maxGames' (P10), their codes with
+-- them. 'False' (and nothing changed) when a live game holds the code, or
+-- a game in @keep@ is no longer live.
+addPvp :: Store -> [Text] -> Text -> Maybe Text -> MVar PvpCell -> IO Bool
+addPvp store keep gid code cell = modifyMVar (stVar store) $ \st ->
+  if maybe False (`Map.member` pvpCodes st) code || any (`Map.notMember` pvps st) keep
+    then pure (st, False)
+    else
+      let order = pvpOrder st
+          excess = max 0 (Seq.length order + 1 - maxGames)
+          gone = take excess (filter (`notElem` keep) (toList order))
+       in pure
+            ( st
+                { pvps = Map.insert gid cell (foldr Map.delete (pvps st) gone)
+                , pvpOrder = Seq.filter (`notElem` gone) order |> gid
+                , pvpCodes = maybe id (`Map.insert` gid) code (Map.filter (`notElem` gone) (pvpCodes st))
+                }
+            , True
+            )
 
 -- | Adds a PvP game with a fresh id and a join code no live game holds
 -- (drawn again on a collision); the oldest games are dropped beyond
@@ -1210,22 +1285,9 @@ createPvp store meta mk = do
   gid <- decodeUtf8Lenient <$> randomHex
   let attempt = do
         jc <- randomCode
-        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing
+        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing Nothing
         cell <- newMVar cell0
-        added <- modifyMVar (stVar store) $ \st ->
-          if Map.member jc (pvpCodes st)
-            then pure (st, False)
-            else
-              let (dropped, kept) = Seq.splitAt (max 0 (Seq.length (pvpOrder st) + 1 - maxGames)) (pvpOrder st)
-                  gone = toList dropped
-               in pure
-                    ( st
-                        { pvps = Map.insert gid cell (foldr Map.delete (pvps st) gone)
-                        , pvpOrder = kept |> gid
-                        , pvpCodes = Map.insert jc gid (Map.filter (`notElem` gone) (pvpCodes st))
-                        }
-                    , True
-                    )
+        added <- addPvp store [] gid (Just jc) cell
         if added then pure cell0 else attempt
   cell0 <- attempt
   remember store (pvpEntry cell0)
@@ -1255,12 +1317,11 @@ withPvp store changes gid f = do
 expireCell :: Store -> UTCTime -> PvpCell -> IO PvpCell
 expireCell store now c = do
   let g' = P.expire now (pcGame c)
+      c' = c {pcGame = g'}
   if pgEnd g' /= pgEnd (pcGame c)
-    then do
-      let c' = c {pcGame = g'}
-      remember store (pvpEntry c')
+    then remember store (pvpEntry c') >> pure c'
+    else -- a lapsed rematch proposal (R-6) changes nothing saved
       pure c'
-    else pure c
 
 -- | Ends every live PvP game whose limit has passed (P23). It runs before
 -- every admin request and every 'pvpSweepSeconds'.

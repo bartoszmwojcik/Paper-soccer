@@ -8,6 +8,8 @@
 -- real WAI application with its own clock.
 module PvpSpec (tests) where
 
+import Control.Concurrent (forkIO)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM, forM_, replicateM)
 import Data.Aeson (Value (..), decode, eitherDecode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -49,6 +51,7 @@ tests =
     , historyTests
     , compatTests
     , inviteQrTests
+    , rematchTests
     ]
 
 -- Fixed times and marks -----------------------------------------------------------------
@@ -763,6 +766,211 @@ inviteQrTests =
       , Null
       , toJSONList [String "https://pilkarzyki.example/"]
       ]
+
+-- Rematch (#395, spec addendum R-1..R-12) -----------------------------------------------------
+
+rematchTests :: TestTree
+rematchTests =
+  testGroup
+    "rematch (#395)"
+    [ testCase "propose and accept: the other seat sees it by a GET, the accepter gets its new token, the proposer its own by its own POST; a new game on the same board with the seats swapped (R-2..R-4, R-8, R-9)" $ do
+        (a, _, clock, _) <- server False Nothing (Just adminToken)
+        (h, g, firstTok, _) <- finished a
+        (_, endBefore) <- get a h Nothing
+        writeIORef clock (secondsAfter 100 t0)
+        (cp, p) <- rematch a h (Just (tokenOf h))
+        cp @?= 200
+        field "rematch" p @?= object ["state" .= ("proposed" :: Text), "by" .= ("host" :: Text), "until" .= ("2026-12-24T10:26:40.123Z" :: Text), "game" .= Null]
+        -- the guest sees it by polling; a viewer sees nothing
+        (_, gv) <- get a h (Just (tokenOf g))
+        field "rematch" gv @?= field "rematch" p
+        (_, vv) <- get a h Nothing
+        field "rematch" vv @?= Null
+        -- proposing again changes nothing
+        (_, p2) <- rematch a h (Just (tokenOf h))
+        field "rematch" p2 @?= field "rematch" p
+        writeIORef clock (secondsAfter 160 t0)
+        (ca, acc) <- rematch a h (Just (tokenOf g))
+        ca @?= 200
+        let rm = field "rematch" acc
+            newId = str "game" rm
+            guestTok = str "seatToken" rm
+        (str "state" rm, str "by" rm, field "until" rm) @?= ("agreed", "host", Null)
+        assertBool "a new game id" (isHex32 newId && newId /= str "id" h)
+        assertBool "a new guest token" (isHex32 guestTok && guestTok `notElem` [tokenOf h, tokenOf g])
+        -- the proposer's poll shows the agreement without any token
+        (_, hv) <- get a h (Just (tokenOf h))
+        field "rematch" hv @?= object ["state" .= ("agreed" :: Text), "by" .= ("host" :: Text), "until" .= Null, "game" .= newId]
+        (_, hp) <- rematch a h (Just (tokenOf h))
+        let hostTok = str "seatToken" (field "rematch" hp)
+        assertBool "the host's own new token" (isHex32 hostTok && hostTok /= guestTok)
+        (_, gp) <- rematch a h (Just (tokenOf g))
+        str "seatToken" (field "rematch" gp) @?= guestTok
+        -- the finished game and its result stay as they are
+        (_, endAfter) <- get a h Nothing
+        (field "result" endAfter, field "passes" endAfter, str "state" endAfter) @?= (field "result" endBefore, field "passes" endBefore, "over")
+        -- the new game: on, the same board and nicknames, the other seat starts, the clock from the agreement
+        let ng = object ["id" .= newId]
+        (cn, n) <- get a ng (Just hostTok)
+        cn @?= 200
+        (str "state" n, str "you" n, field "size" n, field "passes" n, field "result" n) @?= ("on", "host", field "size" h, toJSONList [], Null)
+        (str "nickname" (field "host" n), str "nickname" (field "guest" n)) @?= ("Ala", "Ola")
+        str "seat" (field "host" n) @?= (if tokenOf h == firstTok then "second" else "first")
+        str "turn" n @?= "first"
+        field "turnDeadline" n @?= String "2026-12-24T10:27:40.123Z"
+        (field "code" n, field "rematch" n) @?= (Null, Null)
+        (_, gn) <- get a ng (Just guestTok)
+        str "you" gn @?= "guest"
+        -- the new tokens act on the new game, the old ones do not
+        let newFirst = if str "seat" (field "host" n) == "first" then hostTok else guestTok
+        (cOld, eOld) <- passAs a ng (Just (if newFirst == hostTok then tokenOf h else tokenOf g)) (4, 4)
+        (cOld, code eOld) @?= (403, "not-your-seat")
+        (cNew, _) <- passAs a ng (Just newFirst) (4, 4)
+        cNew @?= 200
+        -- nobody can join it
+        (cj, ej) <- join a ng "Eve" []
+        (cj, code ej) @?= (409, "game-taken")
+    , testCase "a seat token of the new game appears in no GET answer, of either game, for anyone (R-4)" $ do
+        (a, _, _, _) <- server False Nothing (Just adminToken)
+        (h, g, _, _) <- finished a
+        _ <- rematch a h (Just (tokenOf g))
+        (_, acc) <- rematch a h (Just (tokenOf h))
+        (_, hp) <- rematch a h (Just (tokenOf g))
+        let t1 = str "seatToken" (field "rematch" acc)
+            t2 = str "seatToken" (field "rematch" hp)
+            toks = [t1, t2]
+            ng = object ["id" .= str "game" (field "rematch" acc)]
+        assertBool "two different tokens" (t1 /= t2)
+        bodies <- forM [(h, Nothing), (h, Just (tokenOf h)), (h, Just (tokenOf g)), (ng, Nothing), (ng, Just t1), (ng, Just t2)] $ \(x, t) -> snd <$> get a x t
+        forM_ bodies $ \b -> forM_ toks $ \t ->
+          assertBool "a token in a GET answer" (not (encodeUtf8 t `BS.isInfixOf` BL.toStrict (encode b)))
+    , testCase "decline, withdraw and a new proposal; cancelling with nothing pending is 409 no-proposal (R-6)" $ do
+        (a, _, _, _) <- server False Nothing (Just adminToken)
+        (h, g, _, _) <- finished a
+        (c0, e0) <- cancel a h (Just (tokenOf h))
+        (c0, code e0) @?= (409, "no-proposal")
+        _ <- rematch a h (Just (tokenOf h))
+        (cd, d) <- cancel a h (Just (tokenOf g))
+        cd @?= 200
+        field "rematch" d @?= object ["state" .= ("declined" :: Text), "by" .= ("host" :: Text), "until" .= Null, "game" .= Null]
+        (_, hv) <- get a h (Just (tokenOf h))
+        str "state" (field "rematch" hv) @?= "declined"
+        (c1, e1) <- cancel a h (Just (tokenOf g))
+        (c1, code e1) @?= (409, "no-proposal")
+        -- a new proposal, this time by the guest, then withdrawn
+        (_, p) <- rematch a h (Just (tokenOf g))
+        (str "state" (field "rematch" p), str "by" (field "rematch" p)) @?= ("proposed", "guest")
+        (_, w) <- cancel a h (Just (tokenOf g))
+        (str "state" (field "rematch" w), str "by" (field "rematch" w)) @?= ("withdrawn", "guest")
+        (_, hv2) <- get a h (Just (tokenOf h))
+        str "state" (field "rematch" hv2) @?= "withdrawn"
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        length (arr "entries" l) @?= 1
+    , testCase "a proposal lapses at 10 minutes and not before; then a POST proposes anew (R-6, fake clock)" $ do
+        (a, _, clock, _) <- server False Nothing (Just adminToken)
+        (h, g, _, _) <- finished a
+        _ <- rematch a h (Just (tokenOf h))
+        writeIORef clock (secondsAfter (600 - 0.001) t0)
+        (_, v1) <- get a h (Just (tokenOf g))
+        str "state" (field "rematch" v1) @?= "proposed"
+        writeIORef clock (secondsAfter 600 t0)
+        (_, v2) <- get a h (Just (tokenOf g))
+        field "rematch" v2 @?= object ["state" .= ("lapsed" :: Text), "by" .= ("host" :: Text), "until" .= Null, "game" .= Null]
+        (_, v3) <- rematch a h (Just (tokenOf g))
+        (str "state" (field "rematch" v3), str "by" (field "rematch" v3)) @?= ("proposed", "guest")
+        writeIORef clock (secondsAfter 1200 t0)
+        (_, v4) <- get a h (Just (tokenOf h))
+        str "state" (field "rematch" v4) @?= "lapsed"
+    , testCase "both propose at once: one new game, the same for both (R-5)" $ do
+        forM_ [1 .. 20 :: Int] $ \_ -> do
+          (a, _, _, _) <- server False Nothing (Just adminToken)
+          (h, g, _, _) <- finished a
+          mh <- newEmptyMVar
+          mg <- newEmptyMVar
+          _ <- forkIO (rematch a h (Just (tokenOf h)) >>= putMVar mh)
+          _ <- forkIO (rematch a h (Just (tokenOf g)) >>= putMVar mg)
+          (ch, rh) <- takeMVar mh
+          (cg, rg) <- takeMVar mg
+          (ch, cg) @?= (200, 200)
+          (_, hv) <- rematch a h (Just (tokenOf h))
+          (_, gv) <- rematch a h (Just (tokenOf g))
+          str "state" (field "rematch" hv) @?= "agreed"
+          str "game" (field "rematch" hv) @?= str "game" (field "rematch" gv)
+          -- one of the two answers is the proposal, the other the agreement
+          sort [str "state" (field "rematch" rh), str "state" (field "rematch" rg)] @?= ["agreed", "proposed"]
+          (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+          length (arr "entries" l) @?= 2
+    , testCase "refused: no token, a viewer's or another game's token 403; a game waiting or on 409 game-not-over; an expired invite 409 no-rematch; nothing changes (R-7)" $ do
+        (a, _, clock, _) <- server False Nothing (Just adminToken)
+        (h, g, _, _) <- finished a
+        (_, other') <- create a "Eve" [] Nothing
+        forM_ [Nothing, Just "0123456789abcdef0123456789abcdef", Just (tokenOf other')] $ \t -> do
+          (c, e) <- rematch a h t
+          (c, code e) @?= (403, "not-your-seat")
+          (c', e') <- cancel a h t
+          (c', code e') @?= (403, "not-your-seat")
+        (_, v) <- get a h (Just (tokenOf g))
+        field "rematch" v @?= Null
+        (cw, ew) <- rematch a other' (Just (tokenOf other'))
+        (cw, code ew) @?= (409, "game-not-over")
+        (_, h2) <- create a "Ala" [] Nothing
+        (_, g2) <- join a h2 "Ola" []
+        forM_ [tokenOf h2, tokenOf g2] $ \t -> do
+          (c, e) <- rematch a h2 (Just t)
+          (c, code e) @?= (409, "game-not-over")
+        writeIORef clock (secondsAfter 3600 t0)
+        (cx, ex) <- rematch a other' (Just (tokenOf other'))
+        (cx, code ex) @?= (409, "no-rematch")
+        (c404, _) <- rematch a (object ["id" .= ("0123456789abcdef0123456789abcdef" :: Text)]) (Just (tokenOf h))
+        c404 @?= 404
+    , testCase "after every played ending: a goal and a timeout too; a rematch follows a rematch (R-1, R-9)" $ do
+        (a, _, clock, _) <- server False Nothing (Just adminToken)
+        (f1, s1, h1) <- started a
+        end1 <- playToEnd a h1 f1 s1
+        str "state" end1 @?= "over"
+        (_, acc1) <- rematch a h1 (Just f1) >> rematch a h1 (Just s1)
+        let n1 = object ["id" .= str "game" (field "rematch" acc1)]
+        -- the new game ends by a timeout, then its own rematch
+        writeIORef clock (secondsAfter 600 t0)
+        (_, t1) <- get a n1 Nothing
+        str "kind" (field "result" t1) @?= "timeout"
+        (_, s1') <- rematch a h1 (Just s1)
+        (_, f1') <- rematch a h1 (Just f1)
+        let tokFor v = str "seatToken" (field "rematch" v)
+        (_, p2) <- rematch a n1 (Just (tokFor f1'))
+        str "state" (field "rematch" p2) @?= "proposed"
+        (c2, acc2) <- rematch a n1 (Just (tokFor s1'))
+        c2 @?= 200
+        str "state" (field "rematch" acc2) @?= "agreed"
+        (_, l) <- admin a "/api/v1/admin/entries?kind=pvp"
+        length (arr "entries" l) @?= 3
+    , testCase "the finished game is kept from the store limit while its rematch starts (P10)" $ do
+        (a, _, _, _) <- server False Nothing (Just adminToken)
+        (h, g, _, _) <- finished a
+        forM_ [1 .. maxGames - 1] $ \_ -> create a "Eve" [] Nothing
+        _ <- rematch a h (Just (tokenOf h))
+        (c, _) <- rematch a h (Just (tokenOf g))
+        c @?= 200
+        (cv, v) <- get a h (Just (tokenOf h))
+        (cv, str "state" (field "rematch" v)) @?= (200, "agreed")
+    ]
+
+-- | A game resigned by the first seat: the host's create answer, the
+-- guest's join answer, the first and the second seat's tokens.
+finished :: Application -> IO (Value, Value, Text, Text)
+finished a = do
+  (_, h) <- create a "Ala" [] Nothing
+  (_, g) <- join a h "Ola" []
+  let (f, s) = if str "seat" (field "host" g) == "first" then (tokenOf h, tokenOf g) else (tokenOf g, tokenOf h)
+  (c, _) <- resign a h (Just f)
+  c @?= 200
+  pure (h, g, f, s)
+
+rematch :: Application -> Value -> Maybe Text -> IO (Int, Value)
+rematch a g tok = request a methodPost (pvpUrl g <> "/rematch") (seatHeader tok) Nothing
+
+cancel :: Application -> Value -> Maybe Text -> IO (Int, Value)
+cancel a g tok = request a methodPost (pvpUrl g <> "/rematch/cancel") (seatHeader tok) Nothing
 
 keys :: Value -> [Text]
 keys = sort . map Key.toText . KeyMap.keys . asObject

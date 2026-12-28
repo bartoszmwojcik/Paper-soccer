@@ -1121,6 +1121,32 @@ ownTests =
         itemE <- ownItem s tokE (idOf h2)
         field "you" itemE @?= hostSeat g2
         int "historyGames" <$> adminRow s "ewa" >>= (@?= Just 1)
+    , testCase "PvP rematch: the proposer is marked by the proposal, the accepter by the acceptance, never one by the other's request (#395, R-11, H14)" $ do
+        s <- server "pvp-rematch"
+        (_, tokA) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        forM_ [tokA, tokO] $ \t -> storeGames s t True
+        (h, g) <- pvpGame s (withCookie tokA) (withCookie tokO)
+        let pid = idOf h
+            seatOf r = [("X-Seat-Token", encodeUtf8 (str "seatToken" (rBody r)))]
+            rematchBy r hs = post s ("/api/v1/pvp/" <> pid <> "/rematch") (seatOf r <> hs) (object [])
+        rr <- post s ("/api/v1/pvp/" <> pid <> "/resign") (seatOf g) (object [])
+        rStatus rr @?= 200
+        -- the guest proposes with her own cookie; the host accepts with none
+        advance s 1
+        p <- rematchBy g (withCookie tokO)
+        rStatus p @?= 200
+        a <- rematchBy h []
+        rStatus a @?= 200
+        let nid = str "game" (field "rematch" (rBody a))
+        ownIds <$> ownList s tokO >>= (@?= [nid, pid])
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        ai <- adminItem s nid
+        (field "account" ai, field "guestAccount" ai) @?= (Null, String "ola")
+        -- the host's cookie riding on the guest's re-read marks nothing
+        _ <- rematchBy g (withCookie tokA)
+        ai' <- adminItem s nid
+        (field "account" ai', field "guestAccount" ai') @?= (Null, String "ola")
     , testCase "PvP: no cookie on create and join marks nothing; an invite nobody took never shows, expired or not (H14, H15)" $ do
         s <- server "pvp-none"
         (_, tokA) <- createAccount s "ala"

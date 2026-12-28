@@ -38,6 +38,8 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `200` [PvpGame](#pvpgame) with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `200` [PvpGame](#pvpgame) | `400`, `403`, `404`, `409` |
 | `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `200` [PvpGame](#pvpgame) | `403`, `404`, `409` |
+| `POST /api/v1/pvp/{id}/rematch` | — (empty or `{}`) | `200` [PvpGame](#pvpgame), the [rematch](#rematch) proposed or agreed | `403`, `404`, `409` (`game-not-over`, `no-rematch`) |
+| `POST /api/v1/pvp/{id}/rematch/cancel` | — (empty or `{}`) | `200` [PvpGame](#pvpgame), the proposal declined or withdrawn | `403`, `404`, `409` (`no-proposal`) |
 
 | `GET /api/v1/admin/session` | — | `200` `{"admin": true, "dataDir": bool}` | `401`; `404` without an admin token |
 | `GET /api/v1/admin/entries` | — (query: `kind`, `state`, `hideAdmin`, `offset`, `limit`) | `200` [EntryList](#entrylist) | `400`, `401`; `404` without an admin token |
@@ -46,7 +48,7 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 
 The three match endpoints and the three match-series endpoints exist only in [creator mode](#creator-mode); with it off they answer `404` like any unknown path. The series endpoints (E05, spec `.ai/specs/2026-12-05-series-of-games.md`, added before the first release, additive) are described under [Series](#series).
 
-The six PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive) exist with creator mode on or off; see [PvpGame](#pvpgame) for their headers.
+The eight PvP endpoints (E52, spec `.ai/specs/2026-12-24-person-vs-person.md`, additive; the two rematch endpoints since #395) exist with creator mode on or off; see [PvpGame](#pvpgame) for their headers.
 
 The four admin endpoints exist only when the server has an admin token (`--admin-token-file`); see [Admin view](#admin-view).
 
@@ -200,10 +202,13 @@ A single game reports no score. In a [series](#series) every game counts one win
 | `409` | `busy` | a [takeback](#takeback) while another request on the same game is processed (E61-S03) |
 | `400` | `bad-request`, `reason: "nickname"` | a PvP create or join with a missing or invalid nickname ([PvpGame](#pvpgame), P6) |
 | `400` | `bad-request`, `reason: "linkBase"` | a PvP create with an invalid `linkBase` ([NewPvp](#newpvp), E58) |
-| `403` | `not-your-seat` | a PvP pass or resignation without a valid seat token |
+| `403` | `not-your-seat` | a PvP pass, resignation or rematch request without a valid seat token |
 | `409` | `not-started` | a PvP pass or resignation before the guest joined |
 | `409` | `game-taken` | a PvP join, or a join code lookup, on a game that has a guest, or that is over |
 | `409` | `invite-expired` | a PvP join, or a join code lookup, on an expired invite |
+| `409` | `game-not-over` | a PvP [rematch](#rematch) on a game that is `waiting` or `on` (#395) |
+| `409` | `no-rematch` | a PvP [rematch](#rematch) on an expired invite (#395) |
+| `409` | `no-proposal` | declining or withdrawing a PvP [rematch](#rematch) when no proposal is pending (#395) |
 | `500` | `bot-no-move` | `next` on a match that is not over, when the bot plays no pass. It cannot happen while the engines agree (a legal pass always exists until the game ends); the match is left unchanged, so a client playing move after move stops |
 
 A rejected pass changes nothing (R02, negative).
@@ -342,13 +347,15 @@ A game between two people, each on their own device, by an invite link or a join
 | `POST /api/v1/pvp/{id}/join` | `{"nickname": "…"}` | `X-Admin-Token`, `X-Browser-Id` (optional) | `200` PvpGame with `seatToken` | `400`, `404`, `409` (`game-taken`, `invite-expired`) |
 | `POST /api/v1/pvp/{id}/passes` | `{"to": Point}` | `X-Seat-Token` | `200` PvpGame | `400`, `403`, `404`, `409` |
 | `POST /api/v1/pvp/{id}/resign` | — (empty or `{}`) | `X-Seat-Token` | `200` PvpGame | `403`, `404`, `409` |
+| `POST /api/v1/pvp/{id}/rematch` | — (empty or `{}`) | `X-Seat-Token`; `X-Admin-Token`, `X-Browser-Id` (optional) | `200` PvpGame | `403`, `404`, `409` |
+| `POST /api/v1/pvp/{id}/rematch/cancel` | — (empty or `{}`) | `X-Seat-Token` | `200` PvpGame | `403`, `404`, `409` |
 
 These exist with creator mode on or off. An unknown or malformed id is `404 not-found`.
 
 #### Seat tokens and ids
 
 - A game id and a seat token are each 128 random bits from the operating system's random source, as 32 lowercase hex characters. They are never drawn from a predictable generator.
-- A seat token is given only in the answer to the request that took that seat (create, join), as `seatToken`. It is never in a GET answer, never in the invite link, never logged and never saved in the history.
+- A seat token is given only in the answer to the request that took that seat (create, join), as `seatToken`, or, for the next game of a [rematch](#rematch), only in the answer to that seat's own `POST …/rematch`, as `rematch.seatToken`. It is never in a GET answer, never in the invite link, never logged and never saved in the history.
 - Every pass and resignation sends the token of the side making it in `X-Seat-Token`. The server compares it in constant time. A `GET` may send it too: the answer then says which seat the caller holds (`you`) and fills `legal` for the seat to move. A GET with a missing or unknown token is answered as for a viewer, never with an error.
 - Anyone holding the id can read the game, but nobody can act without a seat token.
 
@@ -407,6 +414,7 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 | `code` | the [join code](#join-codes), 6 characters, while `waiting`; `null` otherwise (additive) |
 | `now`, `inviteExpiresAt`, `turnDeadline` | server times (UTC, ISO 8601 with milliseconds and `Z`). `inviteExpiresAt` is set only while `waiting`, and `turnDeadline` only while `on`; otherwise `null`. A client counts down from the server's `now`, not its own clock |
 | `seatToken` | only in the answers of create and join: the secret of the seat just taken. Absent from every other answer |
+| `rematch` | the [rematch](#rematch) after the end (#395, additive): `null` before any proposal, on a game that is not over, and always in a viewer's answer (no seat token); otherwise an object, below |
 | `qr` | the QR code of the short invite link `linkBase + "#k/" + code` (E58, additive), in the shape of account setup's [`qr`](#accounts-and-login): one string per row, top row first, `1` dark, without the quiet zone (the client draws a 4-module margin). Present only when the game is `waiting`, the request carried the host's seat token (`you: "host"`, the `201` answer to create included, so a reload keeps it) and the game was created with a `linkBase`. Absent otherwise: never in a viewer's or the guest's answer, never in `GET /pvp/code/{code}`, and absent if the link does not fit a version 10 QR code (possible only for a `linkBase` with many non-ASCII characters) |
 
 The result kinds of a PvpGame:
@@ -424,6 +432,34 @@ The result kinds of a PvpGame:
 - `passes`: a missing token, or one that is neither seat's, is `403 not-your-seat`. Before the guest joined it is `409 not-started`. The other seat's valid token, while it is not that seat's turn, is `409 not-your-turn`. An illegal pass is `409 illegal-pass` with a `reason`, and a pass after the end `409 game-over`, as for a Game. A malformed body is `400`. A rejected pass changes nothing. The answer is the game seen by the seat that passed.
 - `resign` with either seat's token ends the game while it is `on`, at any time, in the middle of a move too: the result is `resign`, `by` that seat. The errors are `403 not-your-seat`, `409 not-started` and `409 game-over`.
 
+#### Rematch
+
+After a game that was played to an end (a goal, an own goal, a stuck ball, a resignation or a timeout; not an expired invite), either player can propose the next game, and the other accepts or declines (#395, spec addendum "Rematch", additive).
+
+- `POST …/rematch` with a seat's token **proposes** when nothing is pending. When the other seat's proposal is pending it **accepts**: the rematch is agreed and the next game starts at once. Two proposals at about the same time are one agreement, and exactly one game starts: the server creates it under the finished game's own lock. Repeating the request (the seat's own pending proposal, or an agreed rematch) changes nothing and answers again.
+- `POST …/rematch/cancel` with a seat's token **declines** the other seat's pending proposal, or **withdraws** the seat's own. With nothing pending it is `409 no-proposal`.
+- A proposal **lapses** 10 minutes after it was made, as the time for a turn. The time limits are applied before every request, as for the game itself. After a decline, a withdrawal or a lapse either seat can propose again.
+- Without a valid seat token both are `403 not-your-seat`; on a game that is `waiting` or `on` the rematch is `409 game-not-over`, on an expired invite `409 no-rematch`. A refused request changes nothing.
+- **The next game** is a new PvpGame with a new id, already `on`: the same board, each person in the same role (host, guest) with the same nickname, and the seat that did not start the finished game starts it. Its first turn's 10 minutes start at the agreement. It has no join code and no invite link, and its guest seat is taken, so nobody else can join it (`POST …/join` is `409 game-taken`). It is a separate entry in the history, and a rematch can follow it in turn. The finished game and its result stay as they are; the finished game is kept from the 1000-game limit while its rematch starts.
+- **Seat tokens.** Each seat gets its token of the next game only in the answer to its own `POST …/rematch`, as `rematch.seatToken`: the accepter in the answer to its acceptance, the proposer by repeating its `POST …/rematch` once it sees `state: "agreed"` by polling. No GET answer and no `cancel` answer carries it, of either game.
+- **History marks** (E54). Each seat of the next game is marked by its own request: the proposer's by the proposal, the accepter's by the acceptance (browser id, account mark, and the admin mark of either request or of the finished game). One player's request never marks the other's seat.
+
+The `rematch` object, as each seat sees it:
+
+```json
+{"state": "proposed", "by": "host", "until": "2026-12-24T10:35:00.123Z", "game": null}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `proposed`, `agreed`, `declined`, `withdrawn` or `lapsed` |
+| `by` | the role that proposed: `"host"` or `"guest"` (for `declined` the other role declined) |
+| `until` | while `proposed`: when it lapses (server time); otherwise `null` |
+| `game` | once `agreed`: the next game's id; otherwise `null` |
+| `seatToken` | only in the answer to the seat's own `POST …/rematch` once `agreed`: that seat's token of the next game |
+
+The rematch lives with the live game in memory only: it is never saved in the history, and after a restart the finished game answers `404` as before.
+
 #### Time limits
 
 Approved by the owner on 2026-12-24 (Q23):
@@ -438,9 +474,9 @@ Two optional headers, both added for the admin view (spec `.ai/specs/2026-12-07-
 
 | Header | Sent with | Meaning |
 |---|---|---|
-| `X-Admin-Token: <token>` | the requests that start something (`POST /games`, `/series`, `/matches`, `/match-series`, `/pvp`), a PvP join and every admin request | Equal to the server's admin token (compared in constant time), it marks the new entry as the admin's (`admin: true` in the history) and opens the admin endpoints. Any other value, or any value when the server has no token, is ignored on a start request (it succeeds unmarked) and answered `401` on an admin request. The token is never read from the query string. |
+| `X-Admin-Token: <token>` | the requests that start something (`POST /games`, `/series`, `/matches`, `/match-series`, `/pvp`), a PvP join, a PvP rematch request and every admin request | Equal to the server's admin token (compared in constant time), it marks the new entry as the admin's (`admin: true` in the history) and opens the admin endpoints. Any other value, or any value when the server has no token, is ignored on a start request (it succeeds unmarked) and answered `401` on an admin request. The token is never read from the query string. |
 | `X-Browser-Id: <id>` | the start requests and a PvP join | A random id the browser keeps, exactly 32 lowercase hex characters; any other value is ignored. It is saved with the new entry only to count distinct browsers in the statistics. It never sets the admin mark and never opens an admin endpoint. |
-| `X-Seat-Token: <token>` | PvP passes and resignations (required), a PvP GET (optional) | The seat token of a [PvpGame](#pvpgame), compared in constant time. It is never read from the query string, never logged and never saved. |
+| `X-Seat-Token: <token>` | PvP passes, resignations and rematch requests (required), a PvP GET (optional) | The seat token of a [PvpGame](#pvpgame), compared in constant time. It is never read from the query string, never logged and never saved. |
 
 No IP address, user agent or other request data is stored. On a PvP game the admin mark is set when the create **or** the join carries the admin token; the host's browser id is kept as `browser` and the guest's as `guestBrowser`. A game started by `POST /series/{id}/next` (and a match by `POST /match-series/{id}/next`) takes the admin mark and the browser id of its series, whatever headers `next` carries.
 
@@ -532,7 +568,7 @@ Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logg
 
 - **The box.** `POST /api/v1/account/store-games` with `{"on": true}` ticks it, `{"on": false}` unticks it; the answer is the Account. It needs `Content-Type: application/json` (otherwise `400`, reason `content-type`) and a valid session (otherwise `401 unauthorized`). A body without a boolean `on` is `400 bad-request`, reason `on`. The box is saved with the account and is `false` for every account until ticked.
 - **What enters it.** A single game (`POST /games`) or a series and its first game (`POST /series`) enters the own history when it **starts** while the request carries the `ps_session` cookie of a valid session of an account with the box ticked: its history entry gets `account` = the username. Each later game of a series (`POST /series/{id}/next`) enters it only when its series did **and** the request carries a valid session of that same account, with its box still ticked: a series left open after logging out, or played on under another login, adds nothing more. Games started unticked or without a session never enter it, and nothing marks them later; unticking keeps what is in it. Matches and bot series never enter it.
-- **PvP games.** Each seat is marked on its own, by its own request: the host at `POST /api/v1/pvp` (the entry's `account`), the guest at `POST /api/v1/pvp/{id}/join` (the entry's `guestAccount`), each when that request carries a valid session of an account with the box ticked. A logged-out or unticked seat leaves its mark empty without touching the other's; a seat token (`X-Seat-Token`) never marks anything, and no later PvP request reads the session. A pvp entry is in an account's own history when its `account` or its `guestAccount` is that username, and only once the guest has joined: an invite nobody took, `invite-expired` included, never shows.
+- **PvP games.** Each seat is marked on its own, by its own request: the host at `POST /api/v1/pvp` (the entry's `account`), the guest at `POST /api/v1/pvp/{id}/join` (the entry's `guestAccount`), each when that request carries a valid session of an account with the box ticked. A logged-out or unticked seat leaves its mark empty without touching the other's; a seat token (`X-Seat-Token`) never marks anything, and no later request on the same game reads the session. The next game of a [rematch](#rematch) is marked the same way: the proposer's seat by the proposal's own session, the accepter's by the acceptance's (#395). A pvp entry is in an account's own history when its `account` or its `guestAccount` is that username, and only once the guest has joined: an invite nobody took, `invite-expired` included, never shows.
 - **No visit.** The game start reads the session without being a visit: it never extends the 30 days, never sets or clears a cookie, and answers exactly as without the cookie. The three paths above read the session the same way: no cookie is ever sent, and the 30 days do not start again.
 - **The list.** `GET /api/v1/account/history` is an [EntryList](#entrylist) of the session's own top-level entries (single games, series and joined PvP games), newest `startedAt` first, ties by id. Only `offset` (default 0) and `limit` (default 100, at most 500) are read, as on the admin list; any other parameter is ignored, a malformed `offset` or `limit` is `400`.
 - **The detail.** `GET /api/v1/account/history/{kind}/{id}`, `kind` `game`, `series` or `pvp`, is the entry's [EntryDetail](#entrydetail). A series' `items` are only its games in the same account's history, oldest first. An answer `200` counts one open (`historyOpens` in AccountRow).

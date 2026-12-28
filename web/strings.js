@@ -187,6 +187,17 @@ export const STR = {
     pvpViewer: "Oglądasz tę grę: ta przeglądarka nie ma w niej miejsca.",
     pvpLastMove: (nick, n, bounces) => nick + ": " + n + " " + plural(n, "podanie", "podania", "podań") + (bounces ? ", odbicia: " + bounces : "") + ".",
     pvpGoalYou: "tu strzelasz ty",
+    /* Rematch (#395): after a person-vs-person game either player proposes the next one. */
+    rematch: "Rewanż", rematchPlay: "Zagraj", rematchNo: "Nie, dziękuję", rematchWithdraw: "Wycofaj propozycję",
+    rematchWaiting: (nick) => "Czekamy na odpowiedź: " + nick + "…",
+    rematchOffer: (nick) => nick + " proponuje rewanż.",
+    rematchDeclinedYou: "Odrzucasz rewanż. Wynik zostaje na ekranie.",
+    rematchDeclinedOther: (nick) => nick + " nie chce teraz rewanżu.",
+    rematchWithdrawnYou: "Wycofujesz propozycję rewanżu.",
+    rematchWithdrawnOther: (nick) => nick + " wycofuje propozycję rewanżu.",
+    rematchLapsed: "Propozycja rewanżu wygasła po 10 minutach bez odpowiedzi.",
+    rematchAgreed: "Rewanż! Przechodzę do nowej gry…",
+    rematchAgreedEarlier: "Rewanż jest już uzgodniony.", rematchGo: "Przejdź do rewanżu",
     pvpResult: (kind, by, win, byMe, youWon) => {
       const verdict = !win ? "Bez zwycięzcy." : "Wygrywa " + win + (youWon === true ? " — to ty!" : youWon === false ? " — przegrywasz." : ".");
       const why = {
@@ -552,6 +563,17 @@ export const STR = {
     pvpViewer: "You are watching this game: this browser has no seat in it.",
     pvpLastMove: (nick, n, bounces) => nick + ": " + n + (n === 1 ? " pass" : " passes") + (bounces ? ", bouncing " + bounces + "×" : "") + ".",
     pvpGoalYou: "you score here",
+    /* Rematch (#395). */
+    rematch: "Rematch", rematchPlay: "Play", rematchNo: "No, thanks", rematchWithdraw: "Withdraw the proposal",
+    rematchWaiting: (nick) => "Waiting for " + nick + " to answer…",
+    rematchOffer: (nick) => nick + " proposes a rematch.",
+    rematchDeclinedYou: "You declined the rematch. The result stays on the screen.",
+    rematchDeclinedOther: (nick) => nick + " does not want a rematch now.",
+    rematchWithdrawnYou: "You withdrew the rematch proposal.",
+    rematchWithdrawnOther: (nick) => nick + " withdrew the rematch proposal.",
+    rematchLapsed: "The rematch proposal lapsed after 10 minutes without an answer.",
+    rematchAgreed: "Rematch! Moving to the new game…",
+    rematchAgreedEarlier: "The rematch is agreed.", rematchGo: "Go to the rematch",
     pvpResult: (kind, by, win, byMe, youWon) => {
       const verdict = !win ? "No winner." : win + " wins" + (youWon === true ? " — that's you!" : youWon === false ? " — you lose." : ".");
       const why = {

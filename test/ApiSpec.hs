@@ -6,7 +6,7 @@
 -- rejected passes leave the game unchanged, and endings.
 module ApiSpec (tests) where
 
-import Data.List (nub)
+import Data.List (nub, sort)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, trainingTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, trainingTests, rematchWireTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -914,6 +914,34 @@ nexts a m k
 
 matchUrl :: Value -> Text
 matchUrl m = "/api/v1/matches/" <> str "id" m
+
+-- | The rematch (#395) is additive (BACKWARD_COMPATIBILITY.md): a PvpGame
+-- gains only the field @rematch@, the Game answer is unchanged, and the new
+-- endpoints answer the documented error codes.
+rematchWireTests :: TestTree
+rematchWireTests = withResource setup (const (pure ())) $ \getApp ->
+  testGroup
+    "rematch wire format (#395, additive)"
+    [ testCase "a PvpGame has exactly the released fields plus rematch (null before a proposal); a Game has no rematch" $ do
+        a <- getApp
+        (c, h) <- call a methodPost "/api/v1/pvp" (Just (object ["nickname" .= ("Ala" :: Text)]))
+        c @?= 201
+        sort (map Key.toText (KeyMap.keys (asObject h)))
+          @?= sort ["id", "size", "state", "host", "guest", "you", "turn", "inMove", "ball", "legal", "passes", "result", "now", "code", "inviteExpiresAt", "turnDeadline", "rematch", "seatToken"]
+        field "rematch" h @?= Null
+        (_, g) <- call a methodPost "/api/v1/games" Nothing
+        assertBool "no rematch on a Game" (not (KeyMap.member "rematch" (asObject g)))
+    , testCase "the rematch endpoints: 403 not-your-seat without a token, 404 on an unknown game" $ do
+        a <- getApp
+        (_, h) <- call a methodPost "/api/v1/pvp" (Just (object ["nickname" .= ("Ala" :: Text)]))
+        let base = "/api/v1/pvp/" <> str "id" h
+        let refused path = do
+              (c, e) <- call a methodPost path Nothing
+              (c, str "code" (obj "error" e)) @?= (403, "not-your-seat")
+        mapM_ refused [base <> "/rematch", base <> "/rematch/cancel"]
+        (cu, eu) <- call a methodPost "/api/v1/pvp/0123456789abcdef0123456789abcdef/rematch" Nothing
+        (cu, str "code" (obj "error" eu)) @?= (404, "not-found")
+    ]
 
 setupCreator :: IO Application
 setupCreator = do
