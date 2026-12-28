@@ -41,11 +41,12 @@ board size plus the Game's passes, as on the wire.
   - A position where the game is over: `{"ok": true, "ended": true,
     "winner": "first" | "second"}`.
 - **Verdict**: one complete move's grade at one budget, the same values as a row
-  of `bot-tune grade --scheme 1b --no-ladder`:
+  of `bot-tune grade --scheme 2 --no-ladder` (#400):
 
   ```json
   {"ok": true, "k": 12, "side": "first", "verdict": "inaccuracy", "exact": false,
-   "before": 0.612000, "after": 0.530000, "factBefore": "-", "factAfter": "-",
+   "before": 0.612000, "after": 0.530000, "suggested": 0.601000,
+   "factBefore": "-", "factAfter": "-", "factSuggested": "-",
    "top": false, "alt": null, "only": false, "nodes": 41210, "depth": 7}
   ```
 
@@ -55,9 +56,24 @@ board size plus the Game's passes, as on the wire.
   - `verdict` is one of `best`, `good`, `inaccuracy`, `mistake`, `blunder`,
     `missed-win`, `lost`, `single`. `only` marks an only move.
   - `before` and `after` are the mover's win chance before and after the move.
+  - `suggested` and `factSuggested` are the mover's win chance and proven result
+    after the engine's move (the first move of the `before` Eval's line, the
+    position whose hash is its `top`), at the same budget. For the engine's own
+    move (`top`) they equal `after` and `factAfter`.
+  - The grade compares like with like (scheme 2, `PaperSoccer.Grading.Scheme2`):
+    the drop is `suggested − after`, never below 0, in the bands best ≤ 2%,
+    good < 5%, inaccuracy < 10%, mistake < 20%, blunder from 20%. The verdicts
+    from proofs come first, as before: both the position before and the one
+    after proven lost, or both moves proven lost, `lost`; a proven win before
+    the move or after the engine's move given up, `missed-win` (with scheme 1b's
+    recheck of the position after the move); a move into a proven loss, an exact
+    `blunder`. The only-move test is scheme 1b's (the search's own chance before
+    the move against its best alternative).
   - `nodes` counts the before-evaluation, the alternatives search and the
-    recheck, not the after-evaluation (it is the next move's before), as in
-    `bot-tune grade` (whose last row also adds the last position's nodes).
+    recheck, not the after-evaluation (it is the next move's before) nor the
+    evaluation after the engine's move (the page passes both in). A row of
+    `bot-tune grade --scheme 2` also counts the latter (and its last row the
+    last position's nodes).
 - **Error**: `{"ok": false, "error": "…"}` (passes that do not replay, a move
   that is not one complete move, a bad budget, …).
 
@@ -66,12 +82,21 @@ board size plus the Game's passes, as on the wire.
 - `evaluate(size, passes, budget, callback)`: calls `callback` once with an Eval
   or an Error, as a JSON string. Each call is independent and deterministic (an
   empty table), equal to native `Grading.evalAt`.
-- `verdict(size, passesBefore, move, before, after, budget, callback)`: `move`
-  is the JSON array of the passes of one complete move played from
+- `verdict(size, passesBefore, move, before, after, best, budget, callback)`:
+  `move` is the JSON array of the passes of one complete move played from
   `passesBefore`; `before` and `after` are the Eval JSON strings of the position
   before and after the move at the same budget (as returned by `evaluate`), so
-  nothing is evaluated twice. It runs the alternatives search and the missed-win
-  recheck itself (`Grading.verdictOf'`) and calls `callback` once with a
+  nothing is evaluated twice. `best` (#400) is the Eval of the position after
+  the engine's move at the same budget: `evaluate` of `passesBefore` plus the
+  passes of `before.line[0]` (each pass from the point before it, the first from
+  the ball), an `ended` Eval when that move ends the game. It is `null` for the
+  engine's own move; when the played move turns out to be the engine's move
+  (the same position, e.g. a loop drawn the other way round) it is ignored. A
+  `null` `best` for another move, or one for a position that is not the
+  engine's move's (its game over or not), is an Error. The reactor finds the
+  engine's move itself, among the complete moves of the position before, by
+  `before.top`. It runs the alternatives search and the missed-win recheck
+  itself (`Grading.verdictWith`, scheme 2) and calls `callback` once with a
   Verdict or an Error.
 
 The JSON arguments may be passed as JSON strings or as JS values. A budget must
@@ -91,7 +116,8 @@ at a time, in the order received.
   "budget": 20000}`
 - page → Worker: `{"id": 8, "op": "verdict", "size": "10x8",
   "passesBefore": […], "move": […], "before": Eval, "after": Eval,
-  "budget": 20000}` (`before` and `after` as objects; the Worker stringifies them)
+  "best": Eval | null, "budget": 20000}` (`before`, `after` and `best` as
+  objects; the Worker stringifies them)
 - Worker → page: `{"id": 7, "result": Eval | Verdict | Error, "ms": 312}`
   (`ms`: the wall time of the call in the Worker).
 

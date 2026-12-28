@@ -216,11 +216,87 @@ tests =
           ( \k -> playMove (ps !! k) (take (bounds !! (k + 1) - bounds !! k) (drop (bounds !! k) pts)) @?= Right (ps !! (k + 1))
           )
           [0 .. length (grMoves g) - 1]
-        (rows, evs) <- either assertFailure' pure (gradeGameEvals Scheme1b th releaseModel 20000 [] g)
+        (rows, evs, sugg) <- either assertFailure' pure (gradeGameAll Scheme2 th releaseModel 20000 [] g)
         csv <- readFile "test/fixtures/training-game-20000.csv"
         unlines (gradeHeader : map renderGrade rows) @?= csv
         jsonl <- readFile "test/fixtures/training-game-20000.jsonl"
-        unlines ["{\"game\":\"" <> gameId g <> "\",\"k\":" <> show k <> ",\"eval\":" <> renderEval p e <> "}" | (k, p, e) <- evs] @?= jsonl
+        unlines
+          ( ["{\"game\":\"" <> gameId g <> "\",\"k\":" <> show k <> ",\"eval\":" <> renderEval p e <> "}" | (k, p, e) <- evs]
+              <> ["{\"game\":\"" <> gameId g <> "\",\"k\":" <> show k <> ",\"suggested\":true,\"eval\":" <> renderEval p e <> "}" | (k, p, e) <- sugg]
+          )
+          @?= jsonl
+    , testCase "scheme 2 (#400): the issue's move 44 (k = 43) is best at 20k and 200k; move 30, where the engine's move is really better, stays an inaccuracy" $ do
+        line <- readFile "test/fixtures/issue-400-game.txt"
+        g <- either assertFailure' pure (parseGameLine (takeWhile (/= '\n') line))
+        ps <- either assertFailure' pure (gamePositions g)
+        let at n k =
+              let p = ps !! k
+                  q = ps !! (k + 1)
+                  e = evalAt releaseModel n p
+                  ev x = if isJust (B.ending x) then Nothing else Just (evalAt releaseModel n x)
+                  sg = fmap (\s' -> (s', ev s')) (suggestedAfter p e)
+               in (verdictWith Scheme2 th releaseModel n (p, e) (q, ev q) sg, verdictOf' Scheme1b th releaseModel n (p, e) (q, ev q))
+        mapM_
+          ( \n -> do
+              let (v, old) = at n 43
+              assertBool ("1b called it worse than best at " <> show n) (mvVerdict old /= Best)
+              assertBool "the played move is not the engine's" (not (mvTop v))
+              (mvVerdict v, mvExact v) @?= (Best, False)
+              -- the engine's move leaves the same win chance: nothing to suggest
+              fmap (\w -> abs (w - mvAfter v) <= 0.02) (mvSuggested v) @?= Just True
+          )
+          [20000, 200000]
+        let (v29, old29) = at 20000 29
+        (mvVerdict v29, mvVerdict old29) @?= (Inaccuracy, Inaccuracy)
+        fmap (\w -> w - mvAfter v29 > 0.05) (mvSuggested v29) @?= Just True
+    , testCase "scheme 2 (#400): each row is verdictWith over the evaluations before and after the move and after the engine's move; the drop is suggested - after" $ do
+        let gs' = [(record (seededGame sd 400)) {grStart = 1} | sd <- [11, 12, 13]]
+        mapM_
+          ( \g -> do
+              ps <- either assertFailure' pure (gamePositions g)
+              (rows, evs, sugg) <- either assertFailure' pure (gradeGameAll Scheme2 th releaseModel budget rungs g)
+              b <- either assertFailure' pure (gradeGame Scheme1b th releaseModel budget rungs g)
+              map mgK rows @?= map mgK b
+              let evAt k = case [e | (k', _, e) <- evs, k' == k] of
+                    e : _ -> e
+                    [] -> error "no evaluation"
+              mapM_
+                ( \(r, rb) -> do
+                    let k = mgK r
+                        p = ps !! k
+                        q = ps !! (k + 1)
+                        sg = [(s', x) | (k', s', x) <- sugg, k' == k]
+                    before <- maybe (assertFailure' "no evaluation before the move") pure (evAt k)
+                    -- the engine's move as the line's first move is the one the reactor finds by the hash
+                    case sg of
+                      [(s', x)] -> do
+                        assertBool "only a move that is not the engine's has one" (not (mgTop r))
+                        Just (B.hash s') @?= fmap B.hash (suggestedAfter p before)
+                        x @?= (if isJust (B.ending s') then Nothing else Just (evalAt releaseModel budget s'))
+                        let v = verdictWith Scheme2 th releaseModel budget (p, before) (q, evAt (k + 1)) (Just (s', x))
+                        (mvVerdict v, mvExact v, mvSuggested v) @?= (mgVerdict r, mgExact r, mgSuggested r)
+                      [] -> assertBool "only the engine's own move has none" (mgTop r || null (peLine before))
+                      _ -> assertFailure "two positions after the engine's move"
+                    (mgBefore r, mgAfter r, mgFactBefore r, mgFactAfter r, mgTop r) @?= (mgBefore rb, mgAfter rb, mgFactBefore rb, mgFactAfter rb, mgTop rb)
+                    assertBool "the engine's own move: the same position" (not (mgTop r) || mgSuggested r == Just (mgAfter r))
+                    case (mgVerdict r, mgSuggested r) of
+                      (vd, Just w)
+                        | not (mgExact r), vd `elem` [Best, Good, Inaccuracy, Mistake, Blunder] -> do
+                            let d = max 0 (w - mgAfter r)
+                                band
+                                  | d <= 0.02 + 1e-9 = Best
+                                  | d < 0.05 - 1e-9 = Good
+                                  | d < 0.10 - 1e-9 = Inaccuracy
+                                  | d < 0.20 - 1e-9 = Mistake
+                                  | otherwise = Blunder
+                            vd @?= band
+                      (_, Nothing) -> assertFailure "a scheme 2 row without the chance after the engine's move"
+                      _ -> pure ()
+                    assertBool "a move into a proven loss from a lost position is lost" (not (mgFactAfter r == FactLoss && mgFactBefore r == FactLoss) || mgVerdict r == Lost)
+                )
+                (zip rows b)
+          )
+          gs'
     , testCase "an Eval reads back: the chance from the score and the fact, no line; a game over reads as none (E59-S03)" $ do
         let g = record (seededGame 5 60)
         ps <- either assertFailure' pure (gamePositions g)

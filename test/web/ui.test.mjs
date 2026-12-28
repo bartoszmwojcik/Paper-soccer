@@ -3275,6 +3275,174 @@ async function betterGame(page, url) {
   await page.click("[data-set-lang=pl]");
 }
 
+/* ---------- #400: the bar shows the position after the green move ---------- */
+/* A page-side tap of the engine Worker (test only). It sees every job and answer: a job is the
+ * position after the engine's move ("sug") when its passes are an answered position's passes plus
+ * that answer's line[0] (as web/trainer.js builds it). cfg: holdSug (hold sug answers, or only
+ * those with holdN passes), holdDown (hold sug answers whose last pass goes straight down),
+ * downAt1M (a game position's 1M line starts straight down, so the deepest line differs from
+ * the 20k one), equal (verdicts say suggested = after). window.__tap.log keeps every answer;
+ * window.__tap.release() lets the held ones through. */
+const TAP_ENGINE = (cfg) => `(() => {
+  const W = window.Worker, E = window.__tap = { cfg: ${JSON.stringify(cfg)}, held: [], log: [], sugKeys: new Set() };
+  const pts = (ps) => ps.map((p) => p.to.x + "," + p.to.y);
+  const ballOf = (m) => { const ps = m.passes || []; if (ps.length) return ps[ps.length - 1].to; const [l, w] = String(m.size).split("x").map(Number); return { x: w / 2, y: l / 2 }; };
+  E.release = () => { let n = 0; while (E.held.length) { E.held.shift()(); n++; } return n; };
+  window.Worker = function (url, opts) {
+    const w = new W(url, opts);
+    if (!/\\/engine\\/worker\\.mjs/.test(String(url))) return w;
+    const jobs = {};
+    const f = { onmessage: null, onerror: null, onmessageerror: null, terminate: () => w.terminate(),
+      postMessage: (m) => { jobs[m.id] = { m, sug: m.op === "evaluate" && E.sugKeys.has(pts(m.passes).join(" ")) }; w.postMessage(m); } };
+    w.onmessage = (ev) => {
+      let d = ev.data;
+      const j = d && "id" in d ? jobs[d.id] : null;
+      if (j && d.result && d.result.ok !== false) {
+        const m = j.m, cfg = E.cfg;
+        let r = d.result;
+        if (m.op === "evaluate" && !j.sug && cfg.downAt1M && m.budget >= 1000000 && Array.isArray(r.line)) { const b = ballOf(m); r = { ...r, line: [[{ x: b.x, y: b.y + 1 }], ...r.line.slice(1)] }; }
+        if (m.op === "verdict" && cfg.equal) r = { ...r, suggested: r.after };
+        if (m.op === "evaluate" && Array.isArray(r.line) && Array.isArray(r.line[0])) E.sugKeys.add(pts(m.passes).concat(r.line[0].map((p) => p.x + "," + p.y)).join(" "));
+        d = { ...d, result: r };
+        E.log.push({ op: m.op, sug: j.sug, budget: m.budget, n: m.op === "evaluate" ? m.passes.length : m.passesBefore.length, to: m.op === "evaluate" ? pts(m.passes) : null, best: m.op === "verdict" ? m.best : undefined, result: r });
+      }
+      const go = () => f.onmessage && f.onmessage({ data: d });
+      const last = j && j.m.op === "evaluate" && j.m.passes.length ? j.m.passes[j.m.passes.length - 1] : null;
+      const down = !!last && last.to.x === last.from.x && last.to.y === last.from.y + 1, cfg = E.cfg;
+      if (j && j.sug && ((cfg.holdSug && (!cfg.holdN || j.m.passes.length === cfg.holdN)) || (cfg.holdDown && down))) E.held.push(go); else go();
+    };
+    w.onerror = (ev) => f.onerror && f.onerror(ev);
+    w.onmessageerror = (ev) => f.onmessageerror && f.onmessageerror(ev);
+    return f;
+  };
+})();`;
+/* The bar's text for a chance as the page shows it (app.js › pct; the player moves first, as the stub's toMove). */
+const pctOf = (c) => Math.round(Math.max(0, Math.min(1, c)) * 100) + "%";
+const barAt = (b, pct, rung, depth, aria) => b.pct === pct && b.fill === pct && b.rung === rung && b.depth === depth && b.text === "Szansa na wygraną: " + pct + ", " + aria;
+const inProgress = (b) => b.rung === "…" && b.depth === "0" && b.text === "analiza w toku";
+
+async function betterBar(page, url) {
+  console.log("the better move's bar (#400, review of #401): the green move is the one its verdict judged (its rung's line), and the bar shows the position after it with that rung; back on closing");
+  const init = await page.addInit(TAP_ENGINE({ downAt1M: true, holdDown: true }));
+  try {
+    await trainingSetup(page, url, "pl");
+    await page.click("input[name=size-bot][value=\"10x8\"]");
+    await page.click("input[name=first][value=human]");
+    await page.click("#btn-start");
+    await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
+    // The first position reaches 1M, so its deepest line (straight down) differs from the 20k one the verdict compares.
+    await page.waitFor("the start at 1M", () => document.getElementById("eval-rung").textContent === "1M");
+    const id = (await page.evaluate(() => location.hash)).replace(/^#game\//, "");
+    await playHumanMove(page);
+    await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
+    await page.waitFor("the better move's arrows", () => !!document.querySelector("#trainer-last .tl-show[data-better=\"0\"]"));
+    await page.waitFor("the live position at 1M", () => document.getElementById("eval-rung").textContent === "1M");
+    await settle(400);
+    const live = await page.evaluate(barNow);
+    const v0 = await page.evaluate(() => window.__tap.log.find((e) => e.op === "verdict" && e.n === 0));
+    expect(!!v0 && v0.best && v0.result.suggested > v0.result.after + 0.02, "the human's move is graded against the position after the engine's move (`best`), more than 2 points better", v0 && v0.result);
+    const held = await page.evaluate(() => window.__tap.held.length);
+    expect(held === 0, "a training game asks for no position of the deeper line (straight down) the verdict did not use", held);
+    await page.evaluate(watchBar);
+    await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+    await page.waitFor("the better move", () => Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0) > 0);
+    await settle();
+    const b = await page.evaluate(barNow);
+    // the position after the verdict's own (20k) engine's move: the one the verdict received as `best`
+    const sug = await page.evaluate((best) => window.__tap.log.filter((e) => e.sug && e.budget === 20000 && JSON.stringify(e.result) === JSON.stringify(best)), v0.best);
+    const want = sug.length ? pctOf(sug[sug.length - 1].result.chance) : null;
+    expect(sug.length === 1 && barAt(b, want, "20k", "1", "analiza 20k") && !b.proof,
+      "the bar shows the player's chance after the green move the verdict judged (" + want + ") with its rung (20k, data-depth 1), not the 1M line's position", { b, sug: sug.map((e) => e.budget + ":" + e.to.join(" ")) });
+    const seen = await page.evaluate(() => window.__bar);
+    expect(seen.slice(1).every((x) => (x.pct === live.pct && x.rung === live.rung) || x.pct === want), "from the live value straight to the green move's: no other value (the position before the move) in between", seen);
+    const drawn = await page.evaluate(() => document.querySelector("#board .trainer-proposal").dataset.passes);
+    expect(sug.length === 1 && drawn === String(sug[0].n), "the green move drawn is the verdict's line's move (its passes: the suggested position's)", { drawn, sug: sug.map((e) => e.n) });
+    await page.shot("95b-better-move-bar");
+    await page.click("#trainer-last .tl-show[data-better=\"0\"]");
+    const back = await page.waitFor("back", () => !document.querySelector("#board .trainer-proposal") || document.querySelector("#board .trainer-proposal").dataset.passes === "0").then(() => page.evaluate(barNow));
+    expect(back.pct === live.pct && back.rung === live.rung && back.depth === live.depth && back.text === live.text, "closing it brings back the bar of the position on the board", { back, live });
+    const g = await page.evaluate(getJson, url + "api/v1/games/" + id);
+    expect(g.passes.length > 0, "the game is unchanged", g.passes.length);
+  } finally { await page.removeInit(init); }
+}
+
+async function betterEqual(page, url) {
+  console.log("no \"Lepszy był\" when the engine's move is not more than 2 points better (#400); the box's numbers are the grade's");
+  const init = await page.addInit(TAP_ENGINE({ equal: true }));
+  try {
+    await trainingSetup(page, url, "pl");
+    await page.click("input[name=size-bot][value=\"10x8\"]");
+    await page.click("input[name=first][value=human]");
+    await page.click("#btn-start");
+    await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false");
+    await playHumanMove(page);
+    await page.waitFor("the player's turn", () => document.body.dataset.busy === "false" && document.querySelectorAll("#board .target").length > 0);
+    const s = await page.waitFor("the human's move graded", () => { const r = document.querySelector("#trainer-last .tl-head[data-side=\"human\"]"); return r && r.querySelector(".verdict[data-label=\"20k\"]") && r.querySelector(".tl-chance"); })
+      .then(() => settle(400)).then(() => page.evaluate(() => {
+        const r = document.querySelector("#trainer-last .tl-head[data-side=\"human\"]"), c = r.querySelector(".tl-chance");
+        return { better: document.querySelectorAll("#trainer-last .tl-better").length, text: c.textContent, said: c.getAttribute("aria-label"), mark: r.querySelector(".verdict").dataset.mark };
+      }));
+    const v = await page.evaluate(() => window.__tap.log.find((e) => e.op === "verdict" && e.n === 0));
+    const m = /^· najlepszy (\d+)% → ten (\d+)%$/.exec(s.text);
+    expect(!!v && !!v.best && v.result.suggested === v.result.after && s.better === 0, "equal results after both moves: no \"Lepszy był\", though the engine preferred another move", { s, v: v && v.result });
+    expect(!!m && m[1] === m[2] && s.said === "Twoja szansa po najlepszym ruchu: " + m[1] + "%, po tym ruchu: " + m[2] + "%",
+      "the box shows the chance after the better of the two moves → after this one: equal (" + s.text + "), said in words", s);
+  } finally { await page.removeInit(init); }
+}
+
+async function proposalBar(page, url) {
+  console.log("the trainer's proposal in a review (#400): the bar shows the position after the proposed move; in progress until then; back on closing");
+  // An own later move that is not the stub engine's (one pass straight up); a few games if need be.
+  let g, k = -1;
+  for (let tries = 0; tries < 6 && k < 0; tries++) {
+    g = await page.evaluate(proposalGame, url, 16);
+    const gj = await page.evaluate(getJson, url + "api/v1/games/" + g.id);
+    const ballAt = (j) => (g.ends[j] ? gj.passes[g.ends[j] - 1].to : gj.passes[0].from);
+    k = g.same < 10 ? -1 : g.by.findIndex((b, j) => {
+      if (b !== "human" || j < 10 || j === g.same || j + 1 >= g.ends.length) return false;
+      const mv = gj.passes.slice(g.ends[j], g.ends[j + 1]), at = ballAt(j);
+      return !(mv.length === 1 && mv[0].to.x === at.x && mv[0].to.y === at.y - 1);
+    });
+  }
+  expect(k >= 10 && g.same >= 10, "an own game with a later own move unlike the engine's, and one like it", { k, same: g.same, by: g.by });
+  if (k < 0) return;
+  const init = await page.addInit(TAP_ENGINE({ holdSug: true, holdN: g.ends[k] + 1 }));
+  try {
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+    await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
+    await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
+    await page.click("#rp-trainer");
+    await page.waitFor("the move's suggested position held", () => window.__tap.held.length === 1);
+    await page.evaluate(watchBar);
+    await page.click("#btn-proposal");
+    await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
+    await settle();
+    let b = await page.evaluate(barNow);
+    expect(inProgress(b) && !b.proof, "with the proposed move's position not evaluated yet the bar is in progress (\"…\", no tint, \"analiza w toku\")", b);
+    const seen = await page.evaluate(() => window.__bar);
+    expect(seen.slice(1).every((x) => x.rung === "…" && x.depth === "0"), "pressing it goes straight to in progress: the position before the move is never shown as its result", seen);
+    await page.evaluate(() => { window.__tap.cfg.holdSug = false; window.__tap.release(); return true; });
+    b = await page.waitFor("the proposal's result at 1M", () => document.getElementById("eval-rung").textContent === "1M").then(() => page.evaluate(barNow));
+    const sug = await page.evaluate((n) => window.__tap.log.filter((e) => e.sug && e.n === n), g.ends[k] + 1);
+    const deep = sug.filter((e) => e.budget === 1000000);
+    const want = deep.length ? pctOf(deep[deep.length - 1].result.chance) : null;
+    expect(deep.length === 1 && barAt(b, want, "1M", "3", "analiza 1M"), "then the bar shows the player's chance after the proposed move (" + want + "), with its rung, as the proposal deepens", { b, sug: sug.map((e) => e.budget) });
+    const after = await page.evaluate((n) => window.__tap.log.filter((e) => e.op === "evaluate" && !e.sug && e.n === n).map((e) => e.result.chance), g.ends[k + 1]);
+    await page.click("#btn-proposal");
+    b = await page.waitFor("the proposal removed", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "0").then(() => page.evaluate(barNow));
+    expect(b.rung !== "…" && b.pct === pctOf(after[after.length - 1]), "closing it brings back the bar of the position on the board (after the played move)", { b, after: after.map(pctOf) });
+    // The played move was the trainer's: the proposal's position is the one after the played move.
+    await page.click("#moves .move-jump[data-move=\"" + g.same + "\"]");
+    const played = await page.waitFor("the move at 1M", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m && document.getElementById("eval-rung").textContent === "1M", String(g.same)).then(() => page.evaluate(barNow));
+    await page.click("#btn-proposal");
+    b = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M" && document.getElementById("eval-rung").textContent === "1M").then(() => page.evaluate(barNow));
+    expect(b.pct === played.pct && b.rung === played.rung, "for the trainer's own move the bar shows the position after the played move", { b, played });
+    await page.click("#btn-proposal");
+    await page.click("#rp-trainer");
+  } finally { await page.removeInit(init); }
+}
+
 /* Clicks a target that is not straight up from the ball (the stub engine's move), so the engine's move differs. */
 const pickTarget = () => {
   const ts = [...document.querySelectorAll("#board .target")];
@@ -3324,8 +3492,8 @@ async function trainingGame(page, url) {
   let bar1M = null;
   for (let i = 0; i < 3; i++) {
     if (i === 2) {
-      // The win chance before the last move is the one the bar shows now (1M), at every rung of
-      // that move's verdict: the card never shows a shallower "before" first (a 20k verdict).
+      // The card's numbers for the last move, at every rung of its verdict: since #400 the first is
+      // the chance after the better of the two moves (not the bar's value before the move).
       bar1M = await page.waitFor("the bar at 1M", () => document.getElementById("eval-rung").textContent === "1M" && document.getElementById("eval-pct").textContent);
       await page.evaluate(() => {
         const box = document.getElementById("trainer-last"), mine = () => box.querySelector(".tl-head[data-side=\"human\"]");
@@ -3345,16 +3513,17 @@ async function trainingGame(page, url) {
   expect(s.pills.some((p) => p.seat === 0) && s.pills.some((p) => p.seat === 1), "both sides' moves get verdicts", s.pills.map((p) => p.seat + ":" + p.mark));
   expect(s.pills.every((p) => p.label === "20k" && p.mark === "early") && s.rung === "1M" && s.status === "Analiza 20k: " + s.pills.length + " / " + s.pills.length,
     "in a training game the early moves stay at 20k (\"—\"), the position on the board climbs to 1M, and the progress ends at 20k (#389)", { pills: s.pills.slice(0, 2), rung: s.rung, status: s.status });
-  expect(/^Twój ruch (\d+): \S+ — 20k bez oceny w otwarciu · \d+% → \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 20k bez oceny w otwarciu · \d+% → \d+%$/.test(s.last),
-    "the latest move of each side: its verdict, the player's win chance before → after, \"Lepszy był: …\" under the player's (none under a bot's move that is not a mistake)", s.last);
+  expect(/^Twój ruch (\d+): \S+ — 20k bez oceny w otwarciu · najlepszy \d+% → ten \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 20k bez oceny w otwarciu · najlepszy \d+% → ten \d+%$/.test(s.last),
+    "the latest move of each side: its verdict, the player's win chance after the best move → after this one (#400), \"Lepszy był: …\" under the player's (none under a bot's move that is not a mistake)", s.last);
   const lastRows = await page.evaluate(() => [...document.querySelectorAll("#trainer-last .tl-head")].map((r) => ({ side: r.dataset.side, chance: r.querySelector(".tl-chance")?.getAttribute("aria-label") || "" })));
-  expect(lastRows.length === 2 && lastRows[0].side === "human" && lastRows[1].side === "bot" && lastRows.every((r) => /^Twoja szansa: \d+% → \d+%$/.test(r.chance)),
+  expect(lastRows.length === 2 && lastRows[0].side === "human" && lastRows[1].side === "bot" && lastRows.every((r) => /^Twoja szansa po najlepszym ruchu: \d+%, po tym ruchu: \d+%$/.test(r.chance)),
     "the rows come in game order, each with the player's chance in words", lastRows);
   const explainShown = await page.evaluate(() => !document.getElementById("explain").hidden);
   expect(!explainShown, "after the first move no explanation line takes space above the board", explainShown);
   const chances = await page.evaluate(() => window.__chances);
-  expect(chances.length > 0 && chances.every((c) => c.startsWith("Twoja szansa: " + bar1M + " → ")),
-    "the chance before the move is the one the bar showed before it, at every rung of the verdict (" + bar1M + ")", chances);
+  const pairs = chances.map((c) => /^Twoja szansa po najlepszym ruchu: (\d+)%, po tym ruchu: (\d+)%$/.exec(c)).map((m) => m && [Number(m[1]), Number(m[2])]);
+  expect(pairs.length > 0 && pairs.every((p) => p && p[0] > p[1]) && bar1M,
+    "the first number is the chance after the better of the two moves (#400): above the played move's when the engine's was better (not the bar's " + bar1M + " before the move)", chances);
   // The bar may still be easing to its last rung's value (the position on the board climbs on its own).
   let fillD = await page.evaluate(evalFill);
   for (let i = 0; i < 20 && Math.abs(fillD.share * 100 - fillD.pct) >= 3; i++) { await new Promise((r) => setTimeout(r, 100)); fillD = await page.evaluate(evalFill); }
@@ -3410,6 +3579,14 @@ async function trainingGame(page, url) {
 }
 
 /* ---------- Main ---------- */
+// First, with no browser: the trainer's comparison of the positions after both moves (#400).
+{
+  console.log("the trainer's queue compares the positions after both moves (#400; test/web/trainer-suggested.test.mjs)");
+  const { run } = await import("./trainer-suggested.test.mjs");
+  const r = await run();
+  expect(r.bad.length === 0, "trainer-suggested: all " + r.passed + " checks pass", r.bad);
+  if (r.bad.length) { console.log("\nui.test: trainer-suggested failed"); process.exit(1); }
+}
 const bin = findChrome();
 if (!bin) {
   const msg = "no Chrome or Chromium found (set CHROME_BIN)";
@@ -3478,6 +3655,10 @@ try {
   await betterGame(page, coach.url);
   await boardSameSize(page, coach.url);
   await trainerKeepsValue(page, coach.url);
+  // #400 after the others: their games move the seeded mock bot on.
+  await betterBar(page, coach.url);
+  await betterEqual(page, coach.url);
+  await proposalBar(page, coach.url);
   await trainerDown(page, noEngine.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});

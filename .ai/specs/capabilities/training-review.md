@@ -52,6 +52,17 @@ Added by issue #391 (2026-12-28). While the position on the board has no evaluat
 - WHEN the engine refuses the position on the board or crashes on it (or on both moves next to it, so it is never analysed), or the analysis is unavailable
 - THEN the bar is neutral ("—", no label; "bez oceny" for a refusal, "Analiza niedostępna" for a crash or the engine down, for a screen reader), not the value of another position
 
+### Requirement: The grade compares the positions after both moves
+Added by issue #400 (2026-12-28). The system SHALL grade a move by the mover's win chance after the engine's move minus the chance after the played move, never below 0, both at the same rung (scheme 2), after the verdicts from proofs; and SHALL show the proposal's result on the bar while "Propozycja trenera" stands in place of a played move: the player's win chance in the position after the proposal, with that evaluation's own depth label, in progress (#391) until it is ready.
+
+#### Scenario: A move as good as the engine's
+- WHEN the played move and the engine's move lead to positions within 2 points of each other for the mover
+- THEN the move is graded best, whatever the chance before the move was
+
+#### Scenario: The proposal's result on the bar
+- WHEN the player asks for "Propozycja trenera" on one of their moves
+- THEN the bar shows the player's win chance after the proposed move; stepping away brings back the bar of the position on the board
+
 ### Requirement: Engine availability
 The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
 

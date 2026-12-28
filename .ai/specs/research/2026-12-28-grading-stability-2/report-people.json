@@ -1,0 +1,683 @@
+{
+  "cpu": {
+    "high": {
+      "games": 14,
+      "nodes_per_second": 275963.8969373491,
+      "seconds_max": 445.149,
+      "seconds_mean": 224.82857142857142,
+      "seconds_median": 259.971,
+      "seconds_per_move": 5.522105263157894,
+      "seconds_total": 3147.6
+    },
+    "low": {
+      "games": 14,
+      "nodes_per_second": 254453.7142631911,
+      "seconds_max": 109.619,
+      "seconds_mean": 54.36571428571428,
+      "seconds_median": 60.932500000000005,
+      "seconds_per_move": 1.3352982456140352,
+      "seconds_total": 761.12
+    }
+  },
+  "overall": {
+    "brilliant_agree": null,
+    "brilliant_both": 0,
+    "brilliant_high": 0,
+    "brilliant_low": 0,
+    "fine_flip_share": 0.2553191489361702,
+    "fine_flips": 108,
+    "flip_interval": [
+      0.07021330421351103,
+      0.12620991226773168
+    ],
+    "flip_share": 0.09456264775413711,
+    "flips": 40,
+    "graded_either": 423,
+    "graded_high": 419,
+    "graded_low": 423,
+    "graded_share_high": 0.7350877192982456,
+    "graded_share_low": 0.7421052631578947,
+    "missed_win_high": 7,
+    "missed_win_low": 3,
+    "moves": 570,
+    "only_agree": 0.8,
+    "only_both": 4,
+    "only_high": 4,
+    "only_low": 5,
+    "serious_flip_share": 0.018912529550827423,
+    "serious_flips": 8
+  },
+  "phases": {
+    "early": {
+      "brilliant_agree": null,
+      "brilliant_both": 0,
+      "brilliant_high": 0,
+      "brilliant_low": 0,
+      "fine_flip_share": 0.0,
+      "fine_flips": 0,
+      "flip_interval": [
+        0.0,
+        0.6576280471103807
+      ],
+      "flip_share": 0.0,
+      "flips": 0,
+      "graded_either": 2,
+      "graded_high": 2,
+      "graded_low": 2,
+      "graded_share_high": 0.014492753623188406,
+      "graded_share_low": 0.014492753623188406,
+      "missed_win_high": 0,
+      "missed_win_low": 0,
+      "moves": 138,
+      "only_agree": 1.0,
+      "only_both": 1,
+      "only_high": 1,
+      "only_low": 1,
+      "serious_flip_share": 0.0,
+      "serious_flips": 0
+    },
+    "late": {
+      "brilliant_agree": null,
+      "brilliant_both": 0,
+      "brilliant_high": 0,
+      "brilliant_low": 0,
+      "fine_flip_share": 0.3076923076923077,
+      "fine_flips": 64,
+      "flip_interval": [
+        0.09886000397431782,
+        0.1930637730364299
+      ],
+      "flip_share": 0.13942307692307693,
+      "flips": 29,
+      "graded_either": 208,
+      "graded_high": 204,
+      "graded_low": 208,
+      "graded_share_high": 0.9444444444444444,
+      "graded_share_low": 0.9629629629629629,
+      "missed_win_high": 7,
+      "missed_win_low": 3,
+      "moves": 216,
+      "only_agree": 0.5,
+      "only_both": 1,
+      "only_high": 1,
+      "only_low": 2,
+      "serious_flip_share": 0.028846153846153848,
+      "serious_flips": 6
+    },
+    "middle": {
+      "brilliant_agree": null,
+      "brilliant_both": 0,
+      "brilliant_high": 0,
+      "brilliant_low": 0,
+      "fine_flip_share": 0.20657276995305165,
+      "fine_flips": 44,
+      "flip_interval": [
+        0.02907793718025272,
+        0.0900947676881858
+      ],
+      "flip_share": 0.051643192488262914,
+      "flips": 11,
+      "graded_either": 213,
+      "graded_high": 213,
+      "graded_low": 213,
+      "graded_share_high": 0.9861111111111112,
+      "graded_share_low": 0.9861111111111112,
+      "missed_win_high": 0,
+      "missed_win_low": 0,
+      "moves": 216,
+      "only_agree": 1.0,
+      "only_both": 2,
+      "only_high": 2,
+      "only_low": 2,
+      "serious_flip_share": 0.009389671361502348,
+      "serious_flips": 2
+    }
+  },
+  "rule": {
+    "decided": [
+      "middle",
+      "late"
+    ],
+    "failing": [],
+    "flip_limit": 0.2,
+    "min_phase_moves": 30,
+    "pass": true
+  },
+  "scheme": "2",
+  "transitions": {
+    "best->best": 340,
+    "best->blunder": 2,
+    "best->good": 34,
+    "best->inaccuracy": 3,
+    "best->lost": 3,
+    "best->mistake": 4,
+    "blunder->best": 1,
+    "blunder->blunder": 25,
+    "blunder->inaccuracy": 1,
+    "blunder->lost": 1,
+    "blunder->missed-win": 4,
+    "good->best": 40,
+    "good->good": 44,
+    "good->inaccuracy": 5,
+    "inaccuracy->best": 9,
+    "inaccuracy->good": 6,
+    "inaccuracy->inaccuracy": 16,
+    "inaccuracy->mistake": 3,
+    "lost->lost": 11,
+    "missed-win->missed-win": 3,
+    "mistake->blunder": 2,
+    "mistake->good": 1,
+    "mistake->inaccuracy": 1,
+    "mistake->mistake": 11
+  },
+  "versus": {
+    "changes": {
+      "high": {
+        "class_changed": 55,
+        "class_changed_by_phase": {
+          "early": 0,
+          "late": 45,
+          "middle": 10
+        },
+        "class_changed_share": 0.09649122807017543,
+        "examples": [
+          {
+            "game": "0d75af2cb703",
+            "k": 35,
+            "other": "mistake",
+            "other_drop": "0.178",
+            "this": "good",
+            "this_drop": "0.042",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 36,
+            "other": "mistake",
+            "other_drop": "0.167",
+            "this": "inaccuracy",
+            "this_drop": "0.081",
+            "who": "human"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 37,
+            "other": "mistake",
+            "other_drop": "0.153",
+            "this": "good",
+            "this_drop": "0.030",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 40,
+            "other": "inaccuracy",
+            "other_drop": "0.050",
+            "this": "best",
+            "this_drop": "0.000",
+            "who": "human"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 48,
+            "other": "inaccuracy",
+            "other_drop": "0.057",
+            "this": "best",
+            "this_drop": "0.000",
+            "who": "human"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 54,
+            "other": "good",
+            "other_drop": "0.020",
+            "this": "blunder",
+            "this_drop": "0.390",
+            "who": "human"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 55,
+            "other": "blunder",
+            "other_drop": "0.399",
+            "this": "best",
+            "this_drop": "0.004",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 58,
+            "other": "inaccuracy",
+            "other_drop": "0.051",
+            "this": "best",
+            "this_drop": "0.000",
+            "who": "human"
+          }
+        ],
+        "grade_changed": 116,
+        "grade_changed_share": 0.20350877192982456,
+        "moves": 570,
+        "transitions": {
+          "best->good": 9,
+          "best->mistake": 1,
+          "blunder->best": 1,
+          "blunder->inaccuracy": 3,
+          "blunder->lost": 1,
+          "blunder->missed-win": 5,
+          "blunder->mistake": 3,
+          "good->best": 44,
+          "good->blunder": 1,
+          "good->inaccuracy": 4,
+          "good->mistake": 1,
+          "inaccuracy->best": 14,
+          "inaccuracy->good": 13,
+          "inaccuracy->mistake": 3,
+          "mistake->best": 4,
+          "mistake->good": 2,
+          "mistake->inaccuracy": 7
+        }
+      },
+      "low": {
+        "class_changed": 49,
+        "class_changed_by_phase": {
+          "early": 0,
+          "late": 33,
+          "middle": 16
+        },
+        "class_changed_share": 0.08596491228070176,
+        "examples": [
+          {
+            "game": "0d75af2cb703",
+            "k": 35,
+            "other": "mistake",
+            "other_drop": "0.178",
+            "this": "good",
+            "this_drop": "0.023",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 36,
+            "other": "mistake",
+            "other_drop": "0.167",
+            "this": "best",
+            "this_drop": "0.002",
+            "who": "human"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 37,
+            "other": "mistake",
+            "other_drop": "0.153",
+            "this": "good",
+            "this_drop": "0.030",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 41,
+            "other": "inaccuracy",
+            "other_drop": "0.088",
+            "this": "mistake",
+            "this_drop": "0.112",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 55,
+            "other": "blunder",
+            "other_drop": "0.399",
+            "this": "best",
+            "this_drop": "0.004",
+            "who": "ab4"
+          },
+          {
+            "game": "0d75af2cb703",
+            "k": 58,
+            "other": "inaccuracy",
+            "other_drop": "0.051",
+            "this": "best",
+            "this_drop": "0.000",
+            "who": "human"
+          },
+          {
+            "game": "1546dd1fae21",
+            "k": 20,
+            "other": "inaccuracy",
+            "other_drop": "0.061",
+            "this": "good",
+            "this_drop": "0.044",
+            "who": "human"
+          },
+          {
+            "game": "1546dd1fae21",
+            "k": 30,
+            "other": "good",
+            "other_drop": "0.048",
+            "this": "inaccuracy",
+            "this_drop": "0.052",
+            "who": "human"
+          }
+        ],
+        "grade_changed": 103,
+        "grade_changed_share": 0.18070175438596492,
+        "moves": 570,
+        "transitions": {
+          "best->good": 12,
+          "best->inaccuracy": 2,
+          "blunder->best": 1,
+          "blunder->inaccuracy": 1,
+          "blunder->lost": 3,
+          "blunder->missed-win": 1,
+          "blunder->mistake": 4,
+          "good->best": 35,
+          "good->inaccuracy": 4,
+          "inaccuracy->best": 11,
+          "inaccuracy->good": 13,
+          "inaccuracy->mistake": 2,
+          "mistake->best": 7,
+          "mistake->blunder": 2,
+          "mistake->good": 2,
+          "mistake->inaccuracy": 3
+        }
+      }
+    },
+    "other": {
+      "early": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.0,
+        "fine_flips": 0,
+        "flip_interval": [
+          0.0,
+          0.6576280471103807
+        ],
+        "flip_share": 0.0,
+        "flips": 0,
+        "graded_either": 2,
+        "graded_high": 2,
+        "graded_low": 2,
+        "graded_share_high": 0.014492753623188406,
+        "graded_share_low": 0.014492753623188406,
+        "missed_win_high": 0,
+        "missed_win_low": 0,
+        "moves": 138,
+        "only_agree": 1.0,
+        "only_both": 1,
+        "only_high": 1,
+        "only_low": 1,
+        "serious_flip_share": 0.0,
+        "serious_flips": 0
+      },
+      "late": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.23222748815165878,
+        "fine_flips": 49,
+        "flip_interval": [
+          0.10547340032538677,
+          0.20099238656132418
+        ],
+        "flip_share": 0.14691943127962084,
+        "flips": 31,
+        "graded_either": 211,
+        "graded_high": 205,
+        "graded_low": 211,
+        "graded_share_high": 0.9490740740740741,
+        "graded_share_low": 0.9768518518518519,
+        "missed_win_high": 2,
+        "missed_win_low": 2,
+        "moves": 216,
+        "only_agree": 0.5,
+        "only_both": 1,
+        "only_high": 1,
+        "only_low": 2,
+        "serious_flip_share": 0.018957345971563982,
+        "serious_flips": 4
+      },
+      "middle": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.3051643192488263,
+        "fine_flips": 65,
+        "flip_interval": [
+          0.0616064333978824,
+          0.14057617362955144
+        ],
+        "flip_share": 0.09389671361502347,
+        "flips": 20,
+        "graded_either": 213,
+        "graded_high": 213,
+        "graded_low": 213,
+        "graded_share_high": 0.9861111111111112,
+        "graded_share_low": 0.9861111111111112,
+        "missed_win_high": 0,
+        "missed_win_low": 0,
+        "moves": 216,
+        "only_agree": 1.0,
+        "only_both": 2,
+        "only_high": 2,
+        "only_low": 2,
+        "serious_flip_share": 0.014084507042253521,
+        "serious_flips": 3
+      },
+      "overall": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.2676056338028169,
+        "fine_flips": 114,
+        "flip_interval": [
+          0.0922396415519674,
+          0.15399431998176966
+        ],
+        "flip_share": 0.11971830985915492,
+        "flips": 51,
+        "graded_either": 426,
+        "graded_high": 420,
+        "graded_low": 426,
+        "graded_share_high": 0.7368421052631579,
+        "graded_share_low": 0.7473684210526316,
+        "missed_win_high": 2,
+        "missed_win_low": 2,
+        "moves": 570,
+        "only_agree": 0.8,
+        "only_both": 4,
+        "only_high": 4,
+        "only_low": 5,
+        "serious_flip_share": 0.01643192488262911,
+        "serious_flips": 7
+      }
+    },
+    "other_rule": {
+      "decided": [
+        "middle",
+        "late"
+      ],
+      "failing": [],
+      "flip_limit": 0.2,
+      "min_phase_moves": 30,
+      "pass": true
+    },
+    "scheme": "1b",
+    "this": {
+      "early": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.0,
+        "fine_flips": 0,
+        "flip_interval": [
+          0.0,
+          0.6576280471103807
+        ],
+        "flip_share": 0.0,
+        "flips": 0,
+        "graded_either": 2,
+        "graded_high": 2,
+        "graded_low": 2,
+        "graded_share_high": 0.014492753623188406,
+        "graded_share_low": 0.014492753623188406,
+        "missed_win_high": 0,
+        "missed_win_low": 0,
+        "moves": 138,
+        "only_agree": 1.0,
+        "only_both": 1,
+        "only_high": 1,
+        "only_low": 1,
+        "serious_flip_share": 0.0,
+        "serious_flips": 0
+      },
+      "late": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.3076923076923077,
+        "fine_flips": 64,
+        "flip_interval": [
+          0.09886000397431782,
+          0.1930637730364299
+        ],
+        "flip_share": 0.13942307692307693,
+        "flips": 29,
+        "graded_either": 208,
+        "graded_high": 204,
+        "graded_low": 208,
+        "graded_share_high": 0.9444444444444444,
+        "graded_share_low": 0.9629629629629629,
+        "missed_win_high": 7,
+        "missed_win_low": 3,
+        "moves": 216,
+        "only_agree": 0.5,
+        "only_both": 1,
+        "only_high": 1,
+        "only_low": 2,
+        "serious_flip_share": 0.028846153846153848,
+        "serious_flips": 6
+      },
+      "middle": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.20657276995305165,
+        "fine_flips": 44,
+        "flip_interval": [
+          0.02907793718025272,
+          0.0900947676881858
+        ],
+        "flip_share": 0.051643192488262914,
+        "flips": 11,
+        "graded_either": 213,
+        "graded_high": 213,
+        "graded_low": 213,
+        "graded_share_high": 0.9861111111111112,
+        "graded_share_low": 0.9861111111111112,
+        "missed_win_high": 0,
+        "missed_win_low": 0,
+        "moves": 216,
+        "only_agree": 1.0,
+        "only_both": 2,
+        "only_high": 2,
+        "only_low": 2,
+        "serious_flip_share": 0.009389671361502348,
+        "serious_flips": 2
+      },
+      "overall": {
+        "brilliant_agree": null,
+        "brilliant_both": 0,
+        "brilliant_high": 0,
+        "brilliant_low": 0,
+        "fine_flip_share": 0.2553191489361702,
+        "fine_flips": 108,
+        "flip_interval": [
+          0.07021330421351103,
+          0.12620991226773168
+        ],
+        "flip_share": 0.09456264775413711,
+        "flips": 40,
+        "graded_either": 423,
+        "graded_high": 419,
+        "graded_low": 423,
+        "graded_share_high": 0.7350877192982456,
+        "graded_share_low": 0.7421052631578947,
+        "missed_win_high": 7,
+        "missed_win_low": 3,
+        "moves": 570,
+        "only_agree": 0.8,
+        "only_both": 4,
+        "only_high": 4,
+        "only_low": 5,
+        "serious_flip_share": 0.018912529550827423,
+        "serious_flips": 8
+      }
+    }
+  },
+  "who": {
+    "bot": {
+      "brilliant_agree": null,
+      "brilliant_both": 0,
+      "brilliant_high": 0,
+      "brilliant_low": 0,
+      "fine_flip_share": 0.25766871165644173,
+      "fine_flips": 42,
+      "flip_interval": [
+        0.06614071161960253,
+        0.16067082698947335
+      ],
+      "flip_share": 0.10429447852760736,
+      "flips": 17,
+      "graded_either": 163,
+      "graded_high": 159,
+      "graded_low": 163,
+      "graded_share_high": 0.7098214285714286,
+      "graded_share_low": 0.7276785714285714,
+      "missed_win_high": 3,
+      "missed_win_low": 0,
+      "moves": 224,
+      "only_agree": 0.5,
+      "only_both": 1,
+      "only_high": 1,
+      "only_low": 2,
+      "serious_flip_share": 0.012269938650306749,
+      "serious_flips": 2
+    },
+    "human": {
+      "brilliant_agree": null,
+      "brilliant_both": 0,
+      "brilliant_high": 0,
+      "brilliant_low": 0,
+      "fine_flip_share": 0.25384615384615383,
+      "fine_flips": 66,
+      "flip_interval": [
+        0.059668772960396715,
+        0.1292385108038012
+      ],
+      "flip_share": 0.08846153846153847,
+      "flips": 23,
+      "graded_either": 260,
+      "graded_high": 260,
+      "graded_low": 260,
+      "graded_share_high": 0.7514450867052023,
+      "graded_share_low": 0.7514450867052023,
+      "missed_win_high": 4,
+      "missed_win_low": 3,
+      "moves": 346,
+      "only_agree": 1.0,
+      "only_both": 3,
+      "only_high": 3,
+      "only_low": 3,
+      "serious_flip_share": 0.023076923076923078,
+      "serious_flips": 6
+    }
+  }
+}

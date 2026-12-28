@@ -4,7 +4,9 @@
 // posts {ready: true} or {ready: false, error}, then answers one job at a time,
 // in the order received:
 //   {id, op: "evaluate", size, passes, budget}
-//   {id, op: "verdict", size, passesBefore, move, before, after, budget}
+//   {id, op: "verdict", size, passesBefore, move, before, after, best, budget}
+// (best, #400: the Eval of the position after the engine's move, or null for its own move;
+// passed to the reactor before the budget, JSON null when null)
 // with {id, result, ms}: result is the reactor's Eval, Verdict or Error object,
 // ms the wall time of the call. Cancelling is terminating the Worker.
 // The engine is advisory and the Worker holds no rules: positions are the
@@ -33,8 +35,8 @@ export async function loadEngine(wasmBytes, jsffiFactory, log) {
   };
   return {
     evaluate: (size, passes, budget) => call(x.evaluate, [size, JSON.stringify(passes), budget]),
-    verdict: (size, passesBefore, move, before, after, budget) =>
-      call(x.verdict, [size, JSON.stringify(passesBefore), JSON.stringify(move), JSON.stringify(before), JSON.stringify(after), budget]),
+    verdict: (size, passesBefore, move, before, after, best, budget) =>
+      call(x.verdict, [size, JSON.stringify(passesBefore), JSON.stringify(move), JSON.stringify(before), JSON.stringify(after), JSON.stringify(best ?? null), budget]),
   };
 }
 
@@ -57,7 +59,7 @@ export function runJob(engine, job) {
   let result;
   try {
     if (job.op === "evaluate") result = engine.evaluate(job.size, job.passes, job.budget);
-    else if (job.op === "verdict") result = engine.verdict(job.size, job.passesBefore, job.move, job.before, job.after, job.budget);
+    else if (job.op === "verdict") result = engine.verdict(job.size, job.passesBefore, job.move, job.before, job.after, job.best ?? null, job.budget);
     else result = { ok: false, error: "unknown op " + job.op };
   } catch (e) {
     result = { ok: false, error: String((e && e.message) || e) };
