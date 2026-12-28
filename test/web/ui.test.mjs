@@ -2450,7 +2450,7 @@ async function trainerAbsent(page, url) {
 }
 
 async function trainerReview(page, url) {
-  console.log("review trainer (E60-S02, #362): the switch in an own game's replay, verdicts 20k, 200k, then 1M, early \"—\", the bar, the line, the selected move first");
+  console.log("review trainer (E60-S02, #362, #389): the switch in an own game's replay, verdicts 20k, 200k, then 1M, early \"—\" at 20k only, the bar, the line, the selected move first");
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
   await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
   const made = await page.evaluate(makeAccount, url, "trener");
@@ -2464,17 +2464,18 @@ async function trainerReview(page, url) {
   expect(s.fetched.length === 0, "nothing of the trainer is fetched before the switch is on", s.fetched);
   await page.evaluate(watchStatus);
   await page.click("#rp-trainer");
-  // The last move is on the board, so it goes to 1M first; every other one is at 200k when the 1M pass starts.
+  // The last move is on the board, so it goes to 1M first; every other later move is at 200k when
+  // the 1M pass starts. The early moves (k 0–9) stay at 20k and are not counted past it (#389).
   s = await page.waitFor("the 200k pass done", () => /^Analiza 1M: 1 \//.test(document.getElementById("trainer-status").textContent)).then(() => page.evaluate(trainerState));
   const seen = await page.evaluate(() => window.__seen);
   expect(s.switchOn === "true" && s.fetched.some((p) => p.endsWith("/trainer.js")), "turning it on loads trainer.js (and its engine Worker)", s.fetched);
   expect(seen.includes("Wczytuję analizę…"), "it says \"Wczytuję analizę…\" while the engine loads", seen.slice(0, 3));
   expect(seen.some((x) => /^Analiza 20k: \d+ \/ \d+$/.test(x)) && seen.findIndex((x) => /^Analiza 20k/.test(x)) < seen.findIndex((x) => /^Analiza 200k/.test(x)),
     "the progress goes \"Analiza 20k: n / N\" first, then \"Analiza 200k: n / N\"", seen.filter((x, i) => i < 2 || i > seen.length - 3));
-  expect(s.status === "Analiza 1M: 1 / " + g.moves && s.pills.length === g.moves, "every complete move has a verdict pill, and the progress counts them all", { status: s.status, pills: s.pills.length, moves: g.moves });
+  expect(s.status === "Analiza 1M: 1 / " + (g.moves - 10) && s.pills.length === g.moves, "every complete move has a verdict pill; past 20k the progress counts only the moves from k 10 on", { status: s.status, pills: s.pills.length, moves: g.moves });
   const early = s.pills.filter((p) => p.k < 10), later = s.pills.filter((p) => p.k >= 10 && p.k < g.moves - 1), last = s.pills[s.pills.length - 1];
-  expect(early.length === 10 && early.every((p) => p.mark === "early" && p.icon === "—" && p.aria === "bez oceny w otwarciu, analiza 200k"),
-    "the first 10 moves show \"—\", never mistake (k 0–9, not exact)", early.slice(0, 2));
+  expect(early.length === 10 && early.every((p) => p.mark === "early" && p.icon === "—" && p.rung === "20k" && p.aria === "bez oceny w otwarciu, analiza 20k"),
+    "the first 10 moves show \"—\", never mistake (k 0–9, not exact), analysed at 20k only", early.slice(0, 2));
   expect(later.length > 0 && later.every((p) => p.mark === "mistake" && p.icon === "?" && p.rung === "200k" && p.depth === "2" && p.aria === "błąd, analiza 200k"),
     "later moves show the verdict icon, tinted --depth-2 and labelled 200k, with the word in aria-label (\"błąd, analiza 200k\")", later.slice(0, 2));
   expect(last.mark === "good" && last.rung === "1M", "the move on the board went to 1M first", last);
@@ -2519,7 +2520,14 @@ async function trainerReview(page, url) {
     await page.shot("92-trainer-list-scrolls");
   } finally { await page.viewport(1280, 900, false); }
   s = await page.waitFor("the 1M pass done", () => /^Analiza 1M: (\d+) \/ \1$/.test(document.getElementById("trainer-status").textContent)).then(() => page.evaluate(trainerState));
-  expect(s.pills.every((p) => p.label === "1M"), "the whole game goes on to 1M", s.pills.map((p) => p.label));
+  expect(s.status === "Analiza 1M: " + (g.moves - 10) + " / " + (g.moves - 10) && s.pills.filter((p) => p.k >= 10).every((p) => p.label === "1M"),
+    "the moves from k 10 on go on to 1M, and the progress reaches its end", { status: s.status, labels: s.pills.map((p) => p.label) });
+  // An early move clicked in the list climbs the ladder on demand (#389).
+  await page.click("#moves .move-jump[data-move=\"3\"]");
+  s = await page.waitFor("move 4 at 1M", () => document.querySelector("#moves .verdict[data-k=\"3\"]")?.dataset.label === "1M").then(() => page.evaluate(trainerState));
+  const p3 = s.pills.find((p) => p.k === 3);
+  expect(p3.mark === "early" && p3.aria === "bez oceny w otwarciu, analiza 1M" && s.status === "Analiza 1M: " + (g.moves - 10) + " / " + (g.moves - 10),
+    "clicking an early move takes it to 1M (still \"—\"), and the progress does not jump back", { p3, status: s.status });
   // Leaving the replay closes the trainer; coming back, the switch is off.
   await page.click("#btn-own-back");
   await page.waitFor("the history list", () => document.getElementById("app").dataset.screen === "history");
@@ -2764,8 +2772,9 @@ async function proposalGame2(page, url) {
   s = await page.waitFor("Lepszy był", () => /Lepszy był/.test(document.getElementById("trainer-last").textContent)).then(() => page.evaluate(trainerState));
   expect(/Lepszy był: \S+/.test(s.last), "\"Lepszy był: …\" stays text under the board", s.last);
   // "Cofnij", then ask: the proposal for the position before that move. First let both rows of
-  // the box (the player's move and the bot's reply) reach their last rung, so it stops growing.
-  await page.waitFor("both rows graded", () => { const v = [...document.querySelectorAll("#trainer-last .verdict")]; return v.length === 2 && v.every((x) => x.dataset.label === "1M"); });
+  // the box (the player's move and the bot's reply) reach their last rung (20k: early moves, #389)
+  // and the position on the board its 1M, so it stops growing.
+  await page.waitFor("both rows graded", () => { const v = [...document.querySelectorAll("#trainer-last .verdict")]; return v.length === 2 && v.every((x) => x.dataset.label === "20k") && document.getElementById("eval-rung").textContent === "1M"; });
   const before = await page.evaluate(getJson, url + "api/v1/games/" + id);
   await page.click("#btn-takeback");
   await page.waitFor("the takeback", (n) => document.body.dataset.busy === "false" && document.querySelectorAll("#board .pens path").length < n, before.passes.length);
@@ -2929,11 +2938,12 @@ async function trainingGame(page, url) {
   }
   s = await page.waitFor("every move graded", () => {
     const n = document.querySelectorAll("#moves li:not(.empty)").length, v = [...document.querySelectorAll("#moves .verdict")];
-    return n > 0 && v.length === n && v.every((x) => x.dataset.label === "1M") && !document.getElementById("trainer-last").hidden;
+    return n > 0 && v.length === n && v.every((x) => x.dataset.label === "20k") && !document.getElementById("trainer-last").hidden && document.getElementById("eval-rung").textContent === "1M";
   }).then(() => page.evaluate(trainerState));
   expect(s.pills.some((p) => p.seat === 0) && s.pills.some((p) => p.seat === 1), "both sides' moves get verdicts", s.pills.map((p) => p.seat + ":" + p.mark));
-  expect(s.pills.every((p) => p.label === "1M" && p.mark === "early"), "in a training game every move climbs the whole ladder to 1M (early moves still \"—\")", s.pills.slice(0, 2));
-  expect(/^Twój ruch (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 1M bez oceny w otwarciu · \d+% → \d+%$/.test(s.last),
+  expect(s.pills.every((p) => p.label === "20k" && p.mark === "early") && s.rung === "1M" && s.status === "Analiza 20k: " + s.pills.length + " / " + s.pills.length,
+    "in a training game the early moves stay at 20k (\"—\"), the position on the board climbs to 1M, and the progress ends at 20k (#389)", { pills: s.pills.slice(0, 2), rung: s.rung, status: s.status });
+  expect(/^Twój ruch (\d+): \S+ — 20k bez oceny w otwarciu · \d+% → \d+% Lepszy był: \S+ Ruch bota (\d+): \S+ — 20k bez oceny w otwarciu · \d+% → \d+%$/.test(s.last),
     "the latest move of each side: its verdict, the player's win chance before → after, \"Lepszy był: …\" under the player's (none under a bot's move that is not a mistake)", s.last);
   const lastRows = await page.evaluate(() => [...document.querySelectorAll("#trainer-last .tl-head")].map((r) => ({ side: r.dataset.side, chance: r.querySelector(".tl-chance")?.getAttribute("aria-label") || "" })));
   expect(lastRows.length === 2 && lastRows[0].side === "human" && lastRows[1].side === "bot" && lastRows.every((r) => /^Twoja szansa: \d+% → \d+%$/.test(r.chance)),
@@ -2943,7 +2953,9 @@ async function trainingGame(page, url) {
   const chances = await page.evaluate(() => window.__chances);
   expect(chances.length > 0 && chances.every((c) => c.startsWith("Twoja szansa: " + bar1M + " → ")),
     "the chance before the move is the one the bar showed before it, at every rung of the verdict (" + bar1M + ")", chances);
-  const fillD = await page.evaluate(evalFill);
+  // The bar may still be easing to its last rung's value (the position on the board climbs on its own).
+  let fillD = await page.evaluate(evalFill);
+  for (let i = 0; i < 20 && Math.abs(fillD.share * 100 - fillD.pct) >= 3; i++) { await new Promise((r) => setTimeout(r, 100)); fillD = await page.evaluate(evalFill); }
   expect(!fillD.across && Math.abs(fillD.share * 100 - fillD.pct) < 3 && fillD.other > 0.95, "the bar stands beside the board, filled to the win chance", fillD);
   await page.shot("91-training-game");
   await page.viewport(390, 844, true);
