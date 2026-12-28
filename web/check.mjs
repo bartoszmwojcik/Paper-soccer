@@ -651,7 +651,7 @@ async function trainerChecks(bad) {
     const calls = [];
     const engine = {
       evaluate: (size, passes, budget) => { calls.push("e" + passes.length); return evalOf(budget); },
-      verdict: (size, pb, move, before, after, budget) => { calls.push("v"); if (budget === 1) throw new Error("boom"); return verdictOf(); },
+      verdict: (size, pb, move, before, after, best, budget) => { calls.push("v"); if (budget === 1) throw new Error("boom"); return verdictOf(); },
     };
     const s = scope();
     W.serve(s, async () => engine);
