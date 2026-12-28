@@ -2585,13 +2585,19 @@ function renderHistory() {
   ol.innerHTML = !hist.loaded ? "<li class=\"t-soft\">" + esc(s.historyLoading) + "</li>" : hist.entries.map((e) => {
     const series = e.kind === "series", pvpRow = e.kind === "pvp", out = outcomeOf(e), when = fmtTime(e.startedAt);
     const what = series ? s.historySeries(e.bestOf) : pvpRow ? s.historyPvp(pvpOpponent(e)) : s.historyGame;
-    const score = series && e.score ? " <span class=\"h-score\">" + esc(s.historyScore(e.score.human, e.score.bot)) + "</span>" : "";
+    const scoreText = series && e.score ? s.historyScore(e.score.human, e.score.bot) : "", moves = s.historyMoves(Number(e.moves) || 0);
+    // #396: the row is one line, so a long nickname is cut with "…" in its own span; the link's
+    // aria-label (which replaces the row's text for a screen reader) carries all of it in full.
+    const nick = pvpRow ? pvpOpponent(e) : "";
+    const whatHtml = pvpRow ? esc(s.historyPvp("\u0001")).replace("\u0001", "<span class=\"h-nick\" title=\"" + esc(nick) + "\">" + esc(nick) + "</span>") : esc(what);
+    const parts = (series ? [what] : []).concat(pvpRow ? [what] : [botTitle(e.level)], [sizeText(e.size)]);
+    const label = s.historyOpen(parts.join(" · "), [when, s.outcome[out] + (scoreText ? " " + scoreText : ""), moves].join(", "));
     return "<li class=\"history-row\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" data-outcome=\"" + out + "\">" +
-      "<a class=\"history-open\" href=\"#history/" + esc(encodeURIComponent(e.kind)) + "/" + esc(encodeURIComponent(e.id)) + "\" aria-label=\"" + esc(s.historyOpen(what, when)) + "\">" +
+      "<a class=\"history-open\" href=\"#history/" + esc(encodeURIComponent(e.kind)) + "/" + esc(encodeURIComponent(e.id)) + "\" aria-label=\"" + esc(label) + "\">" +
       "<span class=\"h-when\">" + esc(when) + "</span>" +
-      "<span class=\"h-what\">" + (series ? "<strong>" + esc(what) + "</strong> · " : "") + (pvpRow ? "<strong>" + esc(what) + "</strong>" : esc(botTitle(e.level))) + " · " + esc(sizeText(e.size)) + "</span>" +
-      "<span class=\"h-result\"><span class=\"h-outcome\">" + esc(s.outcome[out]) + "</span>" + score + "</span>" +
-      "<span class=\"h-moves\">" + esc(s.historyMoves(Number(e.moves) || 0)) + "</span></a></li>";
+      "<span class=\"h-what\">" + (series ? "<strong>" + whatHtml + "</strong> · " : "") + (pvpRow ? "<strong>" + whatHtml + "</strong>" : esc(botTitle(e.level))) + " · " + esc(sizeText(e.size)) + "</span>" +
+      "<span class=\"h-result\"><span class=\"h-outcome\">" + esc(s.outcome[out]) + "</span>" + (scoreText ? " <span class=\"h-score\">" + esc(scoreText) + "</span>" : "") + "</span>" +
+      "<span class=\"h-moves\">" + esc(moves) + "</span></a></li>";
   }).join("");
   $("history-shown").textContent = hist.loaded && hist.entries.length ? s.historyShown(hist.entries.length, hist.total) : "";
   $("btn-history-more").hidden = !hist.loaded || hist.entries.length >= hist.total;
@@ -2905,7 +2911,6 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-setup-again") setupAgain();
   else if (b.id === "btn-copy-key") copyKey();
   else if (b.id === "btn-history-more") loadHistory(false);
-  else if (b.id === "btn-history-start") go("start");
   else if (b.classList.contains("own-tab") && own.detail && own.detail.items) { stopReplay(); rp = null; own.index = Number(b.dataset.game) || 0; rpScroll = true; renderAll(); }
   else if (b.id === "btn-pvp-new") { startWarn = null; go("new/person"); }
   else if (b.id === "btn-wait-start" || b.id === "btn-join-start") { startWarn = null; go("start"); }

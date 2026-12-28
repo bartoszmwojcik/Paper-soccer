@@ -201,7 +201,7 @@ async function openPage(chrome) {
     writeFileSync(join(SHOTS, name + ".png"), Buffer.from(data, "base64"));
   }
   /* A real key press (Input.dispatchKeyEvent), optionally with Shift. */
-  const KEYS = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, Home: 36, End: 35, Escape: 27 };
+  const KEYS = { Tab: 9, ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, Home: 36, End: 35, Escape: 27 };
   async function key(name, shift) {
     const k = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], nativeVirtualKeyCode: KEYS[name], modifiers: shift ? 8 : 0 };
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
@@ -2309,6 +2309,106 @@ async function ownHistoryPvp(page, url) {
   expect(gE.result.kind === "resign", "the escaped game ended by the host's resignation", gE.result);
 }
 
+/* The compact list (#396): each entry's parts — their client rects, row heights, columns — and the way back. */
+const compactState = () => {
+  const bar = document.querySelector("#history .history-bar"), back = document.getElementById("btn-history-start"), br = back.getBoundingClientRect(), barR = bar.getBoundingClientRect();
+  const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+  const rows = [...document.querySelectorAll("#history-list .history-row")].map((li) => {
+    const a = li.querySelector("a"), r = a.getBoundingClientRect();
+    const parts = ["h-when", "h-what", "h-result", "h-moves"].map((c) => { const el = a.querySelector("." + c), rs = el.getClientRects(); return { c, n: rs.length, top: rs[0].top, bottom: rs[0].bottom, left: rs[0].left, right: rs[rs.length - 1].right }; });
+    // Lines: parts sorted by top, a new line starts where a part begins below the previous line's bottom.
+    let lines = 0, bottom = -Infinity;
+    [...parts].sort((x, y) => x.top - y.top).forEach((p) => { if (p.top >= bottom - 1) { lines++; bottom = p.bottom; } else bottom = Math.max(bottom, p.bottom); });
+    const nick = a.querySelector(".h-nick"), what = a.querySelector(".h-what"), strong = what.querySelector("strong");
+    return { id: li.dataset.id, kind: li.dataset.kind, h: r.height, lines, wraps: parts.filter((p) => p.n !== 1).map((p) => p.c), label: a.getAttribute("aria-label"),
+      result: parts[2].left, moves: parts[3].right, tailCut: what.scrollWidth > what.clientWidth + 1, cut: !!strong && strong.scrollWidth > strong.clientWidth + 1, nick: nick ? { text: nick.textContent, cut: nick.scrollWidth > nick.clientWidth } : null,
+      text: a.querySelector(".h-what").textContent + " | " + a.querySelector(".h-result").textContent };
+  });
+  return { rows, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, scrollable: document.documentElement.scrollHeight - innerHeight,
+    back: { top: br.top, bottom: br.bottom, onTop: hit === back || back.contains(hit), href: back.getAttribute("href"), text: back.textContent },
+    barBottom: barR.bottom, inBar: !!document.querySelector("#history .history-bar #btn-history-start"), endButtons: document.querySelectorAll("#history .actions #btn-history-start").length };
+};
+
+async function historyCompact(page, url) {
+  console.log("own history, the compact list (#396): one line per entry on a desktop, two at most on a phone, the way back always on screen");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  const s0 = await page.waitFor("the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  if (!s0.box.checked) await toggleBox(page, true);
+  // Enough entries to scroll: bot games of every board, one left unfinished, and a PvP game with a 20-character nickname.
+  const LONG = "Maksymilian-Wierzbic";
+  const sizes = ["8x8", "10x8"];
+  for (let i = 0; i < 14; i++) {
+    const g = (await page.evaluate(inPage, url, "POST", "api/v1/games", { size: sizes[i % 2], level: i % 2 ? "ab2" : "ab4", first: "human" })).body;
+    await page.evaluate(playOut, url, g.id, i % 4);
+  }
+  const host = (await page.evaluate(inPage, url, "POST", "api/v1/pvp", { nickname: "x", size: "10x8" })).body;
+  const guest = (await post(url, "__mock/pvp/" + host.id + "/join", { nickname: LONG, first: "host" })).body;
+  await post(url, "api/v1/pvp/" + host.id + "/resign", {}, { "X-Seat-Token": guest.seatToken });
+  await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "10x8", level: "ab4", first: "human" });
+  expect(LONG.length === 20, "the long nickname has 20 characters", LONG.length);
+
+  const views = [[1280, 900, false], [360, 780, true], [390, 844, true]];
+  try {
+    for (const [w, hgt, phone] of views) {
+      await page.viewport(w, hgt, phone);
+      for (const lang of ["en", "pl"]) {
+        const at = lang + " at " + w + " px";
+        await page.goto(url + "?lang=" + lang + "&still=1&load=" + (++loads) + "#history");
+        await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 15);
+        let c = await page.evaluate(compactState);
+        const texts = c.rows.map((r) => r.text).join("\n"), maxLines = Math.max(...c.rows.map((r) => r.lines));
+        expect(c.rows.some((r) => r.kind === "series") && c.rows.some((r) => r.nick && r.nick.text === LONG) && (lang === "en" ? /Lost on time/.test(texts) && /Unfinished/.test(texts) : /Przegrana na czas/.test(texts) && /Niedokończona/.test(texts)),
+          at + ": the list has a series, the 20-character nickname and the longest results", texts);
+        expect(c.rows.every((r) => !r.wraps.length) && maxLines <= (phone ? 2 : 1),
+          at + ": " + (phone ? "no row takes more than two lines" : "every row's parts share one line") + ", and no part wraps", c.rows.filter((r) => r.wraps.length || r.lines > (phone ? 2 : 1)));
+        expect(c.rows.every((r) => r.h >= 43.5) && c.overflow <= 0, at + ": every row is at least 44 px high and the page does not scroll sideways", { h: c.rows.map((r) => r.h), overflow: c.overflow });
+        expect(c.rows.every((r) => !r.tailCut) && (phone || c.rows.every((r) => !r.cut)),
+          at + ": the level and the board are never cut" + (phone ? "" : ", and nothing is cut at all"), c.rows.filter((r) => r.tailCut || (!phone && r.cut)));
+        if (w === 1280 && lang === "pl") await page.shot("77-history-compact");
+        if (w === 360 && lang === "pl") await page.shot("78-history-compact-360");
+        if (w === 390 && lang === "en") await page.shot("79-history-compact-390");
+        if (!phone) {
+          expect(new Set(c.rows.map((r) => Math.round(r.result))).size === 1 && new Set(c.rows.map((r) => Math.round(r.moves))).size === 1,
+            at + ": the results start in one column and the moves end in one, row after row", c.rows.map((r) => [r.result, r.moves]));
+        }
+        const long = c.rows.find((r) => r.nick && r.nick.text === LONG);
+        expect(long.label.includes(LONG) && long.label.includes(lang === "en" ? "Won" : "Wygrana") && /\d+ (moves?|ruch|ruchy|ruchów)$/.test(long.label),
+          at + ": the row's aria-label has the full nickname, the result and the moves", long.label);
+        expect(c.inBar && c.endButtons === 0 && c.back.href === "#start" && c.back.text === (lang === "en" ? "To the start screen" : "Na stronę startową"),
+          at + ": the way back is in the heading's bar, not at the end of the list", c.back);
+        // The way back at the top, the middle and the end of the list.
+        expect(c.scrollable > 200, at + ": the list scrolls", c.scrollable);
+        for (const where of ["top", "middle", "end"]) {
+          c = await page.evaluate((wh) => { scrollTo(0, wh === "top" ? 0 : wh === "end" ? document.documentElement.scrollHeight : (document.documentElement.scrollHeight - innerHeight) / 2); }, where).then(() => page.evaluate(compactState));
+          expect(c.back.top >= 0 && c.back.bottom <= hgt && c.back.onTop, at + ": the way back is on screen and not covered at the " + where + " of the list", c.back);
+        }
+      }
+    }
+    // A row reached by Shift+Tab from the one below it is not hidden under the bar (scroll-padding).
+    await page.viewport(390, 844, true);
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history");
+    await page.waitFor("the list", () => document.querySelectorAll("#history-list .history-row").length > 15);
+    const k = await page.evaluate(() => {
+      const links = [...document.querySelectorAll("#history-list .history-open")];
+      links[5].focus({ preventScroll: true });
+      const bar = document.querySelector("#history .history-bar").getBoundingClientRect().height;
+      scrollTo(0, scrollY + links[4].getBoundingClientRect().top - bar / 2);
+      return { under: links[4].getBoundingClientRect().top < document.querySelector("#history .history-bar").getBoundingClientRect().bottom };
+    });
+    await page.key("Tab", true);
+    const f = await page.evaluate(() => { const a = document.activeElement, bar = document.querySelector("#history .history-bar").getBoundingClientRect();
+      return { row: [...document.querySelectorAll("#history-list .history-open")].indexOf(a), top: a.getBoundingClientRect().top, barBottom: bar.bottom }; });
+    expect(k.under && f.row === 4 && f.top >= f.barBottom - 0.5, "a row focused with Shift+Tab is scrolled out from under the bar", { k, f });
+    // The way back leads to the start screen, from the middle of the list.
+    await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
+    await page.click("#btn-history-start");
+    const st = await page.waitFor("the start screen", () => document.getElementById("app").dataset.screen === "start" && location.hash === "#start");
+    expect(!!st, "the way back opens the start screen");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+}
+
 async function accountsPhone(page, url) {
   console.log("accounts at 360 px: the account screen and the setup have no horizontal scroll");
   await page.viewport(360, 780, true);
@@ -3237,6 +3337,7 @@ try {
   await ownHistory(page, acct.url);
   await ownHistoryLoggedOut(page, acct.url);
   await ownHistoryPvp(page, acct.url);
+  await historyCompact(page, acct.url);
   await trainerAbsent(page, acct.url);
   await phoneHeader(page, acct.url);
   await accountsPhone(page, acct.url);
