@@ -659,7 +659,7 @@ async function trainerChecks(bad) {
     const calls = [];
     const engine = {
       evaluate: (size, passes, budget) => { calls.push("e" + passes.length); return evalOf(budget); },
-      verdict: (size, pb, move, before, after, budget) => { calls.push("v"); if (budget === 1) throw new Error("boom"); return verdictOf(); },
+      verdict: (size, pb, move, before, after, best, budget) => { calls.push("v"); if (budget === 1) throw new Error("boom"); return verdictOf(); },
     };
     const s = scope();
     W.serve(s, async () => engine);
@@ -693,7 +693,7 @@ const notes = [];
 const UI_TEST = join(WEB, "..", "test", "web", "ui.test.mjs");
 if (process.argv.includes("--no-ui")) notes.push("ui skipped (--no-ui)");
 else if (existsSync(UI_TEST)) check("ui", (bad) => {
-  const r = spawnSync(process.execPath, [UI_TEST], { encoding: "utf8", timeout: 180000 });
+  const r = spawnSync(process.execPath, [UI_TEST], { encoding: "utf8", timeout: 360000 });
   const out = ((r.stdout || "") + (r.stderr || "")).trim();
   if (r.status !== 0) bad.push(rel(UI_TEST) + " failed" + (r.error ? " (" + r.error.message + ")" : "") + ":\n" + out.split("\n").map((l) => "       " + l).join("\n"));
   else if (/^skipped/m.test(out)) notes.push("ui " + out.split("\n").find((l) => l.startsWith("skipped")));

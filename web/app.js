@@ -1211,7 +1211,14 @@ function renderTrainer() {
   // with the played move) leaves the board cut, and a new one needs it cut: redraw it whole.
   if (cutWanted() !== propCut) { if (!pa) prop.on = false; if (!ba) better.on = false; renderAll(); return; }
   if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
-  const pos = tr.t && !down ? tr.t.position(at.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
+  // A green move on the board stands in for a played one (a training game's better move, a
+  // review's proposal): the bar shows the position after it (#400), until then in progress (#391).
+  // The live proposal of a training game keeps the position on the board.
+  // A review's proposal on a position proven lost draws no move: the bar stays on the board.
+  const lostAt = (i) => { const q = tr.t && tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
+  const green = ba ? ba : pa && pa.mode === "review" && !lostAt(pa.i) ? { k: pa.i, budget: null } : null;
+  const pos = tr.t && !down ? (green ? tr.t.suggested(green.k, green.budget) : tr.t.position(at.i)) : null;
+  const ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
   const bar = $("eval");
   // A proof: "Wygrana w 2 ruchach" in the trainer bar under the board (#380).
   const proof = proofOf(ev), pEl = $("trainer-proof"), pTxt = proofText(proof);
@@ -1332,12 +1339,14 @@ function betterOf(k) {
   if (!m || !trainerMod.showBetter(m)) return null;
   const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
   if (k + 1 >= ends.length) return null;
-  const before = tr.t.position(k), ev = before && before.eval;
-  const bl = ev && Array.isArray(ev.line) && Array.isArray(ev.line[0]) ? ev.line[0] : null;
+  // The move the verdict judged: the first move of the line at the verdict's own rung (#400), so
+  // the green move, its bar and the box's numbers are the same engine move whatever deeper rung
+  // position k reached since (an early move's verdict stays at 20k while the board climbs).
+  const sg = tr.t.suggested(k, m.budget), bl = sg && Array.isArray(sg.pts) ? sg.pts : null;
   if (!bl || !bl.length) return null;
   const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to);
   if (bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y)) return null;
-  return { k, from: trainerBall(k, ends), pts: bl, label: before.label, cut: ends[k], ends, human: !!m.human };
+  return { k, from: trainerBall(k, ends), pts: bl, label: trainerMod.rungLabel(m.budget), budget: m.budget, cut: ends[k], ends, human: !!m.human };
 }
 
 /* The better move on the board, or null: asked for, on the live training game, still in the box. */
@@ -1416,8 +1425,9 @@ function renderProposal(pa) {
 }
 
 /* A training game: the latest complete move of each side, in game order, one line each —
- * the arrows in the side's pen, the verdict, and the player's win chance before → after
- * (the verdict counts the mover's chance: flipped for the bot). Under the player's move,
+ * the arrows in the side's pen, the verdict, and the player's win chance after the better of
+ * the played and the engine's move → after the played one (#400: the numbers the grade
+ * compares, at the verdict's rung; the verdict counts the mover's chance: flipped for the bot). Under the player's move,
  * "Lepszy był: …" when the engine preferred another move; under the bot's, "Bot powinien
  * był: …" only for a mistake or worse (a weak bot's inaccuracies would fill the box). */
 function renderTrainerLast(ba) {
@@ -1430,15 +1440,11 @@ function renderTrainerLast(ba) {
     const m = tr.t.move(k), from = trainerBall(k, ends), seat = m.human ? me : 1 - me;
     const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), played = arrowsOf(from, pts, flip);
     const v = m.verdict, ch = trainerMod.playerChance(m);
-    // "Before" is the chance the bar showed before the move: the deepest evaluation of that
-    // position (already the player's), not the verdict's own rung (a 20k verdict would
-    // otherwise show a 20k chance before the move, then change it when the 200k one arrives).
-    const before = tr.t.position(k), bev = before && before.eval && before.eval.ok !== false ? before.eval : null;
     let head = "<strong>" + esc(m.human ? st.yourMove(k + 1) : st.botMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(played.said) + "\">" +
       esc(played.arrows) + "</span> " + verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "");
     if (ch) {
-      const change = st.beforeAfter(st.chance(pct(bev ? myChance(bev) : ch.before)), st.chance(pct(ch.after)));
-      head += " <span class=\"tl-chance\" aria-label=\"" + esc(st.yourChance(change)) + "\" title=\"" + esc(st.yourChance(change)) + "\">· " + esc(change) + "</span>";
+      const a = st.chance(pct(ch.best ?? ch.before)), b = st.chance(pct(ch.after)), said = st.bestThisSay(a, b);
+      head += " <span class=\"tl-chance\" aria-label=\"" + esc(said) + "\" title=\"" + esc(said) + "\">· " + esc(st.bestThis(a, b)) + "</span>";
     } else if (!v && m.status === "pending") head += " <span class=\"note tl-deep\">· " + esc(st.pending) + "</span>";
     let row = "<p class=\"tl-head p" + seat + "\" data-side=\"" + (m.human ? "human" : "bot") + "\">" + head + "</p>";
     // The engine's move in the position before (its line's first move), when the verdict says it

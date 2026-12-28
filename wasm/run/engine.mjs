@@ -34,7 +34,7 @@ export async function loadEngine(dir = defaultDir) {
   };
   return {
     evaluate: (size, passes, budget) => call((cb) => instance.exports.evaluate(size, passes, budget, cb)),
-    verdict: (size, passesBefore, move, before, after, budget) =>
-      call((cb) => instance.exports.verdict(size, passesBefore, move, before, after, budget, cb)),
+    verdict: (size, passesBefore, move, before, after, best, budget) =>
+      call((cb) => instance.exports.verdict(size, passesBefore, move, before, after, best, budget, cb)),
   };
 }
