@@ -184,6 +184,9 @@ data ApiError
   | BadStoreGames
   -- ^ a store-games body without a boolean @on@ (E54): @400 bad-request@,
   -- reason @on@
+  | AccountUnreadable
+  -- ^ an admin deletion of an account whose file could not be read at
+  -- start (#408): @409 account-unreadable@, nothing deleted
   | BadLinkBase
   -- ^ a NewPvp @linkBase@ outside the limits (E58): @400 bad-request@,
   -- reason @linkBase@
@@ -221,6 +224,7 @@ errorStatus e = case e of
   TooManyAttempts _ -> 429
   NotLoggedIn -> 401
   BadStoreGames -> 400
+  AccountUnreadable -> 409
   BadLinkBase -> 400
   NotTraining -> 409
   NothingToTakeBack -> 409
@@ -714,6 +718,7 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       TooManyAttempts _ -> ("too-many-attempts", [], "too many wrong codes; try again later")
       NotLoggedIn -> ("unauthorized", [], "this needs a login (the ps_session cookie)")
       BadStoreGames -> ("bad-request", ["reason" .= ("on" :: Text)], "expected {\"on\": true or false}")
+      AccountUnreadable -> ("account-unreadable", [], "the account's file could not be read at start; it was not deleted (look at it by hand)")
       BadLinkBase -> ("bad-request", ["reason" .= ("linkBase" :: Text)], "linkBase is at most 200 characters, starts with http:// or https://, with no #, whitespace or control characters")
       NotTraining -> ("not-training", [], "only a training game takes moves back")
       NothingToTakeBack -> ("nothing-to-take-back", [], "there is no move of yours to take back")

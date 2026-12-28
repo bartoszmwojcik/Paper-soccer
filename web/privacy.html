@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Paper Soccer — the privacy page (issue #408): what the site stores, why, for how long and whom to ask.
+     No login. The text is web/privacy-text.js, rendered by web/privacy.js; who runs the site comes from the
+     server's config (--operator-file), never from the repository. Plain ES modules, no build step. -->
+<html lang="pl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Prywatność — Piłkarzyki na kartce</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="privacy.js"></script>
+</head>
+<body class="notebook">
+  <div class="privacy-page">
+    <header class="privacy-head">
+      <p class="back"><a class="back-link" id="privacy-back" href="index.html">← Do gry</a></p>
+      <div class="privacy-tools">
+        <div class="row" role="group" aria-labelledby="lbl-lang">
+          <span class="lbl visually-hidden" id="lbl-lang">Język</span>
+          <button type="button" class="chip" data-set-lang="pl" lang="pl">polski</button>
+          <button type="button" class="chip" data-set-lang="en" lang="en">English</button>
+        </div>
+        <div class="row" role="group" aria-labelledby="lbl-theme">
+          <span class="lbl visually-hidden" id="lbl-theme">Motyw</span>
+          <button type="button" class="chip" id="theme-light" data-set-theme="light">jasny</button>
+          <button type="button" class="chip" id="theme-dark" data-set-theme="dark">noc</button>
+        </div>
+      </div>
+    </header>
+    <main class="privacy" aria-labelledby="privacy-h">
+      <h1 class="t-display" id="privacy-h">Prywatność</h1>
+      <div id="privacy-body" data-ready="false"></div>
+    </main>
+  </div>
+  <noscript><p class="noscript">Ta strona wymaga JavaScriptu. · This page needs JavaScript.</p></noscript>
+</body>
+</html>

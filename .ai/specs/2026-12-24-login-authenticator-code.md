@@ -130,7 +130,9 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 - Times are UTC ISO 8601 with milliseconds, as in saved entries.
 - The file holds no IP address, user agent or other request data (N15).
 - At start the server loads every file. A file it cannot parse, or with an unknown `format`, is logged by name and skipped, and its username stays taken. A file whose secret does not open under the key (a wrong key file) is logged and skipped the same way, so a wrong key never overwrites an account.
-- Account deletion and the privacy notice wait for Q24. Until then an account is removed only by deleting its file while the server is stopped.
+- **Account deletion (#408).** A logged-in player deletes the account on `#account` with a fresh code (`POST /api/v1/account/delete {"code"}`): the code is checked as at login (L6 refuses a code already used, a wrong code counts toward the lock of L7). The administrator deletes one with `POST /api/v1/admin/accounts/{username}/delete` and a confirmation in the admin view. Deletion first removes the account's marks from the saved and the live entries (and the person's nickname and browser id from the person-vs-person seats marked with it), then the account file, then the sessions; so a deletion stopped half-way is completed by repeating it. The username is free at once. An account file that could not be read at start (logged and skipped, its username taken) is never deleted by the server: the admin deletion answers `409 account-unreadable` and the file stays for the operator to look at.
+- **The privacy page (#408).** `web/privacy.html`, with no login, says what the site stores, why and for how long, and whom to ask. The operator's name and contact come from `--operator-file FILE` (JSON `{"name", "contact", "backupDays"?}`, shown as Config `operator`); with accounts on and no file the server warns at start and the page says no contact was given.
+- The answers to Q24 that this implements are proposed by the agent and wait for the owner's confirmation; login on the public server waits for that.
 
 ## Client (`web/`)
 

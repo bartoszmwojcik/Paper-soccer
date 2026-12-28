@@ -10,6 +10,7 @@
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
 //   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
+//   privacy      test/web/privacy.test.mjs: the privacy page's localStorage keys and cookie match the code (#408)
 //   tokens       also: the depth ramp --depth-0…3 keeps ink readable (≥ 4.5:1) in both themes,
 //                and each --grade-* colour stands out from the paper (≥ 3:1)
 //   trainer      web/trainer.js with a fake Worker (queue, cache, ladder, device cap, cancel, crash)
@@ -684,6 +685,13 @@ async function trainerChecks(bad) {
     expect(z.out[0].ready === false && /404/.test(z.out[0].error) && z.out[1].id === 9 && z.out[1].result.ok === false, "worker: a failed load " + JSON.stringify(z.out));
   }
 }
+
+/* The privacy page matches the code (#408, no browser): its localStorage keys and cookie. */
+const PRIVACY_TEST = join(WEB, "..", "test", "web", "privacy.test.mjs");
+if (existsSync(PRIVACY_TEST)) check("privacy", (bad) => {
+  const r = spawnSync(process.execPath, [PRIVACY_TEST], { encoding: "utf8", timeout: 60000 });
+  if (r.status !== 0) bad.push(rel(PRIVACY_TEST) + " failed:\n" + ((r.stdout || "") + (r.stderr || "")).trim().split("\n").map((l) => "       " + l).join("\n"));
+});
 
 /* The replay unit test (no browser). */
 const REPLAY_TEST = join(WEB, "..", "test", "web", "replay.test.mjs");

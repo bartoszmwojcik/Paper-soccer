@@ -27,7 +27,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Creator (creatorThink, fallbackLevel, isPublicLevel)
 import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Readable qualified as R
-import PaperSoccer.Server (app, findEngine, newCreatorStoreWith, newStoreWith, withEngine)
+import PaperSoccer.Server (Operator (..), app, findEngine, loadOperator, newCreatorStoreWith, newStoreWith, withEngine, withOperator)
 import Numeric (readHex)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, trainingTests, rematchWireTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, operatorTests, trainingTests, rematchWireTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -682,6 +682,41 @@ engineTests =
     ]
   where
     forM' xs f = mapM_ f xs
+
+-- | The privacy page's operator (#408): @--operator-file@ and Config.operator.
+operatorTests :: TestTree
+operatorTests =
+  testGroup
+    "the operator of the privacy page (#408)"
+    [ testCase "Config.operator is null without --operator-file and the file's name, contact and backupDays with it; nothing else changes" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-operator"
+        store <- newStoreWith pureThinker
+        (_, off) <- call (app store dir) methodGet "/api/v1/config" Nothing
+        field "operator" off @?= Null
+        let file = dir </> "operator.json"
+        BL.writeFile file (encode (object ["name" .= (" Jan Kowalski " :: Text), "contact" .= ("jan@example.org" :: Text), "backupDays" .= (30 :: Int)]))
+        op <- loadOperator file
+        op @?= Right (Operator "Jan Kowalski" "jan@example.org" (Just 30))
+        (_, on) <- call (app (either (const store) (`withOperator` store) op) dir) methodGet "/api/v1/config" Nothing
+        field "operator" on @?= object ["name" .= ("Jan Kowalski" :: Text), "contact" .= ("jan@example.org" :: Text), "backupDays" .= (30 :: Int)]
+        KeyMap.delete "operator" (asObject on) @?= KeyMap.delete "operator" (asObject off)
+        BL.writeFile file (encode (object ["name" .= ("Jan" :: Text), "contact" .= ("jan@example.org" :: Text)]))
+        loadOperator file >>= (@?= Right (Operator "Jan" "jan@example.org" Nothing))
+    , testCase "a bad operator file is an error naming the file (missing, not JSON, an empty name, a bad backupDays)" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-operator-bad"
+        let file = dir </> "operator.json"
+        missing <- loadOperator (dir </> "nope.json")
+        assertBool "missing" (either (const True) (const False) missing)
+        forM' ["not json", encode (object ["name" .= ("" :: Text), "contact" .= ("x" :: Text)]), encode (object ["name" .= ("a" :: Text)]), encode (object ["name" .= ("a" :: Text), "contact" .= ("b" :: Text), "backupDays" .= (1.5 :: Double)]), encode (object ["name" .= ("a" :: Text), "contact" .= ("b" :: Text), "backupDays" .= (-1 :: Int)])] $ \body -> do
+          BL.writeFile file body
+          r <- loadOperator file
+          case r of
+            Left e -> assertBool ("names the file: " <> e) (file `isIn` e)
+            Right o -> assertFailure ("accepted " <> show o)
+    ]
+  where
+    forM' xs f = mapM_ f xs
+    isIn needle hay = T.pack needle `T.isInfixOf` T.pack hay
 
 -- | Training games and takebacks (E61-S02 #364, E61-S03 #365).
 trainingTests :: TestTree

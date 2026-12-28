@@ -1745,7 +1745,7 @@ async function accountsCreate(page, url) {
     password: document.querySelectorAll("input[type=password]").length, email: document.querySelectorAll("input[type=email]").length,
     auto: [...document.querySelectorAll("input")].map((i) => i.getAttribute("autocomplete") || "").filter((a) => /password|email/.test(a)),
     code: ["login-code", "setup-code"].map((id) => { const i = document.getElementById(id); return i.getAttribute("inputmode") + "|" + i.getAttribute("autocomplete"); }),
-    heads: [...document.querySelectorAll("#account h3")].map((h) => h.textContent), toggle: document.getElementById("btn-reset-toggle").textContent
+    heads: [...document.querySelectorAll("#account-forms h3")].map((h) => h.textContent), toggle: document.getElementById("btn-reset-toggle").textContent
   }));
   expect(fields.password === 0 && fields.email === 0 && fields.auto.length === 0, "no password or email field anywhere (S5)", fields);
   expect(fields.code.every((c) => c === "numeric|one-time-code"), "the code fields have inputmode=numeric and autocomplete=one-time-code (S8)", fields.code);
@@ -1757,6 +1757,9 @@ async function accountsCreate(page, url) {
   await page.click("#btn-next");
   s = await page.waitFor("the username warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
   expect(/^Username: 3–20 characters/.test(s), "an invalid username is refused with the limits (400 username)", s);
+  // #409: the box is ticked at first; ala's account is made unticked, so the own-history tests below start unticked (R10).
+  expect(await page.evaluate(() => document.getElementById("create-store").checked), "the create form's box is ticked at first (#409)");
+  await page.click("#create-store");
   // The setup (S2, W3)
   await fill(page, "create-username", "  Ala ");
   await page.click("#btn-next");
@@ -1930,6 +1933,211 @@ async function accountsExpired(page, url) {
   expect(s.createForm && !s.setup, "\"Start again\" returns to the username", s);
 }
 
+/* #409: the create form's box "I want to store my games", ticked at first, sent with confirm. */
+const createBoxState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const box = b("create-store");
+  return { shown: vis(box), checked: box.checked, label: box.closest("label").textContent.trim(), note: b("create-store-note").textContent,
+    beforeNext: !!(box.compareDocumentPosition(b("btn-next")) & Node.DOCUMENT_POSITION_FOLLOWING) && box.getBoundingClientRect().bottom <= b("btn-next").getBoundingClientRect().top,
+    dark: document.documentElement.dataset.theme === "dark",
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function accountsCreateBox(page, url) {
+  console.log("accounts (#409): the create form's \"I want to store my games\", ticked at first; the ticked and the unticked path; kept after a wrong code and \"Start again\"; hidden with a reset code");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  let s = await page.evaluate(createBoxState);
+  expect(s.shown && s.checked && s.label === "I want to store my games for future review" && s.note === "You will find them in “My games”. You can change this at any time on the account screen." && s.beforeNext,
+    "the create form shows the box ticked, with its line, before \"Next\" (#409)", s);
+  await page.shot("50b-account-create-box");
+  // A reset code hides it: that account keeps its own choice (H11)
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field", () => !document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(!s.shown, "with \"I have a reset code\" the box is hidden (H11)", s);
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field gone", () => document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "without the reset code the box is back, still ticked", s);
+  // Unticked, a wrong code and "Start again" keep the choice
+  await page.click("#create-store");
+  await fill(page, "create-username", "tuk");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await page.click("#btn-setup-again");
+  s = await page.waitFor("the create form again", () => !document.getElementById("create-form").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && !s.checked, "the unticked choice is kept after a wrong code and \"Start again\"", s);
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  const seq = await page.evaluate(lastSeq, url);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tuk", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tuk");
+  const sent = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/confirm" && l.status === 201);
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/store-games");
+  expect(sent.length === 1 && calls.length === 0, "the choice goes with confirm, with no second request to store-games (#409)", { sent, calls });
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === false, "unticked, the new account starts with storeGames: false", acc.body);
+  let g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 0, "unticked, the first game is not stored", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && !s.box.checked, "the account screen shows the box unticked, as chosen", s.box);
+  // Log out on the account screen: the form is ready for the next account, ticked again
+  await page.click("#btn-account-out");
+  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "after an account is made the form's box is ticked again for the next one", s);
+  // Ticked (the default): the first game started after signing up is in My games
+  await fill(page, "create-username", "tik");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tik", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tik");
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === true, "ticked, the new account starts with storeGames: true, also after a wrong code", acc.body);
+  g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 1 && own.body.entries[0].id === g.body.id, "ticked, the first game started after signing up is in My games", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && s.box.checked, "the account screen shows the box ticked, as chosen", s.box);
+  await page.click("#btn-account-out");
+  await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden);
+  // Polish, the night theme, 360 px
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&theme=dark&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the Polish account screen", () => !document.getElementById("account-forms").hidden && document.getElementById("create-h").textContent === "Załóż konto").then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.label === "Chcę zapisywać swoje gry do późniejszego przeglądu" && s.note === "Znajdziesz je w „Moich grach”. Zmienisz to w każdej chwili na ekranie konta." && s.beforeNext && s.overflow <= 0 && s.dark,
+      "in Polish, in the night theme at 360 px: the box ticked with its line before \"Dalej\", no horizontal scroll", s);
+    await page.shot("50c-account-create-box-pl-dark-360");
+    await page.goto(url + "?lang=pl&theme=light&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the light account screen", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.overflow <= 0, "in the light theme at 360 px too", s);
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+}
+
+/* #408: "Delete the account" on #account — the dialog (Cancel, Escape, a wrong code, the deletion). */
+const deleteState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const d = b("delete-dialog");
+  return { open: d.open, h: b("delete-dialog-h").textContent, text: b("delete-dialog-text").innerText.replace(/\s+/g, " ").trim(),
+    warn: vis(b("delete-warn")) ? b("delete-warn-msg").textContent : null, code: b("delete-code").value, focus: document.activeElement && document.activeElement.id,
+    part: vis(b("delete-part")), apart: !b("delete-part").contains(b("btn-account-out")) && !!(b("btn-account-out").compareDocumentPosition(b("btn-delete-open")) & Node.DOCUMENT_POSITION_FOLLOWING),
+    note: vis(b("account-deleted")) ? b("account-deleted").textContent : null, forms: vis(b("account-forms")), inside: vis(b("account-in")),
+    dark: document.documentElement.dataset.theme === "dark", overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function accountsDelete(page, url) {
+  console.log("accounts (#408): \"Delete the account\" — the dialog, Cancel, Escape, a wrong code, the deletion; the username is free again");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  await fill(page, "create-username", "del");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as del", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "del");
+  const g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 1, "del's first game is stored (the box was ticked)", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  let s = await page.waitFor("the account screen", () => !document.getElementById("account-in").hidden && !!document.getElementById("btn-delete-open").offsetParent).then(() => page.evaluate(deleteState));
+  expect(s.part && s.apart, "\"Delete the account\" is on #account, below the other settings and apart from \"Log out\"", s);
+  // Cancel
+  await page.click("#btn-delete-open");
+  s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  expect(s.h === "Delete the account?" && /^Gone: the account/.test(s.text) && /Kept: the saved games/.test(s.text) && /This cannot be undone\./.test(s.text) && s.focus === "delete-code",
+    "the dialog says what goes, what stays and that it cannot be undone, and asks for a code", s);
+  await page.shot("56d-account-delete-dialog");
+  await page.click("#btn-delete-no");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(!s.open && s.focus === "btn-delete-open" && acc.body.account && acc.body.account.username === "del", "Cancel changes nothing; focus returns to the button", { s, acc: acc.body });
+  // Escape
+  await page.click("#btn-delete-open");
+  await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open);
+  await fill(page, "delete-code", "12");
+  await page.key("Escape");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(!s.open && acc.body.account && acc.body.account.username === "del", "Escape changes nothing", acc.body);
+  // A wrong code counts toward the lock and keeps the dialog open
+  await page.click("#btn-delete-open");
+  s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  expect(s.code === "", "the dialog opens with an empty code field", s.code);
+  await fill(page, "delete-code", "000000");
+  await page.click("#btn-delete-yes");
+  s = await page.waitFor("the wrong-code warning", () => !document.getElementById("delete-warn").hidden).then(() => page.evaluate(deleteState));
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(s.open && s.warn === "Wrong code." && s.code === "" && acc.body.account, "a wrong code says \"Wrong code\", clears the field and deletes nothing", s);
+  // The right code
+  const seq = await page.evaluate(lastSeq, url);
+  await fill(page, "delete-code", ACC_CODES[1]);
+  await page.click("#btn-delete-yes");
+  s = await page.waitFor("deleted", () => !document.getElementById("account-deleted").hidden).then(() => page.evaluate(deleteState));
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/delete");
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  const bar = await page.evaluate(accState);
+  expect(!s.open && s.forms && !s.inside && s.note === "The account was deleted. You are no longer logged in on this device." && s.focus === "account-deleted",
+    "after the deletion the forms show with the note, focused", s);
+  expect(calls.length === 1 && calls[0].method === "POST" && calls[0].status === 200 && acc.body.account === null && bar.bar === "Log in",
+    "POST /account/delete answers 200, the session is gone and the header shows \"Log in\"", { calls, acc: acc.body, bar: bar.bar });
+  await page.shot("56f-account-deleted");
+  const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
+  expect(!list.accounts.some((a) => a.username === "del"), "the admin list no longer has del", list.accounts.map((a) => a.username));
+  // The username is free; a new account with it starts with an empty history
+  await fill(page, "create-username", "del");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  s = await page.evaluate(deleteState);
+  expect(s.note === null, "the note goes once a new account is begun", s.note);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as del again", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "del");
+  own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(own.status === 200 && own.body.entries.length === 0, "a new account with the freed username starts with an empty history", own.body);
+  // Polish, the night theme, 360 px
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&theme=dark&still=1&load=" + (++loads) + "#account");
+    await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+    await page.click("#btn-delete-open");
+    s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+    expect(s.h === "Usunąć konto?" && /^Znikną: konto/.test(s.text) && /Tego nie da się cofnąć\./.test(s.text) && s.dark && s.overflow <= 0,
+      "in Polish, in the night theme at 360 px, the dialog reads \"Usunąć konto?\" with no horizontal scroll", s);
+    await page.shot("56e-account-delete-dialog-pl-dark-360");
+    await page.key("Escape");
+    await page.goto(url + "?lang=pl&theme=light&still=1&load=" + (++loads) + "#account");
+    await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+    await page.click("#btn-delete-open");
+    s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+    expect(!s.dark && s.overflow <= 0, "in the light theme at 360 px too", s);
+    await page.key("Escape");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  // Delete the new del too, so the lists below stay as they were
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+  await page.click("#btn-delete-open");
+  await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open);
+  await fill(page, "delete-code", ACC_CODES[1]);
+  await page.click("#btn-delete-yes");
+  await page.waitFor("deleted", () => !document.getElementById("account-deleted").hidden);
+  // A reload after the deletion: logged out, no note
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the forms", () => !document.getElementById("account-forms").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(deleteState));
+  expect(s.forms && s.note === null, "after a reload the forms show without the note", s);
+}
+
 /* The admin view's Accounts panel and the reset (S13, S14), then the reset-code setup (S15). */
 async function accountsAdminReset(page, url) {
   console.log("accounts: the admin Accounts panel, the reset with a confirmation, the reset code once (S13, S14)");
@@ -2002,6 +2210,37 @@ async function accountsResetSetup(page, url, resetCode) {
   s = await page.waitFor("logged in", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "ala");
   const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
   expect(!!s && list.accounts.find((a) => a.username === "ala").state === "active", "confirm makes the account active again and logs in (S15)", list.accounts);
+}
+
+/* #408: the admin deletes an account from the Accounts tab, with a confirmation. */
+async function accountsAdminDelete(page, url) {
+  console.log("accounts (#408): the admin Accounts tab deletes an account after a confirmation; Cancel keeps it");
+  const admin = (u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json());
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  const btn = await page.waitFor("the Delete button", () => { const b = document.querySelector(".delete-account[data-username=\"tuk\"]"); return b && { text: b.textContent, label: b.getAttribute("aria-label") }; });
+  expect(btn.text === "Delete" && btn.label === "Delete the account tuk", "every account row has \"Delete\" beside \"Reset\"", btn);
+  await page.click(".delete-account[data-username=\"tuk\"]");
+  let d = await page.waitFor("the confirmation", () => document.getElementById("delete-dialog").open && { h: document.getElementById("delete-h").textContent, text: document.getElementById("delete-text").textContent, focus: document.activeElement.id });
+  expect(d.h === "Delete the account?" && /\btuk\b/.test(d.text) && /cannot be undone/.test(d.text) && d.focus === "btn-delete-no", "Delete asks for a confirmation naming the account, with focus on Cancel", d);
+  await page.shot("55b-admin-delete");
+  await page.click("#btn-delete-no");
+  await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open);
+  let list = await page.evaluate(admin, url, ADMIN_TOKEN);
+  expect(list.accounts.some((a) => a.username === "tuk"), "Cancel deletes nothing", list.accounts.map((a) => a.username));
+  await page.click(".delete-account[data-username=\"tuk\"]");
+  await page.waitFor("the confirmation", () => document.getElementById("delete-dialog").open);
+  await page.click("#btn-delete-yes");
+  const note = await page.waitFor("the list after the deletion", () => !document.getElementById("delete-dialog").open && !document.getElementById("accounts-note").hidden &&
+    !document.querySelector(".delete-account[data-username=\"tuk\"]") && document.getElementById("accounts-note").textContent);
+  list = await page.evaluate(admin, url, ADMIN_TOKEN);
+  expect(note === "The account tuk was deleted." && !list.accounts.some((a) => a.username === "tuk") && list.accounts.some((a) => a.username === "ala"),
+    "the deletion removes the row and says so; the other accounts stay", { note, list: list.accounts.map((a) => a.username) });
+  const again = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts/tuk/delete", { method: "POST", headers: { "X-Admin-Token": tok } }).then((r) => r.status), url, ADMIN_TOKEN);
+  const noTok = await page.evaluate((u) => fetch(u + "api/v1/admin/accounts/ala/delete", { method: "POST" }).then((r) => r.status), url);
+  expect(again === 404 && noTok === 401, "a second deletion answers 404, and without the token 401", { again, noTok });
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
 }
 
 /* ---------- Own history (E54, spec 2026-12-25-own-game-history, W5) ---------- */
@@ -2605,6 +2844,71 @@ async function accountsOff(page, url) {
     tab: !!document.getElementById("tab-accounts").offsetParent, accounts: !document.getElementById("view-accounts").hidden, list: !document.getElementById("view-list").hidden });
   expect(!adm.tab && !adm.accounts && adm.list, "the admin view has no Accounts tab, and #accounts shows the list", adm);
   await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+}
+
+/* #408: the privacy page — no login, both languages and themes, 360 px, the operator's contact or its absence. */
+const privacyState = () => {
+  const b = (id) => document.getElementById(id);
+  return { ready: b("privacy-body").dataset.ready, accounts: b("privacy-body").dataset.accounts, h: b("privacy-h").textContent, title: document.title, lang: document.documentElement.lang,
+    dark: document.documentElement.dataset.theme === "dark", who: b("privacy-operator") && b("privacy-operator").textContent,
+    parts: [...document.querySelectorAll(".privacy-part")].map((p) => p.id), off: !!b("privacy-accounts-off"),
+    keys: [...document.querySelectorAll("#privacy-storage code")].map((c) => c.textContent), back: b("privacy-back").getAttribute("href"),
+    text: b("privacy-body").innerText, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function privacyPage(page, url, offUrl) {
+  console.log("the privacy page (#408): linked from the start screen and the create form; Polish and English; both themes; 360 px; accounts off");
+  // The links: the start screen's footer, the create form
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  const foot = await page.evaluate(() => { const a = document.getElementById("privacy-link"); return { text: a.textContent, href: a.getAttribute("href"), shown: !!a.offsetParent }; });
+  expect(foot.shown && foot.text === "Prywatność" && foot.href === "privacy.html?lang=pl&theme=light", "the start screen's footer links \"Prywatność\" in the game's language and theme", foot);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => !document.getElementById("account-forms").hidden);
+  const side = await page.evaluate(() => { const a = document.getElementById("create-privacy"); return { text: a.closest("p").textContent.trim(), href: a.getAttribute("href"), shown: !!a.offsetParent }; });
+  expect(side.shown && side.text === "What we store about the account and the games: Privacy" && side.href === "privacy.html?lang=en&theme=light", "the create form links the privacy page", side);
+  await page.click("#create-privacy");
+  let s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body") && document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.lang === "en" && s.h === "Privacy" && s.title === "Privacy — Paper soccer" && s.accounts === "true" && s.back === "index.html",
+    "the link opens the page in the game's language, with accounts on, with no login asked", s);
+  expect(s.who === "The site is run by Test Operator. Contact: privacy@example.org." && /backups/i.test(s.text) && /\b14 days\b/.test(s.text),
+    "the operator's name, contact and backup time come from the server (--operator-file)", { who: s.who });
+  expect(JSON.stringify(s.parts) === JSON.stringify(["privacy-who", "privacy-what", "privacy-not", "privacy-long", "privacy-delete", "privacy-others"]),
+    "the page says who, what, what not, how long, deleting and rights, and the others involved", s.parts);
+  expect(s.keys[0] === "ps_session" && s.keys.includes("paper-soccer.browserId") && s.keys.includes("paper-soccer.pvp.…"), "it lists the cookie and the localStorage keys", s.keys);
+  await page.shot("59p-privacy-en");
+  await page.click("[data-set-lang=pl]");
+  s = await page.evaluate(privacyState);
+  expect(s.lang === "pl" && s.h === "Prywatność" && /^Stronę prowadzi Test Operator\. Kontakt: privacy@example\.org\.$/.test(s.who) && s.title === "Prywatność — Piłkarzyki na kartce", "the language chips switch to Polish", s);
+  const kept = await page.evaluate(() => localStorage.getItem("paper-soccer.lang"));
+  expect(kept === "pl", "the language is remembered as on the game page", kept);
+  await page.click("#theme-dark");
+  s = await page.evaluate(privacyState);
+  expect(s.dark, "the theme chips switch to the night theme", s.dark);
+  await page.viewport(360, 780, true);
+  try {
+    s = await page.evaluate(privacyState);
+    expect(s.overflow <= 0, "at 360 px the page has no horizontal scroll (night)", s.overflow);
+    await page.shot("59q-privacy-pl-dark-360");
+    await page.click("#theme-light");
+    s = await page.evaluate(privacyState);
+    expect(!s.dark && s.overflow <= 0, "at 360 px in the light theme too", s);
+    await page.click("#privacy-back");
+    await page.waitFor("the game again", () => document.getElementById("app") && document.getElementById("app").dataset.screen === "start");
+  } finally {
+    await page.viewport(1280, 900, false);
+    await page.evaluate(() => localStorage.removeItem("paper-soccer.theme"));
+  }
+  // Accounts off, no operator file: no account parts, no cookie, "no contact given"
+  await page.goto(offUrl + "privacy.html?lang=en&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.accounts === "false" && s.off && !s.keys.includes("ps_session") && !s.parts.includes("privacy-delete") && s.parts.includes("privacy-rights") &&
+    s.who === "The operator of this site has not given a name or a contact.", "with accounts off: no account parts, no cookie, and no contact given", s);
+  await page.goto(offUrl + "privacy.html?lang=pl&theme=dark&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.lang === "pl" && s.dark && s.who === "Prowadzący stronę nie podał swojej nazwy ani kontaktu.", "in Polish and the night theme too", s);
+  await page.goto(offUrl + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const offFoot = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !!document.getElementById("privacy-link").offsetParent);
+  expect(offFoot, "the footer link is there with accounts off too");
 }
 
 /* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode) ---------- */
@@ -3893,7 +4197,7 @@ if (!bin) {
 let page;
 try {
   const [plain, creator, acct, coach, noEngine] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
-    startMock(["--accounts", "--admin-token", ADMIN_TOKEN]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN, "--operator", "Test Operator|privacy@example.org|14"]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
@@ -3931,8 +4235,11 @@ try {
   await accountsLogout(page, acct.url);
   await accountsLockout(page, acct.url);
   await accountsExpired(page, acct.url);
+  await accountsCreateBox(page, acct.url);
+  await accountsDelete(page, acct.url);
   const resetCode = await accountsAdminReset(page, acct.url);
   await accountsResetSetup(page, acct.url, resetCode);
+  await accountsAdminDelete(page, acct.url);
   await ownHistory(page, acct.url);
   await ownHistoryLoggedOut(page, acct.url);
   await ownHistoryPvp(page, acct.url);
@@ -3941,6 +4248,7 @@ try {
   await phoneHeader(page, acct.url);
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
+  await privacyPage(page, acct.url, plain.url);
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);

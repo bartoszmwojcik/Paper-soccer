@@ -29,6 +29,8 @@ module PaperSoccer.Account
   , logoutSession
   , listAccounts
   , resetAccount
+  , deleteAccount
+  , adminDeleteAccount
     -- * Own history (E54)
   , sessionUser
   , setStoreGames
@@ -75,6 +77,7 @@ import PaperSoccer.History (formatTimeMs, parseTimeMs, truncateMs)
 import PaperSoccer.Totp
 import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
 import System.FilePath (dropExtension, takeExtension, (</>))
+import System.IO.Error (isDoesNotExistError)
 import System.Posix.Files (setFileMode)
 
 -- Limits ----------------------------------------------------------------------------
@@ -203,6 +206,10 @@ data AccError
   -- ^ whole seconds until the next try (L7)
   | SetupNotFound
   | NoSuchAccount
+  | NoSession
+  -- ^ a deletion without a valid session (#408)
+  | AccountUnreadable
+  -- ^ an admin deletion of an account whose file could not be read (#408)
   deriving (Eq, Show)
 
 data PublicAccount = PublicAccount
@@ -519,9 +526,12 @@ setupAccount ax raw mCode = case normalizeUsername raw of
       pure (addPending sid p st, Right (SetupInfo sid user secret expires))
 
 -- | S3, S15: a correct code turns a pending setup into an account (or
--- gives a reset account its new secret) and logs in.
-confirmSetup :: Accounts -> Text -> Text -> IO (Either AccError (PublicAccount, Text))
-confirmSetup ax sid codeText = case validCodeText codeText of
+-- gives a reset account its new secret) and logs in. A new account starts
+-- with the box "I want to store my games" as given (#409), saved in the same
+-- write as the account itself; a reset account keeps the box it had (H11)
+-- whatever is given.
+confirmSetup :: Accounts -> Text -> Text -> Bool -> IO (Either AccError (PublicAccount, Text))
+confirmSetup ax sid codeText storeGames = case validCodeText codeText of
   Nothing -> pure (Left BadCodeFormat)
   Just code -> modifyMVar (axVar ax) $ \st0 -> do
     now <- now' ax
@@ -541,7 +551,7 @@ confirmSetup ax sid codeText = case validCodeText codeText of
             Just sealed -> case pReset p of
               Nothing
                 | taken st' user -> pure (st', Left UsernameTaken)
-                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing False 0) []
+                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing storeGames 0) []
               Just rh -> case Map.lookup user (stAccounts st') of
                 Just a
                   | Just r <- aReset a
@@ -649,6 +659,67 @@ resetAccount ax raw = case normalizeUsername raw of
       -- the reset also lifts a lock (L7): the player starts again with the new code
       st' <- commit ax (clearFails user st) a' [] (map sHash (aSessions a))
       pure (st', Right (ResetInfo user code expires))
+
+-- Deleting an account (#408) ------------------------------------------------------------
+
+-- | A player deletes their own account with a fresh code (#408): a valid
+-- session, then a code as at login. A wrong or used code deletes nothing
+-- and counts toward the username's lock (L7), and a locked name is refused,
+-- as a login is. With a correct code @forget@ removes the account's marks
+-- from the history first ('PaperSoccer.History.forgetAccount'), then the
+-- account's file goes, last, with its secret and every session: a crash in
+-- between leaves the account, and repeating the deletion completes it. If
+-- @forget@ or the removal fails, nothing in memory changes. Answers the
+-- username.
+deleteAccount :: Accounts -> Maybe Text -> Text -> (Text -> IO ()) -> IO (Either AccError Text)
+deleteAccount ax mToken codeText forget = modifyMVar (axVar ax) $ \st -> do
+  now <- now' ax
+  case mToken >>= liveAccount st now of
+    Nothing -> pure (st, Left NoSession)
+    Just a -> case validCodeText codeText of
+      Nothing -> pure (st, Left BadCodeFormat)
+      Just code
+        | Just secs <- lockedFor st now (aUser a) -> pure (st, Left (TooManyAttempts secs))
+        | Just secret <- aSecret a >>= openSecret (key' ax) (aUser a)
+        , Just _ <- verifyCode secret (Just (aLastStep a)) now code -> do
+            st' <- removeAccount ax st a forget
+            pure (st', Right (aUser a))
+        | otherwise -> pure (registerFail now (aUser a) st, Left BadCode)
+
+-- | The administrator deletes an account (#408), with the same result as
+-- 'deleteAccount'. An account whose file could not be read at start
+-- (@stBroken@) is refused with 'AccountUnreadable' and nothing is touched:
+-- its file is never deleted unread; the administrator looks at it by hand.
+adminDeleteAccount :: Accounts -> Text -> (Text -> IO ()) -> IO (Either AccError Text)
+adminDeleteAccount ax raw forget = case normalizeUsername raw of
+  Nothing -> pure (Left NoSuchAccount)
+  Just user -> modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
+    Just a -> do
+      st' <- removeAccount ax st a forget
+      pure (st', Right user)
+    Nothing
+      | Set.member user (stBroken st) -> pure (st, Left AccountUnreadable)
+      | otherwise -> pure (st, Left NoSuchAccount)
+
+-- | The history's marks first, the file last; then the account, its
+-- sessions, its lock count and its open counter's time leave memory, and
+-- the username is free.
+removeAccount :: Accounts -> St -> Account -> (Text -> IO ()) -> IO St
+removeAccount ax st a forget = do
+  let user = aUser a
+  forget user
+  r <- X.try (removeFile (accountPath (acDataDir (axConfig ax)) user))
+  case r of
+    Left (err :: X.IOException)
+      | not (isDoesNotExistError err) -> X.throwIO err
+    _ -> pure ()
+  pure
+    st
+      { stAccounts = Map.delete user (stAccounts st)
+      , stBySession = Map.filter (/= user) (stBySession st)
+      , stFails = Map.delete user (stFails st)
+      , stOpensSaved = Map.delete user (stOpensSaved st)
+      }
 
 -- Own history (E54) -------------------------------------------------------------------
 

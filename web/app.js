@@ -163,7 +163,7 @@ let rematchSeq = 0;                // bumped by each rematch request: a poll sen
  * once GET /account has answered. `acc` is the #account screen's state. */
 let me = null, meKnown = false;
 let accountReady = null;           // the GET /account of this page load, once asked
-const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null, forHistory: false };
+const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null, forHistory: false, deleted: false };
 /* Own history (E54). `hist` is the #history list, `own` the entry open on
  * #history/<kind>/<id>, and `box` the account screen's box while it saves. */
 const HISTORY_PAGE = 100;
@@ -237,6 +237,8 @@ function renderTexts() {
   $("btn-theme").setAttribute("aria-label", s.themeTo[other]);
   $("btn-theme").title = s.themeTo[other];
   $("rules").setAttribute("aria-label", s.rulesLabel);
+  // The privacy page (#408) opens in the game's language and theme.
+  document.querySelectorAll("a[href^=\"privacy.html\"]").forEach((a) => { a.href = "privacy.html?lang=" + ui.lang + "&theme=" + ui.theme; });
   document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
   $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
     : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
@@ -2056,6 +2058,8 @@ function renderAccount() {
   $("account-in").hidden = !me;
   $("account-forms").hidden = !!me;
   $("account-history-note").hidden = !!me || !acc.forHistory;
+  // #408: once deleted, the forms say so
+  $("account-deleted").hidden = !!me || !acc.deleted;
   if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; renderStoreGames(); return; }
   // Log in (S8, S11)
   $("btn-login").disabled = !!acc.busy;
@@ -2067,6 +2071,8 @@ function renderAccount() {
   $("setup-step").hidden = !st;
   $("create-reset-box").hidden = !acc.reset;
   $("create-reset-hint").hidden = !acc.reset;
+  // #409: the new account's box; a reset-code setup keeps the account's own choice (H11)
+  $("create-store-box").hidden = !!acc.reset;
   $("btn-reset-toggle").textContent = acc.reset ? s.noReset : s.haveReset;
   $("btn-reset-toggle").setAttribute("aria-expanded", String(acc.reset));
   $("btn-next").disabled = !!acc.busy;
@@ -2127,6 +2133,58 @@ async function loadAccount() {
   meKnown = true;
   renderAll();
 }
+/* ---------- "Usuń konto" (#408): a fresh code in a dialog; Esc and "Anuluj" change nothing ---------- */
+const delAcc = { busy: false, warn: null };
+function renderDeleteDialog() {
+  const s = t();
+  $("btn-delete-yes").disabled = delAcc.busy;
+  $("btn-delete-yes").textContent = delAcc.busy ? s.deleting : s.deleteBtn;
+  $("btn-delete-no").disabled = delAcc.busy;
+  $("delete-code").disabled = delAcc.busy;
+  showWarn("delete-warn", delAcc.warn);
+}
+function openDelete() {
+  if (!me) return;
+  Object.assign(delAcc, { busy: false, warn: null });
+  $("delete-code").value = "";
+  renderDeleteDialog();
+  const d = $("delete-dialog");
+  if (!d.open) d.showModal();
+  $("delete-code").focus();
+}
+function closeDelete(refocus) {
+  if (delAcc.busy) return;
+  const d = $("delete-dialog");
+  if (d.open) d.close();
+  Object.assign(delAcc, { busy: false, warn: null });
+  $("delete-code").value = "";
+  if (refocus !== false && !$("btn-delete-open").hidden && $("btn-delete-open").offsetParent) $("btn-delete-open").focus();
+}
+async function doDelete() {
+  if (!me || delAcc.busy) return;
+  Object.assign(delAcc, { busy: true, warn: null });
+  renderDeleteDialog();
+  try {
+    await api.deleteAccount($("delete-code").value);
+    delAcc.busy = false;
+    closeDelete(false);
+    me = null; meKnown = true;
+    resetAccountForms(); acc.reset = false; acc.forHistory = false;
+    forgetOwn();
+    acc.deleted = true;
+    if (screen !== "account") go("account"); else renderAll();
+    $("account-deleted").focus();
+  } catch (e) {
+    delAcc.busy = false;
+    // The login ended elsewhere meanwhile (a reset, another device's deletion): nothing to delete here.
+    if (e instanceof api.ApiError && e.status === 401 && e.code === "unauthorized") { closeDelete(false); me = null; forgetOwn(); renderAll(); return; }
+    delAcc.warn = accFailure(e, "delete");
+    $("delete-code").value = "";
+    renderDeleteDialog();
+    $("delete-code").focus();
+  }
+}
+
 function resetAccountForms() {
   Object.assign(acc, { setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null });
   Object.assign(box, { busy: false, note: null, warn: null });
@@ -2135,15 +2193,17 @@ function resetAccountForms() {
 /* Logged in (S3, S8): the header names the account and the page returns to the start screen (W3). */
 function loggedIn(a) {
   me = a; meKnown = true;
-  resetAccountForms(); acc.reset = false;
+  resetAccountForms(); acc.reset = false; acc.deleted = false;
   ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
+  // #409: the next account made on this page starts with the box ticked again
+  $("create-store").checked = true;
   // Asked to log in by #history (R11): back to the list it asked for.
   go(acc.forHistory ? "history" : "start");
 }
 
 async function doLogin() {
   if (acc.busy) return;
-  acc.busy = "login"; acc.loginWarn = null; renderAll();
+  acc.busy = "login"; acc.loginWarn = null; acc.deleted = false; renderAll();
   try {
     const r = await api.login($("login-username").value, $("login-code").value);
     loggedIn(r.account);
@@ -2156,10 +2216,10 @@ async function doLogin() {
 }
 async function doSetup() {
   if (acc.busy) return;
-  acc.busy = "setup"; acc.createWarn = null; renderAll();
+  acc.busy = "setup"; acc.createWarn = null; acc.deleted = false; renderAll();
   try {
     const st = await api.setup($("create-username").value, acc.reset ? $("create-reset").value : undefined);
-    Object.assign(acc, { busy: null, setup: st, setupGone: false, confirmWarn: null, keyNote: null });
+    Object.assign(acc, { busy: null, setup: Object.assign({}, st, { reset: !!acc.reset }), setupGone: false, confirmWarn: null, keyNote: null });
     $("setup-code").value = "";
     renderAll();
     $("setup-code").focus();
@@ -2173,7 +2233,8 @@ async function doConfirm() {
   if (acc.busy || !acc.setup || acc.setupGone) return;
   acc.busy = "confirm"; acc.confirmWarn = null; renderAll();
   try {
-    const r = await api.confirm(acc.setup.setupId, $("setup-code").value);
+    // #409: the box goes with confirm, saved with the account in one write; a reset setup sends none
+    const r = await api.confirm(acc.setup.setupId, $("setup-code").value, acc.setup.reset ? undefined : $("create-store").checked);
     loggedIn(r.account);
   } catch (e) {
     acc.busy = null; acc.confirmWarn = accFailure(e, "confirm");
@@ -2250,15 +2311,19 @@ function pvpOutcome(e) {
   if (r.kind === "timeout") return won ? "wonTime" : "lostTime";
   return won ? "won" : "lost";
 }
+/* #408: the server's nickname of a deleted account's seat, shown in the page's language.
+ * A real nickname has no parentheses (P6), so it is never someone's. */
+const DELETED_NICKNAME = "(deleted account)";
+const shownNick = (n) => (n === DELETED_NICKNAME ? t().deletedAccount : n);
 /* The other player's nickname of an own pvp entry. */
-const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : String(n); };
+const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : shownNick(String(n)); };
 /* An own pvp EntryDetail as the PvP screens read a PvpGame: host and guest with their
  * seats and nicknames, `you` as the role of the reader's seat ("host" when the same
  * account holds both, H16), the ball where the last pass ended. */
 function pvpOfEntry(d) {
   const you = youSeat(d), pl = playersOf(d);
   const hostSeat = d.hostSeat === "first" || d.hostSeat === "second" ? d.hostSeat : you;
-  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return String(n === null || n === undefined ? fallback || "?" : n); };
+  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return shownNick(String(n === null || n === undefined ? fallback || "?" : n)); };
   const size = d.size && typeof d.size === "object" ? d.size : (config && config.sizes.find((z) => z.id === d.size)) || { length: 10, width: 8 };
   const last = d.passes.length ? d.passes[d.passes.length - 1].to : null;
   return {
@@ -2614,6 +2679,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-join-code") joinByCode();
   else if (b.id === "btn-pvp-resign") pvpResignNow();
   else if (b.id === "btn-account-out") doLogout();
+  else if (b.id === "btn-delete-open") openDelete();
+  else if (b.id === "btn-delete-no") closeDelete();
   else if (b.id === "btn-account-start") go("start");
   else if (b.id === "btn-reset-toggle") { acc.reset = !acc.reset; acc.createWarn = null; renderAll(); $(acc.reset ? "create-reset" : "create-username").focus(); }
   else if (b.id === "btn-setup-again") setupAgain();
@@ -2625,12 +2692,14 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-rematch-no") rematchAct(true);
   else if (b.id === "btn-wait-start" || b.id === "btn-join-start") { startWarn = null; go("start"); }
 });
+/* #408: Escape closes the deletion's dialog as "Anuluj" does (not while it deletes). */
+$("delete-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeDelete(); });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
 document.addEventListener("submit", (e) => {
   const f = e.target;
-  if (!f || !["login-form", "create-form", "confirm-form"].includes(f.id)) return;
+  if (!f || !["login-form", "create-form", "confirm-form", "delete-form"].includes(f.id)) return;
   e.preventDefault();
-  if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else doConfirm();
+  if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else if (f.id === "delete-form") doDelete(); else doConfirm();
 });
 /* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and
  * End. Only while replay is open, and never while typing in a form control. */

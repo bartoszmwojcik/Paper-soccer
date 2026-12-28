@@ -2,7 +2,7 @@
 // mock-server.mjs — a dependency-free mock of the v1 game API (docs/api.md) that
 // also serves web/, so the frontend can be exercised without the Haskell server.
 //
-//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--engine] [--stub-engine] [--engine-down]
+//   node test/web/mock-server.mjs [--port 8787] [--host 127.0.0.1] [--seed 1] [--creator] [--admin-token T] [--accounts] [--operator NAME|CONTACT|DAYS] [--engine] [--stub-engine] [--engine-down]
 //
 // --port 0 binds a free port; the startup line names it.
 //
@@ -39,6 +39,8 @@
 // of test/web/mock-accounts.mjs (SECRET, TEST_CODES); every account POST needs
 // `Content-Type: application/json` (400 `bad-request`, reason `content-type`).
 //
+// --operator "NAME|CONTACT|DAYS" mimics `--operator-file` (#408): Config.operator is
+// {name, contact, backupDays} (DAYS may be empty: backupDays null); without it null.
 // --engine (or MOCK_ENGINE=1) mimics a server that found web/engine/engine-wasm.wasm at
 // start (E59-S06): Config has `"engine": true`. Without it `"engine": false`, the default,
 // whatever web/engine/ holds. Static `.wasm` files are served as application/wasm.
@@ -128,6 +130,7 @@ const HOST = arg("host", "127.0.0.1");
 const CREATOR = process.argv.includes("--creator");
 const ADMIN_TOKEN = arg("admin-token", null);
 const ACCOUNTS = process.argv.includes("--accounts");
+const OPERATOR = ((v) => { if (!v) return null; const [name, contact, days] = v.split("|"); return { name, contact, backupDays: days ? Number(days) : null }; })(arg("operator", null));
 const STUB_ENGINE = process.argv.includes("--stub-engine");
 const ENGINE_DOWN = process.argv.includes("--engine-down");
 const ENGINE = STUB_ENGINE || ENGINE_DOWN || process.argv.includes("--engine") || process.env.MOCK_ENGINE === "1";
@@ -145,7 +148,8 @@ const CONFIG = {
   ],
   defaults: { size: "10x8", level: "ab2", first: "human" },
   accounts: ACCOUNTS,
-  engine: ENGINE
+  engine: ENGINE,
+  operator: OPERATOR
 };
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
@@ -774,7 +778,18 @@ async function pvpMock(req, res, path) {
 }
 
 /* ---------- Accounts (spec 2026-12-24-login-authenticator-code) ---------- */
-const accounts = createAccounts({ now: () => Date.now(), historyGames: (u) => ownTop(u).length });
+const accounts = createAccounts({ now: () => Date.now(), historyGames: (u) => ownTop(u).length, forget: forgetAccount });
+/* #408: a deleted account's games stay without it: no mark, and in its PvP seats the
+ * neutral nickname and no browser id (as the server's History.forgetAccount). */
+const DELETED_NICKNAME = "(deleted account)";
+function forgetAccount(u) {
+  for (const g of games.values()) if (g.account === u) { g.account = null; g.browser = null; }
+  for (const se of series.values()) if (se.account === u) { se.account = null; se.browser = null; }
+  for (const p of pvps.values()) {
+    if (p.account === u) { p.account = null; p.host.nickname = DELETED_NICKNAME; p.browser = null; }
+    if (p.guestAccount === u) { p.guestAccount = null; if (p.guest) p.guest.nickname = DELETED_NICKNAME; p.guestBrowser = null; }
+  }
+}
 const sessionToken = (req) => {
   const m = /(?:^|;\s*)ps_session=([^;]*)/.exec(req.headers.cookie || "");
   return m && m[1] ? m[1] : null;
@@ -864,6 +879,8 @@ function adminApi(req, res, path, query) {
     if (req.method === "GET" && path === "/api/v1/admin/accounts") { const r = accounts.adminList(); return send(res, r.status, r.body); }
     const rm = req.method === "POST" && path.match(/^\/api\/v1\/admin\/accounts\/([^/]+)\/reset$/);
     if (rm) { let u; try { u = decodeURIComponent(rm[1]); } catch { u = rm[1]; } const r = accounts.adminReset(u); return send(res, r.status, r.body); }
+    const dm = req.method === "POST" && path.match(/^\/api\/v1\/admin\/accounts\/([^/]+)\/delete$/);
+    if (dm) { let u; try { u = decodeURIComponent(dm[1]); } catch { u = dm[1]; } const r = accounts.adminDelete(u); return send(res, r.status, r.body); }
     return fail(res, 404, "not-found", "unknown API path");
   }
   if (req.method !== "GET") return fail(res, 404, "not-found", "unknown API path");
