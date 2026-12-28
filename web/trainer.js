@@ -8,9 +8,11 @@
  *   const t = createTrainer({ size, passes, mode, isHuman, workerFactory, cache, constants })
  *     size           the size name as on the wire ("10x8")
  *     passes         the Game's passes (optional; also setPasses)
- *     mode           "game" (a training game: the whole ladder, the human's moves first) or
+ *     mode           "game" (a training game: the whole ladder, the human's moves first;
+ *                    the live position, the one on the board, climbs it too) or
  *                    "review" (an own game: everything at 20k in game order, then 200k;
- *                    1M only through deepen)
+ *                    1M only through deepen). In both an early move (k < earlyMoves) runs
+ *                    at 20k only, unless it is looked at or selected.
  *     isHuman        (pass) => boolean, who made a move (default pass.by === "human")
  *     workerFactory  () => Worker-like {postMessage, terminate, onmessage, onerror};
  *                    default: the module Worker web/engine/worker.mjs. Tests pass a fake.
@@ -22,7 +24,7 @@
  *                        cancelled. A bouncing pass (an unfinished move) enqueues nothing.
  *   t.takeback(passes)   cancel (terminate and restart the Worker), then setPasses.
  *   t.look(k)            the player looks at complete move k (null: none): after the 20k pass
- *                        its whole ladder runs ahead of the rest.
+ *                        its whole ladder runs ahead of the rest (an early move's too).
  *   t.deepen(k)          the player selected move k: look(k), and it goes to the top rung (1M)
  *                        even when the device cap stops the others at 200k.
  *   t.close()            leaving the screen: terminate the Worker; the trainer stops.
@@ -51,7 +53,8 @@
  *                                   verdict (if any) stays
  *   t.position(i)        the position after i complete moves: {i, eval, budget, label, depth, running}
  *                        (the bar and the line: eval.chance is the side to move's, eval.line the line)
- *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget)
+ *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget); a rung
+ *                        counts the moves due at it (an early move only at 20k)
  *   t.capped()           the device cap was hit
  *   t.deepening()        on a capped device: a selected move is still on its way past the cap
  * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
@@ -165,7 +168,10 @@ export function createTrainer(opts) {
   const verdictKey = (k, b) => "v|" + b + "|" + positions[k + 1].key; // the position after fixes the move
   const top = () => C.rungs[C.rungs.length - 1];
   const limit = () => (capped ? Math.min(C.capRung, top()) : top());
-  const targetOf = (k) => (deepened.has(k) ? top() : limit());
+  // An early move (k < earlyMoves) shows only exact verdicts, so on its own it stops at the
+  // first rung; it goes further only on demand: looked at (focus) or selected (deepened).
+  const autoTarget = (k) => (k < C.earlyMoves ? C.rungs[0] : limit());
+  const targetOf = (k) => (deepened.has(k) ? top() : k === focus ? limit() : autoTarget(k));
   const rungsUpTo = (t) => C.rungs.filter((b) => b <= t);
 
   /* The deepest rung of move k with a verdict; whether it is final; the first failure. */
@@ -210,10 +216,10 @@ export function createTrainer(opts) {
       // after the first rung's pass, the focused move runs its whole ladder first
       if (hasFocus && b > C.rungs[0]) for (const fb of rungsUpTo(targetOf(focus))) { const j = forMove(focus, fb); if (j) return j; }
       for (const k of order) { const j = forMove(k, b); if (j) return j; }
-      // a game with no complete move yet: the position on the board alone
-      if (!moves.length && positions.length && b <= limit()) {
-        const j = evalJob(0, b); if (j) return j;
-      }
+      // the position on the board: in a training game it climbs on its own (an evaluation
+      // only: an early move into it stays at 20k); in a review only before any move
+      const live = mode === "game" || !moves.length ? positions.length - 1 : -1;
+      if (live >= 0 && b <= limit()) { const j = evalJob(live, b); if (j) return j; }
     }
     return null;
   }
@@ -369,16 +375,22 @@ export function createTrainer(opts) {
     };
   }
 
-  /* The lowest rung (up to the automatic target) that not every move has reached. */
+  /* The lowest rung (up to the automatic target) that not every move due at it has reached.
+   * A rung counts only the moves whose automatic target reaches it: an early move counts at
+   * the first rung alone, also while it is looked at or selected (so the counter does not
+   * jump back), and a rung no move is due at is skipped (a game of early moves ends at 20k). */
   function progress() {
-    const total = moves.length;
     const rungs = rungsUpTo(limit());
-    const infos = moves.map((m) => moveInfo(m.k));
+    const infos = moves.map((m) => ({ ...moveInfo(m.k), target: autoTarget(m.k) }));
+    let last = { rung: rungs[0], done: 0, total: 0 };
     for (const b of rungs) {
-      const done = infos.filter((x) => x.final || x.failed || (x.budget !== null && x.budget >= b)).length;
-      if (done < total || status === "unavailable") return { rung: b, done, total };
+      const due = infos.filter((x) => x.target >= b);
+      if (!due.length && b > rungs[0]) continue;
+      const done = due.filter((x) => x.final || x.failed || (x.budget !== null && x.budget >= b)).length;
+      if (done < due.length || status === "unavailable") return { rung: b, done, total: due.length };
+      last = { rung: b, done, total: due.length };
     }
-    return { rung: rungs[rungs.length - 1], done: total, total };
+    return last;
   }
 
   const api = {
