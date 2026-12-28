@@ -4,7 +4,7 @@
   "tracker": "github",
   "browser": { "provider": "agent-browser" },
   "validation": {
-    "commands": ["cabal build all", "cabal test all", "node web/check.mjs"]
+    "commands": ["scripts/check.sh haskell", "scripts/check.sh web"]
   },
   "labels": {
     "enabled": true,
