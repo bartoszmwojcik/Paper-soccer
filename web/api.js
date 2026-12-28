@@ -199,8 +199,9 @@ export const pvpRematchCancel = (id) => call("POST", pvpPath(id) + "/rematch/can
 export const account = () => call("GET", "/account");
 /** setup(username, resetCode?) → Setup {setupId, username, secret, otpauth, qr, expiresAt}. */
 export const setup = (username, resetCode) => call("POST", "/account/setup", resetCode ? { username, resetCode } : { username });
-/** confirm(setupId, code) → {account} (201); the server sets the session cookie. */
-export const confirm = (setupId, code) => call("POST", "/account/confirm", { setupId, code });
+/** confirm(setupId, code, storeGames?) → {account} (201); the server sets the session cookie.
+ * `storeGames` (#409) is the new account's box; left out (a reset setup) it is not sent. */
+export const confirm = (setupId, code, storeGames) => call("POST", "/account/confirm", typeof storeGames === "boolean" ? { setupId, code, storeGames } : { setupId, code });
 /** login(username, code) → {account}; the server sets the session cookie. */
 export const login = (username, code) => call("POST", "/account/login", { username, code });
 /** logout() → {account: null}; ends this device's login only (L12). */

@@ -243,6 +243,7 @@ export const STR = {
     /* Own history (spec 2026-12-25-own-game-history, R1, R8–R11). */
     storeGamesLbl: "Chcę zapisywać swoje gry do późniejszego przeglądu",
     storeGamesNote: "Te gry widzisz tylko ty. Odznaczenie zatrzymuje zapisywanie nowych gier; zapisane zostają.",
+    createStoreNote: "Znajdziesz je w „Moich grach”. Zmienisz to w każdej chwili na ekranie konta.",
     storeSaving: "Zapisuję…",
     storeOn: "Zapisane: nowe gry z botem i z drugą osobą trafią do „Moje gry”.",
     storeOff: "Zapisane: nowe gry nie będą zapisywane. Te już zapisane zostają.",
@@ -621,6 +622,7 @@ export const STR = {
     /* Own history (spec 2026-12-25-own-game-history, R1, R8–R11). */
     storeGamesLbl: "I want to store my games for future review",
     storeGamesNote: "Only you see these games. Unticking stops new games from being saved; saved ones stay.",
+    createStoreNote: "You will find them in “My games”. You can change this at any time on the account screen.",
     storeSaving: "Saving…",
     storeOn: "Saved: new games against the bot or a person go to “My games”.",
     storeOff: "Saved: new games will not be stored. The ones already stored stay.",

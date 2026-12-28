@@ -2464,6 +2464,8 @@ function renderAccount() {
   $("setup-step").hidden = !st;
   $("create-reset-box").hidden = !acc.reset;
   $("create-reset-hint").hidden = !acc.reset;
+  // #409: the new account's box; a reset-code setup keeps the account's own choice (H11)
+  $("create-store-box").hidden = !!acc.reset;
   $("btn-reset-toggle").textContent = acc.reset ? s.noReset : s.haveReset;
   $("btn-reset-toggle").setAttribute("aria-expanded", String(acc.reset));
   $("btn-next").disabled = !!acc.busy;
@@ -2534,6 +2536,8 @@ function loggedIn(a) {
   me = a; meKnown = true;
   resetAccountForms(); acc.reset = false;
   ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
+  // #409: the next account made on this page starts with the box ticked again
+  $("create-store").checked = true;
   // Asked to log in by #history (R11): back to the list it asked for.
   go(acc.forHistory ? "history" : "start");
 }
@@ -2556,7 +2560,7 @@ async function doSetup() {
   acc.busy = "setup"; acc.createWarn = null; renderAll();
   try {
     const st = await api.setup($("create-username").value, acc.reset ? $("create-reset").value : undefined);
-    Object.assign(acc, { busy: null, setup: st, setupGone: false, confirmWarn: null, keyNote: null });
+    Object.assign(acc, { busy: null, setup: Object.assign({}, st, { reset: !!acc.reset }), setupGone: false, confirmWarn: null, keyNote: null });
     $("setup-code").value = "";
     renderAll();
     $("setup-code").focus();
@@ -2570,7 +2574,8 @@ async function doConfirm() {
   if (acc.busy || !acc.setup || acc.setupGone) return;
   acc.busy = "confirm"; acc.confirmWarn = null; renderAll();
   try {
-    const r = await api.confirm(acc.setup.setupId, $("setup-code").value);
+    // #409: the box goes with confirm, saved with the account in one write; a reset setup sends none
+    const r = await api.confirm(acc.setup.setupId, $("setup-code").value, acc.setup.reset ? undefined : $("create-store").checked);
     loggedIn(r.account);
   } catch (e) {
     acc.busy = null; acc.confirmWarn = accFailure(e, "confirm");

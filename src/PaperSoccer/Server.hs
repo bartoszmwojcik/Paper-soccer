@@ -619,7 +619,9 @@ accountApi store ax m path req = case path of
         r <- setupAccount ax (fromMaybe "" (textField "username" b)) (textField "resetCode" b)
         pure $ either (plain . fromAccError) (\si -> (200, setupJson si, [])) r
       "confirm" -> do
-        r <- confirmSetup ax (fromMaybe "" (textField "setupId" b)) (fromMaybe "" (textField "code" b))
+        -- #409: only a literal true ticks the new account's box; a reset ignores it
+        let ticked = maybe False (\v -> jsonField "storeGames" v == Bool True) b
+        r <- confirmSetup ax (fromMaybe "" (textField "setupId" b)) (fromMaybe "" (textField "code" b)) ticked
         pure $ either (plain . fromAccError) (\(a, t) -> (201, accountJson a, [sessionCookie t])) r
       "login" -> do
         r <- loginAccount ax (fromMaybe "" (textField "username" b)) (fromMaybe "" (textField "code" b))

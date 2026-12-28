@@ -181,7 +181,7 @@
       <div id="account-in" hidden>
         <p class="account-who" id="account-in-who"></p>
         <p class="note" data-i18n="loggedInText"></p>
-        <!-- Own history (E54, R1): the player's consent to store their games, unticked until ticked. -->
+        <!-- Own history (E54, R1; #409): storing the player's games is a feature of the account, on or off here at any time. -->
         <div class="store-games" id="store-games-box">
           <label class="check"><input type="checkbox" id="store-games" aria-describedby="store-games-note store-games-saved"> <span data-i18n="storeGamesLbl">Chcę zapisywać swoje gry do późniejszego przeglądu</span></label>
           <p class="note" id="store-games-note" data-i18n="storeGamesNote"></p>
@@ -220,6 +220,12 @@
             </div>
             <p class="note" id="create-username-hint" data-i18n="usernameHint"></p>
             <p class="note" id="create-reset-hint" data-i18n="resetHint" hidden></p>
+            <!-- #409: the new account's box "I want to store my games", ticked at first (a feature of the account the
+                 player can turn off, not a consent); sent with confirm. Hidden with a reset code: that account keeps its own (H11). -->
+            <div class="store-games" id="create-store-box">
+              <label class="check"><input type="checkbox" id="create-store" checked aria-describedby="create-store-note"> <span data-i18n="storeGamesLbl">Chcę zapisywać swoje gry do późniejszego przeglądu</span></label>
+              <p class="note" id="create-store-note" data-i18n="createStoreNote"></p>
+            </div>
             <p class="account-toggle"><button type="button" class="link-btn" id="btn-reset-toggle" aria-controls="create-reset-box" aria-expanded="false" data-i18n="haveReset">Mam kod resetu</button></p>
             <div class="warn" id="create-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="create-warn-msg"></span></div>
             <div class="actions"><button type="submit" class="btn-sticky" id="btn-next" data-i18n="nextBtn">Dalej</button></div>

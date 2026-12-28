@@ -1757,6 +1757,9 @@ async function accountsCreate(page, url) {
   await page.click("#btn-next");
   s = await page.waitFor("the username warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
   expect(/^Username: 3–20 characters/.test(s), "an invalid username is refused with the limits (400 username)", s);
+  // #409: the box is ticked at first; ala's account is made unticked, so the own-history tests below start unticked (R10).
+  expect(await page.evaluate(() => document.getElementById("create-store").checked), "the create form's box is ticked at first (#409)");
+  await page.click("#create-store");
   // The setup (S2, W3)
   await fill(page, "create-username", "  Ala ");
   await page.click("#btn-next");
@@ -1928,6 +1931,98 @@ async function accountsExpired(page, url) {
   await page.click("#btn-setup-again");
   s = await page.waitFor("the create form again", () => !document.getElementById("create-form").hidden).then(() => page.evaluate(accState));
   expect(s.createForm && !s.setup, "\"Start again\" returns to the username", s);
+}
+
+/* #409: the create form's box "I want to store my games", ticked at first, sent with confirm. */
+const createBoxState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const box = b("create-store");
+  return { shown: vis(box), checked: box.checked, label: box.closest("label").textContent.trim(), note: b("create-store-note").textContent,
+    beforeNext: !!(box.compareDocumentPosition(b("btn-next")) & Node.DOCUMENT_POSITION_FOLLOWING) && box.getBoundingClientRect().bottom <= b("btn-next").getBoundingClientRect().top,
+    dark: document.documentElement.dataset.theme === "dark",
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function accountsCreateBox(page, url) {
+  console.log("accounts (#409): the create form's \"I want to store my games\", ticked at first; the ticked and the unticked path; kept after a wrong code and \"Start again\"; hidden with a reset code");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  let s = await page.evaluate(createBoxState);
+  expect(s.shown && s.checked && s.label === "I want to store my games for future review" && s.note === "You will find them in “My games”. You can change this at any time on the account screen." && s.beforeNext,
+    "the create form shows the box ticked, with its line, before \"Next\" (#409)", s);
+  await page.shot("50b-account-create-box");
+  // A reset code hides it: that account keeps its own choice (H11)
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field", () => !document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(!s.shown, "with \"I have a reset code\" the box is hidden (H11)", s);
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field gone", () => document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "without the reset code the box is back, still ticked", s);
+  // Unticked, a wrong code and "Start again" keep the choice
+  await page.click("#create-store");
+  await fill(page, "create-username", "tuk");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await page.click("#btn-setup-again");
+  s = await page.waitFor("the create form again", () => !document.getElementById("create-form").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && !s.checked, "the unticked choice is kept after a wrong code and \"Start again\"", s);
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  const seq = await page.evaluate(lastSeq, url);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tuk", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tuk");
+  const sent = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/confirm" && l.status === 201);
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/store-games");
+  expect(sent.length === 1 && calls.length === 0, "the choice goes with confirm, with no second request to store-games (#409)", { sent, calls });
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === false, "unticked, the new account starts with storeGames: false", acc.body);
+  let g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 0, "unticked, the first game is not stored", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && !s.box.checked, "the account screen shows the box unticked, as chosen", s.box);
+  // Log out on the account screen: the form is ready for the next account, ticked again
+  await page.click("#btn-account-out");
+  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "after an account is made the form's box is ticked again for the next one", s);
+  // Ticked (the default): the first game started after signing up is in My games
+  await fill(page, "create-username", "tik");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tik", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tik");
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === true, "ticked, the new account starts with storeGames: true, also after a wrong code", acc.body);
+  g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 1 && own.body.entries[0].id === g.body.id, "ticked, the first game started after signing up is in My games", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && s.box.checked, "the account screen shows the box ticked, as chosen", s.box);
+  await page.click("#btn-account-out");
+  await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden);
+  // Polish, the night theme, 360 px
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&theme=dark&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the Polish account screen", () => !document.getElementById("account-forms").hidden && document.getElementById("create-h").textContent === "Załóż konto").then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.label === "Chcę zapisywać swoje gry do późniejszego przeglądu" && s.note === "Znajdziesz je w „Moich grach”. Zmienisz to w każdej chwili na ekranie konta." && s.beforeNext && s.overflow <= 0 && s.dark,
+      "in Polish, in the night theme at 360 px: the box ticked with its line before \"Dalej\", no horizontal scroll", s);
+    await page.shot("50c-account-create-box-pl-dark-360");
+    await page.goto(url + "?lang=pl&theme=light&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the light account screen", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.overflow <= 0, "in the light theme at 360 px too", s);
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
 }
 
 /* The admin view's Accounts panel and the reset (S13, S14), then the reset-code setup (S15). */
@@ -3663,6 +3758,7 @@ try {
   await accountsLogout(page, acct.url);
   await accountsLockout(page, acct.url);
   await accountsExpired(page, acct.url);
+  await accountsCreateBox(page, acct.url);
   const resetCode = await accountsAdminReset(page, acct.url);
   await accountsResetSetup(page, acct.url, resetCode);
   await ownHistory(page, acct.url);

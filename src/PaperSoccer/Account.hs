@@ -519,9 +519,12 @@ setupAccount ax raw mCode = case normalizeUsername raw of
       pure (addPending sid p st, Right (SetupInfo sid user secret expires))
 
 -- | S3, S15: a correct code turns a pending setup into an account (or
--- gives a reset account its new secret) and logs in.
-confirmSetup :: Accounts -> Text -> Text -> IO (Either AccError (PublicAccount, Text))
-confirmSetup ax sid codeText = case validCodeText codeText of
+-- gives a reset account its new secret) and logs in. A new account starts
+-- with the box "I want to store my games" as given (#409), saved in the same
+-- write as the account itself; a reset account keeps the box it had (H11)
+-- whatever is given.
+confirmSetup :: Accounts -> Text -> Text -> Bool -> IO (Either AccError (PublicAccount, Text))
+confirmSetup ax sid codeText storeGames = case validCodeText codeText of
   Nothing -> pure (Left BadCodeFormat)
   Just code -> modifyMVar (axVar ax) $ \st0 -> do
     now <- now' ax
@@ -541,7 +544,7 @@ confirmSetup ax sid codeText = case validCodeText codeText of
             Just sealed -> case pReset p of
               Nothing
                 | taken st' user -> pure (st', Left UsernameTaken)
-                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing False 0) []
+                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing storeGames 0) []
               Just rh -> case Map.lookup user (stAccounts st') of
                 Just a
                   | Just r <- aReset a

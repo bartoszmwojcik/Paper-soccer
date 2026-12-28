@@ -21,7 +21,8 @@
 //                               adminList(), adminReset(username), expireSetups(),
 //                               sessionUser(token), markFor(token), stores(username), countOpen(username) }
 // Own history (spec 2026-12-25-own-game-history, E54): every account has the box
-// `storeGames` (false until POST /api/v1/account/store-games {"on": true}) and a
+// `storeGames` (confirm's `storeGames: true` ticks it at creation, #409; POST /api/v1/account/store-games
+// {"on": true | false} changes it) and a
 // counter `historyOpens`; `historyGames(username)` (from mock-server.mjs) counts
 // its own entries for the admin AccountRow. markFor/stores/sessionUser are the
 // read-only session lookups the game start and the history endpoints use (H2, H3).
@@ -172,8 +173,9 @@ export function createAccounts({ now, historyGames = () => 0 }) {
       return err(401, "bad-code", "wrong code");
     }
     pending.delete(b.setupId);
-    // E54 (H1, H11): a new account starts unticked; a reset keeps the box and the opens.
-    const rec = a || { username: p.username, createdAt: iso(now()), sessions: new Map(), storeGames: false, historyOpens: 0 };
+    // E54 (H11), #409: a new account starts with confirm's storeGames (only a literal true ticks it);
+    // a reset keeps the box and the opens whatever is sent.
+    const rec = a || { username: p.username, createdAt: iso(now()), sessions: new Map(), storeGames: b.storeGames === true, historyOpens: 0 };
     Object.assign(rec, { state: "active", used: p.used, lastStep: p.lastStep, reset: null });
     accounts.set(rec.username, rec);
     failures.delete(rec.username);

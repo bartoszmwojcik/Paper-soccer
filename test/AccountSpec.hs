@@ -775,6 +775,42 @@ ownTests =
         storeOf off @?= Bool False
         (s3, _) <- serverAt dir (keyOf 'a') (later 120 t0)
         whoAmI s3 (Just tok) >>= (@?= Bool False) . storeOf
+    , testCase "#409: confirm's storeGames sets the new account's box: true ticks it, false, left out or not a boolean leaves it unticked; it survives a restart" $ do
+        dir <- freshDir "confirm-box"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        let make user extra = do
+              (r, secret) <- setup s user
+              code <- codeNow s secret
+              c <- post s "/api/v1/account/confirm" [] (object (["setupId" .= str "setupId" (rBody r), "code" .= code] <> extra))
+              rStatus c @?= 201
+              pure c
+        on <- make "ala" ["storeGames" .= True]
+        off <- make "ola" ["storeGames" .= False]
+        none <- make "ewa" []
+        weird <- mapM (\(u, v) -> make u ["storeGames" .= v]) [("ida", String "true"), ("iga", Number 1), ("iza", Null), ("ula", object ["on" .= True])]
+        map storeOf (on : off : none : weird) @?= Bool True : replicate 6 (Bool False)
+        -- saved together with the account: a ticked game at once, and after a restart
+        g <- startGame s (withCookie (fromMaybe "" (cookieToken on)))
+        flush (sHistory s)
+        ownIds <$> ownList s (fromMaybe "" (cookieToken on)) >>= (@?= [idOf g])
+        ownIds <$> ownList s (fromMaybe "" (cookieToken off)) >>= (@?= [])
+        raw <- BL.readFile (dir </> "accounts" </> "ala.json")
+        field "storeGames" (fromMaybe Null (decode raw)) @?= Bool True
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        forM_ [(on, Bool True), (off, Bool False), (none, Bool False)] $ \(c, want) ->
+          whoAmI s2 (cookieToken c) >>= (@?= want) . storeOf
+    , testCase "#409: a reset account keeps its box whatever confirm sends (H11)" $ do
+        s <- server "confirm-box-reset"
+        forM_ [("ala", True, False), ("ola", False, True)] $ \(user, had, sent) -> do
+          (_, tok) <- createAccount s user
+          _ <- storeGames s tok had
+          rr <- post s ("/api/v1/admin/accounts/" <> user <> "/reset") admin (object [])
+          (r, secret2) <- setupWith s (object ["username" .= user, "resetCode" .= str "resetCode" (rBody rr)])
+          rStatus r @?= 200
+          code <- codeNow s secret2
+          c <- post s "/api/v1/account/confirm" [] (object ["setupId" .= str "setupId" (rBody r), "code" .= code, "storeGames" .= sent])
+          rStatus c @?= 201
+          storeOf c @?= Bool had
     , testCase "an E53 account file without storeGames and historyOpens reads unticked with no opens; it is otherwise the same account" $ do
         dir <- freshDir "e53file"
         (s, _) <- serverAt dir (keyOf 'a') t0
