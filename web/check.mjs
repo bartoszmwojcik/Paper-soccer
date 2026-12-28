@@ -270,7 +270,7 @@ async function trainerChecks(bad) {
   {
     const f = fakeFactory(answer());
     const ps = game([["bot", 1], ["human", 2], ["bot", 1]]);
-    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "game", workerFactory: f.make });
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "game", workerFactory: f.make, constants: { earlyMoves: 0 } });
     expect(t.status() === "loading", "status before ready: " + t.status());
     await settle();
     expect(t.status() === "ready", "status after ready: " + t.status());
@@ -324,7 +324,7 @@ async function trainerChecks(bad) {
     let hold = true;
     const f = fakeFactory((msg) => (hold && msg.budget === 200000 ? null : answer()(msg)));
     const ps = game([["human", 1], ["bot", 1], ["human", 1]]);
-    const t = T.createTrainer({ size: "10x8", passes: ps, workerFactory: f.make, constants: { rungs: [20000, 200000] } });
+    const t = T.createTrainer({ size: "10x8", passes: ps, workerFactory: f.make, constants: { rungs: [20000, 200000], earlyMoves: 0 } });
     await settle();
     const before = f.sent.length;
     expect(f.sent[before - 1].budget === 200000, "a 200k job is in flight");
@@ -343,7 +343,7 @@ async function trainerChecks(bad) {
   {
     const f = fakeFactory((msg) => ({ ...answer()(msg), ms: msg.budget === 20000 && msg.op === "evaluate" ? 1600 : 10 }));
     const events = [];
-    const t = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1]]), workerFactory: f.make });
+    const t = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1]]), workerFactory: f.make, constants: { earlyMoves: 0 } });
     t.subscribe((e) => events.push(e.type));
     await settle();
     expect(t.capped() && events.includes("cap"), "the device cap was not hit");
@@ -378,7 +378,7 @@ async function trainerChecks(bad) {
     // a crash at a deeper rung keeps the shallower verdict
     let n200 = 0;
     const g = fakeFactory((msg) => (msg.budget === 200000 && msg.op === "verdict" && !n200++ ? "crash" : answer()(msg)));
-    const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make });
+    const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make, constants: { earlyMoves: 0 } });
     await settle();
     expect(u.move(0).status === "ready" && u.move(0).budget === 20000 && u.move(0).failed === "crash", "a deeper crash dropped the 20k verdict: " + JSON.stringify(u.move(0)));
     expect(!g.sent.some((m) => m.budget === 1000000 && m.op === "verdict"), "a crashed move went on deepening");
@@ -428,7 +428,8 @@ async function trainerChecks(bad) {
     expect(p.mark === "mistake" && p.final && p.label === "proof" && p.depth === 3 && p.budget === 20000, "an exact early move: " + JSON.stringify(p));
     expect(f.sent.filter((m) => m.op === "verdict" && m.passesBefore.length === 3).length === 1, "a proven verdict was deepened");
     expect(t.move(4).mark === "early", "an inexact early only move is still —");
-    for (const k of [0, 1, 2]) expect(t.move(k).budget === 1000000, "move " + k + " not at 1M");
+    for (const k of [0, 1, 2]) expect(t.move(k).budget === 20000, "early move " + k + " not at 20k only: " + t.move(k).budget);
+    for (const k of [10, 11]) expect(t.move(k).budget === 1000000, "move " + k + " not at 1M");
     t.close();
     const g = fakeFactory(answer({ verdict: () => verdictOf("best", { only: true }) }));
     const u = T.createTrainer({ size: "10x8", passes: game(spec), workerFactory: g.make, constants: { earlyMoves: 0 } });
@@ -442,7 +443,7 @@ async function trainerChecks(bad) {
     const f = fakeFactory(answer());
     const ps = game([["bot", 1], ["human", 1], ["bot", 1], ["human", 1]]);
     const progressSeen = [];
-    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make });
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make, constants: { earlyMoves: 0 } });
     t.subscribe((e) => e.type === "progress" && progressSeen.push(e.progress.rung + ":" + e.progress.done + "/" + e.progress.total));
     await settle();
     const evals20 = f.sent.filter((m) => m.budget === 20000 && m.op === "evaluate").map((m) => m.passes.length);
@@ -453,7 +454,7 @@ async function trainerChecks(bad) {
     t.close();
     // a slow device stops at 200k; a selected move, and only it, goes past the cap
     const h = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
-    const v = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: h.make });
+    const v = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: h.make, constants: { earlyMoves: 0 } });
     await settle();
     const n = h.sent.length;
     expect(v.capped() && !v.deepening() && Math.max(...h.sent.map((m) => m.budget)) === 200000, "a slow device's review stops at 200k");
@@ -469,7 +470,7 @@ async function trainerChecks(bad) {
     v.close();
     // the move looked at goes ahead of the others' 200k
     const g = fakeFactory(answer());
-    const u = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: g.make });
+    const u = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: g.make, constants: { earlyMoves: 0 } });
     u.look(3);
     await settle();
     const order = g.sent.map((m) => m.budget);
@@ -506,6 +507,91 @@ async function trainerChecks(bad) {
     expect([20000, 200000, 1000000].every((b) => f.sent.filter((x) => x.op === "evaluate" && x.passes.length === 2 && x.budget === b).length === 1), "the proven position evaluated once per rung");
     expect(t.position(2).label === "proof" && T.proven(t.position(2).eval), "the position shows its proof");
     t.close();
+  }
+
+  // 11. Early moves (k < 10) run at 20k only, deeper on demand (#389). One pass per move, so a
+  // job's pass count is its position's number (evaluate) or its move's (verdict).
+  {
+    const idx = (m) => (m.op === "evaluate" ? m.passes.length : m.passesBefore.length);
+    const deepest = (sent, op, i) => Math.max(0, ...sent.filter((m) => m.op === op && idx(m) === i).map((m) => m.budget));
+    const spec = Array.from({ length: 12 }, (_, i) => [i % 2 ? "bot" : "human", 1]);
+    for (const mode of ["game", "review"]) {
+      const f = fakeFactory(answer());
+      const seen = [];
+      const t = T.createTrainer({ size: "10x8", passes: game(spec), mode, workerFactory: f.make });
+      t.subscribe((e) => e.type === "progress" && seen.push(e.progress.rung + ":" + e.progress.done + "/" + e.progress.total));
+      await settle();
+      const early = Array.from({ length: 10 }, (_, k) => k);
+      expect(early.every((k) => deepest(f.sent, "verdict", k) === 20000 && t.move(k).budget === 20000 && t.move(k).mark === "early"), mode + ": an early move went past 20k: " + early.map((k) => deepest(f.sent, "verdict", k)));
+      expect(early.every((i) => deepest(f.sent, "evaluate", i) === 20000), mode + ": a position before an early move went past 20k: " + early.map((i) => deepest(f.sent, "evaluate", i)));
+      expect([10, 11, 12].every((i) => deepest(f.sent, "evaluate", i) === 1000000) && [10, 11].every((k) => t.move(k).budget === 1000000), mode + ": position 10 and the moves from it did not climb to 1M");
+      expect(f.sent.length === 3 * 13 + 3 * 12 - 2 * (10 + 10), mode + ": jobs: 13 positions and 12 verdicts at 20k, 3 + 2 at 200k and 1M, got " + f.sent.length);
+      expect(nonDecreasing(f.sent.map((m) => m.budget)), mode + ": not breadth first");
+      expect(seen.includes("20000:11/12") && seen.includes("200000:0/2") && seen.includes("1000000:1/2"), mode + ": progress counts only the moves due at a rung: " + seen.join(" "));
+      expect(JSON.stringify(t.progress()) === JSON.stringify({ rung: 1000000, done: 2, total: 2 }), mode + ": progress at the end: " + JSON.stringify(t.progress()));
+      // looking at an early move takes it up the ladder; the counter stays at its end
+      const n = f.sent.length;
+      t.look(2);
+      await settle();
+      const more = f.sent.slice(n);
+      expect(more.length === 6 && t.move(2).budget === 1000000 && t.move(3).budget === 20000, mode + ": look(2) ran " + more.map((m) => m.op + idx(m) + "@" + m.budget).join(","));
+      expect(JSON.stringify(t.progress()) === JSON.stringify({ rung: 1000000, done: 2, total: 2 }), mode + ": looking at an early move moved the counter: " + JSON.stringify(t.progress()));
+      t.close();
+    }
+    // a game of early moves only: the counter ends at 20k; in a training game the live
+    // position (an evaluation only) still climbs, in a review it does not
+    for (const mode of ["game", "review"]) {
+      const f = fakeFactory(answer());
+      const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 4)), mode, workerFactory: f.make });
+      await settle();
+      expect(JSON.stringify(t.progress()) === JSON.stringify({ rung: 20000, done: 4, total: 4 }), mode + ": early moves only, progress: " + JSON.stringify(t.progress()));
+      expect(!f.sent.some((m) => m.op === "verdict" && m.budget > 20000) && [0, 1, 2, 3].every((i) => deepest(f.sent, "evaluate", i) === 20000), mode + ": an early move went past 20k");
+      const live = deepest(f.sent, "evaluate", 4);
+      expect(mode === "game" ? live === 1000000 && t.position(4).label === "1M" : live === 20000, mode + ": the last position reached " + live);
+      t.close();
+    }
+    // the live position on a slow device stops at the cap
+    {
+      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+      const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 2)), workerFactory: f.make });
+      await settle();
+      expect(t.capped() && deepest(f.sent, "evaluate", 2) === 200000 && deepest(f.sent, "evaluate", 1) === 20000, "a slow device's live position: " + [1, 2].map((i) => deepest(f.sent, "evaluate", i)));
+      t.close();
+    }
+    // the game moves on: a position no longer live starts no further rungs; the one in flight finishes
+    {
+      let held = null;
+      const f = fakeFactory((msg) => (msg.op === "evaluate" && msg.passes.length === 3 && msg.budget === 200000 ? (held = msg, null) : answer()(msg)));
+      const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 3)), workerFactory: f.make });
+      await settle();
+      expect(held && f.sent[f.sent.length - 1] === held, "the live position's 200k is in flight");
+      expect(!t.move(2).running && t.position(3).running, "the early move into the live position is not shown running while the position climbs past its 20k");
+      t.setPasses(game(spec.slice(0, 4)));
+      await settle();
+      expect(f.sent[f.sent.length - 1] === held, "a job started while one was in flight");
+      f.workers[0].onmessage({ data: { id: held.id, result: evalOf(200000), ms: 10 } });
+      await settle();
+      expect(t.position(3).budget === 200000 && deepest(f.sent, "evaluate", 3) === 200000, "the old live position: the rung in flight finished, nothing deeper: " + deepest(f.sent, "evaluate", 3));
+      expect(deepest(f.sent, "evaluate", 4) === 1000000 && t.move(3).budget === 20000, "the new live position climbs, the early move into it stays at 20k");
+      // Cofnij: the position on the board is live again and climbs on
+      t.takeback(game(spec.slice(0, 3)));
+      await settle();
+      expect(deepest(f.sent, "evaluate", 3) === 1000000, "after a takeback the live position did not climb: " + deepest(f.sent, "evaluate", 3));
+      t.close();
+    }
+    // a capped review: looking at an early move stops at the cap, selecting it goes to 1M
+    {
+      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+      const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 4)), mode: "review", workerFactory: f.make });
+      await settle();
+      t.look(1);
+      await settle();
+      expect(t.capped() && t.move(1).budget === 200000 && t.move(0).budget === 20000, "a capped review, look(1): " + t.move(1).budget);
+      t.deepen(1);
+      await settle();
+      expect(t.move(1).budget === 1000000 && t.move(2).budget === 20000, "a capped review, deepen(1): " + t.move(1).budget);
+      t.close();
+    }
   }
 
   // Strings: every mark and label the trainer gives has an icon, a word and a rung text.
