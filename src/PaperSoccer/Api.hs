@@ -158,6 +158,13 @@ data ApiError
   -- ^ a PvP join on a game that has a guest, or is over (E52, J2)
   | InviteExpiredError
   -- ^ a PvP join on an expired invite (E52, T1)
+  | PvpNotOver
+  -- ^ a PvP rematch while the game is waiting or on (#395): @409
+  -- game-not-over@
+  | NoRematch
+  -- ^ a PvP rematch after an expired invite (#395)
+  | NoProposal
+  -- ^ declining or withdrawing a PvP rematch when none is pending (#395)
   | BadUsername
   -- ^ a username outside the limits (E53, L9): @400 bad-request@, reason
   -- @username@
@@ -203,6 +210,9 @@ errorStatus e = case e of
   NotStarted -> 409
   GameTaken -> 409
   InviteExpiredError -> 409
+  PvpNotOver -> 409
+  NoRematch -> 409
+  NoProposal -> 409
   BadUsername -> 400
   BadCodeFormat -> 400
   BadContentType -> 400
@@ -693,6 +703,9 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotStarted -> ("not-started", [], "the game starts when the other player joins")
       GameTaken -> ("game-taken", [], "this game already has two players, or is over")
       InviteExpiredError -> ("invite-expired", [], "the invite has expired: nobody joined within an hour")
+      PvpNotOver -> ("game-not-over", [], "a rematch can be proposed only after the game is over")
+      NoRematch -> ("no-rematch", [], "an expired invite has no rematch")
+      NoProposal -> ("no-proposal", [], "no rematch proposal is pending")
       BadUsername -> ("bad-request", ["reason" .= ("username" :: Text)], "a username is 3 to 20 characters a-z, 0-9, _ - or ., starting with a letter or a digit")
       BadCodeFormat -> ("bad-request", ["reason" .= ("code" :: Text)], "a code is 6 digits")
       BadContentType -> ("bad-request", ["reason" .= ("content-type" :: Text)], "this needs Content-Type: application/json")
