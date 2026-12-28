@@ -10,7 +10,8 @@
 //   tokens       tokens.css is up to date with tokens.json (build-tokens.mjs)
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
 //   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
-//   tokens       also: the depth ramp --depth-0…3 keeps ink readable (≥ 4.5:1) in both themes
+//   tokens       also: the depth ramp --depth-0…3 keeps ink readable (≥ 4.5:1) in both themes,
+//                and each --grade-* colour stands out from the paper (≥ 3:1)
 //   trainer      web/trainer.js with a fake Worker (queue, cache, ladder, device cap, cancel, crash)
 //                and web/engine/worker.mjs with a fake engine (docs/engine-protocol.md)
 //   ui           test/web/ui.test.mjs in headless Chrome (skips without Chrome; --no-ui skips it)
@@ -197,6 +198,13 @@ async function asyncChecks() {
         prev = t[theme];
       }
       if (src["depth-0"] && src["depth-0"][theme] !== src.paper[theme]) tokens.problems.push(`depth-0 (${theme}) must be the paper colour`);
+      // The grade colours (the badge's ring and glyph, the move list's pill): 3:1 on paper (WCAG 1.4.11).
+      for (const g of ["best", "only", "good", "inaccuracy", "mistake", "blunder", "missed-win"]) {
+        const t = src["grade-" + g];
+        if (!t) { tokens.problems.push("tokens.json: no grade-" + g); continue; }
+        const r = ratio(t[theme], src.paper[theme]);
+        if (r < 3) tokens.problems.push(`grade-${g} (${theme}): paper contrast ${r.toFixed(2)} < 3`);
+      }
     }
   } catch (e) { tokens.problems.push("cannot check the depth ramp: " + e.message); }
 }
