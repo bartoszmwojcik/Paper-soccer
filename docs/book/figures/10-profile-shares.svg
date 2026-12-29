@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="340" viewBox="0 0 640 340" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<rect width="640" height="340" fill="white"/>
+<text x="282.0" y="44.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">leaf evaluation: features</text>
+<rect x="290" y="30" width="248.0" height="18" fill="#2a6fb0"/>
+<text x="544.0" y="44.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">20%</text>
+<text x="282.0" y="72.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">leaf evaluation: network forward pass</text>
+<rect x="290" y="58" width="235.6" height="18" fill="#2a6fb0"/>
+<text x="531.6" y="72.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">19%</text>
+<text x="282.0" y="100.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">leaf evaluation: other</text>
+<rect x="290" y="86" width="24.8" height="18" fill="#2a6fb0"/>
+<text x="320.8" y="100.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">2%</text>
+<text x="282.0" y="128.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">move generation: passUnchecked</text>
+<rect x="290" y="114" width="198.4" height="18" fill="#c8691c"/>
+<text x="494.4" y="128.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">16%</text>
+<text x="282.0" y="156.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">move generation: lists, sets, dedupe</text>
+<rect x="290" y="142" width="161.2" height="18" fill="#c8691c"/>
+<text x="457.2" y="156.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">13%</text>
+<text x="282.0" y="184.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">move generation: legalPasses</text>
+<rect x="290" y="170" width="62.0" height="18" fill="#c8691c"/>
+<text x="358.0" y="184.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">5%</text>
+<text x="282.0" y="212.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">move generation: other</text>
+<rect x="290" y="198" width="37.2" height="18" fill="#c8691c"/>
+<text x="333.2" y="212.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">3%</text>
+<text x="282.0" y="240.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">transposition-table store</text>
+<rect x="290" y="226" width="93.0" height="18" fill="#8a96a3"/>
+<text x="389.0" y="240.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">7.5%</text>
+<text x="282.0" y="268.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">move ordering</text>
+<rect x="290" y="254" width="68.2" height="18" fill="#8a96a3"/>
+<text x="364.2" y="268.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">5.5%</text>
+<text x="282.0" y="296.0" text-anchor="end" font-size="12" fill="#1f2933" font-weight="normal">leaf pre-check</text>
+<rect x="290" y="282" width="62.0" height="18" fill="#8a96a3"/>
+<text x="358.0" y="296.0" text-anchor="start" font-size="12" fill="#1f2933" font-weight="normal">5%</text>
+<text x="290.0" y="330.0" text-anchor="start" font-size="12" fill="#8a96a3" font-weight="normal">share of the profiled run's time (inherited)</text>
+</svg>
