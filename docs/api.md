@@ -608,8 +608,8 @@ Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logg
 | `401` | `bad-code` | a wrong, used or unknown code or reset code, or an unknown username at login |
 | `409` | `username-taken` | the username has an account |
 | `409` | `account-unreadable` | the admin deletion of an account whose file could not be read at start (#408) |
-| `500` | `server-error` | a deletion the disk refused: an entry could not be saved or the account file removed; the account stays (#408) |
 | `429` | `too-many-attempts` (with `retryAfter`) | the username is locked |
+| `500` | `server-error` | a deletion the disk refused: an entry could not be saved or the account file removed; the account stays (#408) |
 
 ## Admin view
 
