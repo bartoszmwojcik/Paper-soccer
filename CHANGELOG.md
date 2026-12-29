@@ -7,6 +7,11 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+Accounts you can delete, a page that says what the site stores, and the trainer
+in the admin view.
+
 ### Added
 - 🗑️ **Delete your account** (#408): "Delete the account" on the account screen asks for a fresh code from the authenticator app, then removes the account, its secret and every session on every device. Your saved games stay for the statistics without any link to you: in the games stored in "My games" the account mark, the browser id and, in games against a friend, your nickname ("deleted account") are removed; games played with storing games unticked were never linked to the account and keep the nickname they were played under. The username is free with an empty history. If the server cannot save the cleaned games, the deletion answers an error and keeps the account, and trying again completes it. The administrator can delete an account too, in the Accounts tab.
 - 🔒 **Privacy page** (#408): `privacy.html`, in Polish and English, linked from the start screen and beside the create-account form, says what the site stores, why, for how long, what it does not store, and how to delete the account or complain. Who runs the site comes from the new server option `--operator-file FILE`; with accounts on and no such file the server warns at start.
@@ -133,6 +138,8 @@ Haskell server and a plain-JS frontend.
   attached to each GitHub Release.
 - MIT licence (#171).
 
+[0.5.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.5.0
+[0.4.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.4.0
 [0.3.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.3.0
 [0.2.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/bartoszmwojcik/Paper-soccer/releases/tag/v0.1.0
