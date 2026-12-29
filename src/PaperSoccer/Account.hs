@@ -78,6 +78,7 @@ import PaperSoccer.Totp
 import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
 import System.FilePath (dropExtension, takeExtension, (</>))
 import System.IO.Error (isDoesNotExistError)
+import System.IO (hPutStrLn, stderr)
 import System.Posix.Files (setFileMode)
 
 -- Limits ----------------------------------------------------------------------------
@@ -210,6 +211,9 @@ data AccError
   -- ^ a deletion without a valid session (#408)
   | AccountUnreadable
   -- ^ an admin deletion of an account whose file could not be read (#408)
+  | DeleteFailed
+  -- ^ a deletion the disk refused (#408): the history's marks or the file
+  -- could not be written or removed; the account stays, a repeat completes it
   deriving (Eq, Show)
 
 data PublicAccount = PublicAccount
@@ -633,13 +637,13 @@ logoutSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
 
 -- | S13: every account, sorted by username, with no secret or hash; only
 -- live sessions count. The function gives an account's own entries (E54,
--- H10), which the history knows.
-listAccounts :: Accounts -> (Text -> Int) -> IO [AccountRow]
+-- H10), which the history knows, by its username and creation time.
+listAccounts :: Accounts -> (Text -> UTCTime -> Int) -> IO [AccountRow]
 listAccounts ax ownEntries = do
   st <- readMVar (axVar ax)
   now <- now' ax
   pure
-    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss) (aStoreGames a) (ownEntries (aUser a)) (aHistoryOpens a)
+    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss) (aStoreGames a) (ownEntries (aUser a) (aCreated a)) (aHistoryOpens a)
     | a <- Map.elems (stAccounts st)
     , let ss = filter (\x -> diffUTCTime now (sSeen x) < sessionSeconds) (aSessions a)
     ]
@@ -669,8 +673,8 @@ resetAccount ax raw = case normalizeUsername raw of
 -- from the history first ('PaperSoccer.History.forgetAccount'), then the
 -- account's file goes, last, with its secret and every session: a crash in
 -- between leaves the account, and repeating the deletion completes it. If
--- @forget@ or the removal fails, nothing in memory changes. Answers the
--- username.
+-- @forget@ or the removal fails ('DeleteFailed'), nothing in memory changes
+-- and the account file stays. Answers the username.
 deleteAccount :: Accounts -> Maybe Text -> Text -> (Text -> IO ()) -> IO (Either AccError Text)
 deleteAccount ax mToken codeText forget = modifyMVar (axVar ax) $ \st -> do
   now <- now' ax
@@ -682,8 +686,8 @@ deleteAccount ax mToken codeText forget = modifyMVar (axVar ax) $ \st -> do
         | Just secs <- lockedFor st now (aUser a) -> pure (st, Left (TooManyAttempts secs))
         | Just secret <- aSecret a >>= openSecret (key' ax) (aUser a)
         , Just _ <- verifyCode secret (Just (aLastStep a)) now code -> do
-            st' <- removeAccount ax st a forget
-            pure (st', Right (aUser a))
+            r <- removeAccount ax st a forget
+            pure (either (\e -> (st, Left e)) (\st' -> (st', Right (aUser a))) r)
         | otherwise -> pure (registerFail now (aUser a) st, Left BadCode)
 
 -- | The administrator deletes an account (#408), with the same result as
@@ -695,26 +699,34 @@ adminDeleteAccount ax raw forget = case normalizeUsername raw of
   Nothing -> pure (Left NoSuchAccount)
   Just user -> modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
     Just a -> do
-      st' <- removeAccount ax st a forget
-      pure (st', Right user)
+      r <- removeAccount ax st a forget
+      pure (either (\e -> (st, Left e)) (\st' -> (st', Right user)) r)
     Nothing
       | Set.member user (stBroken st) -> pure (st, Left AccountUnreadable)
       | otherwise -> pure (st, Left NoSuchAccount)
 
 -- | The history's marks first, the file last; then the account, its
 -- sessions, its lock count and its open counter's time leave memory, and
--- the username is free.
-removeAccount :: Accounts -> St -> Account -> (Text -> IO ()) -> IO St
+-- the username is free. When @forget@ throws (the history could not save
+-- an entry) or the file cannot be removed, the error is logged, the file
+-- and the state stay as they were and the answer is 'DeleteFailed'.
+removeAccount :: Accounts -> St -> Account -> (Text -> IO ()) -> IO (Either AccError St)
 removeAccount ax st a forget = do
   let user = aUser a
-  forget user
-  r <- X.try (removeFile (accountPath (acDataDir (axConfig ax)) user))
-  case r of
-    Left (err :: X.IOException)
-      | not (isDoesNotExistError err) -> X.throwIO err
-    _ -> pure ()
-  pure
-    st
+  forgot <- X.try (forget user)
+  removed <- case forgot of
+    Left (err :: X.IOException) -> pure (Left err)
+    Right () -> do
+      r <- X.try (removeFile (accountPath (acDataDir (axConfig ax)) user))
+      pure $ case r of
+        Left (err :: X.IOException) | not (isDoesNotExistError err) -> Left err
+        _ -> Right ()
+  case removed of
+    Left err -> do
+      hPutStrLn stderr ("accounts: the deletion of " <> T.unpack user <> " failed, the account stays: " <> show err)
+      pure (Left DeleteFailed)
+    Right () -> pure . Right $
+      st
       { stAccounts = Map.delete user (stAccounts st)
       , stBySession = Map.filter (/= user) (stBySession st)
       , stFails = Map.delete user (stFails st)
