@@ -7,7 +7,8 @@
 -- answer's key with the server's TOTP.
 module AccountSpec (tests) where
 
-import Control.Monad (forM_, replicateM_)
+import Control.Exception (IOException, try)
+import Control.Monad (forM_, replicateM_, when)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -31,7 +32,7 @@ import PaperSoccer.Api (pureThinker)
 import PaperSoccer.History (History, flush, forgetAccount, openHistory, prepareDataDir)
 import PaperSoccer.Server (StoreConfig (..), app, newStoreFrom, withAccounts)
 import PaperSoccer.Totp (AccountsKey, base32Decode, parseAccountsKey, totpAt)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getPermissions, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile, setOwnerWritable, setPermissions)
 import System.FilePath ((</>))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -1432,6 +1433,57 @@ deleteTests =
         (rStatus <$> deleteWith s2 tok code) >>= (@?= 200)
         doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= False)
         assertNoneHolds dir ["\"ala\"", browser 'a']
+    , testCase "a deletion the disk refuses answers 500 and keeps the account; a repeat completes it, and a new account with the name owns none of the old games" $ do
+        dir <- freshDir "delete-disk"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        flush (sHistory s)
+        refused <- readOnly (dir </> "entries")
+        -- as root the disk cannot be made to refuse: nothing to show then
+        when refused $ do
+          ra <- post s "/api/v1/admin/accounts/ala/delete" admin (object [])
+          (rStatus ra, errCode ra) @?= (500, "server-error")
+          advance s 30
+          code <- codeNow s secret
+          r <- deleteWith s tok code
+          (rStatus r, errCode r) @?= (500, "server-error")
+          assertBool "no cookie is cleared" (not (any ("ps_session=;" `BS.isPrefixOf`) (setCookies r)))
+          doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= True)
+          whoAmI s (Just tok) >>= (@?= Just "ala") . username
+          raw <- BS.readFile (dir </> "entries" </> ("game-" <> T.unpack (idOf g) <> ".json"))
+          assertBool "the saved game still holds the mark" ("\"ala\"" `BS.isInfixOf` raw)
+        writable (dir </> "entries")
+        advance s 30
+        code <- codeNow s secret
+        (rStatus <$> deleteWith s tok code) >>= (@?= 200)
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= False)
+        assertNoneHolds dir ["\"ala\"", browser 'a']
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        (_, tokNew) <- createAccount s2 "ala"
+        _ <- storeGames s2 tokNew True
+        ownIds <$> ownList s2 tokNew >>= (@?= [])
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 0)
+    , testCase "a game marked by an earlier account of the same name is not the new account's (#408)" $ do
+        dir <- freshDir "delete-stale-mark"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        flush (sHistory s)
+        -- the account file goes with the marks left on disk (a lost write): a new ala after a restart
+        removeFile (dir </> "accounts" </> "ala.json")
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        field "account" <$> adminItem s2 (idOf g) >>= (@?= String "ala")
+        (_, tokNew) <- createAccount s2 "ala"
+        _ <- storeGames s2 tokNew True
+        ownIds <$> ownList s2 tokNew >>= (@?= [])
+        (rStatus <$> get s2 ("/api/v1/account/history/game/" <> idOf g) (withCookie tokNew)) >>= (@?= 404)
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 0)
+        g2 <- startGame s2 (as' tokNew 'a')
+        ownIds <$> ownList s2 tokNew >>= (@?= [idOf g2])
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 1)
     , testCase "the administrator deletes an account with the token only; an unknown name is 404, an unreadable file 409 and kept" $ do
         dir <- freshDir "delete-admin"
         (s, _) <- serverAt dir (keyOf 'a') t0
@@ -1465,3 +1517,16 @@ deleteTests =
       Array xs -> foldr (:) [] xs
       _ -> []
 
+-- | Makes a directory read-only; 'True' when a write in it is then refused
+-- (not as root).
+readOnly :: FilePath -> IO Bool
+readOnly d = do
+  p <- getPermissions d
+  setPermissions d (setOwnerWritable False p)
+  r <- try (BS.writeFile (d </> ".probe") "x")
+  case r of
+    Left (_ :: IOException) -> pure True
+    Right () -> False <$ removeFile (d </> ".probe")
+
+writable :: FilePath -> IO ()
+writable d = getPermissions d >>= setPermissions d . setOwnerWritable True

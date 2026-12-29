@@ -631,6 +631,17 @@ noAccount :: Value
 noAccount = object ["account" .= Null]
 
 fromAccError :: A.AccError -> (Int, Value)
+fromAccError A.DeleteFailed =
+  -- #408: the disk refused part of a deletion; the account stays, a repeat completes it
+  ( 500
+  , object
+      [ "error"
+          .= object
+            [ "code" .= ("server-error" :: Text)
+            , "message" .= ("the account could not be deleted now (the server could not save its games); it was kept, try again" :: Text)
+            ]
+      ]
+  )
 fromAccError e = fromError $ case e of
   A.BadUsername -> BadUsername
   A.BadCodeFormat -> BadCodeFormat
@@ -724,10 +735,10 @@ ownHistoryApi store ax rest req = do
           Left e -> pure (fromError (BadRequest e))
           Right q -> do
             now <- historyClock h
-            (\sums -> (200, ownEntryList now user q sums)) <$> summaries h
+            (\sums -> (200, ownEntryList now user q (sinceCreated user (paCreatedAt a) sums))) <$> summaries h
         [k, i]
           | Just kind <- parseKind k, kind `elem` ownKinds -> do
-              d <- fetchOwnDetail h user (kind, i)
+              d <- fetchOwnDetail h user (paCreatedAt a) (kind, i)
               case d of
                 Nothing -> pure noEntry
                 Just v -> do
@@ -755,8 +766,9 @@ setupJson si =
 adminAccountsApi :: Store -> Accounts -> Method -> [Text] -> IO (Int, Value)
 adminAccountsApi store ax m path = case path of
   [] | m == methodGet -> do
-    counts <- ownEntryCounts <$> summaries (stHistory store)
-    rows <- listAccounts ax (\u -> Map.findWithDefault 0 u counts)
+    -- #408: a username's entries from before its account was created are a deleted account's
+    times <- ownEntryTimes <$> summaries (stHistory store)
+    rows <- listAccounts ax (\u created -> length (filter (>= truncateMs created) (Map.findWithDefault [] u times)))
     pure (200, object ["accounts" .= map rowJson rows])
   [u, "reset"] | m == methodPost -> do
     r <- resetAccount ax u
@@ -1335,7 +1347,8 @@ startRematch store now accepter marks c = do
     else do
       -- a seat of a deleted account stays forgotten in the next game (#408)
       inheritForget (stHistory store) (KPvp, pgId old) (KPvp, newId)
-      remember store (pvpEntry cell0)
+      -- each seat as marked by its own request, read before now (#408)
+      recordMarkedAt (stHistory store) (mStartedAt hostM, mStartedAt guestM) (pvpEntry cell0)
       pure (Just (P.agreeRematch accepter newId hostTok guestTok old))
 
 -- | Puts a live PvP game in the store, with its join code if any; the oldest

@@ -85,7 +85,7 @@ export const PRIVACY = {
     deleteH: "Usunięcie konta i twoje prawa",
     delete: [
       "Konto usuniesz na ekranie konta: „Usuń konto” i świeży kod z aplikacji. Znika konto, jego klucz i logowania na wszystkich urządzeniach, a nazwę może potem zająć ktoś inny.",
-      "Zostają zapisane gry, w statystykach, ale bez twojej nazwy, pseudonimu i identyfikatora przeglądarki. W grach z drugą osobą zamiast twojego pseudonimu jest „konto usunięte”, a druga osoba nadal widzi tę grę u siebie.",
+      "Zostają zapisane gry, w statystykach. Z gier zapisanych w twoich „Moich grach” znika twoja nazwa, pseudonim i identyfikator przeglądarki: w grach z drugą osobą zamiast twojego pseudonimu jest „konto usunięte”, a druga osoba nadal widzi tę grę u siebie. Gry rozegrane bez zaznaczonego zapisywania gier nie są związane z kontem, więc ich nie zmieniamy: zostają z pseudonimem, jaki wtedy był.",
       "Bez telefonu z aplikacją poproś prowadzącego: może zresetować albo usunąć konto."
     ],
     rights: "O swoje dane (co jest zapisane, kopię, poprawienie, usunięcie) pytaj prowadzącego. Możesz też złożyć skargę do organu nadzorczego; w Polsce to Prezes Urzędu Ochrony Danych Osobowych (UODO, uodo.gov.pl).",
@@ -152,7 +152,7 @@ export const PRIVACY = {
     deleteH: "Deleting the account, and your rights",
     delete: [
       "You delete the account on the account screen: “Delete the account” and a fresh code from the app. The account, its key and its logins on every device go, and someone else may then take the username.",
-      "The saved games stay, in the statistics, but without your username, nickname and browser id. In games against a person “deleted account” shows instead of your nickname, and the other person still sees the game in theirs.",
+      "The saved games stay, in the statistics. The games stored in your “My games” lose your username, nickname and browser id: in games against a person “deleted account” shows instead of your nickname, and the other person still sees the game in theirs. Games played with storing games unticked are not linked to the account, so they are not changed: they keep the nickname they were played under.",
       "Without the phone with the app, ask the operator: they can reset or delete the account."
     ],
     rights: "Ask the operator about your data (what is stored, a copy, a correction, deletion). You can also complain to a supervisory authority; in Poland it is the President of the Personal Data Protection Office (UODO, uodo.gov.pl).",

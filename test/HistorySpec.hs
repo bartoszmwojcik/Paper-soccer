@@ -6,6 +6,7 @@
 -- uses its own temporary directory and a fixed clock.
 module HistorySpec (tests) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (forM_)
 import Data.Aeson (Value (..), decode, eitherDecode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -33,7 +34,7 @@ import PaperSoccer.Board (Player (..), Size (..))
 import PaperSoccer.History
 import PaperSoccer.Server (StoreConfig (..), app, loadAdminToken, newStoreFrom, tokenMatches, validBrowserId, withAccounts)
 import PaperSoccer.Totp (base32Decode, parseAccountsKey, totpAt)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getPermissions, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile, setOwnerWritable, setPermissions)
 import System.FilePath ((</>))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -1193,5 +1194,86 @@ forgetTests =
         fmap (field "guest") d @?= Just (String deletedNickname)
         fmap (field "guestAccount") d @?= Just Null
         fmap (field "account") d @?= Just (String "ala")
+    , testCase "a write the disk refuses fails forgetAccount; the file keeps its marks, and a repeat once the disk works saves them (#408)" $ do
+        dir <- freshDir "forget-fail"
+        prepareDataDir dir >>= either assertFailure pure
+        clock <- newIORef t0
+        h <- openHistory (Just dir) (readIORef clock)
+        let g = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
+        record h g
+        flush h
+        refused <- readOnly (dir </> "entries")
+        if not refused
+          then writable (dir </> "entries") -- run as root: the disk cannot be made to refuse
+          else do
+            r <- try (forgetAccount h "ala")
+            writable (dir </> "entries")
+            case r of
+              Left (_ :: IOException) -> pure ()
+              Right n -> assertFailure ("forgetAccount succeeded with " <> show n <> " entries the disk refused")
+            raw <- BS.readFile (dir </> "entries" </> "game-g1.json")
+            assertBool "the file still holds the mark" ("\"ala\"" `BS.isInfixOf` raw)
+            -- the snapshot the writer could not save is still served, forgotten
+            fmap (field "account") <$> fetchDetail h (KGame, "g1") >>= (@?= Just Null)
+            forgetAccount h "ala" >>= (@?= 1)
+            raw' <- BS.readFile (dir </> "entries" </> "game-g1.json")
+            assertBool "the repeat saved the forgotten entry" (not ("\"ala\"" `BS.isInfixOf` raw' || "\"b1\"" `BS.isInfixOf` raw'))
+        closeHistory h
+    , testCase "a mark taken before the deletion but recorded after it is forgotten, with every later snapshot; a mark after it stays (#408)" $ do
+        clock <- newIORef (minutes 5 t0)
+        h <- openHistory Nothing (readIORef clock)
+        forgetAccount h "ala" >>= (@?= 0)
+        -- a bot-first game whose session was read at t0+4, recorded after the deletion at t0+5
+        let late = (gameE "g1" (minutes 4 t0) Nothing False (Just "b1") "ab2" Second 2 Null Nothing) {eMeta = Meta (minutes 4 t0) Nothing False (Just "b1") (Just "ala")}
+        record h late
+        writeIORef clock (minutes 6 t0)
+        record h late {eMeta = (eMeta late) {mLastMoveAt = Just (minutes 6 t0)}}
+        sums <- summaries h
+        fmap (\x -> (mAccount (eMeta (suEntry x)), mBrowser (eMeta (suEntry x)))) (Map.lookup (KGame, "g1") sums) @?= Just (Nothing, Nothing)
+        -- a pvp game created at t0+4 (host and guest marked then): both seats of ala forgotten
+        let p = markedPvp "p1" (minutes 4 t0)
+            guestAla = case eBody p of
+              BPvp d -> p {eMeta = (eMeta p) {mAccount = Just "ola"}, eBody = BPvp d {pdGuestAccount = Just "ala"}}
+              _ -> p
+        record h guestAla
+        d <- fetchDetail h (KPvp, "p1")
+        (field "account" <$> d, field "guestAccount" <$> d, field "guest" <$> d) @?= (Just (String "ola"), Just Null, Just (String deletedNickname))
+        -- a rematch accepted after the deletion: its seats were marked at the proposal and the acceptance
+        recordMarkedAt h (minutes 4 t0, minutes 6 t0) (markedPvp "p2" (minutes 6 t0))
+        d2 <- fetchDetail h (KPvp, "p2")
+        (field "account" <$> d2, field "host" <$> d2, field "guestAccount" <$> d2) @?= (Just Null, Just (String deletedNickname), Just (String "ola"))
+        -- a new account named ala marks after the deletion: untouched
+        record h (gameE "g2" (minutes 6 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 6 t0) Nothing False (Just "b2") (Just "ala")}
+        fetchDetail h (KGame, "g2") >>= (@?= Just (String "ala")) . fmap (field "account")
+    , testCase "an entry marked with a username before its account was created is not in that account's own history (#408)" $ do
+        let old = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
+            new = (gameE "g2" (minutes 10 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 10 t0) Nothing False (Just "b2") (Just "ala")}
+            -- an invite made before ala's account, joined after it: ala's seat counts from the join
+            joined = case eBody (pvpE "p1" t0 (Just (minutes 11 t0)) False Nothing (Just First) Nothing 3 Null) of
+              BPvp d -> Entry "p1" (Meta t0 Nothing False Nothing (Just "ola")) (BPvp d {pdJoinedAt = Just (minutes 11 t0), pdGuestAccount = Just "ala"})
+              _ -> old
+            sums = Map.fromList [(entryKey e, summarize False e) | e <- [old, new, joined]]
+            created = minutes 5 t0
+            ids q = map (str "id") (arrOf "entries" (ownEntryList t0 "ala" q (sinceCreated "ala" created sums)))
+        sort (ids defaultListQuery) @?= ["g2", "p1"]
+        sort (map (str "id") (arrOf "entries" (ownEntryList t0 "ala" defaultListQuery (sinceCreated "ala" t0 sums)))) @?= ["g1", "g2", "p1"]
+        fmap sort (Map.lookup "ala" (ownEntryTimes sums)) @?= Just [t0, minutes 10 t0, minutes 11 t0]
+        ownEntryDetail t0 "ala" (sinceCreated "ala" created sums) Map.empty (KGame, "g1") @?= Nothing
+        -- another account's marks are untouched
+        Map.lookup "ola" (ownEntryCounts (sinceCreated "ala" created sums)) @?= Just 1
     ]
+
+-- | Makes a directory read-only; 'True' when a write in it is then refused
+-- (not as root).
+readOnly :: FilePath -> IO Bool
+readOnly d = do
+  p <- getPermissions d
+  setPermissions d (setOwnerWritable False p)
+  r <- try (BS.writeFile (d </> ".probe") "x")
+  case r of
+    Left (_ :: IOException) -> pure True
+    Right () -> False <$ removeFile (d </> ".probe")
+
+writable :: FilePath -> IO ()
+writable d = getPermissions d >>= setPermissions d . setOwnerWritable True
 

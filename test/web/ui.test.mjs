@@ -1666,6 +1666,8 @@ async function adminPvp(page, url) {
   expect(rows.length === api.total && api.entries.every((e) => e.kind === "pvp" && Array.isArray(e.players)), "the filter leaves the pvp entries, each with players", rows.length);
   expect(rows.some((r) => r.includes("Ola – Ala")) && rows.some((r) => r.includes("Łucja – (czeka na gościa)")) && rows.some((r) => /na czas/.test(r)),
     "rows name both players, a waiting invite, and the endings (timeout: na czas)", rows);
+  expect(rows.some((r) => r.includes("Ola – konto usunięte")) && !rows.some((r) => r.includes("(deleted account)")),
+    "a deleted account's seat shows in the page's language: \"konto usunięte\" (#408)", rows);
   await page.shot("40-admin-pvp-list");
   await page.click("#entries tr[data-kind=pvp][data-state=over] .open-entry");
   const rv = await page.waitFor("the pvp review", () => !document.getElementById("view-review").hidden && document.getElementById("review-h").textContent.startsWith("człowiek – człowiek") && {
@@ -2056,6 +2058,8 @@ async function accountsDelete(page, url) {
   s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
   expect(s.h === "Delete the account?" && /^Gone: the account/.test(s.text) && /Kept: the saved games/.test(s.text) && /This cannot be undone\./.test(s.text) && s.focus === "delete-code",
     "the dialog says what goes, what stays and that it cannot be undone, and asks for a code", s);
+  expect(/The games in “My games” lose your username, nickname and browser id/.test(s.text) && /Games played with storing games unticked are not linked to the account and keep the nickname/.test(s.text),
+    "the dialog promises the nickname goes only from the games in \"My games\"; games played unticked keep theirs (#408)", s.text);
   await page.shot("56d-account-delete-dialog");
   await page.click("#btn-delete-no");
   s = await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
@@ -2111,6 +2115,8 @@ async function accountsDelete(page, url) {
     await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
     await page.click("#btn-delete-open");
     s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+    expect(/Z gier w „Moich grach” zniknie twoja nazwa, pseudonim/.test(s.text) && /nie są związane z kontem i zostają z pseudonimem/.test(s.text),
+      "in Polish too: only the games in \"Moje gry\" lose the nickname (#408)", s.text);
     expect(s.h === "Usunąć konto?" && /^Znikną: konto/.test(s.text) && /Tego nie da się cofnąć\./.test(s.text) && s.dark && s.overflow <= 0,
       "in Polish, in the night theme at 360 px, the dialog reads \"Usunąć konto?\" with no horizontal scroll", s);
     await page.shot("56e-account-delete-dialog-pl-dark-360");
@@ -2875,10 +2881,14 @@ async function privacyPage(page, url, offUrl) {
   expect(JSON.stringify(s.parts) === JSON.stringify(["privacy-who", "privacy-what", "privacy-not", "privacy-long", "privacy-delete", "privacy-others"]),
     "the page says who, what, what not, how long, deleting and rights, and the others involved", s.parts);
   expect(s.keys[0] === "ps_session" && s.keys.includes("paper-soccer.browserId") && s.keys.includes("paper-soccer.pvp.…"), "it lists the cookie and the localStorage keys", s.keys);
+  expect(/The games stored in your “My games” lose your username, nickname and browser id/.test(s.text) && /Games played with storing games unticked are not linked to the account, so they are not changed/.test(s.text),
+    "deleting removes the nickname from the games in one's own history only; games played unticked keep theirs (#408)", s.text);
   await page.shot("59p-privacy-en");
   await page.click("[data-set-lang=pl]");
   s = await page.evaluate(privacyState);
   expect(s.lang === "pl" && s.h === "Prywatność" && /^Stronę prowadzi Test Operator\. Kontakt: privacy@example\.org\.$/.test(s.who) && s.title === "Prywatność — Piłkarzyki na kartce", "the language chips switch to Polish", s);
+  expect(/Z gier zapisanych w twoich „Moich grach” znika twoja nazwa, pseudonim/.test(s.text) && /nie są związane z kontem, więc ich nie zmieniamy/.test(s.text),
+    "in Polish too, the page says which games lose the nickname (#408)", s.text);
   const kept = await page.evaluate(() => localStorage.getItem("paper-soccer.lang"));
   expect(kept === "pl", "the language is remembered as on the game page", kept);
   await page.click("#theme-dark");
