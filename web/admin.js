@@ -100,15 +100,18 @@ function fmtTime(iso) {
 }
 const sizeText = (z) => (z && typeof z === "object" ? z.length + " × " + z.width : String(z || "—").replace("x", " × "));
 const botKind = (e) => e.kind === "match" || e.kind === "match-series";
+/* #408: the server's nickname of a deleted account's seat, shown in the page's language. */
+const DELETED_NICKNAME = "(deleted account)";
+const shownNick = (n) => (n === DELETED_NICKNAME ? t().deletedAccount : n);
 /* A PvP entry's nickname of a seat ("first"/"second"): from the detail's host/guest, else from `players`. */
 function pvpNick(e, seat) {
-  if (e.host !== undefined && e.hostSeat) return seat === e.hostSeat ? e.host : e.guest;
+  if (e.host !== undefined && e.hostSeat) return shownNick(seat === e.hostSeat ? e.host : e.guest);
   const p = e.players || [];
-  return (seat === "first" ? p[0] : p[1]) || "—";
+  return shownNick((seat === "first" ? p[0] : p[1]) || "—");
 }
 /* A side of a game or series ("human"/"bot") in words; a catalogue id or a nickname as it is. */
 const who = (e, v) => (v === null || v === undefined ? "—" : botKind(e) || e.kind === "pvp" ? String(v) : v === "human" ? A().player : v === "bot" ? A().bot : String(v));
-const players = (e) => (e.players ? e.players.map((n) => (n === null ? "(" + A().waitingGuest + ")" : n)).join(" – ") : "—");
+const players = (e) => (e.players ? e.players.map((n) => (n === null ? "(" + A().waitingGuest + ")" : shownNick(n))).join(" – ") : "—");
 const levelOrBots = (e) => (e.kind === "pvp" ? players(e) : e.level ? e.level : e.bots ? e.bots.join(" – ") : "—");
 /* The seat of a match or PvP pass's `by` as a catalogue id or a nickname. */
 const seatId = (e, by) => (e.kind === "pvp" ? pvpNick(e, by) : e.bots ? (by === "first" ? e.bots[0] : e.bots[1]) : by);
@@ -321,7 +324,7 @@ function renderReview() {
     [a.facts.size, sizeText(item.size)]];
   if (item.kind === "match") facts.push([a.facts.bots, (item.first || "") + " – " + (item.second || "")]);
   else if (item.kind === "pvp") {
-    facts.push([a.facts.players, players(item)], [a.facts.host, item.host || "—"], [a.facts.guest, item.guest || "—"]);
+    facts.push([a.facts.players, players(item)], [a.facts.host, shownNick(item.host) || "—"], [a.facts.guest, shownNick(item.guest) || "—"]);
     if (item.hostSeat) facts.push([a.facts.hostSeat, a.humanSeat[item.hostSeat] || item.hostSeat]);
   } else facts.push([a.facts.level, item.level], [a.facts.human, a.humanSeat[item.human] || item.human]);
   facts.push([a.facts.starter, who(item, item.starter)], [a.facts.state, endingText(item)], [a.facts.moves, item.moves], [a.facts.passes, (item.passes || []).length]);
