@@ -38,7 +38,7 @@ The system SHALL tint the evaluation bar by the deepest rung finished, from the 
 - THEN the move's icon has a double ring and is labelled `dowód`, and no deeper rung runs for its verdict
 
 ### Requirement: The grade beside the ball
-Added by #402 (2026-12-28). While the replay rests on the end of a complete move with a grade (not "—"), the system SHALL show that grade on the board beside the ball, as a pen-drawn ring filled with paper around the grade's drawn glyph, both in the grade's colour, and SHALL keep it there until the cursor moves to another position, the trainer is turned off or goes down, or the trainer's proposal or a better move is shown. The ring's ink follows the depth as the move list's icon does (20k dashed and faint, 200k solid, 1M thicker, a proof doubled). After a forward step it appears once the pen has drawn the move; a deeper rung with the same grade inks the ring in place, while a changed grade pops in afresh.
+Added by #402 (2026-12-28), made smaller by #405. While the replay rests on the end of a complete move with a grade (not "—"), the system SHALL show that grade on the board beside the ball, as a pen-drawn ring filled with paper around the grade's drawn glyph, both in the grade's colour, and SHALL keep it there until the cursor moves to another position, the trainer is turned off or goes down, or the trainer's proposal or a better move is shown. The badge SHALL be about 0.6 of a grid square wide and high (ring diameter about 0.59 of a square; a proof's outer ring a little more), so that it hides little of the passes beneath it, and SHALL stay clear of the ball's ring and inside the board near its edges (#405). The ring's ink follows the depth as the move list's icon does (20k dashed and faint, 200k solid, 1M thicker, a proof doubled). After a forward step it appears once the pen has drawn the move; a deeper rung with the same grade inks the ring in place, while a changed grade pops in afresh.
 
 #### Scenario: The badge stays
 - WHEN the player steps onto a graded move and waits
@@ -96,11 +96,31 @@ Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27). The syste
 - WHEN the selected move is the bot's
 - THEN the button is disabled and nothing is drawn
 
+### Requirement: The trainer in the admin view's review
+Added by issue #407 (2026-12-28). The system SHALL offer the same trainer switch in the admin view's review (`admin.html#entry/<kind>/<id>`), for every kind of entry and each game of a series, under the same engine conditions, off by default. With it on, the review SHALL show what the player's review shows (grades with their depth, the badge beside the ball, the bar, the progress, the proven result, "Propozycja trenera"), and the bar SHALL always name whose chance it shows, on screen and for a screen reader, since the administrator is not one of the players. The analysis runs only in the administrator's browser: nothing is sent to the server or saved.
+
+#### Scenario: A game against a bot
+- WHEN the administrator turns the trainer on for a game against a bot (single or in a series)
+- THEN the bar shows the player's chance as that player sees it, named "gracz", and "Propozycja trenera" is offered on the player's moves only
+
+#### Scenario: Person vs person, or a bot match
+- WHEN the entry is a person-vs-person game or a bot match (its random opening moves included)
+- THEN the bar shows the chance of the side that started (`first`), named by nickname or bot id, and "Propozycja trenera" is offered on both sides' moves
+
+#### Scenario: An unfinished entry
+- WHEN the entry is still on or abandoned
+- THEN its complete moves are graded and an unfinished last move gets no grade
+
+#### Scenario: Leaving the game
+- WHEN the administrator picks another game of the series, opens another entry, goes back to the list or logs out
+- THEN the analysis stops and its Worker is terminated; finished results are kept while the page is open, so going back to a game does not analyse it again; another entry opens with the switch off
+
 ## As built
 
 - **Where:** the chip "Trener" in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
 - **Views:** a verdict pill after each move-list entry (the icon and its ring in `--grade-<mark>`, the ring's ink by depth, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (upright on the long side, filling from the bottom; below 720 px it stands in the sheet's own left margin, as tall as the sheet, with the number in the sheet's bottom-left corner, so it is on screen whenever the pitch is and the pitch keeps its size, #390; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board; past 20k it counts only the moves from k 10 on (#389). A move-list click takes that move to 1M first, past the device cap too; an early move climbs only when opened.
-- **Code:** `web/app.js` (Training mode section), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
+- **Code:** `web/trainer-view.js` (the screen parts, shared with the admin view), `web/app.js` (Training mode section: which trainer the screen wants), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).
+- **The admin view's review (#407):** the same chip "Trener" in the replay options of `admin.html#entry/<kind>/<id>`. The trainer's screen parts are one shared module, `web/trainer-view.js` (`createTrainerView(host)`: opening and closing, the pills, the badge, the bar, the progress, the proof, the proposal, the training game's better move), driven by `web/app.js` and by `web/admin.js`, each telling it where its board stands. The admin's bar is named under the board ("Szansa na wygraną: Ola") and in the meter's `aria-label`; its texts speak of the player, not of "you" (`strings.js` › `admin.trainer`). The admin's move list scrolls on its own beside the board, like the player's (#369). UI test `adminTrainer`. Screenshots: `.ai/qa/issue-407/`.
 - **The trainer's proposal (E62-S01):** the chip "Propozycja trenera" in the trainer bar; `web/app.js` › The trainer's proposal, `web/board.js` › `proposal()`, tokens `--pen-trainer`, `--stroke-pen-trainer`, `--stroke-pen-trainer-core`; UI test `proposalReview`. Screenshot: `.ai/specs/assets/training-mode/impl-05-proposal-review.png`.

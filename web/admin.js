@@ -24,6 +24,15 @@
  * account's box, its number of own entries and how often it opened one. A PvP
  * entry also names its guest's account (`guestAccount`, H14) beside `account`.
  *
+ * The trainer in the review (#407, web/trainer-view.js, shared with the player's review): the
+ * "Trener" switch in the replay options, off by default and only with the browser engine
+ * (Config `engine`) and WebAssembly. On, the browser grades the complete moves, and the bar
+ * follows the player of a game against a bot (as that player sees it, the proposal on their
+ * moves only), or the side that started a person-vs-person game or a bot match (named by
+ * nickname or bot id, the proposal on both sides' moves). Another game, another entry, the
+ * list or logging out stops the analysis; finished rungs are kept while the page is open.
+ * Nothing of it is sent to the server.
+ *
  * Routes (location.hash): #list, #stats, #entry/<kind>/<id>, #accounts.
  * Query: ?lang=pl|en &theme=light|dark &still=1 (no pen animation, no pauses).
  */
@@ -31,6 +40,7 @@ import * as api from "./api.js";
 import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
+import * as TrainerView from "./trainer-view.js";
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 100;
@@ -67,8 +77,12 @@ let replayUnit = stored("replay-unit") === "pass" ? "pass" : "move";
 let speed = "normal";
 /* Accounts (E53): the server has them on; the list; the reset in the dialog. */
 let accountsOn = false;
+let config = null;                 // GET /api/v1/config: `engine` lets the trainer in
+let trainerOn = false;             // the review's "Trener" switch (#407), off for every entry opened
 const accts = { rows: [], loaded: false, gen: 0 };
 const reset = { username: null, busy: false, warn: null, result: null };
+/* #408: the account deletion's dialog, and the line saying which account went. */
+const del = { username: null, busy: false, warn: null, done: null };
 
 const t = () => STR[ui.lang];
 const A = () => t().admin;
@@ -86,15 +100,18 @@ function fmtTime(iso) {
 }
 const sizeText = (z) => (z && typeof z === "object" ? z.length + " × " + z.width : String(z || "—").replace("x", " × "));
 const botKind = (e) => e.kind === "match" || e.kind === "match-series";
+/* #408: the server's nickname of a deleted account's seat, shown in the page's language. */
+const DELETED_NICKNAME = "(deleted account)";
+const shownNick = (n) => (n === DELETED_NICKNAME ? t().deletedAccount : n);
 /* A PvP entry's nickname of a seat ("first"/"second"): from the detail's host/guest, else from `players`. */
 function pvpNick(e, seat) {
-  if (e.host !== undefined && e.hostSeat) return seat === e.hostSeat ? e.host : e.guest;
+  if (e.host !== undefined && e.hostSeat) return shownNick(seat === e.hostSeat ? e.host : e.guest);
   const p = e.players || [];
-  return (seat === "first" ? p[0] : p[1]) || "—";
+  return shownNick((seat === "first" ? p[0] : p[1]) || "—");
 }
 /* A side of a game or series ("human"/"bot") in words; a catalogue id or a nickname as it is. */
 const who = (e, v) => (v === null || v === undefined ? "—" : botKind(e) || e.kind === "pvp" ? String(v) : v === "human" ? A().player : v === "bot" ? A().bot : String(v));
-const players = (e) => (e.players ? e.players.map((n) => (n === null ? "(" + A().waitingGuest + ")" : n)).join(" – ") : "—");
+const players = (e) => (e.players ? e.players.map((n) => (n === null ? "(" + A().waitingGuest + ")" : shownNick(n))).join(" – ") : "—");
 const levelOrBots = (e) => (e.kind === "pvp" ? players(e) : e.level ? e.level : e.bots ? e.bots.join(" – ") : "—");
 /* The seat of a match or PvP pass's `by` as a catalogue id or a nickname. */
 const seatId = (e, by) => (e.kind === "pvp" ? pvpNick(e, by) : e.bots ? (by === "first" ? e.bots[0] : e.bots[1]) : by);
@@ -135,6 +152,7 @@ function renderTexts() {
 
 function renderAll() {
   renderTexts();
+  syncTrainer();
   $("state-none").hidden = mode !== "none";
   $("state-refused").hidden = mode !== "refused";
   $("state-loading").hidden = mode !== "loading";
@@ -164,6 +182,8 @@ function renderAll() {
   else if (view === "accounts") renderAccounts();
   else renderStats();
   renderReset();
+  renderDelete();
+  TV.render();
   document.body.dataset.busy = String(list.busy);
 }
 
@@ -262,7 +282,7 @@ async function loadReview(kind, id) {
   const my = { kind, id };
   stopReplay();
   review = { kind, id, detail: null, index: 0, loading: true };
-  rp = null; warnKey = null;
+  rp = null; warnKey = null; trainerOn = false;
   renderAll();
   try {
     const d = await api.adminEntry(kind, id);
@@ -304,7 +324,7 @@ function renderReview() {
     [a.facts.size, sizeText(item.size)]];
   if (item.kind === "match") facts.push([a.facts.bots, (item.first || "") + " – " + (item.second || "")]);
   else if (item.kind === "pvp") {
-    facts.push([a.facts.players, players(item)], [a.facts.host, item.host || "—"], [a.facts.guest, item.guest || "—"]);
+    facts.push([a.facts.players, players(item)], [a.facts.host, shownNick(item.host) || "—"], [a.facts.guest, shownNick(item.guest) || "—"]);
     if (item.hostSeat) facts.push([a.facts.hostSeat, a.humanSeat[item.hostSeat] || item.hostSeat]);
   } else facts.push([a.facts.level, item.level], [a.facts.human, a.humanSeat[item.human] || item.human]);
   facts.push([a.facts.starter, who(item, item.starter)], [a.facts.state, endingText(item)], [a.facts.moves, item.moves], [a.facts.passes, (item.passes || []).length]);
@@ -321,9 +341,11 @@ function renderReview() {
   facts.push([a.facts.id, item.id]);
   $("review-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
   renderLegend(item);
-  renderBoard(item);
+  const cut = TV.syncCut();
+  renderBoard(item, cut);
   renderMoves(item);
   renderReplay();
+  $("eval-who").textContent = TV.key() ? A().trainer.winChance(whose(item)) : "";
 }
 
 function renderLegend(item) {
@@ -337,12 +359,14 @@ function renderLegend(item) {
   $("review-legend").querySelectorAll("svg[data-pen]").forEach((svg) => Board.penSample(svg, Number(svg.dataset.pen), 0, svg.dataset.dashed === "1"));
 }
 
-function renderBoard(item) {
+/* The board; `cut` >= 0 while the trainer's proposal stands in for a played move: the
+ * position before that move shows. */
+function renderBoard(item, cut = -1) {
   const s = t(), a = A(), flip = flipOf(item), size = item.size;
-  const passes = rp ? Replay.shownPasses(rp) : [], all = rp ? rp.all : [];
-  const centre = { x: size.width / 2, y: size.length / 2 };
-  const ball = passes.length ? passes[passes.length - 1].to : all.length ? all[0].from : centre;
-  const end = !rp || Replay.atEnd(rp), r = item.result;
+  const shownPs = rp ? Replay.shownPasses(rp) : [], all = rp ? rp.all : [];
+  const passes = cut >= 0 ? shownPs.slice(0, cut) : shownPs;
+  const ball = passes.length ? passes[passes.length - 1].to : startBall(item);
+  const end = (!rp || Replay.atEnd(rp)) && cut < 0, r = item.result;
   let goalMark = null;
   if (end && r && (r.kind === "goal" || r.kind === "own-goal") && all.length) {
     const top = all[all.length - 1].to.y < 0;
@@ -366,13 +390,15 @@ function renderBoard(item) {
   animateFrom = -1;
 }
 
-/* The move list: every entry jumps to the position after that move (D16). */
+/* The move list: every entry jumps to the position after that move (D16). With the trainer
+ * on, each complete move has its verdict pill; "Analiza niedostępna" when the engine is down. */
 function renderMoves(item) {
   const ol = $("moves"), s = t();
   const a = document.activeElement, refocus = a && a.classList && a.classList.contains("move-jump") && ol.contains(a) ? a.dataset.move : null;
   if (!rp || !rp.all.length) { ol.innerHTML = "<li class=\"empty\">" + esc(s.noMoves) + "</li>"; return; }
   const moves = movesOf(rp.all), cur = rp.cursor ? rp.all[rp.cursor - 1].move : -1, flip = flipOf(item);
-  ol.innerHTML = moves.map((ps, m) => {
+  const ls = TV.listState(), pill = (m) => (ls.graded && !ls.down && m < ls.n ? TV.verdictHtml(m) : "");
+  ol.innerHTML = (ls.down ? "<li class=\"trainer-off\">" + esc(s.trainer.unavailable) + "</li>" : "") + moves.map((ps, m) => {
     if (!ps) return "";
     const op = ps.some((p) => p.opening);
     const ds = ps.map((p) => dir(flip, p.from, p.to)), said = ds.map((d) => s.dirs[d]).join(", ") + (op ? " (" + s.opening + ")" : "");
@@ -380,14 +406,26 @@ function renderMoves(item) {
     const arrows = ds.map((d, i) => (ps[i].opening ? "<span class=\"op\">" + ARROWS[d] + "</span>" : ARROWS[d])).join("");
     const tag = op ? "<span class=\"tag\" aria-hidden=\"true\">" + esc(s.opening) + "</span>" : "";
     return "<li class=\"" + cls + "\"" + (m === cur ? " aria-current=\"step\"" : "") + "><button type=\"button\" class=\"move-jump\" data-move=\"" + m +
-      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\"><span class=\"n\">" + (m + 1) + ".</span><span class=\"arrows\">" + arrows + "</span>" + tag + "</button></li>";
+      "\" aria-label=\"" + esc(s.jumpTo(m + 1) + ": " + said) + "\"><span class=\"n\">" + (m + 1) + ".</span><span class=\"arrows\">" + arrows + "</span>" + tag + "</button>" + pill(m) + "</li>";
   }).join("");
-  if (refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus(); }
+  // preventScroll: focusing must never scroll the window (the board would leave the screen).
+  if (refocus !== null) { const b = ol.querySelector(".move-jump[data-move=\"" + refocus + "\"]"); if (b) b.focus({ preventScroll: true }); }
   if (rpScroll) {
     rpScroll = false;
     const c = ol.querySelector("[aria-current]");
-    if (c && !matchMedia("(max-width: 720px)").matches) c.scrollIntoView({ block: "nearest" });
+    if (c) scrollListTo(c);
   }
+}
+
+/* Brings the current move into view inside the move list only (#369), as the player's review
+ * does: scrollIntoView would also scroll the window and push the board up. Beside the board the
+ * list scrolls on its own (admin.css › .review-grid .margin); on a phone nothing moves. */
+function scrollListTo(c) {
+  const box = $("margin");
+  if (box.scrollHeight <= box.clientHeight) return;
+  const r = c.getBoundingClientRect(), b = box.getBoundingClientRect(), gap = r.height;
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + gap;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + gap;
 }
 
 function renderReplay() {
@@ -403,6 +441,9 @@ function renderReplay() {
   set("rp-next", c === n, s.replayBtn.next);
   set("rp-last", c === n, s.replayBtn.last);
   document.querySelectorAll("[data-unit]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === (rp ? rp.unit : replayUnit))));
+  // The trainer switch (#407): with the engine served and WebAssembly, as for the player.
+  $("rp-trainer-row").hidden = !TrainerView.engineOk(config);
+  $("rp-trainer").setAttribute("aria-pressed", String(trainerOn));
 }
 
 function stopReplay() { if (rp && rp.playing) { rp.playing = false; rp.gen++; } }
@@ -411,7 +452,11 @@ function replayGo(cursor, animate) {
   if (!rp) return;
   cursor = Math.max(0, Math.min(rp.all.length, cursor));
   if (cursor !== rp.cursor) {
+    TV.dropProposal(); // stepping to another move removes the trainer's proposal
     animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
+    // The verdict badge waits for the pen to draw the stepped passes (board.js › draw-in).
+    const drawn = animateFrom >= 0 ? 60 + (cursor - animateFrom - 1) * motion("motion-pen-stagger") + motion("motion-pen") : 0;
+    TV.afterStep(cursor, drawn);
     rp.cursor = cursor;
     rpScroll = true;
   }
@@ -447,6 +492,58 @@ async function replayToggle() {
   }
   if (rp === me && me.gen === my) { me.playing = false; renderAll(); }
 }
+
+/* ---------- The trainer (#407; web/trainer-view.js, shared with the player's review) ---------- */
+/* The ball before any pass: where the first pass started, else the centre. */
+function startBall(item) {
+  const ps = item.passes || [];
+  return ps.length ? ps[0].from : { x: item.size.width / 2, y: item.size.length / 2 };
+}
+/* The side the bar follows, named: the player of a game against a bot, else the side that
+ * started (`first`), by nickname or bot id. */
+const whose = (item) => (item.kind === "game" ? A().player : item.kind === "pvp" ? pvpNick(item, "first") : item.first || (item.bots && item.bots[0]) || "—");
+/* The trainer the review wants, or null: the switch on, the engine usable, an item on the board. */
+function trainerWant() {
+  const item = mode === "main" && view === "review" && trainerOn && TrainerView.engineOk(config) && rp ? shownItem() : null;
+  if (!item) return null;
+  const bot = item.kind === "game";
+  return {
+    key: "a:" + review.kind + "/" + review.id + "/" + review.index, mode: "review", size: TrainerView.sizeName(item.size),
+    passes: item.passes || [], over: TrainerView.boardOver(item.result),
+    // A game against a bot: as its player sees it, the proposal on the player's moves only.
+    // Person vs person and bot matches: the first seat's chance, the proposal on both sides' moves.
+    seat: bot ? humanSeat(item) : 0, isHuman: bot ? (p) => p.by === "human" : () => true
+  };
+}
+const syncTrainer = () => TV.sync(trainerWant());
+/* The trainer's words for the review: the administrator is not a player, so the bar names whose
+ * chance it shows, and the proposal's texts speak of the player, not of "you". */
+let tvWords = { lang: null, who: null, s: null };
+function trainerStrings() {
+  const item = shownItem(), who = item ? whose(item) : "";
+  if (tvWords.lang === ui.lang && tvWords.who === who) return tvWords.s;
+  const s = t(), a = A().trainer;
+  const tr = Object.assign({}, s.trainer, { winChance: a.winChance(who), bar: (p, d) => a.bar(who, p, d),
+    proposalSame: a.proposalSame, proposalOwnOnly: a.proposalOwnOnly, proposalTitle: a.proposalTitle, proofTitle: a.proofTitle });
+  tvWords = { lang: ui.lang, who, s: Object.assign({}, s, { trainer: tr }) };
+  return tvWords.s;
+}
+const TV = TrainerView.createTrainerView({
+  t: trainerStrings,
+  active: () => mode === "main" && view === "review" && !!shownItem(),
+  reviewing: () => mode === "main" && view === "review",
+  playing: () => false,
+  rp: () => rp,
+  shownCount: () => (rp ? rp.cursor : 0),
+  startBall: () => startBall(shownItem()),
+  flip: () => flipOf(shownItem()),
+  canPass: () => false,
+  busy: () => false,
+  game: () => null,
+  render: () => renderAll(),
+  renderMoves: () => { const it = shownItem(); if (it && view === "review") renderMoves(it); },
+  stopReplay: () => stopReplay()
+});
 
 /* ---------- Statistics ---------- */
 async function loadStats() {
@@ -525,7 +622,11 @@ function renderAccounts() {
     "<td class=\"store-games\">" + esc(r.storeGames === true ? A().yes : A().no) + "</td>" +
     "<td class=\"num history-games\">" + esc(num(r.historyGames)) + "</td>" +
     "<td class=\"num history-opens\">" + esc(num(r.historyOpens)) + "</td>" +
-    "<td><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button></td></tr>").join("");
+    "<td class=\"account-actions\"><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button>" +
+    // #408: beside the reset, behind a confirmation
+    " <button type=\"button\" class=\"btn-doodle delete-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.deleteLabel(r.username)) + "\">" + esc(a.delete) + "</button></td></tr>").join("");
+  $("accounts-note").hidden = !del.done;
+  $("accounts-note").textContent = del.done ? a.deleted(del.done) : "";
 }
 async function loadAccounts() {
   const my = ++accts.gen;
@@ -591,6 +692,44 @@ async function doReset() {
   }
 }
 
+/* #408: the deletion's dialog: what goes, what stays, that it cannot be undone. */
+function renderDelete() {
+  const d = $("delete-dialog"), a = A().accounts;
+  if (!del.username) { if (d.open) d.close(); return; }
+  $("delete-text").textContent = a.deleteText(del.username);
+  $("btn-delete-yes").disabled = del.busy;
+  $("btn-delete-yes").textContent = del.busy ? a.deleting : a.deleteBtn;
+  $("delete-warn").hidden = !del.warn;
+  if (del.warn) $("delete-warn-msg").textContent = del.warn === "refused" ? A().refused : del.warn === "unreadable" ? a.unreadable : del.warn === "gone" ? a.gone : t().warn[del.warn] || t().warn.server;
+  if (!d.open) d.showModal();
+}
+function openDelete(username) {
+  Object.assign(del, { username, busy: false, warn: null, done: null });
+  renderAll();
+  $("btn-delete-no").focus();
+}
+function closeDelete() {
+  const u = del.username;
+  Object.assign(del, { username: null, busy: false, warn: null });
+  renderAll();
+  const b = u && document.querySelector(".delete-account[data-username=\"" + CSS.escape(u) + "\"]");
+  if (b) b.focus();
+}
+async function doDelete() {
+  if (!del.username || del.busy) return;
+  del.busy = true; del.warn = null; renderAll();
+  try {
+    const r = await api.adminDeleteAccount(del.username);
+    Object.assign(del, { username: null, busy: false, warn: null, done: (r && r.username) || del.username });
+    renderAll();
+    loadAccounts();
+  } catch (e) {
+    del.busy = false;
+    del.warn = !(e instanceof api.ApiError) ? "server" : e.status === 401 ? "refused" : e.status === 0 ? "network" : e.status === 404 ? "gone" : e.status === 409 && e.code === "account-unreadable" ? "unreadable" : "server";
+    renderAll();
+  }
+}
+
 /* ---------- Routes ---------- */
 function route() {
   if (mode !== "main") return;
@@ -624,7 +763,7 @@ async function start() {
   if (!api.adminToken()) { mode = "none"; renderAll(); return; }
   mode = "loading"; renderAll();
   // Accounts on? (Config `accounts`); without an answer the tab stays hidden.
-  const cfg = api.getConfig().then((c) => { accountsOn = !!(c && c.accounts === true); }, () => { accountsOn = false; });
+  const cfg = api.getConfig().then((c) => { config = c; accountsOn = !!(c && c.accounts === true); }, () => { accountsOn = false; });
   try {
     session = await api.adminSession();
     await cfg;
@@ -635,6 +774,7 @@ async function start() {
 
 function logOut() {
   stopReplay();
+  TV.close();
   api.clearAdminToken();
   location.assign("./");
 }
@@ -666,14 +806,25 @@ document.addEventListener("click", (e) => {
   else if (b.classList.contains("game-pick") && review && review.detail) { stopReplay(); review.index = Number(b.dataset.game) || 0; openItem(); renderAll(); }
   else if (b.dataset.rp) replayAction(b.dataset.rp, e.shiftKey);
   else if (b.dataset.unit && rp) { replayUnit = rp.unit = b.dataset.unit === "pass" ? "pass" : "move"; store("replay-unit", replayUnit); renderAll(); }
-  else if (b.classList.contains("move-jump") && rp) { stopReplay(); replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false); }
+  else if (b.classList.contains("move-jump") && rp) {
+    stopReplay();
+    // With the trainer on, selecting a move takes it to 1M first, past the device cap too.
+    TV.deepen(Number(b.dataset.move));
+    replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
+  }
+  else if (b.id === "rp-trainer" && view === "review") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "btn-proposal") TV.toggleProposal();
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.classList.contains("reset-account")) openReset(b.dataset.username);
   else if (b.id === "btn-reset-yes") doReset();
   else if (b.id === "btn-reset-no" || b.id === "btn-reset-close") closeReset();
+  else if (b.classList.contains("delete-account")) openDelete(b.dataset.username);
+  else if (b.id === "btn-delete-yes") doDelete();
+  else if (b.id === "btn-delete-no") closeDelete();
 });
 /* Escape closes the dialog as Cancel or Close does. */
 $("reset-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!reset.busy) closeReset(); });
+$("delete-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!del.busy) closeDelete(); });
 const REPLAY_KEYS = { ArrowLeft: "prev", ArrowRight: "next", Home: "first", End: "last" };
 document.addEventListener("keydown", (e) => {
   const act = REPLAY_KEYS[e.key];

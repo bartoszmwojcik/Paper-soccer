@@ -18,13 +18,13 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 
 - No player can see past games today; the history opens only with the admin token (`docs/api.md`, Admin view). The owner wants players to review their own games "for training purposes" (D40, A12 untested).
 - E53 gave accounts and a session but no link from games to an account (E53 spec, L16). This spec adds that link, under the player's consent (the box), and a read-only view of the linked games.
-- The link is personal data tied to an account. It is made only with the box ticked, shown only to that account, and kept on the same three-year retention as every saved entry (D36). Deleting an account and what it removes stays with Q24.
+- The link is personal data tied to an account. It is made only with the box ticked, shown only to that account, and kept on the same three-year retention as every saved entry (D36). Deleting an account keeps its entries but removes every link to the person (H13, #408; the Q24 answer is proposed, pending the owner's confirmation).
 
 ## 📝 Decisions
 
 | # | Question | Decision | Source |
 |---|---|---|---|
-| H1 | Where is the box kept? | In the account file, as `storeGames` (boolean). A file without the field reads as `false`, so every E53 account starts unticked. `format` stays `1` (see "Saved account store"). | D40; S01 criterion 1 |
+| H1 | Where is the box kept? | In the account file, as `storeGames` (boolean). A file without the field reads as `false`, so every E53 account starts unticked. `format` stays `1` (see "Saved account store"). Since #409 (D54) a **new** account starts with the box the create-account form sent with `confirm` (`storeGames`, ticked at first on the form), written in the same write as the account; only a literal `true` ticks it, and a reset setup ignores it (H11). | D40, D54; S01 criterion 1 |
 | H2 | When does a game enter the history? | When it **starts**: `POST /api/v1/games` (a single game) or `POST /api/v1/series` (a series and its first game) whose request carries a `ps_session` cookie of a valid session (E53 L10–L11) of an account with `storeGames` true. The new entry's meta gets `account = username`. Each later game of a series (`POST /series/{id}/next`) is marked only when its series is marked **and** that request carries a valid session of the same account, with its box still ticked at that moment (so a series left open after logging out, or played on under another login, adds nothing more; N14). The box's state later in the game does not matter. | R19, D48 |
 | H3 | Reading the session at a game start | A read-only lookup: it never extends the 30 days (E53 L11: only `GET /account` is a visit), never sets or clears a cookie, and a missing, unknown or ended session simply means "not logged in". The game start answers exactly as before (S7 of E53). | E53 L11, S7 |
 | H4 | Unticking and re-ticking | Unticking stops marking new games; marked entries stay. Games started while unticked are never marked, even after re-ticking (D48). There is no backfill by browser id or otherwise (Q22, proposed: no). | D40, D48, Q22 |
@@ -39,13 +39,13 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 | H15 | Which PvP games show | A pvp entry is own for an account when its `account` or its `guestAccount` is that username, and only once the guest has joined (an invite nobody took is not a game; `invite-expired` entries never show). Both players may each have it in their own history; each sees only that it is theirs, never the other's account (only the nickname they played under, which the game already showed). | owner, 2026-12-25; R19, N15 |
 | H16 | Whose side | The own list item and EntryDetail of a pvp entry gain `you`: `"first"` or `"second"`, the seat of the reading account (the host's when the same account holds both). The client draws the board from that seat, as the live PvP game does, and names the other player by nickname. | Q20 ("does the other player's nickname show there": yes) |
 | H12 | Accounts off | Without `--accounts-key-file` nothing changes: no entry is ever marked, the history paths answer `404` as every `/account` path does, and the admin view's `account` is always `null`. | E53 L1 |
-| H13 | Retention and deletion | Own entries are ordinary saved entries: the three-year retention (D36, V10) removes them as any other. Deleting an account, and whether that removes its history, waits for Q24. | D36, Q24 |
+| H13 | Retention and deletion | Own entries are ordinary saved entries: the three-year retention (D36, V10) removes them as any other. Deleting an account (#408, Q24 answer proposed, pending the owner's confirmation) keeps its entries for the statistics but removes every link to the person: the `account` / `guestAccount` mark, and in the person-vs-person seats marked with it the nickname (replaced by `(deleted account)`) and the browser id, on disk and in memory, also for a game still in progress. The username is free at once and a new account with it starts with an empty history. | D36, Q24, #408 |
 
 ## 📝 Requirements
 
 ### The box and the recording (E54-S01, #315)
 
-- **R1** With accounts on and a player logged in, the `#account` screen shows a checkbox "I want to store my games for future review" (PL: "Chcę zapisywać swoje gry do późniejszego przeglądu"), unticked unless `storeGames` is true, with one line under it: "Only you see these games. Unticking stops new games from being saved; saved ones stay." Toggling it calls `POST /api/v1/account/store-games` and shows the saved state (H1).
+- **R1** With accounts on and a player logged in, the `#account` screen shows a checkbox "I want to store my games for future review" (PL: "Chcę zapisywać swoje gry do późniejszego przeglądu"), unticked unless `storeGames` is true (#409: the "Create an account" form shows the same box **ticked at first**, before "Next", with the line "You will find them in “My games”. You can change this at any time on the account screen."; it is hidden with a reset code; the choice is sent with `confirm`, survives a wrong code and "Start again", and storing is described as a feature of the account, never as a consent, D54), with one line under it: "Only you see these games. Unticking stops new games from being saved; saved ones stay." Toggling it calls `POST /api/v1/account/store-games` and shows the saved state (H1).
 - **R2** With the box ticked, a single game or a series against a bot started while logged in enters the history (H2), whatever its board size, level or who starts.
 - **R3** With the box unticked, a game started then never enters the history, even after ticking (H4). A test drives tick → game A, untick → game B, tick → game C and finds A and C only.
 - **R4** Unticking leaves the entries already marked in the history (H4).
@@ -132,7 +132,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-25). Person vs pers
 
 ## 📝 Risks
 
-- **Personal data linked to an account.** Only with the player's consent (the box), only the username in the entry, only that account can read it, three-year retention as everything saved. Account deletion and the privacy notice are Q24, which already blocks login on the public server.
+- **Personal data linked to an account.** Only with the player's consent (the box), only the username in the entry, only that account can read it, three-year retention as everything saved. Account deletion and the privacy page came with #408 (H13); their Q24 answer is proposed, pending the owner's confirmation, and login on the public server waits for it.
 - **An E53 server rewriting an account file drops `storeGames`** (downgrade), unticking the box. That direction loses no consent; it can stop recording until the player ticks again. Accepted.
 - **A stolen session cookie now also reads the history.** Same exposure as E53's stolen cookie (until logout, the reset or 30 days without use).
 - **Entry enumeration.** Ids are random as today; `404` is the same for another account's entry and an unknown one, so the endpoint cannot be used to test which ids exist.

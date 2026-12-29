@@ -1666,6 +1666,8 @@ async function adminPvp(page, url) {
   expect(rows.length === api.total && api.entries.every((e) => e.kind === "pvp" && Array.isArray(e.players)), "the filter leaves the pvp entries, each with players", rows.length);
   expect(rows.some((r) => r.includes("Ola – Ala")) && rows.some((r) => r.includes("Łucja – (czeka na gościa)")) && rows.some((r) => /na czas/.test(r)),
     "rows name both players, a waiting invite, and the endings (timeout: na czas)", rows);
+  expect(rows.some((r) => r.includes("Ola – konto usunięte")) && !rows.some((r) => r.includes("(deleted account)")),
+    "a deleted account's seat shows in the page's language: \"konto usunięte\" (#408)", rows);
   await page.shot("40-admin-pvp-list");
   await page.click("#entries tr[data-kind=pvp][data-state=over] .open-entry");
   const rv = await page.waitFor("the pvp review", () => !document.getElementById("view-review").hidden && document.getElementById("review-h").textContent.startsWith("człowiek – człowiek") && {
@@ -1745,7 +1747,7 @@ async function accountsCreate(page, url) {
     password: document.querySelectorAll("input[type=password]").length, email: document.querySelectorAll("input[type=email]").length,
     auto: [...document.querySelectorAll("input")].map((i) => i.getAttribute("autocomplete") || "").filter((a) => /password|email/.test(a)),
     code: ["login-code", "setup-code"].map((id) => { const i = document.getElementById(id); return i.getAttribute("inputmode") + "|" + i.getAttribute("autocomplete"); }),
-    heads: [...document.querySelectorAll("#account h3")].map((h) => h.textContent), toggle: document.getElementById("btn-reset-toggle").textContent
+    heads: [...document.querySelectorAll("#account-forms h3")].map((h) => h.textContent), toggle: document.getElementById("btn-reset-toggle").textContent
   }));
   expect(fields.password === 0 && fields.email === 0 && fields.auto.length === 0, "no password or email field anywhere (S5)", fields);
   expect(fields.code.every((c) => c === "numeric|one-time-code"), "the code fields have inputmode=numeric and autocomplete=one-time-code (S8)", fields.code);
@@ -1757,6 +1759,9 @@ async function accountsCreate(page, url) {
   await page.click("#btn-next");
   s = await page.waitFor("the username warning", () => !document.getElementById("create-warn").hidden && document.getElementById("create-warn-msg").textContent);
   expect(/^Username: 3–20 characters/.test(s), "an invalid username is refused with the limits (400 username)", s);
+  // #409: the box is ticked at first; ala's account is made unticked, so the own-history tests below start unticked (R10).
+  expect(await page.evaluate(() => document.getElementById("create-store").checked), "the create form's box is ticked at first (#409)");
+  await page.click("#create-store");
   // The setup (S2, W3)
   await fill(page, "create-username", "  Ala ");
   await page.click("#btn-next");
@@ -1930,6 +1935,215 @@ async function accountsExpired(page, url) {
   expect(s.createForm && !s.setup, "\"Start again\" returns to the username", s);
 }
 
+/* #409: the create form's box "I want to store my games", ticked at first, sent with confirm. */
+const createBoxState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const box = b("create-store");
+  return { shown: vis(box), checked: box.checked, label: box.closest("label").textContent.trim(), note: b("create-store-note").textContent,
+    beforeNext: !!(box.compareDocumentPosition(b("btn-next")) & Node.DOCUMENT_POSITION_FOLLOWING) && box.getBoundingClientRect().bottom <= b("btn-next").getBoundingClientRect().top,
+    dark: document.documentElement.dataset.theme === "dark",
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function accountsCreateBox(page, url) {
+  console.log("accounts (#409): the create form's \"I want to store my games\", ticked at first; the ticked and the unticked path; kept after a wrong code and \"Start again\"; hidden with a reset code");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  let s = await page.evaluate(createBoxState);
+  expect(s.shown && s.checked && s.label === "I want to store my games for future review" && s.note === "You will find them in “My games”. You can change this at any time on the account screen." && s.beforeNext,
+    "the create form shows the box ticked, with its line, before \"Next\" (#409)", s);
+  await page.shot("50b-account-create-box");
+  // A reset code hides it: that account keeps its own choice (H11)
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field", () => !document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(!s.shown, "with \"I have a reset code\" the box is hidden (H11)", s);
+  await page.click("#btn-reset-toggle");
+  s = await page.waitFor("the reset field gone", () => document.getElementById("create-reset-box").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "without the reset code the box is back, still ticked", s);
+  // Unticked, a wrong code and "Start again" keep the choice
+  await page.click("#create-store");
+  await fill(page, "create-username", "tuk");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await page.click("#btn-setup-again");
+  s = await page.waitFor("the create form again", () => !document.getElementById("create-form").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && !s.checked, "the unticked choice is kept after a wrong code and \"Start again\"", s);
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  const seq = await page.evaluate(lastSeq, url);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tuk", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tuk");
+  const sent = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/confirm" && l.status === 201);
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/store-games");
+  expect(sent.length === 1 && calls.length === 0, "the choice goes with confirm, with no second request to store-games (#409)", { sent, calls });
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === false, "unticked, the new account starts with storeGames: false", acc.body);
+  let g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 0, "unticked, the first game is not stored", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && !s.box.checked, "the account screen shows the box unticked, as chosen", s.box);
+  // Log out on the account screen: the form is ready for the next account, ticked again
+  await page.click("#btn-account-out");
+  s = await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+  expect(s.shown && s.checked, "after an account is made the form's box is ticked again for the next one", s);
+  // Ticked (the default): the first game started after signing up is in My games
+  await fill(page, "create-username", "tik");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", "000000");
+  await page.click("#btn-confirm");
+  await page.waitFor("the wrong-code warning", () => !document.getElementById("confirm-warn").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as tik", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "tik");
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(acc.body.account.storeGames === true, "ticked, the new account starts with storeGames: true, also after a wrong code", acc.body);
+  g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 1 && own.body.entries[0].id === g.body.id, "ticked, the first game started after signing up is in My games", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the account screen with the box", () => !!document.getElementById("store-games").offsetParent).then(() => page.evaluate(histState));
+  expect(s.box && s.box.checked, "the account screen shows the box ticked, as chosen", s.box);
+  await page.click("#btn-account-out");
+  await page.waitFor("the forms after Log out", () => !document.getElementById("account-forms").hidden);
+  // Polish, the night theme, 360 px
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&theme=dark&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the Polish account screen", () => !document.getElementById("account-forms").hidden && document.getElementById("create-h").textContent === "Załóż konto").then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.label === "Chcę zapisywać swoje gry do późniejszego przeglądu" && s.note === "Znajdziesz je w „Moich grach”. Zmienisz to w każdej chwili na ekranie konta." && s.beforeNext && s.overflow <= 0 && s.dark,
+      "in Polish, in the night theme at 360 px: the box ticked with its line before \"Dalej\", no horizontal scroll", s);
+    await page.shot("50c-account-create-box-pl-dark-360");
+    await page.goto(url + "?lang=pl&theme=light&still=1&load=" + (++loads) + "#account");
+    s = await page.waitFor("the light account screen", () => !document.getElementById("account-forms").hidden).then(() => page.evaluate(createBoxState));
+    expect(s.shown && s.checked && s.overflow <= 0, "in the light theme at 360 px too", s);
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+}
+
+/* #408: "Delete the account" on #account — the dialog (Cancel, Escape, a wrong code, the deletion). */
+const deleteState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const d = b("delete-dialog");
+  return { open: d.open, h: b("delete-dialog-h").textContent, text: b("delete-dialog-text").innerText.replace(/\s+/g, " ").trim(),
+    warn: vis(b("delete-warn")) ? b("delete-warn-msg").textContent : null, code: b("delete-code").value, focus: document.activeElement && document.activeElement.id,
+    part: vis(b("delete-part")), apart: !b("delete-part").contains(b("btn-account-out")) && !!(b("btn-account-out").compareDocumentPosition(b("btn-delete-open")) & Node.DOCUMENT_POSITION_FOLLOWING),
+    note: vis(b("account-deleted")) ? b("account-deleted").textContent : null, forms: vis(b("account-forms")), inside: vis(b("account-in")),
+    dark: document.documentElement.dataset.theme === "dark", overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function accountsDelete(page, url) {
+  console.log("accounts (#408): \"Delete the account\" — the dialog, Cancel, Escape, a wrong code, the deletion; the username is free again");
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && !document.getElementById("account-forms").hidden);
+  await fill(page, "create-username", "del");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as del", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "del");
+  const g = await page.evaluate(inPage, url, "POST", "api/v1/games", { size: "8x8", first: "human" });
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(g.status === 201 && own.body.entries.length === 1, "del's first game is stored (the box was ticked)", own.body);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  let s = await page.waitFor("the account screen", () => !document.getElementById("account-in").hidden && !!document.getElementById("btn-delete-open").offsetParent).then(() => page.evaluate(deleteState));
+  expect(s.part && s.apart, "\"Delete the account\" is on #account, below the other settings and apart from \"Log out\"", s);
+  // Cancel
+  await page.click("#btn-delete-open");
+  s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  expect(s.h === "Delete the account?" && /^Gone: the account/.test(s.text) && /Kept: the saved games/.test(s.text) && /This cannot be undone\./.test(s.text) && s.focus === "delete-code",
+    "the dialog says what goes, what stays and that it cannot be undone, and asks for a code", s);
+  expect(/The games in “My games” lose your username, nickname and browser id/.test(s.text) && /Games played with storing games unticked are not linked to the account and keep the nickname/.test(s.text),
+    "the dialog promises the nickname goes only from the games in \"My games\"; games played unticked keep theirs (#408)", s.text);
+  await page.shot("56d-account-delete-dialog");
+  await page.click("#btn-delete-no");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  let acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(!s.open && s.focus === "btn-delete-open" && acc.body.account && acc.body.account.username === "del", "Cancel changes nothing; focus returns to the button", { s, acc: acc.body });
+  // Escape
+  await page.click("#btn-delete-open");
+  await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open);
+  await fill(page, "delete-code", "12");
+  await page.key("Escape");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(!s.open && acc.body.account && acc.body.account.username === "del", "Escape changes nothing", acc.body);
+  // A wrong code counts toward the lock and keeps the dialog open
+  await page.click("#btn-delete-open");
+  s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+  expect(s.code === "", "the dialog opens with an empty code field", s.code);
+  await fill(page, "delete-code", "000000");
+  await page.click("#btn-delete-yes");
+  s = await page.waitFor("the wrong-code warning", () => !document.getElementById("delete-warn").hidden).then(() => page.evaluate(deleteState));
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  expect(s.open && s.warn === "Wrong code." && s.code === "" && acc.body.account, "a wrong code says \"Wrong code\", clears the field and deletes nothing", s);
+  // The right code
+  const seq = await page.evaluate(lastSeq, url);
+  await fill(page, "delete-code", ACC_CODES[1]);
+  await page.click("#btn-delete-yes");
+  s = await page.waitFor("deleted", () => !document.getElementById("account-deleted").hidden).then(() => page.evaluate(deleteState));
+  const calls = (await page.evaluate(logSince, url, seq)).filter((l) => l.path === "/api/v1/account/delete");
+  acc = await page.evaluate(inPage, url, "GET", "api/v1/account");
+  const bar = await page.evaluate(accState);
+  expect(!s.open && s.forms && !s.inside && s.note === "The account was deleted. You are no longer logged in on this device." && s.focus === "account-deleted",
+    "after the deletion the forms show with the note, focused", s);
+  expect(calls.length === 1 && calls[0].method === "POST" && calls[0].status === 200 && acc.body.account === null && bar.bar === "Log in",
+    "POST /account/delete answers 200, the session is gone and the header shows \"Log in\"", { calls, acc: acc.body, bar: bar.bar });
+  await page.shot("56f-account-deleted");
+  const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
+  expect(!list.accounts.some((a) => a.username === "del"), "the admin list no longer has del", list.accounts.map((a) => a.username));
+  // The username is free; a new account with it starts with an empty history
+  await fill(page, "create-username", "del");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  s = await page.evaluate(deleteState);
+  expect(s.note === null, "the note goes once a new account is begun", s.note);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  await page.waitFor("logged in as del again", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "del");
+  own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(own.status === 200 && own.body.entries.length === 0, "a new account with the freed username starts with an empty history", own.body);
+  // Polish, the night theme, 360 px
+  await page.viewport(360, 780, true);
+  try {
+    await page.goto(url + "?lang=pl&theme=dark&still=1&load=" + (++loads) + "#account");
+    await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+    await page.click("#btn-delete-open");
+    s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+    expect(/Z gier w „Moich grach” zniknie twoja nazwa, pseudonim/.test(s.text) && /nie są związane z kontem i zostają z pseudonimem/.test(s.text),
+      "in Polish too: only the games in \"Moje gry\" lose the nickname (#408)", s.text);
+    expect(s.h === "Usunąć konto?" && /^Znikną: konto/.test(s.text) && /Tego nie da się cofnąć\./.test(s.text) && s.dark && s.overflow <= 0,
+      "in Polish, in the night theme at 360 px, the dialog reads \"Usunąć konto?\" with no horizontal scroll", s);
+    await page.shot("56e-account-delete-dialog-pl-dark-360");
+    await page.key("Escape");
+    await page.goto(url + "?lang=pl&theme=light&still=1&load=" + (++loads) + "#account");
+    await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+    await page.click("#btn-delete-open");
+    s = await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open).then(() => page.evaluate(deleteState));
+    expect(!s.dark && s.overflow <= 0, "in the light theme at 360 px too", s);
+    await page.key("Escape");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  // Delete the new del too, so the lists below stay as they were
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => !!document.getElementById("btn-delete-open").offsetParent);
+  await page.click("#btn-delete-open");
+  await page.waitFor("the dialog", () => document.getElementById("delete-dialog").open);
+  await fill(page, "delete-code", ACC_CODES[1]);
+  await page.click("#btn-delete-yes");
+  await page.waitFor("deleted", () => !document.getElementById("account-deleted").hidden);
+  // A reload after the deletion: logged out, no note
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  s = await page.waitFor("the forms", () => !document.getElementById("account-forms").hidden && document.body.dataset.busy === "false").then(() => page.evaluate(deleteState));
+  expect(s.forms && s.note === null, "after a reload the forms show without the note", s);
+}
+
 /* The admin view's Accounts panel and the reset (S13, S14), then the reset-code setup (S15). */
 async function accountsAdminReset(page, url) {
   console.log("accounts: the admin Accounts panel, the reset with a confirmation, the reset code once (S13, S14)");
@@ -2002,6 +2216,37 @@ async function accountsResetSetup(page, url, resetCode) {
   s = await page.waitFor("logged in", () => document.getElementById("app").dataset.screen === "start" && document.getElementById("account-user").textContent === "ala");
   const list = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()), url, ADMIN_TOKEN);
   expect(!!s && list.accounts.find((a) => a.username === "ala").state === "active", "confirm makes the account active again and logs in (S15)", list.accounts);
+}
+
+/* #408: the admin deletes an account from the Accounts tab, with a confirmation. */
+async function accountsAdminDelete(page, url) {
+  console.log("accounts (#408): the admin Accounts tab deletes an account after a confirmation; Cancel keeps it");
+  const admin = (u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json());
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  const btn = await page.waitFor("the Delete button", () => { const b = document.querySelector(".delete-account[data-username=\"tuk\"]"); return b && { text: b.textContent, label: b.getAttribute("aria-label") }; });
+  expect(btn.text === "Delete" && btn.label === "Delete the account tuk", "every account row has \"Delete\" beside \"Reset\"", btn);
+  await page.click(".delete-account[data-username=\"tuk\"]");
+  let d = await page.waitFor("the confirmation", () => document.getElementById("delete-dialog").open && { h: document.getElementById("delete-h").textContent, text: document.getElementById("delete-text").textContent, focus: document.activeElement.id });
+  expect(d.h === "Delete the account?" && /\btuk\b/.test(d.text) && /cannot be undone/.test(d.text) && d.focus === "btn-delete-no", "Delete asks for a confirmation naming the account, with focus on Cancel", d);
+  await page.shot("55b-admin-delete");
+  await page.click("#btn-delete-no");
+  await page.waitFor("the dialog closed", () => !document.getElementById("delete-dialog").open);
+  let list = await page.evaluate(admin, url, ADMIN_TOKEN);
+  expect(list.accounts.some((a) => a.username === "tuk"), "Cancel deletes nothing", list.accounts.map((a) => a.username));
+  await page.click(".delete-account[data-username=\"tuk\"]");
+  await page.waitFor("the confirmation", () => document.getElementById("delete-dialog").open);
+  await page.click("#btn-delete-yes");
+  const note = await page.waitFor("the list after the deletion", () => !document.getElementById("delete-dialog").open && !document.getElementById("accounts-note").hidden &&
+    !document.querySelector(".delete-account[data-username=\"tuk\"]") && document.getElementById("accounts-note").textContent);
+  list = await page.evaluate(admin, url, ADMIN_TOKEN);
+  expect(note === "The account tuk was deleted." && !list.accounts.some((a) => a.username === "tuk") && list.accounts.some((a) => a.username === "ala"),
+    "the deletion removes the row and says so; the other accounts stay", { note, list: list.accounts.map((a) => a.username) });
+  const again = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts/tuk/delete", { method: "POST", headers: { "X-Admin-Token": tok } }).then((r) => r.status), url, ADMIN_TOKEN);
+  const noTok = await page.evaluate((u) => fetch(u + "api/v1/admin/accounts/ala/delete", { method: "POST" }).then((r) => r.status), url);
+  expect(again === 404 && noTok === 401, "a second deletion answers 404, and without the token 401", { again, noTok });
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
 }
 
 /* ---------- Own history (E54, spec 2026-12-25-own-game-history, W5) ---------- */
@@ -2149,6 +2394,23 @@ async function ownHistory(page, url) {
     "opening a row shows the board at its final position with the replay bar (R9)", { pos: r.pos, pens: r.pens, totalA });
   expect(s.targets === 0 && r.jumps === movesA && s.back === "#history" && s.ownH, "read-only: no target on the board, every move a jump button, and \"Back to my games\" (R9)", { targets: s.targets, jumps: r.jumps, back: s.back });
   await page.shot("63-history-game");
+  // #404: the sticky-note link keeps the sticky note's dark ink in the night theme too.
+  const stickyInk = await page.evaluate(() => {
+    const root = document.documentElement, was = root.getAttribute("data-theme");
+    const probe = document.createElement("span");
+    probe.style.color = "var(--sticky-ink)";
+    document.body.append(probe);
+    const out = {};
+    for (const theme of ["light", "dark"]) {
+      root.setAttribute("data-theme", theme);
+      out[theme] = { link: getComputedStyle(document.getElementById("btn-own-back")).color, ink: getComputedStyle(probe).color };
+    }
+    probe.remove();
+    if (was === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", was);
+    return out;
+  });
+  expect(stickyInk.light.link === stickyInk.light.ink && stickyInk.dark.link === stickyInk.dark.ink,
+    "\"Back to my games\" is written in --sticky-ink on its sticky note, in both themes (#404)", stickyInk);
   await page.click("#rp-prev");
   r = await page.evaluate(replayState);
   expect(r.pens < totalA && !r.next, "◀ steps back", r);
@@ -2590,6 +2852,75 @@ async function accountsOff(page, url) {
   await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
 }
 
+/* #408: the privacy page — no login, both languages and themes, 360 px, the operator's contact or its absence. */
+const privacyState = () => {
+  const b = (id) => document.getElementById(id);
+  return { ready: b("privacy-body").dataset.ready, accounts: b("privacy-body").dataset.accounts, h: b("privacy-h").textContent, title: document.title, lang: document.documentElement.lang,
+    dark: document.documentElement.dataset.theme === "dark", who: b("privacy-operator") && b("privacy-operator").textContent,
+    parts: [...document.querySelectorAll(".privacy-part")].map((p) => p.id), off: !!b("privacy-accounts-off"),
+    keys: [...document.querySelectorAll("#privacy-storage code")].map((c) => c.textContent), back: b("privacy-back").getAttribute("href"),
+    text: b("privacy-body").innerText, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+};
+async function privacyPage(page, url, offUrl) {
+  console.log("the privacy page (#408): linked from the start screen and the create form; Polish and English; both themes; 360 px; accounts off");
+  // The links: the start screen's footer, the create form
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  const foot = await page.evaluate(() => { const a = document.getElementById("privacy-link"); return { text: a.textContent, href: a.getAttribute("href"), shown: !!a.offsetParent }; });
+  expect(foot.shown && foot.text === "Prywatność" && foot.href === "privacy.html?lang=pl&theme=light", "the start screen's footer links \"Prywatność\" in the game's language and theme", foot);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#account");
+  await page.waitFor("the account screen", () => !document.getElementById("account-forms").hidden);
+  const side = await page.evaluate(() => { const a = document.getElementById("create-privacy"); return { text: a.closest("p").textContent.trim(), href: a.getAttribute("href"), shown: !!a.offsetParent }; });
+  expect(side.shown && side.text === "What we store about the account and the games: Privacy" && side.href === "privacy.html?lang=en&theme=light", "the create form links the privacy page", side);
+  await page.click("#create-privacy");
+  let s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body") && document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.lang === "en" && s.h === "Privacy" && s.title === "Privacy — Paper soccer" && s.accounts === "true" && s.back === "index.html",
+    "the link opens the page in the game's language, with accounts on, with no login asked", s);
+  expect(s.who === "The site is run by Test Operator. Contact: privacy@example.org." && /backups/i.test(s.text) && /\b14 days\b/.test(s.text),
+    "the operator's name, contact and backup time come from the server (--operator-file)", { who: s.who });
+  expect(JSON.stringify(s.parts) === JSON.stringify(["privacy-who", "privacy-what", "privacy-not", "privacy-long", "privacy-delete", "privacy-others"]),
+    "the page says who, what, what not, how long, deleting and rights, and the others involved", s.parts);
+  expect(s.keys[0] === "ps_session" && s.keys.includes("paper-soccer.browserId") && s.keys.includes("paper-soccer.pvp.…"), "it lists the cookie and the localStorage keys", s.keys);
+  expect(/The games stored in your “My games” lose your username, nickname and browser id/.test(s.text) && /Games played with storing games unticked are not linked to the account, so they are not changed/.test(s.text),
+    "deleting removes the nickname from the games in one's own history only; games played unticked keep theirs (#408)", s.text);
+  await page.shot("59p-privacy-en");
+  await page.click("[data-set-lang=pl]");
+  s = await page.evaluate(privacyState);
+  expect(s.lang === "pl" && s.h === "Prywatność" && /^Stronę prowadzi Test Operator\. Kontakt: privacy@example\.org\.$/.test(s.who) && s.title === "Prywatność — Piłkarzyki na kartce", "the language chips switch to Polish", s);
+  expect(/Z gier zapisanych w twoich „Moich grach” znika twoja nazwa, pseudonim/.test(s.text) && /nie są związane z kontem, więc ich nie zmieniamy/.test(s.text),
+    "in Polish too, the page says which games lose the nickname (#408)", s.text);
+  const kept = await page.evaluate(() => localStorage.getItem("paper-soccer.lang"));
+  expect(kept === "pl", "the language is remembered as on the game page", kept);
+  await page.click("#theme-dark");
+  s = await page.evaluate(privacyState);
+  expect(s.dark, "the theme chips switch to the night theme", s.dark);
+  await page.viewport(360, 780, true);
+  try {
+    s = await page.evaluate(privacyState);
+    expect(s.overflow <= 0, "at 360 px the page has no horizontal scroll (night)", s.overflow);
+    await page.shot("59q-privacy-pl-dark-360");
+    await page.click("#theme-light");
+    s = await page.evaluate(privacyState);
+    expect(!s.dark && s.overflow <= 0, "at 360 px in the light theme too", s);
+    await page.click("#privacy-back");
+    await page.waitFor("the game again", () => document.getElementById("app") && document.getElementById("app").dataset.screen === "start");
+  } finally {
+    await page.viewport(1280, 900, false);
+    await page.evaluate(() => localStorage.removeItem("paper-soccer.theme"));
+  }
+  // Accounts off, no operator file: no account parts, no cookie, "no contact given"
+  await page.goto(offUrl + "privacy.html?lang=en&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.accounts === "false" && s.off && !s.keys.includes("ps_session") && !s.parts.includes("privacy-delete") && s.parts.includes("privacy-rights") &&
+    s.who === "The operator of this site has not given a name or a contact.", "with accounts off: no account parts, no cookie, and no contact given", s);
+  await page.goto(offUrl + "privacy.html?lang=pl&theme=dark&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(privacyState));
+  expect(s.lang === "pl" && s.dark && s.who === "Prowadzący stronę nie podał swojej nazwy ani kontaktu.", "in Polish and the night theme too", s);
+  await page.goto(offUrl + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const offFoot = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !!document.getElementById("privacy-link").offsetParent);
+  expect(offFoot, "the footer link is there with accounts off too");
+}
+
 /* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode) ---------- */
 /* The trainer runs against test/web/stub-engine.mjs (mock-server.mjs --stub-engine): canned
  * Evals and Verdicts, "mistake" below 1M and "good" at 1M, the line two moves from the ball. */
@@ -2789,6 +3120,44 @@ async function trainerReview(page, url) {
   await page.click("#rp-next");
   bd = await page.waitFor("the badge again", () => document.querySelector("#board .badge")).then(() => page.evaluate(badge));
   expect(bd && bd.mark === "good", "stepping onto the move again shows its badge again", bd);
+  // The badge's size (#405): about 0.59 of a grid square, a proof's outer ring a little more,
+  // clear of the ball's ring, and inside the board next to an edge.
+  const sizes = await page.evaluate(async () => {
+    const Board = await import("/board.js");
+    const NS = "http://www.w3.org/2000/svg", out = {};
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:absolute;left:-9999px;top:0;width:600px";
+    document.body.appendChild(holder);
+    const measure = (ball, over) => {
+      const svg = document.createElementNS(NS, "svg");
+      holder.appendChild(svg);
+      Board.draw(svg, { size: { width: 8, length: 10 }, passes: [], ball, targets: [] });
+      Board.badge(svg, Object.assign({ at: ball, mark: "mistake", icon: "?", depth: 3, seed: 1 }, over));
+      // The paths' own boxes: the pop animation scales the group while it runs.
+      const C = svg.__badge.C, rings = svg.querySelectorAll(".badge path"), bb = rings[over.proof ? 1 : 0].getBBox();
+      const vb = svg.viewBox.baseVal, bl = svg.querySelector(".ball path").getBBox();
+      // Circle to circle: the badge's outer ring and the ball's ring, centre to centre.
+      const gap = Math.hypot(bb.x + bb.width / 2 - (bl.x + bl.width / 2), bb.y + bb.height / 2 - (bl.y + bl.height / 2)) - bb.width / 2 - bl.width / 2;
+      const r = { w: bb.width / C, h: bb.height / C, gap: gap / C, left: bb.x, right: bb.x + bb.width, top: bb.y, bottom: bb.y + bb.height, vb: [vb.x, vb.y, vb.x + vb.width, vb.y + vb.height], C, boardW: 8 * C, boardL: 10 * C };
+      svg.remove();
+      return r;
+    };
+    out.normal = measure({ x: 4, y: 5 }, {});
+    out.proof = measure({ x: 4, y: 5 }, { proof: true });
+    out.right = measure({ x: 8, y: 5 }, {});
+    out.top = measure({ x: 4, y: 0 }, {});
+    out.corner = measure({ x: 8, y: 10 }, {});
+    holder.remove();
+    return out;
+  });
+  expect(sizes.normal.w > 0.52 && sizes.normal.w < 0.68 && sizes.normal.h > 0.52 && sizes.normal.h < 0.68,
+    "the badge is about 0.6 of a grid square wide and high (was 0.84)", sizes.normal);
+  expect(sizes.proof.w > sizes.normal.w && sizes.proof.w < 0.8, "a proof's outer ring shrinks with it (under 0.8 of a square)", sizes.proof);
+  expect(sizes.normal.gap > 0.08 && sizes.proof.gap > 0.03, "the badge keeps clear of the ball's ring", { n: sizes.normal.gap, p: sizes.proof.gap });
+  for (const k of ["right", "top", "corner"]) {
+    const s = sizes[k];
+    expect(s.left >= 0 && s.right <= s.boardW && s.top >= 0 && s.bottom <= s.boardL, "next to the " + k + " edge the badge stays inside the board", s);
+  }
   await new Promise((r) => setTimeout(r, 1500));
   await page.shot("91-trainer-badge");
   // A short window: the move list is longer than the window. Stepping with the keys while a
@@ -3004,6 +3373,236 @@ async function trainerDown(page, url) {
   await page.click("#rp-first");
   s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
   expect(s.replayPos !== before && s.moves === g.moves, "replay works as before", { before, after: s.replayPos });
+}
+
+/* ---------- The trainer in the admin view's review (#407; web/trainer-view.js, shared with the player's review) ---------- */
+/* A page-side count of the engine Workers (test only): made, still alive, and the jobs posted. */
+const WATCH_WORKERS = `(() => {
+  const W = window.Worker, K = window.__wk = { made: 0, live: 0, jobs: 0 };
+  window.Worker = function (url, opts) {
+    const w = new W(url, opts);
+    if (!/\\/engine\\/worker\\.mjs/.test(String(url))) return w;
+    K.made++; K.live++;
+    let done = false;
+    const post = w.postMessage.bind(w), term = w.terminate.bind(w);
+    w.postMessage = (m) => { if (m && "id" in m) K.jobs++; post(m); };
+    w.terminate = () => { if (!done) { done = true; K.live--; } term(); };
+    return w;
+  };
+})();`;
+const adminTrainerState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const pills = [...document.querySelectorAll("#moves .verdict")].map((v) => ({ k: Number(v.dataset.k), mark: v.dataset.mark, label: v.dataset.label,
+    move: Number(v.closest("li").querySelector(".move-jump")?.dataset.move), opening: v.closest("li").classList.contains("is-opening") }));
+  const ev = b("eval"), badge = document.querySelector("#board .badge");
+  return {
+    switchShown: vis(b("rp-trainer-row")), switchText: b("rp-trainer").textContent, switchOn: b("rp-trainer").getAttribute("aria-pressed"),
+    bar: vis(b("trainer-bar")), status: b("trainer-status").textContent, who: vis(b("eval-who")) ? b("eval-who").textContent : null,
+    evalShown: vis(ev), pct: b("eval-pct").textContent, rung: b("eval-rung").textContent, label: ev.getAttribute("aria-label"), evalText: ev.getAttribute("aria-valuetext"),
+    off: [...document.querySelectorAll("#moves li.trainer-off")].map((l) => l.textContent), pills, jumps: document.querySelectorAll("#moves .move-jump").length,
+    badge: badge ? badge.dataset.mark : null,
+    proposal: vis(b("btn-proposal")) ? { disabled: b("btn-proposal").disabled, pressed: b("btn-proposal").getAttribute("aria-pressed"), state: b("btn-proposal").dataset.state, title: b("btn-proposal").title } : null,
+    prop: Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0),
+    note: vis(b("proposal-note")) ? b("proposal-note").textContent : null,
+    pens: document.querySelectorAll("#board .pens path").length, pos: b("replay-pos").textContent, boardW: Math.round(b("board").getBoundingClientRect().width),
+    wk: window.__wk ? { ...window.__wk } : null,
+    fetched: performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /trainer\.js$|\/engine\//.test(p))
+  };
+};
+/* trainer.js › moveBoundaries, for the test's own counts. */
+const boundaries = (passes, over) => {
+  const ends = [0];
+  for (let j = 0; j < passes.length; j++) if (j === passes.length - 1 ? !passes[j].bounce || over : passes[j + 1].move !== passes[j].move) ends.push(j + 1);
+  return ends;
+};
+const boardEnd = (r) => !!r && !["resign", "timeout", "invite-expired"].includes(r.kind);
+/* The stub engine's chance for the side `seat` (0 first, 1 second) after `n` passes, the last one its own move (straight up). */
+const stubChance = (n, rung, seat) => {
+  const score = (n % 9) * 40 - 120 + (rung === "1M" ? 400 : rung === "200k" ? 200 : 0) - 600, c = 1 / (1 + Math.exp(-score / 1000));
+  return Math.round(Math.max(0, Math.min(1, seat === 0 ? c : 1 - c)) * 100);
+};
+
+async function adminTrainer(page, url, plainUrl, downUrl) {
+  console.log("admin view: the trainer in the review (#407): off at first, grades, bar named, badge, proposal, every kind of entry, the Worker closed on leaving");
+  const wk = await page.addInit(WATCH_WORKERS);
+  const open = async (hash) => {
+    await page.goto(url + "admin.html?lang=pl&still=1&load=" + (++loads) + hash);
+    return page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.querySelectorAll("#moves .move-jump").length > 0 && document.getElementById("rp-last").disabled);
+  };
+  await page.goto(url + "admin.html?lang=pl&still=1#list");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  // A game against a bot in which the player moves second (the board turned).
+  const games = await page.evaluate(adminGet, url, "entries?kind=game&state=over&limit=100", ADMIN_TOKEN);
+  let g = null;
+  for (const e of games.entries) {
+    if (e.starter !== "bot" || e.moves < 14) continue;
+    const d = await page.evaluate(adminGet, url, "entries/game/" + e.id, ADMIN_TOKEN);
+    if (d.human === "second" && boardEnd(d.result)) { g = d; break; }
+  }
+  expect(!!g, "the canned history has a finished game where the player moves second", null);
+  const ends = boundaries(g.passes, boardEnd(g.result)), n = ends.length - 1;
+  await open("#entry/game/" + g.id);
+  let s = await page.evaluate(adminTrainerState);
+  expect(s.switchShown && s.switchText === "Trener" && s.switchOn === "false" && !s.bar && !s.evalShown && s.pills.length === 0, "the review has the \"Trener\" switch, off: the plain review", s);
+  expect(s.fetched.length === 0 && s.wk.made === 0, "off, nothing of the trainer is fetched and no Worker starts", { fetched: s.fetched, wk: s.wk });
+  const plainW = s.boardW;
+  await page.click("#rp-trainer");
+  s = await page.waitFor("every move graded, the last at 1M", (k) => document.querySelectorAll("#moves .verdict").length === k && document.querySelector("#moves .verdict[data-k=\"" + (k - 1) + "\"]")?.dataset.label === "1M" && document.querySelector("#board .badge"), n)
+    .then(() => page.evaluate(adminTrainerState));
+  expect(s.switchOn === "true" && s.wk.made === 1 && s.wk.live === 1 && s.fetched.some((p) => p.endsWith("/trainer.js")), "on, trainer.js and one engine Worker load", { wk: s.wk, fetched: s.fetched });
+  expect(s.pills.length === n && s.pills.every((p, i) => p.k === i && p.move === i), "every complete move has its verdict pill in the move list", s.pills.length);
+  expect(s.bar && s.evalShown && /^Analiza (20k|200k|1M): \d+ \/ \d+/.test(s.status) && /^\d+%$/.test(s.pct) && s.rung === "1M", "the bar beside the pitch and the analysis progress", { status: s.status, pct: s.pct, rung: s.rung });
+  expect(s.who === "Szansa na wygraną: gracz" && s.label === "Szansa na wygraną: gracz" && /^Szansa na wygraną \(gracz\): \d+%, analiza 1M$/.test(s.evalText),
+    "the bar says whose chance it is, on screen and for a screen reader: the player's", { who: s.who, label: s.label, text: s.evalText });
+  expect(s.badge === "good", "the last move's grade shows as a badge beside the ball", s.badge);
+  expect(s.boardW === plainW, "the board keeps its size with the trainer on (#387)", { off: plainW, on: s.boardW });
+  await page.shot("96-admin-trainer");
+  // The proposal: on the player's moves only, as the player sees it; the bar shows the position after it (#400).
+  const own = (k) => g.passes[ends[k]].by === "human";
+  const kp = [...Array(n).keys()].reverse().find((k) => k >= 10 && k < n - 1 && own(k)), kb = [...Array(n).keys()].reverse().find((k) => k >= 10 && !own(k));
+  await page.click("#moves .move-jump[data-move=\"" + kb + "\"]");
+  s = await page.evaluate(adminTrainerState);
+  expect(s.proposal && s.proposal.disabled && s.proposal.title === "Propozycja trenera: tylko dla ruchów gracza", "on the bot's move \"Propozycja trenera\" is disabled: the player's moves only", s.proposal);
+  await page.click("#moves .move-jump[data-move=\"" + kp + "\"]");
+  await page.waitFor("the proposal ready", () => !document.getElementById("btn-proposal").disabled);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal on the board", () => document.getElementById("btn-proposal").dataset.state === "shown" && document.querySelector("#board .trainer-proposal") && /^\d+%$/.test(document.getElementById("eval-pct").textContent) && document.getElementById("eval-rung").textContent !== "…")
+    .then(() => page.evaluate(adminTrainerState));
+  expect(s.prop === 1 && s.pens === ends[kp] && /^Propozycja trenera: ↓/.test(s.note || ""), "the trainer's move stands in green in place of the played one (the board turned: up is down)", { prop: s.prop, pens: s.pens, cut: ends[kp], note: s.note });
+  const want = stubChance(ends[kp] + 1, s.rung, 1);
+  expect(s.pct === want + "%", "the bar shows the player's chance after the trainer's move (#400)", { pct: s.pct, want, rung: s.rung });
+  await page.click("#btn-proposal");
+  s = await page.evaluate(adminTrainerState);
+  expect(s.prop === 0 && s.pens === ends[kp + 1], "pressed again, the played move is back", { prop: s.prop, pens: s.pens });
+  // Stepping through a long game in a short window moves only the move list (#369).
+  await page.viewport(1280, 420, false);
+  try {
+    await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector("#moves .move-jump[data-move=\"0\"]").focus({ preventScroll: true }); });
+    const y0 = await page.evaluate(() => window.scrollY);
+    await page.key("Home");
+    for (let i = 0; i < 16; i++) await page.key("ArrowRight");
+    const lay = await page.evaluate(() => { const m = document.getElementById("margin"), c = document.querySelector("#moves [aria-current]").getBoundingClientRect(), r = m.getBoundingClientRect();
+      return { y: window.scrollY, pos: getComputedStyle(m).position, list: m.scrollTop, inList: c.top >= r.top - 1 && c.bottom <= r.bottom + 1 }; });
+    expect(lay.y === y0 && lay.pos === "sticky" && lay.list > 0 && lay.inList, "stepping keeps the window still: the admin's move list scrolls on its own (#369)", { y0, ...lay });
+  } finally { await page.viewport(1280, 900, false); }
+  // A phone at 360 px, in both themes: the bar beside the pitch, no sideways scroll.
+  await page.click("#rp-last");
+  await page.viewport(360, 780, true);
+  try {
+    const lay = await page.waitFor("the phone layout", () => {
+      const b = document.getElementById("eval").getBoundingClientRect(), sh = document.querySelector(".board-row .sheet").getBoundingClientRect();
+      return innerWidth === 360 && b.height > b.width * 5 && document.getElementById("board").viewBox.baseVal.x === -Number(getComputedStyle(document.documentElement).getPropertyValue("--board-pad-x-phone")) &&
+        { bar: { top: b.top, bottom: b.bottom, left: b.left }, sheet: { top: sh.top, bottom: sh.bottom, left: sh.left }, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          pct: document.getElementById("eval-pct").textContent, who: document.getElementById("eval-who").textContent };
+    });
+    expect(Math.abs(lay.bar.top - lay.sheet.top) <= 2 && Math.abs(lay.bar.bottom - lay.sheet.bottom) <= 2 && lay.bar.left >= lay.sheet.left - 1 && lay.overflow <= 0 && /^\d+%$/.test(lay.pct) && lay.who === "Szansa na wygraną: gracz",
+      "on a 360 px phone the bar stands beside the pitch, as tall as the sheet, named, with no sideways scroll", lay);
+    await page.evaluate(() => document.querySelector(".board-row").scrollIntoView({ block: "start" }));
+    await page.shot("96a-admin-trainer-phone-360-light");
+    await page.click("[data-set-theme=dark]");
+    const dark = await page.waitFor("the dark theme", () => document.documentElement.dataset.theme === "dark" && { bar: !document.getElementById("eval").hidden, pills: document.querySelectorAll("#moves .verdict").length });
+    expect(dark.bar && dark.pills === n, "the dark theme keeps the bar and the grades", dark);
+    await page.evaluate(() => document.querySelector(".board-row").scrollIntoView({ block: "start" }));
+    await page.shot("96a-admin-trainer-phone-360-dark");
+    await page.click("[data-set-theme=light]");
+  } finally { await page.viewport(1280, 900, false); await page.evaluate(() => window.scrollTo(0, 0)); }
+  // Off again: the plain review, the Worker closed.
+  await page.click("#rp-trainer");
+  s = await page.evaluate(adminTrainerState);
+  expect(s.switchOn === "false" && !s.bar && !s.evalShown && s.pills.length === 0 && !s.badge && s.wk.live === 0, "off again, the plain review is back and the Worker is closed", s);
+  // Back on: the finished results are kept while the page is open, so nothing is analysed again.
+  const jobs = s.wk.jobs;
+  await page.click("#rp-trainer");
+  s = await page.waitFor("the grades back", (k) => document.querySelectorAll("#moves .verdict").length === k && document.getElementById("eval-rung").textContent === "1M", n).then(() => page.evaluate(adminTrainerState));
+  await settle(400);
+  const again = await page.evaluate(adminTrainerState);
+  expect(again.wk.jobs - jobs <= 3 && again.pills.every((p, i) => p.label === s.pills[i].label), "turned on again, the grades come from the page's cache, not a new analysis", { jobs: again.wk.jobs - jobs });
+  // Leaving the review for the list stops the analysis.
+  await page.evaluate(() => { location.hash = "#list"; });
+  s = await page.waitFor("the list", () => !document.getElementById("view-list").hidden).then(() => page.evaluate(adminTrainerState));
+  expect(s.wk.live === 0 && !s.bar, "going back to the list closes the Worker", s.wk);
+
+  // Person vs person: the chance of the seat that started, named; the proposal on both sides' moves.
+  const pv = await page.evaluate(adminGet, url, "entries?kind=pvp&state=over", ADMIN_TOKEN);
+  let p = null;
+  for (const e of pv.entries) { const d = await page.evaluate(adminGet, url, "entries/pvp/" + e.id, ADMIN_TOKEN); if (d.moves >= 4 && (!p || d.moves > p.moves)) p = d; }
+  const pEnds = boundaries(p.passes, boardEnd(p.result)), pn = pEnds.length - 1, first = p.hostSeat === "first" ? p.host : p.guest;
+  await open("#entry/pvp/" + p.id);
+  await page.click("#rp-trainer");
+  s = await page.waitFor("the pvp game graded", (k) => document.querySelectorAll("#moves .verdict").length === k && /^\d+%$/.test(document.getElementById("eval-pct").textContent), pn).then(() => page.evaluate(adminTrainerState));
+  expect(s.who === "Szansa na wygraną: " + first && s.label === "Szansa na wygraną: " + first, "a person-vs-person game: the bar follows the seat that started, named by nickname", { who: s.who, first });
+  const props = [];
+  for (const k of [pn - 2, pn - 1]) {
+    await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
+    props.push(await page.waitFor("the proposal ready", () => !document.getElementById("btn-proposal").disabled).catch(() => false));
+  }
+  expect(props.every(Boolean), "\"Propozycja trenera\" is there on both sides' moves", props);
+  // An engine-side check that it is the first seat's chance: the proposal of the first seat's move.
+  const pk = [...Array(pn).keys()].reverse().find((k) => p.passes[pEnds[k]].by === "first");
+  await page.click("#moves .move-jump[data-move=\"" + pk + "\"]");
+  await page.waitFor("the proposal ready", () => !document.getElementById("btn-proposal").disabled);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the proposal on the board", () => document.getElementById("btn-proposal").dataset.state === "shown" && document.getElementById("eval-rung").textContent !== "…").then(() => page.evaluate(adminTrainerState));
+  expect(s.pct === stubChance(pEnds[pk] + 1, s.rung, 0) + "%", "the bar is the first seat's chance", { pct: s.pct, want: stubChance(pEnds[pk] + 1, s.rung, 0) });
+
+  // A bot series: its matches open with random passes; the bar follows the first bot; another game closes the Worker.
+  const ms = await page.evaluate(adminGet, url, "entries?kind=match-series", ADMIN_TOKEN);
+  const msd = await page.evaluate(adminGet, url, "entries/match-series/" + ms.entries[0].id, ADMIN_TOKEN);
+  await open("#entry/match-series/" + msd.id);
+  await page.click("#rp-trainer");
+  const last = msd.items[msd.items.length - 1], lastN = boundaries(last.passes, boardEnd(last.result)).length - 1;
+  s = await page.waitFor("the match graded", (k) => document.querySelectorAll("#moves .verdict").length === k, lastN).then(() => page.evaluate(adminTrainerState));
+  expect(s.who === "Szansa na wygraną: " + last.first && s.pills.some((x) => x.opening), "a bot match: the bar follows the first bot, named; the opening moves are graded with the rest", { who: s.who, first: last.first, opening: s.pills.filter((x) => x.opening).length });
+  const made = s.wk.made;
+  await page.click("#review-games-list .game-pick[data-game=\"0\"]");
+  const m0 = msd.items[0], m0n = boundaries(m0.passes, boardEnd(m0.result)).length - 1;
+  s = await page.waitFor("game 1 graded", (k) => document.querySelectorAll("#moves .verdict").length === k, m0n).then(() => page.evaluate(adminTrainerState));
+  expect(s.wk.made === made + 1 && s.wk.live === 1 && s.who === "Szansa na wygraną: " + m0.first, "picking another game of the series closes the Worker of the last one and analyses the picked one", { wk: s.wk, made });
+
+  // An unfinished game of a series: the complete moves are graded, the unfinished last move is not.
+  const on = await page.evaluate(adminGet, url, "entries?kind=series&state=on", ADMIN_TOKEN);
+  const sd = await page.evaluate(adminGet, url, "entries/series/" + on.entries[0].id, ADMIN_TOKEN);
+  const it = sd.items[sd.items.length - 1], itEnds = boundaries(it.passes, boardEnd(it.result)), moveCount = new Set(it.passes.map((x) => x.move)).size;
+  expect(it.state !== "over" && it.passes[it.passes.length - 1].bounce && itEnds.length - 1 === moveCount - 1, "the canned unfinished series game ends in an unfinished move", { state: it.state, ends: itEnds.length - 1, moves: moveCount });
+  await open("#entry/series/" + sd.id);
+  s = await page.evaluate(adminTrainerState);
+  expect(s.switchOn === "false" && !s.bar && s.wk.live === 0, "another entry opens with the switch off and no Worker", { on: s.switchOn, wk: s.wk });
+  await page.click("#rp-trainer");
+  s = await page.waitFor("the complete moves graded", (k) => document.querySelectorAll("#moves .verdict").length === k && /^Analiza/.test(document.getElementById("trainer-status").textContent), moveCount - 1).then(() => page.evaluate(adminTrainerState));
+  await settle(300);
+  s = await page.evaluate(adminTrainerState);
+  expect(s.pills.length === moveCount - 1 && !s.pills.some((x) => x.move === moveCount - 1) && s.jumps === moveCount, "an unfinished entry: every complete move is graded, the unfinished last move gets no grade", { pills: s.pills.length, moves: moveCount });
+  const log = await page.evaluate(logSince, url, 0);
+  expect(!log.some((l) => l.method !== "GET"), "the analysis sends nothing to the server", log.filter((l) => l.method !== "GET").map((l) => l.path));
+  await page.removeInit(wk);
+
+  // Config engine false: no switch, nothing fetched. No WebAssembly: no switch.
+  await page.goto(plainUrl + "admin.html?lang=pl&still=1#list");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  const plainGames = await page.evaluate(adminGet, plainUrl, "entries?kind=game&state=over", ADMIN_TOKEN);
+  await page.goto(plainUrl + "admin.html?lang=pl&still=1&load=" + (++loads) + "#entry/game/" + plainGames.entries[0].id);
+  s = await page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.querySelectorAll("#moves .move-jump").length > 0).then(() => page.evaluate(adminTrainerState));
+  expect(!s.switchShown && s.fetched.length === 0, "with Config engine false the admin's review has no \"Trener\" switch and fetches nothing of it", s);
+  const noWasm = await page.addInit("try { Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true }); } catch (e) {}");
+  await open("#entry/game/" + g.id);
+  s = await page.evaluate(adminTrainerState);
+  expect(!s.switchShown && s.fetched.length === 0, "without WebAssembly the admin's review has no switch", s);
+  await page.removeInit(noWasm);
+
+  // The engine fails: "Analiza niedostępna", and the replay keeps working.
+  await page.goto(downUrl + "admin.html?lang=pl&still=1#list");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  const dg = await page.evaluate(adminGet, downUrl, "entries?kind=game&state=over", ADMIN_TOKEN);
+  await page.goto(downUrl + "admin.html?lang=pl&still=1&load=" + (++loads) + "#entry/game/" + dg.entries[0].id);
+  await page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.querySelectorAll("#moves .move-jump").length > 0);
+  await page.click("#rp-trainer");
+  s = await page.waitFor("the engine down", () => document.getElementById("trainer-status").textContent === "Analiza niedostępna").then(() => page.evaluate(adminTrainerState));
+  expect(s.off.length === 1 && s.off[0] === "Analiza niedostępna" && s.pills.length === 0 && s.pct === "—", "an engine failure says \"Analiza niedostępna\", with no grades and no bar value", s);
+  const before = s.pos;
+  await page.click("#rp-first");
+  s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(adminTrainerState));
+  expect(s.pos !== before && s.pens === 0, "the replay keeps working", { before, after: s.pos });
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
 }
 
 /* ---------- The trainer's proposal (E62-S01 #373, E63-S01 #374; spec 2026-12-26-training-mode › Addendum) ---------- */
@@ -3608,7 +4207,7 @@ if (!bin) {
 let page;
 try {
   const [plain, creator, acct, coach, noEngine] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
-    startMock(["--accounts", "--admin-token", ADMIN_TOKEN]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN, "--operator", "Test Operator|privacy@example.org|14"]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
@@ -3646,8 +4245,11 @@ try {
   await accountsLogout(page, acct.url);
   await accountsLockout(page, acct.url);
   await accountsExpired(page, acct.url);
+  await accountsCreateBox(page, acct.url);
+  await accountsDelete(page, acct.url);
   const resetCode = await accountsAdminReset(page, acct.url);
   await accountsResetSetup(page, acct.url, resetCode);
+  await accountsAdminDelete(page, acct.url);
   await ownHistory(page, acct.url);
   await ownHistoryLoggedOut(page, acct.url);
   await ownHistoryPvp(page, acct.url);
@@ -3656,6 +4258,7 @@ try {
   await phoneHeader(page, acct.url);
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
+  await privacyPage(page, acct.url, plain.url);
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);
@@ -3670,6 +4273,9 @@ try {
   await betterEqual(page, coach.url);
   await proposalBar(page, coach.url);
   await trainerDown(page, noEngine.url);
+  // The trainer in the admin view's review (#407): the admin token with the stub engine, and with the engine down.
+  const [adminCoach, adminDown] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN, "--stub-engine", "--seed", "8"]), startMock(["--admin-token", ADMIN_TOKEN, "--engine-down", "--seed", "9"])]);
+  await adminTrainer(page, adminCoach.url, plain.url, adminDown.url);
   expect(page.errors.length === 0, "no uncaught errors in the page", page.errors);
   await chrome.send("Browser.close").catch(() => {});
 } catch (e) {

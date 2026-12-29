@@ -48,10 +48,17 @@ module PaperSoccer.History
   , historyOnDisk
   , historyClock
   , record
+  , recordMarkedAt
   , flush
   , closeHistory
   , summaries
   , fetchDetail
+    -- * Deleting an account (#408)
+  , Forget (..)
+  , deletedNickname
+  , forgetEntry
+  , forgetAccount
+  , inheritForget
     -- * Retention (H9, V10)
   , expired
   , retentionPass
@@ -77,13 +84,16 @@ module PaperSoccer.History
   , ownEntryList
   , ownEntryDetail
   , ownEntryCounts
+  , ownEntryTimes
+  , sinceCreated
   , fetchOwnDetail
   , stats
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent (ThreadId, forkIO, killThread, threadDelay)
 import Control.Concurrent.STM
-import Control.Exception (IOException, try)
+import Control.Exception (IOException, throwIO, try)
 import Control.Monad (forM, forM_, forever, unless, void, when)
 import Data.Aeson (Value (..), eitherDecode, encode, object, (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
@@ -93,7 +103,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (toList)
-import Data.List (isSuffixOf, nub, sort, sortBy, sortOn)
+import Data.List (isSuffixOf, sort, sortBy, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
@@ -452,6 +462,24 @@ data History = History
   -- ^ snapshots waiting for the writer, each with its version
   , hVersion :: TVar Int
   , hWriter :: Maybe ThreadId
+  , hForget :: TVar (Map Key Forget)
+  -- ^ what every later snapshot of an entry forgets (#408): set by
+  -- 'forgetAccount' for the entries of a deleted account, so a game still in
+  -- progress never brings a mark, a nickname or a browser id back
+  , hFailed :: TVar (Map Key (Int, Entry))
+  -- ^ the snapshots the writer could not save (#408), the newest of each
+  -- entry, until a later write of it succeeds: 'fetchEntry' still serves
+  -- them, and 'forgetAccount' fails while one of its entries is here
+  , hDeleted :: TVar (Map Text Deleted)
+  -- ^ the deleted usernames of this run (#408): when each was deleted, and
+  -- the entries its deletion changes ('recordSTM' forgets a mark taken
+  -- before the deletion but recorded after it)
+  }
+
+-- | A deletion of this run (#408): its time and the entries it forgets.
+data Deleted = Deleted
+  { dAt :: UTCTime
+  , dKeys :: Map Key Forget
   }
 
 historyOnDisk :: History -> Bool
@@ -495,10 +523,13 @@ openHistory mdir clock = do
   index <- newTVarIO ix
   pending <- newTVarIO Map.empty
   version <- newTVarIO 0
+  forgets <- newTVarIO Map.empty
+  failed <- newTVarIO Map.empty
+  deleted <- newTVarIO Map.empty
   writer <- case mdir of
     Nothing -> pure Nothing
-    Just dir -> Just <$> forkIO (writerLoop dir pending)
-  let h = History mdir clock index pending version writer
+    Just dir -> Just <$> forkIO (writerLoop dir pending failed)
+  let h = History mdir clock index pending version writer forgets failed deleted
   _ <- retentionPass h
   pure h
 
@@ -530,19 +561,27 @@ logLine = hPutStrLn stderr
 
 -- | One writer drains the queue: it writes the oldest snapshot waiting and
 -- takes it off the queue only when no newer one arrived meanwhile, so a
--- review never misses a snapshot and 'flush' waits for the disk.
-writerLoop :: FilePath -> TVar (Map Key (Int, Entry)) -> IO ()
-writerLoop dir pending = forever $ do
+-- review never misses a snapshot and 'flush' waits for the disk. A snapshot
+-- it cannot write is logged and kept in @failed@ (#408) until a later write
+-- of the same entry succeeds, so a failure is never silent to
+-- 'forgetAccount'.
+writerLoop :: FilePath -> TVar (Map Key (Int, Entry)) -> TVar (Map Key (Int, Entry)) -> IO ()
+writerLoop dir pending failed = forever $ do
   (key, (v, e)) <- atomically $ do
     m <- readTVar pending
     case sortOn (fst . snd) (Map.toList m) of
       [] -> retry
       x : _ -> pure x
   r <- try (writeEntry dir e)
-  case r of
-    Left (err :: IOException) -> logLine ("history: cannot write " <> entryPath dir key <> ": " <> show err)
-    Right () -> pure ()
-  atomically $ modifyTVar' pending (Map.update (\x@(v', _) -> if v' == v then Nothing else Just x) key)
+  ok <- case r of
+    Left (err :: IOException) -> False <$ logLine ("history: cannot write " <> entryPath dir key <> ": " <> show err)
+    Right () -> pure True
+  atomically $ do
+    m <- readTVar pending
+    let newer = maybe False ((/= v) . fst) (Map.lookup key m)
+    unless newer $ do
+      writeTVar pending (Map.delete key m)
+      modifyTVar' failed (if ok then Map.delete key else Map.insert key (v, e))
 
 writeEntry :: FilePath -> Entry -> IO ()
 writeEntry dir e = do
@@ -553,10 +592,43 @@ writeEntry dir e = do
 
 -- | Records a change to an entry (H3): its summary in the index and, with a
 -- data directory, the snapshot for the writer; otherwise the full entry in
--- memory. It never waits for the disk (V2).
+-- memory. It never waits for the disk (V2). An entry of a deleted account
+-- is recorded with what the deletion forgets taken out ('hForget', #408).
 record :: History -> Entry -> IO ()
-record h e = atomically $ do
-  let key = entryKey e
+record h e = atomically (recordSTM h e)
+
+recordSTM :: History -> Entry -> STM ()
+recordSTM h e0 = recordAtSTM h (mStartedAt m, mStartedAt m) e0
+  where
+    m = eMeta e0
+
+-- | 'record' of an entry whose seats were marked at other times than its
+-- start: the host's (or the entry's own) mark and the guest's. A rematch's
+-- next game starts at the acceptance, but its seats were marked by the
+-- proposal and the acceptance requests, each read before (#395, #408).
+recordMarkedAt :: History -> (UTCTime, UTCTime) -> Entry -> IO ()
+recordMarkedAt h ts e = atomically (recordAtSTM h ts e)
+
+-- | Records with what the entry forgets taken out: what 'hForget' holds for
+-- it, and any seat marked with an account deleted in this run at or after
+-- the time that seat was marked (#408). The session behind a mark is read
+-- before the game is recorded (a bot moving first thinks in between), so a
+-- deletion can come between; such a seat is forgotten, and so is every later
+-- snapshot of the entry. A new account with the same name marks later than
+-- the deletion and is not touched.
+recordAtSTM :: History -> (UTCTime, UTCTime) -> Entry -> STM ()
+recordAtSTM h (tOwn, tGuest) e0 = do
+  dm <- readTVar (hDeleted h)
+  let deletedBy u t = maybe False ((t <=) . dAt) (Map.lookup u dm)
+      ownLate = maybe False (`deletedBy` tOwn) (mAccount (eMeta e0))
+      guestLate = case eBody e0 of
+        BPvp d -> maybe False (`deletedBy` tGuest) (pdGuestAccount d)
+        _ -> False
+  when (ownLate || guestLate) $
+    modifyTVar' (hForget h) (Map.insertWith (<>) (entryKey e0) (Forget ownLate guestLate))
+  fm <- readTVar (hForget h)
+  let e = maybe e0 (`forgetEntry` e0) (forgetFor fm e0)
+      key = entryKey e
   modifyTVar' (hIndex h) $ \ix ->
     let sums = Map.insert key (summarize True e) (ixSummaries ix)
      in case hDir h of
@@ -578,6 +650,128 @@ record h e = atomically $ do
     v <- stateTVar (hVersion h) (\n -> (n, n + 1))
     modifyTVar' (hPending h) (Map.insert key (v, e))
 
+-- Deleting an account (#408) -------------------------------------------------------
+
+-- | What a deleted account's entry forgets: the entry's own seat (its
+-- @account@ mark and its browser id; for a pvp game the host's seat, with
+-- its nickname) and, for a pvp game, the guest's seat (@guestAccount@, the
+-- guest's browser id and nickname). Each is set when that seat was marked
+-- with the account.
+data Forget = Forget
+  { fgOwn :: Bool
+  , fgGuest :: Bool
+  }
+  deriving (Eq, Show)
+
+instance Semigroup Forget where
+  Forget a b <> Forget c d = Forget (a || c) (b || d)
+
+-- | The nickname a deleted account's pvp seat shows from then on. A real
+-- nickname never has parentheses (P6), so it cannot be someone's; the web
+-- client shows it in the page's language.
+deletedNickname :: Text
+deletedNickname = "(deleted account)"
+
+-- | The entry without what a deletion forgets: no link to the person is
+-- left, the play and the result stay for the statistics.
+forgetEntry :: Forget -> Entry -> Entry
+forgetEntry f e = e {eMeta = meta, eBody = body}
+  where
+    m = eMeta e
+    meta = if fgOwn f then m {mAccount = Nothing, mBrowser = Nothing} else m
+    body = case eBody e of
+      BPvp d ->
+        BPvp
+          d
+            { pdHost = if fgOwn f then deletedNickname else pdHost d
+            , pdGuest = if fgGuest f then deletedNickname <$ pdGuest d else pdGuest d
+            , pdGuestBrowser = if fgGuest f then Nothing else pdGuestBrowser d
+            , pdGuestAccount = if fgGuest f then Nothing else pdGuestAccount d
+            }
+      b -> b
+
+-- | What an entry forgets: its own, and for a game of a series the series'
+-- (a series' later game carries the series player's browser id).
+forgetFor :: Map Key Forget -> Entry -> Maybe Forget
+forgetFor fm e = Map.lookup (entryKey e) fm <> parent
+  where
+    parent = case eBody e of
+      BGame g | Just (sid, _) <- gdSeries g -> (\f -> f {fgGuest = False}) <$> Map.lookup (KSeries, sid) fm
+      _ -> Nothing
+
+-- | The seats of an entry marked with the account, if any.
+marksOf :: Text -> Summary -> Maybe Forget
+marksOf user s = case eBody (suEntry s) of
+  BPvp d | own || pdGuestAccount d == Just user -> Just (Forget own (pdGuestAccount d == Just user))
+  _ | own -> Just (Forget True False)
+  _ -> Nothing
+  where
+    own = mAccount (summaryMeta s) == Just user
+
+-- | Removes every link to a deleted account from the history (#408): on
+-- every entry marked with it (single games, series and their games, pvp
+-- games in either seat) the mark, the browser id and, in a pvp seat, the
+-- nickname go ('forgetEntry'), in memory and, through the writer, on disk.
+-- From then on every snapshot of those entries is recorded the same way,
+-- so a game still in progress ends without them, and so is any entry marked
+-- with the account before now but recorded later ('recordAtSTM'). It waits
+-- until the disk has them ('flush') and throws an 'IOException' when the
+-- writer could not save one of them ('hFailed'): the caller must then keep
+-- the account, and a repeat writes what is left. A repeat after a crash
+-- finishes what is left too. Returns the number of entries changed now.
+forgetAccount :: History -> Text -> IO Int
+forgetAccount h user = do
+  now <- truncateMs <$> hClock h
+  targets <- atomically $ do
+    sums <- ixSummaries <$> readTVar (hIndex h)
+    earlier <- maybe Map.empty dKeys . Map.lookup user <$> readTVar (hDeleted h)
+    let marked = Map.fromListWith (<>) [(summaryKey s, f) | s <- Map.elems sums, Just f <- [marksOf user s]]
+        -- a series' games lose the series player's browser id too, marked or not
+        kids =
+          Map.fromListWith (<>)
+            [ (summaryKey c, Forget True False)
+            | (k@(KSeries, _), _) <- Map.toList marked
+            , Just s <- [Map.lookup k sums]
+            , c <- children sums s
+            ]
+        -- an earlier attempt of this run whose writes failed is part of it
+        fs = Map.unionWith (<>) earlier (Map.unionWith (<>) marked kids)
+    modifyTVar' (hForget h) (Map.unionWith (<>) fs)
+    modifyTVar' (hDeleted h) (Map.insert user (Deleted now fs))
+    pure (Map.toList fs)
+  changed <- forM targets $ \(key, f) -> do
+    full <- fetchEntry h key
+    atomically $ do
+      sums <- ixSummaries <$> readTVar (hIndex h)
+      waiting <- Map.member key <$> readTVar (hPending h)
+      failed <- readTVar (hFailed h)
+      case (Map.lookup key sums, if waiting then Nothing else Map.lookup key failed) of
+        -- the writer could not save it before and nothing newer waits:
+        -- queued again, forgotten
+        (Just _, Just (_, e)) -> True <$ recordSTM h e
+        -- Still holding what it forgets: nothing was recorded since 'hForget'
+        -- was set (that snapshot would have forgotten it), so the snapshot
+        -- read above is the latest. Without its full entry (a lost file) the
+        -- summary is all there is.
+        (Just s, Nothing)
+          | forgetEntry f (suEntry s) /= suEntry s -> True <$ recordSTM h (fromMaybe (suEntry s) full)
+        _ -> pure False
+  flush h
+  unsaved <- atomically $ do
+    failed <- readTVar (hFailed h)
+    let bad = [k | (k, _) <- targets, Map.member k failed]
+    when (null bad) $ modifyTVar' (hDeleted h) (Map.adjust (\d -> d {dKeys = Map.empty}) user)
+    pure bad
+  unless (null unsaved) . throwIO . userError $
+    "history: " <> show (length unsaved) <> " entries of the deleted account " <> T.unpack user <> " could not be saved"
+  pure (length (filter id changed))
+
+-- | The next game of a rematch (#395) forgets what its finished game
+-- forgets: the same people sit in the same seats.
+inheritForget :: History -> Key -> Key -> IO ()
+inheritForget h from to =
+  atomically $ modifyTVar' (hForget h) $ \m -> maybe m (\f -> Map.insertWith (<>) to f m) (Map.lookup from m)
+
 -- | Waits until every recorded snapshot is on disk (tests, shutdown).
 flush :: History -> IO ()
 flush h = atomically (readTVar (hPending h) >>= check . Map.null)
@@ -590,7 +784,8 @@ closeHistory h = flush h >> mapM_ killThread (hWriter h)
 summaries :: History -> IO (Map Key Summary)
 summaries h = ixSummaries <$> readTVarIO (hIndex h)
 
--- | The full entry: the snapshot waiting for the writer, else the file
+-- | The full entry: the snapshot waiting for the writer (or one it could
+-- not write), else the file
 -- (with a data directory) or memory (without). 'Nothing' when it is not in
 -- the index, or its file is missing or does not parse.
 fetchEntry :: History -> Key -> IO (Maybe Entry)
@@ -598,7 +793,8 @@ fetchEntry h key = do
   (known, waiting, inMemory) <- atomically $ do
     ix <- readTVar (hIndex h)
     p <- readTVar (hPending h)
-    pure (Map.member key (ixSummaries ix), snd <$> Map.lookup key p, Map.lookup key (ixFull ix))
+    failed <- readTVar (hFailed h)
+    pure (Map.member key (ixSummaries ix), snd <$> (Map.lookup key p <|> Map.lookup key failed), Map.lookup key (ixFull ix))
   case (known, waiting, hDir h) of
     (False, _, _) -> pure Nothing
     (_, Just e, _) -> pure (Just e)
@@ -621,11 +817,12 @@ fetchDetail h key = do
       now <- hClock h
       pure (entryDetail now sums fulls key)
 
--- | The own EntryDetail of an entry ('ownEntryDetail'); 'Nothing' for an
--- unknown entry or one that is not in that account's own history.
-fetchOwnDetail :: History -> Text -> Key -> IO (Maybe Value)
-fetchOwnDetail h user key = do
-  sums <- summaries h
+-- | The own EntryDetail of an entry ('ownEntryDetail') for the account of
+-- that username created at the given time ('sinceCreated'); 'Nothing' for
+-- an unknown entry or one that is not in that account's own history.
+fetchOwnDetail :: History -> Text -> UTCTime -> Key -> IO (Maybe Value)
+fetchOwnDetail h user created key = do
+  sums <- sinceCreated user created <$> summaries h
   case Map.lookup key sums of
     Just s | fst key `elem` ownKinds, ownedBy user s -> do
       let keys = key : map summaryKey (filter (ownedBy user) (children sums s))
@@ -653,6 +850,8 @@ retentionPass h = do
   gone <- atomically $ do
     ix <- readTVar (hIndex h)
     let ks = expiredKeys now (ixSummaries ix)
+    unless (null ks) $ modifyTVar' (hForget h) (\m -> foldr Map.delete m ks)
+    unless (null ks) $ modifyTVar' (hFailed h) (\m -> foldr Map.delete m ks)
     unless (null ks) $
       writeTVar (hIndex h) ix
         { ixSummaries = foldr Map.delete (ixSummaries ix) ks
@@ -1103,21 +1302,56 @@ ownEntryDetail now user sums fulls key = do
     then detailWith (OwnView user) now sums fulls (ownedBy user) key
     else Nothing
 
--- | The count of top-level own entries per account (H10, @historyGames@); a
--- pvp game counts for each account that holds a seat in it.
+-- | The count of top-level own entries per username (H10, @historyGames@);
+-- a pvp game counts for each account that holds a seat in it.
 ownEntryCounts :: Map Key Summary -> Map Text Int
-ownEntryCounts sums =
-  Map.fromListWith (+)
-    [ (u, 1)
+ownEntryCounts = Map.map length . ownEntryTimes
+
+-- | The top-level own entries per username, each by the time its seat was
+-- marked ('seatMarks'): an account counts those at or after its creation
+-- ('sinceCreated').
+ownEntryTimes :: Map Key Summary -> Map Text [UTCTime]
+ownEntryTimes sums =
+  Map.fromListWith (<>)
+    [ (u, [t])
     | s <- Map.elems sums
-    , u <- nub (marks s)
+    , (u, t) <- nubOn fst (seatMarks s)
     , ownTop u s
     ]
   where
-    marks s =
-      maybe [] pure (mAccount (summaryMeta s)) <> case eBody (suEntry s) of
-        BPvp d -> maybe [] pure (pdGuestAccount d)
-        _ -> []
+    nubOn f = foldr (\x acc -> x : filter ((/= f x) . f) acc) []
+
+-- | The accounts an entry is marked with, each with the time its seat was
+-- marked: the entry's own mark at its start, a pvp guest's at the join.
+seatMarks :: Summary -> [(Text, UTCTime)]
+seatMarks s =
+  [(u, mStartedAt m) | Just u <- [mAccount m]] <> case eBody (suEntry s) of
+    BPvp d -> [(u, fromMaybe (mStartedAt m) (pdJoinedAt d)) | Just u <- [pdGuestAccount d]]
+    _ -> []
+  where
+    m = summaryMeta s
+
+-- | The summaries as the account of @user@ created at @created@ owns them
+-- (#408): a mark of that username set before the account was created is
+-- another, deleted account's with the same name, and is left out. Marks
+-- are cleared on deletion; this keeps an older one that survived (a lost
+-- write, a crash) out of a new account's own history.
+sinceCreated :: Text -> UTCTime -> Map Key Summary -> Map Key Summary
+sinceCreated user created = Map.map unmark
+  where
+    t0 = truncateMs created
+    stale t = t < t0
+    unmark s =
+      let e = suEntry s
+          m = eMeta e
+          m' = if mAccount m == Just user && stale (mStartedAt m) then m {mAccount = Nothing} else m
+          body = case eBody e of
+            BPvp d
+              | pdGuestAccount d == Just user
+              , stale (fromMaybe (mStartedAt m) (pdJoinedAt d)) ->
+                  BPvp d {pdGuestAccount = Nothing}
+            b -> b
+       in if m' == m && body == eBody e then s else s {suEntry = e {eMeta = m', eBody = body}}
 
 -- Statistics -------------------------------------------------------------------------
 

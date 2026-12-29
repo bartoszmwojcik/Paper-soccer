@@ -166,7 +166,8 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
   top.push(pvpEntry(duel(big, 0), { startedAt: ago(140), host: "Łucja", guest: null, browser: BROWSERS[3],
     result: { kind: "invite-expired", by: null, winner: null, rule: null } }));
   top.push(pvpEntry(duel(small, 8), { startedAt: ago(6), host: "Ala", guest: "Admin", hostSeat: "first", browser: BROWSERS[0], guestBrowser: ADMIN_BROWSER, admin: true, state: "on" }));
-  top.push(pvpEntry(duel(small, 10), { startedAt: ago(400), host: "Kuba", guest: "Ola", hostSeat: "second", browser: null, guestBrowser: null, state: "abandoned" }));
+  // #408: the host's account was deleted: the server's neutral nickname, no browser id
+  top.push(pvpEntry(duel(small, 10), { startedAt: ago(400), host: "(deleted account)", guest: "Ola", hostSeat: "second", browser: null, guestBrowser: null, state: "abandoned" }));
   // Filler: finished single games spread over five days, so the list pages (100 at a time) and the charts have something to show.
   for (let i = 0; i < 120; i++) {
     top.push(single(i % 3 ? small : big, LEVELS[i % LEVELS.length], i % 2 ? "bot" : "human", { startedAt: ago(130 + i * 57), browser: i % 7 ? BROWSERS[i % BROWSERS.length] : null, resign: i % 11 === 0 }, i % 11 === 0 ? 6 : 400));

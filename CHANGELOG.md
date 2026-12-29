@@ -7,6 +7,19 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- 🗑️ **Delete your account** (#408): "Delete the account" on the account screen asks for a fresh code from the authenticator app, then removes the account, its secret and every session on every device. Your saved games stay for the statistics without any link to you: in the games stored in "My games" the account mark, the browser id and, in games against a friend, your nickname ("deleted account") are removed; games played with storing games unticked were never linked to the account and keep the nickname they were played under. The username is free with an empty history. If the server cannot save the cleaned games, the deletion answers an error and keeps the account, and trying again completes it. The administrator can delete an account too, in the Accounts tab.
+- 🔒 **Privacy page** (#408): `privacy.html`, in Polish and English, linked from the start screen and beside the create-account form, says what the site stores, why, for how long, what it does not store, and how to delete the account or complain. Who runs the site comes from the new server option `--operator-file FILE`; with accounts on and no such file the server warns at start.
+- 📚 **"I want to store my games"** on the create-account form, ticked at first (#409): a new account keeps its games in "My games" from the first one, unless the player unticks the box. It is a feature of the account, changeable at any time on the account screen, not a consent (D54).
+- 🧑‍🏫 **The trainer in the admin view's review** (#407): the same "Trainer" switch as in the player's review, for every kind of entry, with the win-chance bar naming whose chance it shows. The admin's move list no longer scrolls the whole page while stepping (#369).
+- API, all additive: `POST /api/v1/account/delete`, `POST /api/v1/admin/accounts/{username}/delete`, the `409` code `account-unreadable`, Config `operator`, and the optional `storeGames` of `POST /api/v1/account/confirm`.
+
+### Changed
+- 🏷️ The grade badge beside the ball is about 30% smaller, with thinner lines, so it hides fewer passes in a review (#405).
+
+### Fixed
+- 🟨 In the dark theme "Back to my games" on its sticky note was light text on yellow (1.27 : 1); it now uses the sticky note's dark ink (#404).
+
 ## [0.4.0] - 2026-12-28
 
 A trainer that grades every move, in a training game or in the review of your

@@ -69,6 +69,7 @@ import * as api from "./api.js";
 import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
+import * as TrainerView from "./trainer-view.js";
 
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
 const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
@@ -162,7 +163,7 @@ let rematchSeq = 0;                // bumped by each rematch request: a poll sen
  * once GET /account has answered. `acc` is the #account screen's state. */
 let me = null, meKnown = false;
 let accountReady = null;           // the GET /account of this page load, once asked
-const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null, forHistory: false };
+const acc = { reset: false, setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null, forHistory: false, deleted: false };
 /* Own history (E54). `hist` is the #history list, `own` the entry open on
  * #history/<kind>/<id>, and `box` the account screen's box while it saves. */
 const HISTORY_PAGE = 100;
@@ -209,7 +210,7 @@ function shownBall() {
 }
 /* The final position shows (no replay, or replay at its end): only then the goal
  * or stuck mark and the result card (D16). */
-const atFinal = () => (!rp || Replay.atEnd(rp)) && propCut < 0;
+const atFinal = () => (!rp || Replay.atEnd(rp)) && TV.cut() < 0;
 const matchSeat = (by) => (by === "first" ? 0 : 1);
 const matchView = (m) => m.passes.map((p) => ({ from: p.from, to: p.to, seat: matchSeat(p.by), move: p.move, bounce: p.bounce, opening: !!p.opening }));
 const matchIdOf = (m, seat) => (seat === 0 ? m.first : m.second);
@@ -236,6 +237,8 @@ function renderTexts() {
   $("btn-theme").setAttribute("aria-label", s.themeTo[other]);
   $("btn-theme").title = s.themeTo[other];
   $("rules").setAttribute("aria-label", s.rulesLabel);
+  // The privacy page (#408) opens in the game's language and theme.
+  document.querySelectorAll("a[href^=\"privacy.html\"]").forEach((a) => { a.href = "privacy.html?lang=" + ui.lang + "&theme=" + ui.theme; });
   document.querySelectorAll("[data-speed]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === speed)));
   $("subtitle").textContent = (screen === "pvp-wait" || isPvpBoard()) && pvp ? (pvp.guest ? s.subPvp(pvpNick(pvp, "first"), pvpNick(pvp, "second"), sizeLabel(pvp.size)) : s.subPvpWait(sizeLabel(pvp.size)))
     : screen === "pvp-join" ? (joinFor ? s.subPvpWait(sizeLabel(joinFor.size)) : s.subStart)
@@ -461,9 +464,9 @@ function renderMoves() {
   const cur = rp ? (rp.cursor ? rp.all[rp.cursor - 1].move : -1) : passes[passes.length - 1].move;
   const flip = screen === "match" ? false : isPvpBoard() ? pvpFlip(pvp) : ownPv() ? pvpFlip(ownPv()) : (screen === "own" ? ownItem() : game).human !== "first";
   // Training mode: each complete move's verdict pill; "Analiza niedostępna" when the engine is down.
-  const graded = !!tr.key && ["game", "result", "own"].includes(screen), nGraded = graded && tr.t ? tr.t.moveCount() : 0;
-  const isDown = graded && trainerDown();
-  const pill = (m) => (graded && !isDown && m < nGraded ? verdictHtml(m) : "");
+  const ls = TV.listState(), graded = ls.graded, nGraded = ls.n;
+  const isDown = ls.down;
+  const pill = (m) => (graded && !isDown && m < nGraded ? TV.verdictHtml(m) : "");
   const down = isDown ? "<li class=\"trainer-off\">" + esc(s.trainer.unavailable) + "</li>" : "";
   ol.innerHTML = down + moves.map((ps, m) => {
     if (!ps) return "";
@@ -505,7 +508,7 @@ function humanCanPass() { return screen === "game" && !busy && !game.result && g
 function renderBoard(g = game) {
   const s = t(), L = g.size.length, flip = g.human !== "first";
   // A training game's better move (#385) shows the position before the move it stands in for.
-  const cut = !rp && propCut >= 0 && screen === "game";
+  const propCut = TV.cut(), cut = !rp && propCut >= 0 && screen === "game";
   const passes = cut ? shown.passes.slice(0, propCut) : shown.passes, over = screen === "result" || screen === "own";
   const ball = cut ? (passes.length ? passes[passes.length - 1].to : shown.passes.length ? shown.passes[0].from : shownBall()) : shownBall();
   let goalMark = null;
@@ -521,7 +524,7 @@ function renderBoard(g = game) {
     animateFrom: ui.still ? -1 : animateFrom, dots: ui.dots,
     padX: matchMedia("(max-width: 720px)").matches ? Board.num("board-pad-x-phone") : Board.num("board-pad-x"),
     targets: humanCanPass() && !cut ? g.legal : [], targetSeat: humanSeat(g),
-    onTarget: humanPass, onMiss: screen === "game" ? (cut ? leaveBetter : missTap) : null,
+    onTarget: humanPass, onMiss: screen === "game" ? (cut ? TV.leaveBetter : missTap) : null,
     labels: { top: s.goalTopYou, bottom: s.goalTopBot },
     dirName: (dx, dy, goal) => s.passTo(s.dirs[dx + "," + dy], goal),
     ariaLabel: s.boardLabel(sizeLabel(g.size), passes.length, bv.x, bv.y),
@@ -931,7 +934,7 @@ function closeReplay() {
   stopReplay();
   if (shown) shown = { passes: rp.all, turn: shown.turn };
   rp = null;
-  propCut = -1;
+  TV.resetCut();
 }
 
 function stopReplay() { if (rp && rp.playing) { rp.playing = false; rp.gen++; } }
@@ -953,7 +956,7 @@ function renderReplay() {
   // The trainer switch (E60-S02): the replay of an own game only, with the engine served and WebAssembly.
   $("rp-trainer-row").hidden = !(screen === "own" && engineOk());
   $("rp-trainer").textContent = s.trainer.switch;
-  $("rp-trainer").setAttribute("aria-pressed", String(tr.on));
+  $("rp-trainer").setAttribute("aria-pressed", String(trainerOn));
 }
 
 /* The result card away from the final position: the outcome hides and the card
@@ -974,34 +977,15 @@ function replayGo(cursor, animate) {
   if (!rp) return;
   cursor = Math.max(0, Math.min(rp.all.length, cursor));
   if (cursor !== rp.cursor) {
-    prop.on = false; // stepping to another move removes the trainer's proposal (E62)
+    TV.dropProposal(); // stepping to another move removes the trainer's proposal (E62)
     animateFrom = animate && cursor > rp.cursor ? rp.cursor : -1;
     // The verdict badge waits for the pen to draw the stepped passes (board.js › draw-in).
     const drawn = animateFrom >= 0 ? 60 + (cursor - animateFrom - 1) * motion("motion-pen-stagger") + motion("motion-pen") : 0;
-    badgeAfterStep(cursor, drawn);
+    TV.afterStep(cursor, drawn);
     rp.cursor = cursor;
     rpScroll = true;
   }
   renderAll();
-}
-
-/* The verdict badge on the board (training mode): while the replay rests on the end of a
- * complete move, that move's grade shows beside the ball, and stays until the cursor
- * moves on (as chess.com's game review). After a step it waits for the pen to draw the
- * stepped passes. Only while the trainer is on. */
-const stepped = { cursor: -1, at: 0, delay: 0 };
-function badgeAfterStep(cursor, delay) { Object.assign(stepped, { cursor, at: Date.now(), delay }); }
-/* The badge for the position on the board, or null. */
-function moveBadge(at) {
-  if (!rp || !tr.t || trainerDown()) return null;
-  if (!at.exact || at.i < 1) return null;
-  const st = tr.t.move(at.i - 1);
-  if (!st || !st.mark) return null; // no grade yet: it shows when it arrives
-  const icons = t().trainer.icon;
-  if ((icons[st.mark] || icons.none) === icons.none) return null; // "—" (early, no choice, lost): no grade to show
-  // The pen still drawing the step: the badge pops in after it; later, at once.
-  const delay = stepped.cursor === rp.cursor ? Math.max(0, stepped.delay - (Date.now() - stepped.at)) : 0;
-  return { at: trainerBall(at.i, at.ends), icon: icons[st.mark], mark: st.mark, depth: st.depth, proof: st.label === "proof", seed: at.i, delay };
 }
 
 /* A replay control: first, prev, next, last or play. `other` steps by the
@@ -1039,432 +1023,53 @@ async function replayToggle() {
 }
 
 /* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode › UI/UX) ---------- */
-/* The analysis runs in the browser (web/trainer.js and its Worker), loaded with
- * import() only when a trainer opens: a training game, or the "Trener" switch in
- * the replay of an own game. It only advises: nothing it says reaches a game. The
- * page reads the trainer's display state (trainer.js › API) and draws it: verdict
- * pills in the move list, the evaluation bar, the trainer's proposal, the progress. */
-const engineOk = () => !!(config && config.engine === true) && typeof WebAssembly === "object";
-const sizeName = (z) => (z && typeof z === "object" ? z.id || z.length + "x" + z.width : String(z || ""));
-const seatName = (seat) => (seat === 0 ? "first" : "second");
-const tr = { key: null, t: null, gen: 0, failed: false, mode: null, seat: 0, passes: [], n: -1, over: false, on: false, unsub: null, timer: null, isHuman: null, kept: null };
-let trainerMod = null;
-const trainerCache = new Map();      // finished rungs, shared by the trainers of this page (trainer.js › cache)
-
-/* The game ended on the board (a goal or a stuck ball), not by a resignation or on time:
- * the last move is complete even when its last pass bounced (trainer.js › moveBoundaries). */
-const boardOver = (r) => !!r && r.kind !== "resign" && r.kind !== "timeout" && r.kind !== "invite-expired";
+/* The trainer's screen parts live in web/trainer-view.js (shared with the admin view's review,
+ * #407): a training game, or the "Trener" switch in the replay of an own game. This page says
+ * which trainer it wants (trainerWant) and where its board stands. */
+const engineOk = () => TrainerView.engineOk(config);
+let trainerOn = false;               // the "Trener" switch of an own game's replay
 
 /* The trainer the screen wants, or null. */
 function trainerWant() {
   if (!engineOk()) return null;
   if ((screen === "game" || screen === "result") && game && game.training) {
-    return { key: "g:" + game.id, mode: "game", size: sizeName(game.size), passes: game.passes, over: boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
+    return { key: "g:" + game.id, mode: "game", size: TrainerView.sizeName(game.size), passes: game.passes, over: TrainerView.boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
   }
-  const it = screen === "own" && tr.on ? ownItem() : null;
+  const it = screen === "own" && trainerOn ? ownItem() : null;
   if (!it) return null;
   const pv = it.kind === "pvp", you = pv ? youSeat(it) : null;
   return {
-    key: "h:" + own.kind + "/" + own.id + "/" + own.index, mode: "review", size: sizeName(pv ? it.pv.size : it.size), passes: it.passes,
-    over: boardOver(it.result || (it.pv && it.pv.result)),
+    key: "h:" + own.kind + "/" + own.id + "/" + own.index, mode: "review", size: TrainerView.sizeName(pv ? it.pv.size : it.size), passes: it.passes,
+    over: TrainerView.boardOver(it.result || (it.pv && it.pv.result)),
     seat: pv ? pvpSeatIdx(you) : humanSeat(it), isHuman: pv ? (p) => p.by === you : (p) => p.by === "human"
   };
 }
-
-/* Opens, feeds or closes the trainer to match the screen. A pass that bounces or a
- * new move only feeds it (nothing is cancelled); a takeback goes through takeback(). */
-function syncTrainer() {
-  const w = trainerWant();
-  if (!w) { closeTrainer(); return; }
-  if (tr.key !== w.key) { closeTrainer(); openTrainer(w); return; }
-  if (w.passes.length !== tr.n || w.over !== tr.over) { tr.passes = w.passes; tr.n = w.passes.length; tr.over = w.over; if (tr.t) tr.t.setPasses(w.passes, w.over); }
-}
-
-async function openTrainer(w) {
-  const my = ++tr.gen;
-  Object.assign(tr, { key: w.key, t: null, failed: false, mode: w.mode, seat: w.seat, passes: w.passes, n: w.passes.length, over: w.over, isHuman: w.isHuman, kept: null });
-  try {
-    if (!trainerMod) trainerMod = await import("./trainer.js");
-    if (my !== tr.gen) return;
-    const t = trainerMod.createTrainer({ size: w.size, passes: tr.passes, over: tr.over, mode: w.mode, isHuman: w.isHuman, cache: trainerCache });
-    if (my !== tr.gen) { t.close(); return; }
-    tr.t = t;
-    tr.unsub = t.subscribe(trainerChanged);
-  } catch (e) {
-    if (my !== tr.gen) return;
-    console.error(e);
-    tr.failed = true;
-  }
-  trainerChanged();
-}
-
-function closeTrainer() {
-  tr.gen++;
-  if (tr.unsub) tr.unsub();
-  if (tr.t) tr.t.close();
-  clearTimeout(tr.timer);
-  Object.assign(tr, { key: null, t: null, failed: false, mode: null, passes: [], n: -1, unsub: null, timer: null, isHuman: null, kept: null });
-  prop.on = false; better.on = false;
-}
-
-/* Trainer events come in bursts: redraw its parts (not the whole screen) once. */
-function trainerChanged() {
-  if (tr.timer) return;
-  tr.timer = setTimeout(() => {
-    tr.timer = null;
-    if (!tr.key || !["game", "result", "own"].includes(screen)) return;
-    renderMoves();
-    renderTrainer();
-  }, 40);
-}
-
-const trainerDown = () => tr.failed || (!!tr.t && tr.t.status() === "unavailable");
-const pct = (x) => Math.round(Math.max(0, Math.min(1, x)) * 100);
-
-/* The position the board shows, as the trainer counts: i complete moves, and whether
- * the board stands exactly there (a replay cursor or the live board may stand mid-move). */
-function trainerAt() {
-  const ends = trainerMod ? trainerMod.moveBoundaries(tr.passes, tr.over) : [0];
-  // A review's proposal stands on the position before the selected move (E62).
-  const c = propCut >= 0 ? propCut : rp ? rp.cursor : shown ? shown.passes.length : 0;
-  let i = 0;
-  while (i + 1 < ends.length && ends[i + 1] <= c) i++;
-  return { i, exact: ends[i] === c, ends };
-}
-/* The ball of position i. */
-function trainerBall(i, ends) {
-  if (i > 0) return tr.passes[ends[i] - 1].to;
-  return tr.passes.length ? tr.passes[0].from : shownBall();
-}
-/* The player's win chance in an Eval (docs/engine-protocol.md: `chance` is the side to move's). */
-function myChance(ev) {
-  const me = seatName(tr.seat);
-  if (ev.ended) return ev.winner === me ? 1 : 0;
-  return ev.toMove === me ? ev.chance : 1 - ev.chance;
-}
-/* A proven position (#380, docs/engine-protocol.md › endIn): {win, n} from the player's seat, n the
- * player's own moves until the game ends (the side to move plays the odd ones); null when not proven. */
-function proofOf(ev) {
-  if (!ev || ev.ended || !Number.isInteger(ev.endIn) || ev.endIn < 1 || (ev.fact !== "W" && ev.fact !== "L")) return null;
-  const mine = ev.toMove === seatName(tr.seat);
-  return { win: (ev.fact === "W") === mine, n: mine ? Math.ceil(ev.endIn / 2) : Math.floor(ev.endIn / 2) };
-}
-/* Its words: "Wygrana w 2 ruchach", "Przegrana w ruchu rywala", … */
-function proofText(pr) {
-  const st = t().trainer;
-  if (!pr) return "";
-  if (pr.n === 0) return pr.win ? st.proofWinNow : st.proofLossNow;
-  return pr.win ? st.proofWin(pr.n) : st.proofLoss(pr.n);
-}
-/* The arrows of a move given as the points the ball visits from `from` (screen directions). */
-function arrowsOf(from, pts, flip) {
-  const s = t(), ds = [];
-  let at = from;
-  for (const p of pts) { ds.push(dir(flip, at, p)); at = p; }
-  return { arrows: ds.map((d) => ARROWS[d] || "·").join(""), said: ds.map((d) => s.dirs[d] || d).join(", ") };
-}
+const syncTrainer = () => TV.sync(trainerWant());
+const renderTrainer = () => TV.render();
 const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : game.human !== "first");
-
-/* The verdict pill of complete move k: the icon tinted by depth, the rung label, the word in aria-label and title. */
-function verdictHtml(k) {
-  const s = t().trainer, st = tr.t ? tr.t.move(k) : null;
-  if (!st) return "";
-  let icon = "·", word = s.pending, label = "", aria = s.pending, mark = "pending";
-  if (st.status === "unavailable") { icon = s.icon.none; word = aria = s.unavailable; mark = "unavailable"; }
-  else if (st.status === "error") { icon = s.icon.none; word = aria = s.verdict.none; mark = "none"; }
-  else if (st.mark) {
-    mark = st.mark; icon = s.icon[mark] || s.icon.none; word = s.verdict[mark] || s.verdict.none;
-    label = s.rung[st.label] || st.label;
-    aria = s.aria(word, s.depthAria[st.label] || st.label);
-  }
-  const running = st.running && st.mark ? " is-running" : "";
-  return "<span class=\"verdict d" + st.depth + running + "\" data-k=\"" + k + "\" data-mark=\"" + mark + "\" data-label=\"" + esc(st.label || "") +
-    "\" role=\"img\" aria-label=\"" + esc(aria) + "\" title=\"" + esc(aria) + "\"><span class=\"vi\" aria-hidden=\"true\">" + esc(icon) +
-    "</span><span class=\"vr\" aria-hidden=\"true\">" + esc(label) + "</span></span>";
-}
-
-/* The bar, the progress, the proposal and (a training game) the human's latest move. */
-function renderTrainer() {
-  const s = t(), st = s.trainer, on = !!tr.key && ["game", "result", "own"].includes(screen);
-  $("trainer-bar").hidden = !on;
-  $("eval").hidden = !on;
-  const board = $("board");
-  if (!on) { $("trainer-last").hidden = true; Board.badge(board, null); Board.proposal(board, null); return; }
-  const down = trainerDown(), ready = !!tr.t && tr.t.status() === "ready";
-  // The progress: "Wczytuję analizę…", "Analiza 200k: 12 / 37", or "Analiza niedostępna".
-  let status = st.loading;
-  if (down) status = st.unavailable;
-  else if (ready) {
-    const p = tr.t.progress();
-    status = p.total ? st.progress(trainerMod.rungLabel(p.rung), p.done, p.total) : "";
-    if (tr.t.capped()) status += (status ? " · " : "") + (tr.t.deepening() ? st.deepening : st.capped);
-  }
-  const el = $("trainer-status");
-  if (el.textContent !== status) el.textContent = status;
-  el.dataset.state = down ? "unavailable" : ready ? "ready" : "loading";
-  // The bar: the player's win chance in the position on the board.
-  const at = trainerAt();
-  // A review analyses the move on the board first, however the player got to it; with the
-  // trainer's proposal asked for, the move it stands in for (E62: tr.t.look).
-  const pa = proposalActive(), ba = betterActive();
-  // A proposal or a better move that has lapsed (the trainer went down, a deeper rung agreed
-  // with the played move) leaves the board cut, and a new one needs it cut: redraw it whole.
-  if (cutWanted() !== propCut) { if (!pa) prop.on = false; if (!ba) better.on = false; renderAll(); return; }
-  if (ready && !down && tr.mode === "review") tr.t.look(pa ? pa.i : at.i ? at.i - 1 : null);
-  // A green move on the board stands in for a played one (a training game's better move, a
-  // review's proposal): the bar shows the position after it (#400), until then in progress (#391).
-  // The live proposal of a training game keeps the position on the board.
-  // A review's proposal on a position proven lost draws no move: the bar stays on the board.
-  const lostAt = (i) => { const q = tr.t && tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
-  const green = ba ? ba : pa && pa.mode === "review" && !lostAt(pa.i) ? { k: pa.i, budget: null } : null;
-  const pos = tr.t && !down ? (green ? tr.t.suggested(green.k, green.budget) : tr.t.position(at.i)) : null;
-  const ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
-  const bar = $("eval");
-  // A proof: "Wygrana w 2 ruchach" in the trainer bar under the board (#380).
-  const proof = proofOf(ev), pEl = $("trainer-proof"), pTxt = proofText(proof);
-  pEl.hidden = !proof;
-  if (pEl.textContent !== pTxt) pEl.textContent = pTxt;
-  if (proof) { pEl.dataset.result = proof.win ? "win" : "loss"; pEl.title = st.proofTitle; }
-  if (ev) {
-    const p = pct(myChance(ev)), depth = st.depthAria[pos.label] || pos.label;
-    bar.dataset.depth = String(pos.depth);
-    $("eval-fill").style.height = p + "%";
-    $("eval-pct").textContent = st.chance(p);
-    $("eval-rung").textContent = st.rung[pos.label] || pos.label;
-    bar.setAttribute("aria-valuenow", String(p));
-    const said = st.bar(p, depth) + (proof ? ". " + proofText(proof) : "");
-    bar.setAttribute("aria-valuetext", said);
-    bar.title = said;
-    tr.kept = { key: tr.key, p };
-  } else {
-    // No result for this position yet (#391): the bar keeps the value it showed last (the
-    // player's own chance, so it never flips with the side to move), marked provisional: no
-    // depth tint, "…", and "analiza w toku" for a screen reader, never the old number as this
-    // position's result. Neutral (50%, "—") with nothing to keep, with the trainer down, or on
-    // a position the engine refused or crashed on (trainer.js › position().failed; a crash says
-    // "Analiza niedostępna" as its move's pill does): those drop the kept value.
-    const refused = !down && !!(pos && pos.failed);
-    if (down || refused) tr.kept = null;
-    const kept = tr.kept && tr.kept.key === tr.key ? tr.kept.p : null;
-    const said = down || (refused && pos.failed === "crash") ? st.unavailable : refused ? st.verdict.none : st.pending;
-    bar.dataset.depth = "0";
-    $("eval-fill").style.height = (kept === null ? 50 : kept) + "%";
-    $("eval-pct").textContent = kept === null ? "—" : st.chance(kept);
-    $("eval-rung").textContent = down || refused ? "" : "…";
-    bar.removeAttribute("aria-valuenow");
-    bar.setAttribute("aria-valuetext", said);
-    bar.title = said;
-  }
-  bar.setAttribute("aria-label", st.winChance);
-  Board.badge(board, pa || ba ? null : moveBadge(at));
-  renderProposal(pa);
-  renderBetter(ba);
-  renderTrainerLast(ba);
-}
-
-/* ---------- The trainer's proposal (E62, E63; spec 2026-12-26-training-mode › Addendum) ----------
- * "Propozycja trenera" draws the trainer's best complete move — the first move of the line of
- * a position the trainer evaluates anyway — in the trainer's green pen (hollow, --pen-trainer).
- * In a review it stands in place of one of the player's own moves: the board shows the position
- * before that move, until the player steps to another move. In a training game it is for the
- * next move only, at the player's turn, until their first pass ("Cofnij", then ask, for a move
- * already played). It only advises: it never draws, plays or sends a pass, and nothing counts
- * or limits it (R22, N16). */
-const prop = { on: false, key: null, mode: null, i: -1, cursor: -1, n: -1 };
-let propCut = -1;                     // the board's cut (cutWanted): a review's proposal or a training game's better move, or -1
-
-/* Where a proposal could stand now, or null: {mode, i: the position (complete moves before it),
- * cut: its pass count, own: the move there is the player's, ends, played: a review's played move}. */
-function proposalSpot() {
-  if (!tr.t || !trainerMod || trainerDown()) return null;
-  const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
-  if (tr.mode === "review" && screen === "own" && rp && rp.cursor > 0) {
-    // The move the selected pass belongs to: ends[k] < cursor ≤ ends[k + 1].
-    let k = 0;
-    while (k + 1 < ends.length && ends[k + 1] < rp.cursor) k++;
-    if (k + 1 >= ends.length) return null; // an unfinished last move
-    const first = tr.passes[ends[k]];
-    return { mode: "review", i: k, cut: ends[k], ends, own: !!first && !!tr.isHuman && tr.isHuman(first), played: tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to) };
-  }
-  if (tr.mode === "game" && screen === "game" && humanCanPass() && shown) {
-    // The player's turn, before their first pass: the board stands on a move boundary.
-    const n = shown.passes.length, i = ends.indexOf(n);
-    if (n !== tr.passes.length || i < 0) return null;
-    return { mode: "game", i, cut: n, ends, own: true, played: null };
-  }
-  return null;
-}
-
-/* The proposal on screen, or null: asked for, and the board still where it was asked. */
-function proposalActive() {
-  if (!prop.on || !tr.key || prop.key !== tr.key) return null;
-  const sp = proposalSpot();
-  if (!sp || !sp.own || sp.mode !== prop.mode || sp.i !== prop.i || sp.cut !== prop.n) return null;
-  if (sp.mode === "review" && rp.cursor !== prop.cursor) return null;
-  return sp;
-}
-
-/* The board's cut now: a review's proposal (the position before the selected move), a training
- * game's better move (#385, the position before the move it stands in for), or -1. */
-function cutWanted() {
-  const pa = rp ? proposalActive() : null;
-  if (pa && pa.mode === "review") return pa.cut;
-  const ba = betterActive();
-  return ba ? ba.cut : -1;
-}
-
+const TV = TrainerView.createTrainerView({
+  t,
+  active: () => ["game", "result", "own"].includes(screen),
+  reviewing: () => screen === "own",
+  playing: () => screen === "game",
+  rp: () => rp,
+  shownCount: () => (shown ? shown.passes.length : 0),
+  startBall: () => shownBall(),
+  flip: boardFlip,
+  canPass: () => humanCanPass() && !!shown,
+  busy: () => busy,
+  game: () => (shown ? game : null),
+  render: () => renderAll(),
+  renderMoves: () => renderMoves(),
+  stopReplay: () => stopReplay()
+});
 /* A review's proposal (E62): the board shows the position before the selected move, so the
  * played move is hidden while the proposal stands in its place. A training game's better move
  * (#385) cuts the board at render time instead: `shown` is the live game there, never cut.
  * After syncReplay and syncTrainer. */
 function syncProposal() {
-  propCut = cutWanted();
-  if (propCut >= 0 && rp) shown.passes = shown.passes.slice(0, propCut);
-}
-
-/* ---------- The trainer's better move on the board (#385) ----------
- * In a training game the last-move box names the engine's better move under the player's
- * move ("Lepszy był") and under the bot's ("Bot powinien był"). Pressing its arrows draws it
- * in the trainer's green pen in place of the played move: the board shows the position before
- * that move (for the player's move, the bot's reply after it goes too), without targets, until
- * the player presses the arrows again, presses Escape, taps the board, takes back, or the game
- * moves on. It only shows: it never draws, plays or sends a pass (R22). */
-const better = { on: false, key: null, k: -1, n: -1 };
-
-/* The engine's better move than complete move k, or null: {k, from, pts, label, cut, ends}.
- * The same test as the box's "Lepszy był" line. */
-function betterOf(k) {
-  if (!tr.t || !trainerMod || trainerDown()) return null;
-  const m = tr.t.move(k);
-  if (!m || !trainerMod.showBetter(m)) return null;
-  const ends = trainerMod.moveBoundaries(tr.passes, tr.over);
-  if (k + 1 >= ends.length) return null;
-  // The move the verdict judged: the first move of the line at the verdict's own rung (#400), so
-  // the green move, its bar and the box's numbers are the same engine move whatever deeper rung
-  // position k reached since (an early move's verdict stays at 20k while the board climbs).
-  const sg = tr.t.suggested(k, m.budget), bl = sg && Array.isArray(sg.pts) ? sg.pts : null;
-  if (!bl || !bl.length) return null;
-  const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to);
-  if (bl.length === pts.length && bl.every((p, j) => p.x === pts[j].x && p.y === pts[j].y)) return null;
-  return { k, from: trainerBall(k, ends), pts: bl, label: trainerMod.rungLabel(m.budget), budget: m.budget, cut: ends[k], ends, human: !!m.human };
-}
-
-/* The better move on the board, or null: asked for, on the live training game, still in the box. */
-function betterActive() {
-  if (!better.on || !tr.key || better.key !== tr.key || tr.mode !== "game" || screen !== "game" || rp) return null;
-  if (!game || !shown || busy || tr.passes.length !== better.n || shown.passes.length !== tr.passes.length) return null;
-  if (!trainerMod.latestMoves(tr.t).includes(better.k)) return null;
-  return betterOf(better.k);
-}
-
-/* The arrows in the box: show the better move than move k, or go back to the live board. */
-function toggleBetter(k) {
-  if (busy) return; // the bot's reply is still being drawn: nothing to stand in for yet
-  if (betterActive() && better.k === k) better.on = false;
-  else if (betterOf(k)) {
-    Object.assign(better, { on: true, key: tr.key, k, n: tr.passes.length });
-    prop.on = false; // one green move at a time
-  } else return;
-  renderAll();
-  // The box was redrawn: keep the keyboard on the pressed arrows.
-  const b = document.querySelector("#trainer-last .tl-show[data-better=\"" + k + "\"]");
-  if (b) b.focus();
-}
-function leaveBetter() { if (better.on) { better.on = false; renderAll(); } }
-
-/* The green move, and its text equivalent under the board. After renderProposal. */
-function renderBetter(ba) {
-  if (!ba) return;
-  const st = t().trainer, note = $("proposal-note"), label = st.rung[ba.label] || ba.label || "";
-  Board.proposal($("board"), { start: ba.from, pts: ba.pts, label });
-  const a = arrowsOf(ba.from, ba.pts, boardFlip());
-  note.dataset.same = "false";
-  note.innerHTML = "<span class=\"pn-head\">" + esc(ba.human ? st.better("") : st.botBetter("")) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
-    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + " <span class=\"pn-back\">— " + esc(st.betterBack) + "</span>";
-  note.hidden = false;
-}
-
-/* The button: asks for the proposal, or removes it. */
-function toggleProposal() {
-  if (proposalActive()) { prop.on = false; renderAll(); return; }
-  better.on = false; // the proposal stands on the live board
-  const sp = proposalSpot();
-  if (!sp || !sp.own) return;
-  stopReplay();
-  Object.assign(prop, { on: true, key: tr.key, mode: sp.mode, i: sp.i, cursor: rp ? rp.cursor : -1, n: sp.cut });
-  renderAll();
-}
-
-/* The button, the green move on the board and its text equivalent. */
-function renderProposal(pa) {
-  const st = t().trainer, btn = $("btn-proposal"), note = $("proposal-note"), board = $("board");
-  const where = (tr.mode === "review" && screen === "own") || (tr.mode === "game" && screen === "game");
-  btn.hidden = !where;
-  const off = () => { note.hidden = true; note.innerHTML = ""; delete note.dataset.same; Board.proposal(board, null); };
-  if (!where) return off();
-  const sp = pa || proposalSpot();
-  const pos = pa ? tr.t.position(pa.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
-  // A position proven lost has no move worth proposing: every move loses.
-  const lostAt = (i) => { const q = tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
-  const lost = !!sp && sp.own && lostAt(sp.i);
-  const mv = ev && !ev.ended && !lost && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
-  btn.disabled = !pa && !(sp && sp.own && !lost);
-  btn.setAttribute("aria-pressed", String(!!pa));
-  btn.dataset.state = !pa ? "off" : ev ? "shown" : "pending";
-  btn.textContent = pa && !ev ? st.proposalPending : st.proposal;
-  btn.title = sp && !sp.own ? st.proposalOwnOnly : lost ? st.proposalLost : st.proposalTitle;
-  if (!pa || !ev) return off();
-  if (!mv) { Board.proposal(board, null); note.textContent = lost ? st.proposalLost : st.proposalNone; note.hidden = false; return; }
-  const start = trainerBall(pa.i, pa.ends), label = st.rung[pos.label] || pos.label || "", a = arrowsOf(start, mv, boardFlip());
-  Board.proposal(board, { start, pts: mv, label });
-  const same = !!pa.played && pa.played.length === mv.length && pa.played.every((p, j) => p.x === mv[j].x && p.y === mv[j].y);
-  note.dataset.same = String(same);
-  note.innerHTML = "<span class=\"pn-head\">" + esc(st.proposalSay) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
-    (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + (same ? " <span class=\"pn-same\">" + esc(st.proposalSame) + "</span>" : "");
-  note.hidden = false;
-}
-
-/* A training game: the latest complete move of each side, in game order, one line each —
- * the arrows in the side's pen, the verdict, and the player's win chance after the better of
- * the played and the engine's move → after the played one (#400: the numbers the grade
- * compares, at the verdict's rung; the verdict counts the mover's chance: flipped for the bot). Under the player's move,
- * "Lepszy był: …" when the engine preferred another move; under the bot's, "Bot powinien
- * był: …" only for a mistake or worse (a weak bot's inaccuracies would fill the box). */
-function renderTrainerLast(ba) {
-  const box = $("trainer-last"), s = t(), st = s.trainer;
-  if (tr.mode !== "game" || screen !== "game" || !tr.t || trainerDown()) { box.hidden = true; return; }
-  const ks = trainerMod.latestMoves(tr.t);
-  if (!ks.length) { box.hidden = true; return; }
-  const ends = trainerMod.moveBoundaries(tr.passes, tr.over), flip = boardFlip(), me = humanSeat(game);
-  const html = ks.map((k) => {
-    const m = tr.t.move(k), from = trainerBall(k, ends), seat = m.human ? me : 1 - me;
-    const pts = tr.passes.slice(ends[k], ends[k + 1]).map((p) => p.to), played = arrowsOf(from, pts, flip);
-    const v = m.verdict, ch = trainerMod.playerChance(m);
-    let head = "<strong>" + esc(m.human ? st.yourMove(k + 1) : st.botMove(k + 1)) + ":</strong> <span class=\"arrows\" aria-label=\"" + esc(played.said) + "\">" +
-      esc(played.arrows) + "</span> " + verdictHtml(k) + (m.mark ? " <span class=\"tl-word\">" + esc(st.verdict[m.mark] || "") + "</span>" : "");
-    if (ch) {
-      const a = st.chance(pct(ch.best ?? ch.before)), b = st.chance(pct(ch.after)), said = st.bestThisSay(a, b);
-      head += " <span class=\"tl-chance\" aria-label=\"" + esc(said) + "\" title=\"" + esc(said) + "\">· " + esc(st.bestThis(a, b)) + "</span>";
-    } else if (!v && m.status === "pending") head += " <span class=\"note tl-deep\">· " + esc(st.pending) + "</span>";
-    let row = "<p class=\"tl-head p" + seat + "\" data-side=\"" + (m.human ? "human" : "bot") + "\">" + head + "</p>";
-    // The engine's move in the position before (its line's first move), when the verdict says it
-    // differs: its arrows show it on the board in the trainer's green pen (#385).
-    const bo = betterOf(k);
-    if (bo) {
-      const b = arrowsOf(from, bo.pts, flip), on = !!ba && ba.k === k;
-      // A toggle keeps one name; aria-pressed carries the state (#385).
-      row += "<p class=\"tl-better\">" + esc(m.human ? st.better("") : st.botBetter("")) +
-        "<button type=\"button\" class=\"tl-show\" data-better=\"" + k + "\" aria-pressed=\"" + on + "\"" + (busy ? " disabled" : "") +
-        " aria-label=\"" + esc(b.said + " — " + st.betterShow) + "\" title=\"" + esc(on ? st.betterBack : st.betterShow) + "\">" +
-        "<span class=\"arrows\" aria-hidden=\"true\">" + esc(b.arrows) + "</span></button></p>";
-    }
-    return row;
-  }).join("");
-  // Trainer events redraw the box: a focused better-move button keeps the focus (#385).
-  const keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.better : null;
-  if (box.innerHTML !== html) box.innerHTML = html;
-  if (keep != null && !box.contains(document.activeElement)) { const b = box.querySelector(".tl-show[data-better=\"" + keep + "\"]"); if (b) b.focus(); }
-  box.hidden = false;
+  const c = TV.syncCut();
+  if (c >= 0 && rp) shown.passes = shown.passes.slice(0, c);
 }
 
 /* "Cofnij" (E61-S03): takes back the human's unfinished move, or their last complete
@@ -1472,14 +1077,14 @@ function renderTrainerLast(ba) {
  * Worker), and a finished training game reopens on the game screen. */
 async function takeback() {
   if (!game || !game.training || busy) return;
-  busy = true; warnKey = null; resultWarn = null; prop.on = false; better.on = false; renderAll();
+  busy = true; warnKey = null; resultWarn = null; TV.dropProposal(); TV.dropBetter(); renderAll();
   try {
     const g = await api.takeback(game.id);
     busy = false; ++epoch;
     game = g;
     closeReplay();
     shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
-    if (tr.t && tr.key === "g:" + g.id) { tr.passes = g.passes; tr.n = g.passes.length; tr.over = boardOver(g.result); tr.t.takeback(g.passes, tr.over); }
+    TV.takeback("g:" + g.id, g.passes, TrainerView.boardOver(g.result));
     if (screen !== "game") { history.replaceState(null, "", "#game/" + g.id); show("game"); } else renderAll();
   } catch (e) {
     busy = false;
@@ -1506,7 +1111,7 @@ function failure(e) {
 async function present(g, from, drawn, started) {
   const my = ++epoch;
   game = g;
-  better.on = false; // the game moved on (#385)
+  TV.dropBetter(); // the game moved on (#385)
   const all = viewPasses(g, g.passes), botStart = all.length - g.botMove.length;
   shown = { passes: all.slice(0, botStart), turn: g.botMove.length ? "bot" : "human" };
   animateFrom = drawn || from >= botStart ? -1 : from;
@@ -1612,8 +1217,8 @@ async function humanPass(p) {
   const ball = shownBall(), started = performance.now(), from = game.passes.length;
   const last = shown.passes[shown.passes.length - 1];
   warnKey = null; busy = true;
-  prop.on = false; // the player's first pass removes the trainer's proposal (E63)
-  better.on = false;
+  TV.dropProposal(); // the player's first pass removes the trainer's proposal (E63)
+  TV.dropBetter();
   // Draw the picked pass at once; the server confirms it (it is one of `legal`).
   shown.passes = shown.passes.concat([{ from: ball, to: p, seat: humanSeat(game), move: last ? (last.seat === humanSeat(game) && last.bounce ? last.move : last.move + 1) : 0, bounce: false }]);
   animateFrom = shown.passes.length - 1;
@@ -1734,7 +1339,7 @@ function drawBoard() {
   else if (screen === "own" && ownPv()) renderPvpBoard(ownPv());
   else if (screen === "own" && ownItem()) renderBoard(ownItem());
   // Board.draw cleared the trainer's layers (the line, the badge, the proposal): fill them again.
-  if (tr.key && ["game", "result", "own"].includes(screen)) renderTrainer();
+  if (TV.key() && ["game", "result", "own"].includes(screen)) renderTrainer();
 }
 
 function renderPvpWait() {
@@ -2453,6 +2058,8 @@ function renderAccount() {
   $("account-in").hidden = !me;
   $("account-forms").hidden = !!me;
   $("account-history-note").hidden = !!me || !acc.forHistory;
+  // #408: once deleted, the forms say so
+  $("account-deleted").hidden = !!me || !acc.deleted;
   if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; renderStoreGames(); return; }
   // Log in (S8, S11)
   $("btn-login").disabled = !!acc.busy;
@@ -2464,6 +2071,8 @@ function renderAccount() {
   $("setup-step").hidden = !st;
   $("create-reset-box").hidden = !acc.reset;
   $("create-reset-hint").hidden = !acc.reset;
+  // #409: the new account's box; a reset-code setup keeps the account's own choice (H11)
+  $("create-store-box").hidden = !!acc.reset;
   $("btn-reset-toggle").textContent = acc.reset ? s.noReset : s.haveReset;
   $("btn-reset-toggle").setAttribute("aria-expanded", String(acc.reset));
   $("btn-next").disabled = !!acc.busy;
@@ -2524,6 +2133,58 @@ async function loadAccount() {
   meKnown = true;
   renderAll();
 }
+/* ---------- "Usuń konto" (#408): a fresh code in a dialog; Esc and "Anuluj" change nothing ---------- */
+const delAcc = { busy: false, warn: null };
+function renderDeleteDialog() {
+  const s = t();
+  $("btn-delete-yes").disabled = delAcc.busy;
+  $("btn-delete-yes").textContent = delAcc.busy ? s.deleting : s.deleteBtn;
+  $("btn-delete-no").disabled = delAcc.busy;
+  $("delete-code").disabled = delAcc.busy;
+  showWarn("delete-warn", delAcc.warn);
+}
+function openDelete() {
+  if (!me) return;
+  Object.assign(delAcc, { busy: false, warn: null });
+  $("delete-code").value = "";
+  renderDeleteDialog();
+  const d = $("delete-dialog");
+  if (!d.open) d.showModal();
+  $("delete-code").focus();
+}
+function closeDelete(refocus) {
+  if (delAcc.busy) return;
+  const d = $("delete-dialog");
+  if (d.open) d.close();
+  Object.assign(delAcc, { busy: false, warn: null });
+  $("delete-code").value = "";
+  if (refocus !== false && !$("btn-delete-open").hidden && $("btn-delete-open").offsetParent) $("btn-delete-open").focus();
+}
+async function doDelete() {
+  if (!me || delAcc.busy) return;
+  Object.assign(delAcc, { busy: true, warn: null });
+  renderDeleteDialog();
+  try {
+    await api.deleteAccount($("delete-code").value);
+    delAcc.busy = false;
+    closeDelete(false);
+    me = null; meKnown = true;
+    resetAccountForms(); acc.reset = false; acc.forHistory = false;
+    forgetOwn();
+    acc.deleted = true;
+    if (screen !== "account") go("account"); else renderAll();
+    $("account-deleted").focus();
+  } catch (e) {
+    delAcc.busy = false;
+    // The login ended elsewhere meanwhile (a reset, another device's deletion): nothing to delete here.
+    if (e instanceof api.ApiError && e.status === 401 && e.code === "unauthorized") { closeDelete(false); me = null; forgetOwn(); renderAll(); return; }
+    delAcc.warn = accFailure(e, "delete");
+    $("delete-code").value = "";
+    renderDeleteDialog();
+    $("delete-code").focus();
+  }
+}
+
 function resetAccountForms() {
   Object.assign(acc, { setup: null, setupGone: false, busy: null, loginWarn: null, createWarn: null, confirmWarn: null, keyNote: null });
   Object.assign(box, { busy: false, note: null, warn: null });
@@ -2532,15 +2193,17 @@ function resetAccountForms() {
 /* Logged in (S3, S8): the header names the account and the page returns to the start screen (W3). */
 function loggedIn(a) {
   me = a; meKnown = true;
-  resetAccountForms(); acc.reset = false;
+  resetAccountForms(); acc.reset = false; acc.deleted = false;
   ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
+  // #409: the next account made on this page starts with the box ticked again
+  $("create-store").checked = true;
   // Asked to log in by #history (R11): back to the list it asked for.
   go(acc.forHistory ? "history" : "start");
 }
 
 async function doLogin() {
   if (acc.busy) return;
-  acc.busy = "login"; acc.loginWarn = null; renderAll();
+  acc.busy = "login"; acc.loginWarn = null; acc.deleted = false; renderAll();
   try {
     const r = await api.login($("login-username").value, $("login-code").value);
     loggedIn(r.account);
@@ -2553,10 +2216,10 @@ async function doLogin() {
 }
 async function doSetup() {
   if (acc.busy) return;
-  acc.busy = "setup"; acc.createWarn = null; renderAll();
+  acc.busy = "setup"; acc.createWarn = null; acc.deleted = false; renderAll();
   try {
     const st = await api.setup($("create-username").value, acc.reset ? $("create-reset").value : undefined);
-    Object.assign(acc, { busy: null, setup: st, setupGone: false, confirmWarn: null, keyNote: null });
+    Object.assign(acc, { busy: null, setup: Object.assign({}, st, { reset: !!acc.reset }), setupGone: false, confirmWarn: null, keyNote: null });
     $("setup-code").value = "";
     renderAll();
     $("setup-code").focus();
@@ -2570,7 +2233,8 @@ async function doConfirm() {
   if (acc.busy || !acc.setup || acc.setupGone) return;
   acc.busy = "confirm"; acc.confirmWarn = null; renderAll();
   try {
-    const r = await api.confirm(acc.setup.setupId, $("setup-code").value);
+    // #409: the box goes with confirm, saved with the account in one write; a reset setup sends none
+    const r = await api.confirm(acc.setup.setupId, $("setup-code").value, acc.setup.reset ? undefined : $("create-store").checked);
     loggedIn(r.account);
   } catch (e) {
     acc.busy = null; acc.confirmWarn = accFailure(e, "confirm");
@@ -2647,15 +2311,19 @@ function pvpOutcome(e) {
   if (r.kind === "timeout") return won ? "wonTime" : "lostTime";
   return won ? "won" : "lost";
 }
+/* #408: the server's nickname of a deleted account's seat, shown in the page's language.
+ * A real nickname has no parentheses (P6), so it is never someone's. */
+const DELETED_NICKNAME = "(deleted account)";
+const shownNick = (n) => (n === DELETED_NICKNAME ? t().deletedAccount : n);
 /* The other player's nickname of an own pvp entry. */
-const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : String(n); };
+const pvpOpponent = (e) => { const n = playersOf(e)[1 - pvpSeatIdx(youSeat(e))]; return n === null || n === undefined ? "?" : shownNick(String(n)); };
 /* An own pvp EntryDetail as the PvP screens read a PvpGame: host and guest with their
  * seats and nicknames, `you` as the role of the reader's seat ("host" when the same
  * account holds both, H16), the ball where the last pass ended. */
 function pvpOfEntry(d) {
   const you = youSeat(d), pl = playersOf(d);
   const hostSeat = d.hostSeat === "first" || d.hostSeat === "second" ? d.hostSeat : you;
-  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return String(n === null || n === undefined ? fallback || "?" : n); };
+  const nickAt = (seat, fallback) => { const n = pl[pvpSeatIdx(seat)]; return shownNick(String(n === null || n === undefined ? fallback || "?" : n)); };
   const size = d.size && typeof d.size === "object" ? d.size : (config && config.sizes.find((z) => z.id === d.size)) || { length: 10, width: 8 };
   const last = d.passes.length ? d.passes[d.passes.length - 1].to : null;
   return {
@@ -2853,7 +2521,7 @@ async function route() {
   ++epoch;
   playing = false; thinking = false;
   stopReplay(); rp = null;
-  tr.on = false; // leaving the replay closes the trainer
+  trainerOn = false; // leaving the replay closes the trainer
   stopPoll(); pvpId = null;
   const hm = /^history(?:\/(game|series|pvp)\/([A-Za-z0-9_-]+))?$/.exec(h);
   if (hm) return routeHistory(hm[1], hm[2]);
@@ -2975,9 +2643,9 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-resign") resign();
   else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
-  else if (b.id === "rp-trainer" && screen === "own") { tr.on = !tr.on; renderAll(); }
-  else if (b.id === "btn-proposal") toggleProposal();
-  else if (b.dataset.better && screen === "game") toggleBetter(Number(b.dataset.better));
+  else if (b.id === "rp-trainer" && screen === "own") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "btn-proposal") TV.toggleProposal();
+  else if (b.dataset.better && screen === "game") TV.toggleBetter(Number(b.dataset.better));
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go(b.id === "btn-change" && game && game.training ? "new/training" : "new/bot"); }
   else if (b.id === "btn-match") {
     const sd = formSeed();
@@ -2999,7 +2667,7 @@ document.addEventListener("click", (e) => {
   else if (b.classList.contains("move-jump") && rp) {
     stopReplay();
     // With the trainer on, selecting a move takes it to 1M first, past the device cap too (E60-S02).
-    if (tr.t && tr.mode === "review") tr.t.deepen(Number(b.dataset.move));
+    TV.deepen(Number(b.dataset.move));
     replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
   }
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
@@ -3011,6 +2679,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-join-code") joinByCode();
   else if (b.id === "btn-pvp-resign") pvpResignNow();
   else if (b.id === "btn-account-out") doLogout();
+  else if (b.id === "btn-delete-open") openDelete();
+  else if (b.id === "btn-delete-no") closeDelete();
   else if (b.id === "btn-account-start") go("start");
   else if (b.id === "btn-reset-toggle") { acc.reset = !acc.reset; acc.createWarn = null; renderAll(); $(acc.reset ? "create-reset" : "create-username").focus(); }
   else if (b.id === "btn-setup-again") setupAgain();
@@ -3022,12 +2692,14 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-rematch-no") rematchAct(true);
   else if (b.id === "btn-wait-start" || b.id === "btn-join-start") { startWarn = null; go("start"); }
 });
+/* #408: Escape closes the deletion's dialog as "Anuluj" does (not while it deletes). */
+$("delete-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeDelete(); });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
 document.addEventListener("submit", (e) => {
   const f = e.target;
-  if (!f || !["login-form", "create-form", "confirm-form"].includes(f.id)) return;
+  if (!f || !["login-form", "create-form", "confirm-form", "delete-form"].includes(f.id)) return;
   e.preventDefault();
-  if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else doConfirm();
+  if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else if (f.id === "delete-form") doDelete(); else doConfirm();
 });
 /* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and
  * End. Only while replay is open, and never while typing in a form control. */
@@ -3047,7 +2719,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   // Escape takes a training game's board back from the trainer's better move (#385).
-  if (e.key === "Escape" && betterActive() && !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) { e.preventDefault(); leaveBetter(); return; }
+  if (e.key === "Escape" && TV.betterActive() && !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) { e.preventDefault(); TV.leaveBetter(); return; }
   const act = REPLAY_KEYS[e.key];
   if (!act || !rp || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, [contenteditable]")) return;

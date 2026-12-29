@@ -7,7 +7,8 @@
 -- answer's key with the server's TOTP.
 module AccountSpec (tests) where
 
-import Control.Monad (forM_, replicateM_)
+import Control.Exception (IOException, try)
+import Control.Monad (forM_, replicateM_, when)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -28,10 +29,10 @@ import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
 import PaperSoccer.Account (AccountsConfig (..), openAccounts)
 import PaperSoccer.Api (pureThinker)
-import PaperSoccer.History (History, flush, openHistory, prepareDataDir)
+import PaperSoccer.History (History, flush, forgetAccount, openHistory, prepareDataDir)
 import PaperSoccer.Server (StoreConfig (..), app, newStoreFrom, withAccounts)
 import PaperSoccer.Totp (AccountsKey, base32Decode, parseAccountsKey, totpAt)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, listDirectory, removeDirectoryRecursive)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getPermissions, getTemporaryDirectory, listDirectory, removeDirectoryRecursive, removeFile, setOwnerWritable, setPermissions)
 import System.FilePath ((</>))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -47,6 +48,7 @@ tests =
     , resetTests
     , storeTests
     , ownTests
+    , deleteTests
     ]
 
 -- Fixed times, keys and the server ------------------------------------------------------
@@ -234,13 +236,15 @@ offTests =
         let a = app store web
         cfg <- request a methodGet "/api/v1/config" [] Nothing
         field "accounts" (rBody cfg) @?= Bool False
-        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout"), (methodPost, "/api/v1/account/store-games"), (methodGet, "/api/v1/account/history"), (methodGet, "/api/v1/account/history/game/0000000000000000")] $ \(m, p) -> do
+        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout"), (methodPost, "/api/v1/account/store-games"), (methodPost, "/api/v1/account/delete"), (methodGet, "/api/v1/account/history"), (methodGet, "/api/v1/account/history/game/0000000000000000")] $ \(m, p) -> do
           r <- request a m p json (Just (object ["username" .= ("ala" :: Text)]))
           rStatus r @?= 404
         r1 <- request a methodGet "/api/v1/admin/accounts" admin Nothing
         rStatus r1 @?= 404
         r2 <- request a methodPost "/api/v1/admin/accounts/ala/reset" admin Nothing
         rStatus r2 @?= 404
+        r3 <- request a methodPost "/api/v1/admin/accounts/ala/delete" admin Nothing
+        rStatus r3 @?= 404
     , testCase "with accounts on, Config says accounts: true" $ do
         s <- server "on"
         cfg <- get s "/api/v1/config" []
@@ -775,6 +779,42 @@ ownTests =
         storeOf off @?= Bool False
         (s3, _) <- serverAt dir (keyOf 'a') (later 120 t0)
         whoAmI s3 (Just tok) >>= (@?= Bool False) . storeOf
+    , testCase "#409: confirm's storeGames sets the new account's box: true ticks it, false, left out or not a boolean leaves it unticked; it survives a restart" $ do
+        dir <- freshDir "confirm-box"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        let make user extra = do
+              (r, secret) <- setup s user
+              code <- codeNow s secret
+              c <- post s "/api/v1/account/confirm" [] (object (["setupId" .= str "setupId" (rBody r), "code" .= code] <> extra))
+              rStatus c @?= 201
+              pure c
+        on <- make "ala" ["storeGames" .= True]
+        off <- make "ola" ["storeGames" .= False]
+        none <- make "ewa" []
+        weird <- mapM (\(u, v) -> make u ["storeGames" .= v]) [("ida", String "true"), ("iga", Number 1), ("iza", Null), ("ula", object ["on" .= True])]
+        map storeOf (on : off : none : weird) @?= Bool True : replicate 6 (Bool False)
+        -- saved together with the account: a ticked game at once, and after a restart
+        g <- startGame s (withCookie (fromMaybe "" (cookieToken on)))
+        flush (sHistory s)
+        ownIds <$> ownList s (fromMaybe "" (cookieToken on)) >>= (@?= [idOf g])
+        ownIds <$> ownList s (fromMaybe "" (cookieToken off)) >>= (@?= [])
+        raw <- BL.readFile (dir </> "accounts" </> "ala.json")
+        field "storeGames" (fromMaybe Null (decode raw)) @?= Bool True
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        forM_ [(on, Bool True), (off, Bool False), (none, Bool False)] $ \(c, want) ->
+          whoAmI s2 (cookieToken c) >>= (@?= want) . storeOf
+    , testCase "#409: a reset account keeps its box whatever confirm sends (H11)" $ do
+        s <- server "confirm-box-reset"
+        forM_ [("ala", True, False), ("ola", False, True)] $ \(user, had, sent) -> do
+          (_, tok) <- createAccount s user
+          _ <- storeGames s tok had
+          rr <- post s ("/api/v1/admin/accounts/" <> user <> "/reset") admin (object [])
+          (r, secret2) <- setupWith s (object ["username" .= user, "resetCode" .= str "resetCode" (rBody rr)])
+          rStatus r @?= 200
+          code <- codeNow s secret2
+          c <- post s "/api/v1/account/confirm" [] (object ["setupId" .= str "setupId" (rBody r), "code" .= code, "storeGames" .= sent])
+          rStatus c @?= 201
+          storeOf c @?= Bool had
     , testCase "an E53 account file without storeGames and historyOpens reads unticked with no opens; it is otherwise the same account" $ do
         dir <- freshDir "e53file"
         (s, _) <- serverAt dir (keyOf 'a') t0
@@ -1176,3 +1216,317 @@ ownTests =
   where
     num' k v = int k v
     toJSONList' xs = Array (foldr (\x acc -> pure x <> acc) mempty xs)
+
+-- Deleting an account (#408) -------------------------------------------------------------
+
+-- | Deletes the session's account with the given code.
+deleteWith :: Srv -> ByteString -> Text -> IO Resp
+deleteWith s tok code = post s "/api/v1/account/delete" (withCookie tok) (object ["code" .= code])
+
+-- | A browser id (32 lowercase hex characters) of one letter.
+browser :: Char -> ByteString
+browser c = BC.pack (replicate 32 c)
+
+-- | The cookie and the browser id of a player.
+as' :: ByteString -> Char -> [(HeaderName, ByteString)]
+as' tok c = ("X-Browser-Id", browser c) : withCookie tok
+
+-- | A PvP game between two nicknames: created and joined with the given
+-- headers; answers the create and the join.
+pvpBetween :: Srv -> (Text, [(HeaderName, ByteString)]) -> (Text, [(HeaderName, ByteString)]) -> IO (Resp, Resp)
+pvpBetween s (hn, hh) (gn, gh) = do
+  h <- post s "/api/v1/pvp" hh (object ["nickname" .= hn])
+  rStatus h @?= 201
+  g <- post s ("/api/v1/pvp/" <> idOf h <> "/join") gh (object ["nickname" .= gn])
+  rStatus g @?= 200
+  pure (h, g)
+
+seatHeader :: Resp -> [(HeaderName, ByteString)]
+seatHeader r = [("X-Seat-Token", encodeUtf8 (str "seatToken" (rBody r)))]
+
+-- | Every saved entry file of the data directory, as raw bytes.
+entryFiles :: FilePath -> IO [(FilePath, ByteString)]
+entryFiles dir = do
+  names <- filter (".json" `isSuffix`) <$> listDirectory (dir </> "entries")
+  mapM (\n -> (,) n <$> BS.readFile (dir </> "entries" </> n)) names
+  where
+    isSuffix suf x = reverse suf == take (length suf) (reverse x)
+
+-- | No saved entry holds any of the needles.
+assertNoneHolds :: FilePath -> [ByteString] -> IO ()
+assertNoneHolds dir needles = do
+  files <- entryFiles dir
+  assertBool "entries on disk" (not (null files))
+  forM_ files $ \(n, raw) -> forM_ needles $ \needle ->
+    assertBool (n <> " still holds " <> BC.unpack needle) (not (needle `BS.isInfixOf` raw))
+
+deleteTests :: TestTree
+deleteTests =
+  testGroup
+    "deleting an account (#408)"
+    [ testCase "a wrong, a used and a malformed code delete nothing; a fresh code deletes the account and ends every session; the name is free" $ do
+        dir <- freshDir "delete"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok1) <- createAccount s "ala"
+        r2 <- loginNext s "ala" secret
+        let tok2 = fromMaybe "" (cookieToken r2)
+        good <- codeNow s secret
+        let bad = if good == "000000" then "111111" else "000000"
+        w <- deleteWith s tok1 bad
+        (rStatus w, errCode w) @?= (401, "bad-code")
+        -- the code the second login just used is not fresh
+        used <- deleteWith s tok1 good
+        (rStatus used, errCode used) @?= (401, "bad-code")
+        f <- deleteWith s tok1 "12345"
+        (rStatus f, errReason f) @?= (400, "code")
+        nc <- request (sApp s) methodPost "/api/v1/account/delete" (withCookie tok1) (Just (object ["code" .= good]))
+        (rStatus nc, errReason nc) @?= (400, "content-type")
+        ns <- post s "/api/v1/account/delete" [] (object ["code" .= good])
+        (rStatus ns, errCode ns) @?= (401, "unauthorized")
+        forM_ [tok1, tok2] $ \t -> whoAmI s (Just t) >>= (@?= Just "ala") . username
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= True)
+        advance s 30
+        fresh <- codeNow s secret
+        ok <- deleteWith s tok2 fresh
+        rStatus ok @?= 200
+        field "account" (rBody ok) @?= Null
+        assertBool "the cookie is cleared" (any ("ps_session=;" `BS.isPrefixOf`) (setCookies ok))
+        forM_ [tok1, tok2] $ \t -> do
+          me <- whoAmI s (Just t)
+          field "account" (rBody me) @?= Null
+          (rStatus <$> storeGames s t True) >>= (@?= 401)
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= False)
+        again <- loginNext s "ala" secret
+        rStatus again @?= 401
+        field "accounts" . rBody <$> get s "/api/v1/admin/accounts" admin >>= (@?= Array mempty)
+        -- the same after a restart, and the name is free for someone else
+        (s2, _) <- serverAt dir (keyOf 'a') (later 120 t0)
+        whoAmI s2 (Just tok1) >>= (@?= Null) . field "account" . rBody
+        (_, tokNew) <- createAccount s2 "ala"
+        whoAmI s2 (Just tokNew) >>= (@?= Just "ala") . username
+    , testCase "wrong codes for a deletion count toward the login's lock (L7)" $ do
+        s <- server "delete-lock"
+        (secret, tok) <- createAccount s "ala"
+        replicateM_ 5 $ do
+          r <- deleteWith s tok "000000"
+          rStatus r @?= 401
+        locked <- deleteWith s tok "000000"
+        (rStatus locked, errCode locked) @?= (429, "too-many-attempts")
+        advance s 30
+        good <- codeNow s secret
+        (rStatus <$> login s "ala" good) >>= (@?= 429)
+        (rStatus <$> deleteWith s tok good) >>= (@?= 429)
+        whoAmI s (Just tok) >>= (@?= Just "ala") . username
+    , testCase "the games stay without the person: marks, nickname and browser id gone from games, series and both PvP seats, in memory and on disk; the opponent keeps them; a game in progress ends without them" $ do
+        dir <- freshDir "delete-history"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secretA, tokA) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        forM_ [tokA, tokO] $ \t -> storeGames s t True
+        let ala = as' tokA 'a'
+            ola = as' tokO 'b'
+        g1 <- startGame s ala
+        sr <- startSeries s ala
+        sr2 <- nextGame s ala sr
+        advance s 1
+        (pa, pag) <- pvpBetween s ("AlaNick", ala) ("OlaNick", ola)
+        _ <- post s ("/api/v1/pvp/" <> idOf pa <> "/resign") (seatHeader pag) (object [])
+        advance s 1
+        (po, _) <- pvpBetween s ("OlaNick", ola) ("AlaNick", ala)
+        _ <- post s ("/api/v1/pvp/" <> idOf po <> "/resign") (seatHeader po) (object [])
+        -- still on when the account goes: a single game and a PvP game
+        advance s 1
+        live <- startGame s ala
+        (pl, _) <- pvpBetween s ("AlaNick", ala) ("OlaNick", ola)
+        flush (sHistory s)
+        ownIds <$> ownList s tokO >>= (@?= [idOf pl, idOf po, idOf pa])
+        advance s 30
+        code <- codeNow s secretA
+        d <- deleteWith s tokA code
+        rStatus d @?= 200
+        let pvps = [idOf pa, idOf po, idOf pl]
+            gameIds = [idOf g1, idOf live]
+        forM_ (gameIds <> [idOf sr]) $ \i -> do
+          item <- adminItem s i
+          field "account" item @?= Null
+        -- in PvP only ala's seat loses its mark: ola keeps hers where she is the host
+        forM_ pvps $ \i -> do
+          item <- adminItem s i
+          assertBool ("no account of ala: " <> show item) (field "account" item /= String "ala" && field "guestAccount" item /= String "ala")
+        (field "account" <$> adminItem s (idOf po)) >>= (@?= String "ola")
+        -- the series' games lose the mark too (the admin's detail of the series)
+        sd <- get s ("/api/v1/admin/entries/series/" <> idOf sr) admin
+        map (field "account") (items "items" (rBody sd)) @?= [Null, Null]
+        forM_ pvps $ \i -> do
+          item <- adminItem s i
+          assertBool ("ala's nickname replaced: " <> show (field "players" item)) (String "(deleted account)" `elem` items' "players" item && String "OlaNick" `elem` items' "players" item)
+        -- the opponent keeps them, with the neutral text
+        ownIds <$> ownList s tokO >>= (@?= [idOf pl, idOf po, idOf pa])
+        dO <- get s ("/api/v1/account/history/pvp/" <> idOf pa) (withCookie tokO)
+        rStatus dO @?= 200
+        (field "host" (rBody dO), field "guest" (rBody dO)) @?= (String "(deleted account)", String "OlaNick")
+        dO2 <- get s ("/api/v1/account/history/pvp/" <> idOf po) (withCookie tokO)
+        (field "host" (rBody dO2), field "guest" (rBody dO2)) @?= (String "OlaNick", String "(deleted account)")
+        -- the games in progress go on and end without the mark, the name or the browser id
+        rl <- post s ("/api/v1/games/" <> idOf live <> "/resign") [] (object [])
+        rStatus rl @?= 200
+        rp <- post s ("/api/v1/pvp/" <> idOf pl <> "/resign") (seatHeader pl) (object [])
+        rStatus rp @?= 200
+        str "kind" (field "result" (rBody rp)) @?= "resign"
+        -- the series goes on too: its next game carries nothing of ala
+        sr3 <- nextGame s [] sr2
+        flush (sHistory s)
+        let needles = ["\"ala\"", "AlaNick", browser 'a']
+        assertNoneHolds dir needles
+        files <- entryFiles dir
+        assertBool "ola's marks stay" (any (BS.isInfixOf "\"ola\"" . snd) files && any (BS.isInfixOf (browser 'b') . snd) files)
+        assertBool "the series' new game is saved" (length (seriesGameIds sr3) == 3)
+        -- after a restart: the same, and a new ala starts with an empty history
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        assertNoneHolds dir needles
+        forM_ pvps $ \i -> do
+          item <- adminItem s2 i
+          assertBool "still the neutral text after a restart" (String "(deleted account)" `elem` items' "players" item)
+        ownIds <$> ownList s2 tokO >>= (@?= [idOf pl, idOf po, idOf pa])
+        (_, tokNew) <- createAccount s2 "ala"
+        _ <- storeGames s2 tokNew True
+        ownIds <$> ownList s2 tokNew >>= (@?= [])
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 0)
+    , testCase "a rematch proposed by the deleted player and accepted afterwards carries nothing of them" $ do
+        dir <- freshDir "delete-rematch"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secretA, tokA) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        forM_ [tokA, tokO] $ \t -> storeGames s t True
+        (h, g) <- pvpBetween s ("AlaNick", as' tokA 'a') ("OlaNick", as' tokO 'b')
+        let pid = idOf h
+        _ <- post s ("/api/v1/pvp/" <> pid <> "/resign") (seatHeader g) (object [])
+        advance s 1
+        p <- post s ("/api/v1/pvp/" <> pid <> "/rematch") (seatHeader h <> as' tokA 'a') (object [])
+        rStatus p @?= 200
+        advance s 30
+        code <- codeNow s secretA
+        (rStatus <$> deleteWith s tokA code) >>= (@?= 200)
+        a <- post s ("/api/v1/pvp/" <> pid <> "/rematch") (seatHeader g <> as' tokO 'b') (object [])
+        rStatus a @?= 200
+        let nid = str "game" (field "rematch" (rBody a))
+        item <- adminItem s nid
+        (field "account" item, field "guestAccount" item) @?= (Null, String "ola")
+        assertBool "the host's nickname is the neutral text" (String "(deleted account)" `elem` items' "players" item)
+        flush (sHistory s)
+        assertNoneHolds dir ["\"ala\"", "AlaNick", browser 'a']
+    , testCase "an interrupted deletion (marks gone, the account file still there) is completed by repeating it" $ do
+        dir <- freshDir "delete-interrupted"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        -- the crash: the history forgot the account, the file was never removed
+        n <- forgetAccount (sHistory s) "ala"
+        n @?= 1
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 t0)
+        field "account" <$> adminItem s2 (idOf g) >>= (@?= Null)
+        whoAmI s2 (Just tok) >>= (@?= Just "ala") . username
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= True)
+        advance s2 30
+        code <- codeNow s2 secret
+        (rStatus <$> deleteWith s2 tok code) >>= (@?= 200)
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= False)
+        assertNoneHolds dir ["\"ala\"", browser 'a']
+    , testCase "a deletion the disk refuses answers 500 and keeps the account; a repeat completes it, and a new account with the name owns none of the old games" $ do
+        dir <- freshDir "delete-disk"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        flush (sHistory s)
+        refused <- readOnly (dir </> "entries")
+        -- as root the disk cannot be made to refuse: nothing to show then
+        when refused $ do
+          ra <- post s "/api/v1/admin/accounts/ala/delete" admin (object [])
+          (rStatus ra, errCode ra) @?= (500, "server-error")
+          advance s 30
+          code <- codeNow s secret
+          r <- deleteWith s tok code
+          (rStatus r, errCode r) @?= (500, "server-error")
+          assertBool "no cookie is cleared" (not (any ("ps_session=;" `BS.isPrefixOf`) (setCookies r)))
+          doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= True)
+          whoAmI s (Just tok) >>= (@?= Just "ala") . username
+          raw <- BS.readFile (dir </> "entries" </> ("game-" <> T.unpack (idOf g) <> ".json"))
+          assertBool "the saved game still holds the mark" ("\"ala\"" `BS.isInfixOf` raw)
+        writable (dir </> "entries")
+        advance s 30
+        code <- codeNow s secret
+        (rStatus <$> deleteWith s tok code) >>= (@?= 200)
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= False)
+        assertNoneHolds dir ["\"ala\"", browser 'a']
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        (_, tokNew) <- createAccount s2 "ala"
+        _ <- storeGames s2 tokNew True
+        ownIds <$> ownList s2 tokNew >>= (@?= [])
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 0)
+    , testCase "a game marked by an earlier account of the same name is not the new account's (#408)" $ do
+        dir <- freshDir "delete-stale-mark"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        flush (sHistory s)
+        -- the account file goes with the marks left on disk (a lost write): a new ala after a restart
+        removeFile (dir </> "accounts" </> "ala.json")
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        field "account" <$> adminItem s2 (idOf g) >>= (@?= String "ala")
+        (_, tokNew) <- createAccount s2 "ala"
+        _ <- storeGames s2 tokNew True
+        ownIds <$> ownList s2 tokNew >>= (@?= [])
+        (rStatus <$> get s2 ("/api/v1/account/history/game/" <> idOf g) (withCookie tokNew)) >>= (@?= 404)
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 0)
+        g2 <- startGame s2 (as' tokNew 'a')
+        ownIds <$> ownList s2 tokNew >>= (@?= [idOf g2])
+        int "historyGames" <$> adminRow s2 "ala" >>= (@?= Just 1)
+    , testCase "the administrator deletes an account with the token only; an unknown name is 404, an unreadable file 409 and kept" $ do
+        dir <- freshDir "delete-admin"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, tok) <- createAccount s "ala"
+        _ <- storeGames s tok True
+        g <- startGame s (as' tok 'a')
+        forM_ [withCookie tok, [("X-Admin-Token", "wrong-token-wrong-token")], []] $ \hs -> do
+          r <- post s "/api/v1/admin/accounts/ala/delete" hs (object [])
+          rStatus r @?= 401
+        whoAmI s (Just tok) >>= (@?= Just "ala") . username
+        r <- post s "/api/v1/admin/accounts/ALA/delete" admin (object [])
+        rStatus r @?= 200
+        (field "username" (rBody r), field "deleted" (rBody r)) @?= (String "ala", Bool True)
+        whoAmI s (Just tok) >>= (@?= Null) . field "account" . rBody
+        field "account" <$> adminItem s (idOf g) >>= (@?= Null)
+        flush (sHistory s)
+        assertNoneHolds dir ["\"ala\"", browser 'a']
+        (rStatus <$> loginNext s "ala" secret) >>= (@?= 401)
+        r404 <- post s "/api/v1/admin/accounts/nobody/delete" admin (object [])
+        rStatus r404 @?= 404
+        -- a file that does not read under this key stays, and so does its name
+        _ <- createAccount s "zed"
+        (s2, _) <- serverAt dir (keyOf 'b') t0
+        r409 <- post s2 "/api/v1/admin/accounts/zed/delete" admin (object [])
+        (rStatus r409, errCode r409) @?= (409, "account-unreadable")
+        doesFileExist (dir </> "accounts" </> "zed.json") >>= (@?= True)
+        (rStatus . fst <$> setup s2 "zed") >>= (@?= 409)
+    ]
+  where
+    items' k v = case field k v of
+      Array xs -> foldr (:) [] xs
+      _ -> []
+
+-- | Makes a directory read-only; 'True' when a write in it is then refused
+-- (not as root).
+readOnly :: FilePath -> IO Bool
+readOnly d = do
+  p <- getPermissions d
+  setPermissions d (setOwnerWritable False p)
+  r <- try (BS.writeFile (d </> ".probe") "x")
+  case r of
+    Left (_ :: IOException) -> pure True
+    Right () -> False <$ removeFile (d </> ".probe")
+
+writable :: FilePath -> IO ()
+writable d = getPermissions d >>= setPermissions d . setOwnerWritable True

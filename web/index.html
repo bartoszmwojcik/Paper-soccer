@@ -81,6 +81,8 @@
       </ol>
       <!-- Admin view (C3): only in a browser holding the admin token. -->
       <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
+      <!-- #408: the start screen's footer: what the site stores, for everyone, logged in or not. -->
+      <footer class="front-foot"><a class="foot-link" id="privacy-link" href="privacy.html" data-i18n="privacyLink">Prywatność</a></footer>
     </section>
 
     <!-- ===== Screen: bot setup, #new/bot (E55, § B), and the training setup #new/training (issue #383: the same pickers,
@@ -181,7 +183,7 @@
       <div id="account-in" hidden>
         <p class="account-who" id="account-in-who"></p>
         <p class="note" data-i18n="loggedInText"></p>
-        <!-- Own history (E54, R1): the player's consent to store their games, unticked until ticked. -->
+        <!-- Own history (E54, R1; #409): storing the player's games is a feature of the account, on or off here at any time. -->
         <div class="store-games" id="store-games-box">
           <label class="check"><input type="checkbox" id="store-games" aria-describedby="store-games-note store-games-saved"> <span data-i18n="storeGamesLbl">Chcę zapisywać swoje gry do późniejszego przeglądu</span></label>
           <p class="note" id="store-games-note" data-i18n="storeGamesNote"></p>
@@ -192,7 +194,15 @@
           <button type="button" class="btn-doodle" id="btn-account-out" data-i18n="accountLogout">Wyloguj</button>
           <button type="button" class="btn-doodle" id="btn-account-start" data-i18n="toStart">Na stronę startową</button>
         </div>
+        <!-- #408: deleting the account, below the other settings and apart from "Wyloguj"; a dialog asks for a fresh code. -->
+        <section class="account-part account-delete" id="delete-part" aria-labelledby="delete-h">
+          <h3 class="t-heading" id="delete-h" data-i18n="deleteH">Usuń konto</h3>
+          <p class="note" data-i18n="deleteIntro"></p>
+          <div class="actions"><button type="button" class="btn-doodle btn-danger" id="btn-delete-open" aria-haspopup="dialog" data-i18n="deleteOpen">Usuń konto…</button></div>
+        </section>
       </div>
+      <!-- #408: shown on the forms once the account was deleted. -->
+      <p class="account-why" id="account-deleted" role="status" tabindex="-1" data-i18n="deletedNote" hidden></p>
 
       <div id="account-forms">
         <!-- Log in (S8). -->
@@ -220,6 +230,14 @@
             </div>
             <p class="note" id="create-username-hint" data-i18n="usernameHint"></p>
             <p class="note" id="create-reset-hint" data-i18n="resetHint" hidden></p>
+            <!-- #409: the new account's box "I want to store my games", ticked at first (a feature of the account the
+                 player can turn off, not a consent); sent with confirm. Hidden with a reset code: that account keeps its own (H11). -->
+            <div class="store-games" id="create-store-box">
+              <label class="check"><input type="checkbox" id="create-store" checked aria-describedby="create-store-note"> <span data-i18n="storeGamesLbl">Chcę zapisywać swoje gry do późniejszego przeglądu</span></label>
+              <p class="note" id="create-store-note" data-i18n="createStoreNote"></p>
+            </div>
+            <!-- #408: what the site stores, before the account is made. -->
+            <p class="note privacy-note"><span data-i18n="createPrivacy"></span> <a class="account-link" id="create-privacy" href="privacy.html" data-i18n="privacyLink">Prywatność</a></p>
             <p class="account-toggle"><button type="button" class="link-btn" id="btn-reset-toggle" aria-controls="create-reset-box" aria-expanded="false" data-i18n="haveReset">Mam kod resetu</button></p>
             <div class="warn" id="create-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="create-warn-msg"></span></div>
             <div class="actions"><button type="submit" class="btn-sticky" id="btn-next" data-i18n="nextBtn">Dalej</button></div>
@@ -518,6 +536,26 @@
       </div>
     </section>
   </div>
+  <!-- #408: "Usuń konto": what goes, what stays, that it cannot be undone, and a fresh code from the app. Esc and "Anuluj" change nothing. -->
+  <dialog class="app-dialog" id="delete-dialog" aria-labelledby="delete-dialog-h" aria-describedby="delete-dialog-text">
+    <form id="delete-form" novalidate>
+      <h2 class="t-title" id="delete-dialog-h" data-i18n="deleteDialogH">Usunąć konto?</h2>
+      <div id="delete-dialog-text">
+        <p data-i18n="deleteGoes"></p>
+        <p data-i18n="deleteStays"></p>
+        <p class="verdict" data-i18n="deleteFinal"></p>
+      </div>
+      <div class="pickers">
+        <label class="picker code-field"><span class="lbl" data-i18n="codeLbl">Kod z aplikacji</span><input type="text" id="delete-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" spellcheck="false" enterkeyhint="done" aria-describedby="delete-code-hint delete-warn"></label>
+      </div>
+      <p class="note" id="delete-code-hint" data-i18n="deleteCodeHint"></p>
+      <div class="warn" id="delete-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="delete-warn-msg"></span></div>
+      <div class="actions">
+        <button type="submit" class="btn-sticky btn-danger" id="btn-delete-yes" data-i18n="deleteBtn">Usuń konto</button>
+        <button type="button" class="btn-doodle" id="btn-delete-no" data-i18n="deleteCancel">Anuluj</button>
+      </div>
+    </form>
+  </dialog>
   <noscript><p class="noscript">Ta gra wymaga JavaScriptu. · This game needs JavaScript.</p></noscript>
 </body>
 </html>

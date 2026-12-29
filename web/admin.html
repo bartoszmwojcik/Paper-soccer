@@ -98,15 +98,30 @@
           <span id="review-games-list"></span>
         </div>
         <div class="review-grid">
-          <aside class="margin" aria-labelledby="moves-h">
+          <aside class="margin" id="margin" aria-labelledby="moves-h">
             <h2 id="moves-h" data-i18n="moves">Ruchy</h2>
             <ol class="moves" id="moves"></ol>
           </aside>
           <div class="review-board">
-            <div class="sheet">
-              <span class="tape tape-l" aria-hidden="true"></span>
-              <span class="tape tape-r" aria-hidden="true"></span>
-              <svg id="board"></svg>
+            <div class="board-row">
+              <!-- The trainer (#407): the win chance of the side named under the board, tinted by the analysis depth. -->
+              <div class="eval" id="eval" role="meter" aria-valuemin="0" aria-valuemax="100" hidden>
+                <div class="eval-track" aria-hidden="true"><div class="eval-fill" id="eval-fill"></div></div>
+                <p class="eval-num" aria-hidden="true"><span class="eval-pct" id="eval-pct"></span><span class="eval-rung" id="eval-rung"></span></p>
+              </div>
+              <div class="sheet">
+                <span class="tape tape-l" aria-hidden="true"></span>
+                <span class="tape tape-r" aria-hidden="true"></span>
+                <svg id="board"></svg>
+              </div>
+            </div>
+            <!-- The trainer (#407, web/trainer-view.js): whose chance the bar shows, the analysis state, a proven result and the trainer's proposal. -->
+            <div class="trainer-bar" id="trainer-bar" hidden>
+              <p class="eval-who" id="eval-who" aria-hidden="true"></p>
+              <p class="trainer-status" id="trainer-status" role="status"></p>
+              <p class="trainer-proof" id="trainer-proof" hidden></p>
+              <button type="button" class="chip" id="btn-proposal" aria-pressed="false" data-i18n="trainer.proposal" hidden>Propozycja trenera</button>
+              <p class="proposal-note" id="proposal-note" role="status" hidden></p>
             </div>
             <div class="replay" id="replay" role="group" aria-labelledby="replay-h">
               <span class="visually-hidden" id="replay-h" data-i18n="replayH">Powtórka</span>
@@ -123,6 +138,10 @@
                   <span class="lbl" id="lbl-unit" data-i18n="replayUnit">Krok o</span>
                   <button type="button" class="chip" data-unit="move" data-i18n="unitMove">ruch</button>
                   <button type="button" class="chip" data-unit="pass" data-i18n="unitPass">podanie</button>
+                </div>
+                <!-- The trainer switch (#407): off by default; hidden without the browser engine (Config engine) or WebAssembly. -->
+                <div class="row" id="rp-trainer-row" hidden>
+                  <button type="button" class="chip" id="rp-trainer" aria-pressed="false" data-i18n="trainer.switch">Trener</button>
                 </div>
                 <div class="row" role="group" aria-labelledby="lbl-rp-speed">
                   <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
@@ -147,6 +166,7 @@
       <!-- ===== Accounts (E53, S13, S14): the list and the reset ===== -->
       <section class="accounts" id="view-accounts" aria-labelledby="tab-accounts" hidden>
         <p class="t-soft" data-i18n="admin.accounts.intro"></p>
+        <p class="note" id="accounts-note" aria-live="polite" hidden></p>
         <div class="table-wrap">
           <table class="admin-table" id="accounts-table">
             <thead><tr id="accounts-head"></tr></thead>
@@ -189,6 +209,16 @@
       <p class="note" id="reset-until"></p>
       <p class="note" data-i18n="admin.accounts.codeOnce"></p>
       <div class="actions"><button type="button" class="btn-sticky" id="btn-reset-close" data-i18n="admin.accounts.close">Zamknij</button></div>
+    </div>
+  </dialog>
+  <!-- #408: deleting an account, after a confirmation that says what goes and what stays. -->
+  <dialog class="admin-dialog" id="delete-dialog" aria-labelledby="delete-h">
+    <h2 class="t-title" id="delete-h" data-i18n="admin.accounts.deleteH">Usunąć konto?</h2>
+    <p id="delete-text"></p>
+    <div class="warn" id="delete-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="delete-warn-msg"></span></div>
+    <div class="actions">
+      <button type="button" class="btn-sticky" id="btn-delete-yes" data-i18n="admin.accounts.deleteBtn">Usuń konto</button>
+      <button type="button" class="btn-doodle" id="btn-delete-no" data-i18n="admin.accounts.cancel">Anuluj</button>
     </div>
   </dialog>
   <noscript><p class="noscript">Ta strona wymaga JavaScriptu. · This page needs JavaScript.</p></noscript>
