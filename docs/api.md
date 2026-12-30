@@ -69,9 +69,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
   "defaults": {"size": "10x8", "level": "ab2", "first": "human"},
   "accounts": false,
   "engine": false,
-  "operator": null
+  "operator": null,
+  "build": {"version": "0.4.0", "commit": "c31b491…"}
 }
 ```
+
+- `build` (#411, additive, always present) is the installed version of this server: `{"version": "X.Y.Z", "commit": "<7 to 40 lowercase hex>"}` when the server runs exactly the code of the tag `vX.Y.Z`, `{"version": null, "commit": "…"}` for any other commit (a commit after 0.4.0 is never `0.4.0`, whatever the package version says), or `null` when unknown (started by hand from a working copy). The server reads it once, at start, from `build.json` in its web directory, which is written when packing a release (`release.yml`) or deploying (`deploy/build-info.sh`, run by `deploy/prodesk1.sh`) and is git-ignored; a malformed file is a warning at start and `null`. The client shows `v0.4.0` (linked to the GitHub release), the short commit (linked to the commit) or `dev`, at the bottom of the start screen and of the admin view, and accepts only `X.Y.Z` and 7–40 hex characters before building a link.
 
 - `accounts` (E53, additive) says whether this server has accounts and login ([Accounts and login](#accounts-and-login)).
 - `operator` (#408, additive, always present) is who runs this server, for the privacy page (`web/privacy.html`): `{"name": "…", "contact": "…", "backupDays": 14}` from the server's `--operator-file FILE` (`README.md`; `backupDays` is `null` when the file does not give it), or `null` without the file. The server never invents it; a client shows "no contact given" for `null`.

@@ -79,10 +79,10 @@
         <li><span class="rule-n" aria-hidden="true">2</span><span data-i18n="rule2"></span></li>
         <li><span class="rule-n" aria-hidden="true">3</span><span data-i18n="rule3"></span></li>
       </ol>
-      <!-- Admin view (C3): only in a browser holding the admin token. -->
-      <p class="admin-entry" id="admin-entry" hidden><a class="admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></p>
-      <!-- #408: the start screen's footer: what the site stores, for everyone, logged in or not. -->
-      <footer class="front-foot"><a class="foot-link" id="privacy-link" href="privacy.html" data-i18n="privacyLink">Prywatność</a></footer>
+      <!-- #408: the start screen's footer: what the site stores, for everyone, logged in or not; the
+           Admin link (C3: only in a browser holding the admin token) and the installed version (#411,
+           web/version.js) share its line. -->
+      <footer class="front-foot"><a class="foot-link" id="privacy-link" href="privacy.html" data-i18n="privacyLink">Prywatność</a><span class="admin-entry" id="admin-entry" hidden><a class="foot-link admin-link" id="admin-link" href="admin.html" data-i18n="adminLink">Admin</a></span><span class="version-line" id="version-line" hidden></span></footer>
     </section>
 
     <!-- ===== Screen: bot setup, #new/bot (E55, § B), and the training setup #new/training (issue #383: the same pickers,
@@ -388,7 +388,7 @@
           </div>
           <!-- The trainer switch (E60-S02): only in the replay of an own game, with the engine served and WebAssembly. -->
           <div class="row" id="rp-trainer-row" hidden>
-            <button type="button" class="chip" id="rp-trainer" aria-pressed="false">Trener</button>
+            <button type="button" class="chip" id="rp-trainer" aria-pressed="false">Analiza gry</button>
           </div>
           <div class="row" role="group" aria-labelledby="lbl-rp-speed">
             <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
@@ -453,6 +453,8 @@
         </div>
       </div>
       <div class="actions">
+        <!-- #414: the analysis of the game just ended, for its two players (not for viewers). -->
+        <button type="button" class="btn-doodle btn-analysis" id="btn-analysis-p" aria-pressed="false" hidden data-i18n="trainer.switch">Analiza gry</button>
         <button type="button" class="btn-sticky" id="btn-pvp-new" data-i18n="newGame">Nowa gra</button>
       </div>
     </section>
@@ -528,6 +530,9 @@
       <div class="actions">
         <!-- A finished training game: "Cofnij" reopens it (E61-S03). -->
         <button type="button" class="btn-doodle" id="btn-takeback-r" hidden>Cofnij</button>
+        <!-- #414: the analysis of the game just ended, here on the result screen (the same switch as
+             "Analiza gry" in an own game's replay; app.js › toggleAnalysis). Only with the engine. -->
+        <button type="button" class="btn-doodle btn-analysis" id="btn-analysis" aria-pressed="false" hidden data-i18n="trainer.switch">Analiza gry</button>
         <button type="button" class="btn-sticky" id="btn-again" data-i18n="again">Zagraj jeszcze raz</button>
         <button type="button" class="btn-doodle" id="btn-change" data-i18n="change">Zmień ustawienia</button>
         <!-- In a series: the next game while it goes on, and a new game (back to the start screen). -->

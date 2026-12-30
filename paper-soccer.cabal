@@ -89,6 +89,7 @@ executable paper-soccer-server
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       paper-soccer
+    , text
     , time
     , warp >= 3.3 && < 3.5
 

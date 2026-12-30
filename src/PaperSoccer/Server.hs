@@ -50,6 +50,12 @@ module PaperSoccer.Server
   , engineFile
   , findEngine
   , withEngine
+    -- * The installed version (#411)
+  , Build (..)
+  , buildFile
+  , findBuild
+  , parseBuild
+  , withBuild
   , mimeType
   ) where
 
@@ -146,6 +152,9 @@ data Store = Store
   -- ('findEngine', E59-S06): @Config.engine@
   , stOperator :: Maybe Operator
   -- ^ who runs the site, from @--operator-file@ (#408): @Config.operator@
+  , stBuild :: Maybe Build
+  -- ^ the installed version, from the web directory's 'buildFile' at start
+  -- (#411): @Config.build@
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -237,7 +246,7 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing Nothing)
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
@@ -251,6 +260,73 @@ withOperator o st = st {stOperator = Just o}
 -- 'findEngine' at the server's start.
 withEngine :: Bool -> Store -> Store
 withEngine on st = st {stEngine = on}
+
+-- | The store with @Config.build@ set (#411): the answer of 'findBuild' at
+-- the server's start.
+withBuild :: Maybe Build -> Store -> Store
+withBuild b st = st {stBuild = b}
+
+-- | The installed version (#411): the release number, only when the code is
+-- exactly a release's tag, and the commit it was built from.
+data Build = Build
+  { buildVersion :: Maybe Text
+  -- ^ @X.Y.Z@ of the tag @vX.Y.Z@, when the commit is that tag's
+  , buildCommit :: Text
+  -- ^ 7 to 40 lowercase hex characters
+  }
+  deriving (Eq, Show)
+
+-- | The version file under the web directory, written when packing a
+-- release (@release.yml@) or deploying (@deploy/prodesk1.sh@), never
+-- committed: @{"version": "0.4.0", "commit": "c31b491"}@, @version@ only for
+-- a tagged commit (absent or @null@ otherwise).
+buildFile :: FilePath
+buildFile = "build.json"
+
+-- | The version file's contents, or 'Nothing' when malformed: a commit of 7
+-- to 40 hex characters and an optional version @X.Y.Z@ (digits only).
+parseBuild :: BL.ByteString -> Maybe Build
+parseBuild raw = case decode raw of
+  Just (Object o) -> do
+    commit <- case KeyMap.lookup "commit" o of
+      Just (String c) | let n = T.length c, n >= 7, n <= 40, T.all isHex c -> Just (T.toLower c)
+      _ -> Nothing
+    version <- case KeyMap.lookup "version" o of
+      Nothing -> Just Nothing
+      Just Null -> Just Nothing
+      Just (String v) | semver v -> Just (Just v)
+      _ -> Nothing
+    Just (Build version commit)
+  _ -> Nothing
+  where
+    isHex c = c `elem` ("0123456789abcdefABCDEF" :: String)
+    semver v = case T.splitOn "." v of
+      [a, b, c] -> all (\x -> not (T.null x) && T.length x <= 9 && T.all (`elem` ("0123456789" :: String)) x) [a, b, c]
+      _ -> False
+
+-- | The installed version, read once at start from the web directory's
+-- 'buildFile': @Right Nothing@ without the file (started by hand from a
+-- working copy), @Left@ naming the file when it is malformed (the server
+-- then starts without a version).
+findBuild :: FilePath -> IO (Either String (Maybe Build))
+findBuild webDir = do
+  let path = webDir </> buildFile
+  there <- doesFileExist path
+  if not there
+    then pure (Right Nothing)
+    else do
+      r <- X.try (BL.readFile path >>= \b -> BL.length b `seq` pure b)
+      pure $ case r of
+        Left (err :: X.IOException) -> Left ("cannot read the version file " <> path <> ": " <> show err)
+        Right raw -> maybe (Left ("the version file " <> path <> " must be JSON {\"version\": \"X.Y.Z\" or null, \"commit\": \"7 to 40 hex characters\"}; no version shown")) (Right . Just) (parseBuild raw)
+
+-- | Config's @build@ field (#411, additive): the installed version, or
+-- @null@ when unknown.
+configWithBuild :: Maybe Build -> Value -> Value
+configWithBuild b (Object o) = Object (KeyMap.insert "build" (maybe Null json b) o)
+  where
+    json x = object ["version" .= buildVersion x, "commit" .= buildCommit x]
+configWithBuild _ v = v
 
 -- | The browser engine's module under the web directory (spec
 -- @.ai/specs/2026-12-26-training-mode.md@, Serving and delivery). It is a
@@ -449,7 +525,7 @@ jsonResponseWith extra code v =
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configWithOperator (stOperator store) (configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))))
+  ["config"] | m == methodGet -> pure (200, configWithBuild (stBuild store) $ configWithOperator (stOperator store) (configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of

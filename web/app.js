@@ -70,6 +70,7 @@ import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 import * as TrainerView from "./trainer-view.js";
+import { renderVersion } from "./version.js";
 
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
 const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
@@ -279,6 +280,7 @@ function renderFront() {
   renderStartWarn("start-warn");
   $("retry-row").hidden = !!config;
   $("admin-entry").hidden = !api.adminToken();
+  renderVersion($("version-line"), config, s.version);
   $("card-bot").disabled = !config;
   $("card-person").disabled = !config;
   // Training (issue #383): its own door, only with the browser engine (Config.engine and WebAssembly).
@@ -629,6 +631,8 @@ function renderResult() {
 
 function show(name) {
   if (name !== screen) closeMenu(false);
+  // Leaving a screen, or starting another game, turns the analysis off (#414): the next result opens without it.
+  if (name !== screen) trainerOn = false;
   screen = name;
   if (name !== "start") stopDemo();
   const form = FORM_SCREENS.includes(name);
@@ -662,6 +666,7 @@ function renderAll() {
   syncTrainer();
   syncProposal();
   renderReplay();
+  renderAnalysisButton();
   if (screen === "start") return renderFront();
   if (screen === "new-bot" || screen === "new-training") return renderNewBot();
   if (screen === "new-person") return renderNewPerson();
@@ -954,9 +959,28 @@ function renderReplay() {
   set("rp-last", rp.cursor === n, s.replayBtn.last);
   document.querySelectorAll("[data-unit]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === rp.unit)));
   // The trainer switch (E60-S02): the replay of an own game only, with the engine served and WebAssembly.
+  // A result screen has its own "Analiza gry" button among its actions instead (#414).
   $("rp-trainer-row").hidden = !(screen === "own" && engineOk());
   $("rp-trainer").textContent = s.trainer.switch;
   $("rp-trainer").setAttribute("aria-pressed", String(trainerOn));
+}
+
+/* "Analiza gry" on a result screen (#414): the game just ended, with the engine served and
+ * WebAssembly, a game with passes, and for a person-vs-person game only its two players. */
+function analysisOffered() {
+  if (!engineOk() || !rp || !rp.all.length) return false;
+  if (screen === "result") return !!(game && game.result);
+  if (screen === "pvp-result") return !!(pvp && pvp.result && myPvpSeat(pvp));
+  return false;
+}
+function renderAnalysisButton() {
+  const s = t(), on = analysisOffered();
+  for (const [id, scr] of [["btn-analysis", "result"], ["btn-analysis-p", "pvp-result"]]) {
+    const b = $(id);
+    b.hidden = !(on && screen === scr);
+    b.textContent = s.trainer.switch;
+    b.setAttribute("aria-pressed", String(trainerOn && !b.hidden));
+  }
 }
 
 /* The result card away from the final position: the outcome hides and the card
@@ -1027,11 +1051,28 @@ async function replayToggle() {
  * #407): a training game, or the "Trener" switch in the replay of an own game. This page says
  * which trainer it wants (trainerWant) and where its board stands. */
 const engineOk = () => TrainerView.engineOk(config);
-let trainerOn = false;               // the "Trener" switch of an own game's replay
+let trainerOn = false;               // the "Analiza gry" switch of an own game's replay
+
+/* "Analiza gry" (#413): turning it on rewinds the game to the empty board at once, as ⏮
+ * does, and stops auto-play; turning it off keeps the position. The same on a result
+ * screen (#414), from the passes the browser holds. */
+function toggleAnalysis() {
+  trainerOn = !trainerOn;
+  if (trainerOn && rp) { stopReplay(); if (rp.cursor !== 0) { replayGo(0, false); return; } }
+  renderAll();
+}
 
 /* The trainer the screen wants, or null. */
 function trainerWant() {
   if (!engineOk()) return null;
+  // The analysis of a game just ended, on its result screen (#414): a review of the passes held here.
+  if (trainerOn && screen === "result" && game && game.result && rp) {
+    return { key: "r:" + game.id, mode: "review", size: TrainerView.sizeName(game.size), passes: game.passes, over: TrainerView.boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
+  }
+  if (trainerOn && screen === "pvp-result" && pvp && pvp.result && rp && myPvpSeat(pvp)) {
+    const me = myPvpSeat(pvp);
+    return { key: "rp:" + pvp.id, mode: "review", size: TrainerView.sizeName(pvp.size), passes: pvp.passes, over: TrainerView.boardOver(pvp.result), seat: pvpSeatIdx(me), isHuman: (p) => p.by === me };
+  }
   if ((screen === "game" || screen === "result") && game && game.training) {
     return { key: "g:" + game.id, mode: "game", size: TrainerView.sizeName(game.size), passes: game.passes, over: TrainerView.boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
   }
@@ -1046,11 +1087,12 @@ function trainerWant() {
 }
 const syncTrainer = () => TV.sync(trainerWant());
 const renderTrainer = () => TV.render();
-const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : game.human !== "first");
+const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : isPvpBoard() ? pvpFlip(pvp) : game.human !== "first");
 const TV = TrainerView.createTrainerView({
   t,
-  active: () => ["game", "result", "own"].includes(screen),
-  reviewing: () => screen === "own",
+  active: () => ["game", "result", "own", "pvp-result"].includes(screen),
+  // a review: an own game's replay, or the analysis on a result screen (#414)
+  reviewing: () => screen === "own" || (trainerOn && (screen === "result" || screen === "pvp-result")),
   playing: () => screen === "game",
   rp: () => rp,
   shownCount: () => (shown ? shown.passes.length : 0),
@@ -2643,7 +2685,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-resign") resign();
   else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
-  else if (b.id === "rp-trainer" && screen === "own") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "rp-trainer" && screen === "own") toggleAnalysis();
+  else if ((b.id === "btn-analysis" && screen === "result") || (b.id === "btn-analysis-p" && screen === "pvp-result")) { if (analysisOffered()) toggleAnalysis(); }
   else if (b.id === "btn-proposal") TV.toggleProposal();
   else if (b.dataset.better && screen === "game") TV.toggleBetter(Number(b.dataset.better));
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go(b.id === "btn-change" && game && game.training ? "new/training" : "new/bot"); }

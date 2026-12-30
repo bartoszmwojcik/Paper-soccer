@@ -27,7 +27,7 @@ import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Creator (creatorThink, fallbackLevel, isPublicLevel)
 import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Readable qualified as R
-import PaperSoccer.Server (Operator (..), app, findEngine, loadOperator, newCreatorStoreWith, newStoreWith, withEngine, withOperator)
+import PaperSoccer.Server (Build (..), Operator (..), app, findBuild, findEngine, loadOperator, newCreatorStoreWith, newStoreWith, withBuild, withEngine, withOperator)
 import Numeric (readHex)
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, tryReadMVar)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, operatorTests, trainingTests, rematchWireTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, buildTests, operatorTests, trainingTests, rematchWireTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -682,6 +682,62 @@ engineTests =
     ]
   where
     forM' xs f = mapM_ f xs
+
+-- | The installed version (#411): the web directory's build.json and Config.build.
+buildTests :: TestTree
+buildTests =
+  testGroup
+    "the installed version (#411)"
+    [ testCase "a release: Config.build has the version and the commit; nothing else changes" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-build-release"
+        BL.writeFile (dir </> "build.json") (encode (object ["version" .= ("0.4.0" :: Text), "commit" .= ("C31B491AB" :: Text)]))
+        b <- findBuild dir
+        b @?= Right (Just (Build (Just "0.4.0") "c31b491ab"))
+        store <- newStoreWith pureThinker
+        (c, v) <- call (app (withBuild (either (const Nothing) id b) store) dir) methodGet "/api/v1/config" Nothing
+        c @?= 200
+        field "build" v @?= object ["version" .= ("0.4.0" :: Text), "commit" .= ("c31b491ab" :: Text)]
+        (_, plain) <- call (app store dir) methodGet "/api/v1/config" Nothing
+        KeyMap.delete "build" (asObject v) @?= KeyMap.delete "build" (asObject plain)
+    , testCase "another commit: no version (absent or null), only the commit" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-build-commit"
+        forM' [object ["commit" .= ("aac96e6" :: Text)], object ["version" .= Null, "commit" .= ("aac96e6" :: Text)]] $ \body -> do
+          BL.writeFile (dir </> "build.json") (encode body)
+          b <- findBuild dir
+          b @?= Right (Just (Build Nothing "aac96e6"))
+          store <- newStoreWith pureThinker
+          (_, v) <- call (app (withBuild (either (const Nothing) id b) store) dir) methodGet "/api/v1/config" Nothing
+          field "build" v @?= object ["version" .= Null, "commit" .= ("aac96e6" :: Text)]
+    , testCase "no version file: Config.build is null (started by hand)" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-build-none"
+        findBuild dir >>= (@?= Right Nothing)
+        store <- newStoreWith pureThinker
+        (_, v) <- call (app store dir) methodGet "/api/v1/config" Nothing
+        field "build" v @?= Null
+    , testCase "a malformed version file is an error naming the file, and the server answers as without one (negative)" $ do
+        dir <- webDirNamed "paper-soccer-api-test-web-build-bad"
+        let file = dir </> "build.json"
+        forM'
+          [ "not json"
+          , encode (object ["version" .= ("0.4.0" :: Text)])
+          , encode (object ["commit" .= ("abc12" :: Text)])
+          , encode (object ["commit" .= ("zzzzzzz" :: Text)])
+          , encode (object ["commit" .= T.replicate 41 "a"])
+          , encode (object ["version" .= ("v0.4.0" :: Text), "commit" .= ("aac96e6" :: Text)])
+          , encode (object ["version" .= ("0.4" :: Text), "commit" .= ("aac96e6" :: Text)])
+          , encode (object ["version" .= ("0.4.0-rc1" :: Text), "commit" .= ("aac96e6" :: Text)])
+          , encode (object ["version" .= ("0.4.0\"><script>" :: Text), "commit" .= ("aac96e6" :: Text)])
+          ]
+          $ \body -> do
+            BL.writeFile file body
+            r <- findBuild dir
+            case r of
+              Left e -> assertBool ("names the file: " <> e) (file `isIn` e)
+              Right b -> assertFailure ("accepted " <> show b)
+    ]
+  where
+    forM' xs f = mapM_ f xs
+    isIn needle hay = T.pack needle `T.isInfixOf` T.pack hay
 
 -- | The privacy page's operator (#408): @--operator-file@ and Config.operator.
 operatorTests :: TestTree

@@ -66,6 +66,9 @@
 //     the request's adminToken and browserId headers, or null).
 //   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
 //     match series), as the server does after a restart, so it answers 404.
+//   POST /__mock/build {"build": {"version": "0.4.0"|null, "commit": "…"} | null | "absent"}
+//     → 200: Config.build from now on (#411; null by default: a server without a version
+//     file; "absent" drops the field, as an older server; anything else is sent as given).
 //   POST /__mock/busy {"game": id, "count": 1} → 200: the next `count` takebacks of
 //     that game answer 409 busy, as while the server's bot answers a pass.
 //
@@ -149,7 +152,8 @@ const CONFIG = {
   defaults: { size: "10x8", level: "ab2", first: "human" },
   accounts: ACCOUNTS,
   engine: ENGINE,
-  operator: OPERATOR
+  operator: OPERATOR,
+  build: null
 };
 /* A short stand-in for the server's catalogue (creator mode only). */
 const CATALOGUE = [
@@ -957,6 +961,11 @@ async function mock(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     dropGets = Math.max(0, Number(b && b.count) || 0);
     return send(res, 200, { drop: dropGets });
+  }
+  if (req.method === "POST" && path === "/__mock/build") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    if (b && b.build === "absent") delete CONFIG.build; else CONFIG.build = b ? b.build : null;
+    return send(res, 200, { build: CONFIG.build === undefined ? "absent" : CONFIG.build });
   }
   if (req.method === "POST" && path === "/__mock/busy") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }

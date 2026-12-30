@@ -41,6 +41,7 @@ import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 import * as TrainerView from "./trainer-view.js";
+import { renderVersion } from "./version.js";
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 100;
@@ -163,6 +164,7 @@ function renderAll() {
     $("btn-retry").hidden = refusedKey !== "network" && refusedKey !== "server";
   }
   if (mode !== "main") return;
+  renderVersion($("version-line"), config, t().version); // #411: under every tab
   $("memory-note").hidden = !session || session.dataDir !== false;
   $("hide-admin").checked = hideAdmin;
   const w = $("admin-warn");
@@ -812,7 +814,13 @@ document.addEventListener("click", (e) => {
     TV.deepen(Number(b.dataset.move));
     replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
   }
-  else if (b.id === "rp-trainer" && view === "review") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "rp-trainer" && view === "review") {
+    // "Analiza gry" (#413): turning it on rewinds the game to the empty board, as ⏮ does,
+    // and stops auto-play; turning it off keeps the position.
+    trainerOn = !trainerOn;
+    if (trainerOn && rp) { stopReplay(); if (rp.cursor !== 0) { replayGo(0, false); return; } }
+    renderAll();
+  }
   else if (b.id === "btn-proposal") TV.toggleProposal();
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.classList.contains("reset-account")) openReset(b.dataset.username);

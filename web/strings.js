@@ -250,6 +250,7 @@ export const STR = {
     /* Deleting the account and the privacy page (#408). */
     createPrivacy: "Co zapisujemy o koncie i o grach:",
     privacyLink: "Prywatność",
+    version: { release: (v) => "Wersja " + v, commit: (c) => "Wersja, commit " + c, dev: "Wersja dev" },
     deleteH: "Usuń konto",
     deleteIntro: "Konto zniknie na dobre. Do usunięcia potrzebny jest świeży kod z aplikacji.",
     deleteOpen: "Usuń konto…",
@@ -394,7 +395,7 @@ export const STR = {
     /* Training mode (spec .ai/specs/2026-12-26-training-mode.md › UI/UX; web/trainer.js gives the
      * mark and label keys). The verdict is always a word in the icon's aria-label and tooltip. */
     trainer: {
-      title: "Trener", switch: "Trener", newH: "Trening z botem", start: "Zacznij trening",
+      title: "Trener", switch: "Analiza gry", newH: "Trening z botem", start: "Zacznij trening",
       loading: "Wczytuję analizę…", unavailable: "Analiza niedostępna", pending: "analiza w toku",
       capped: "Wolne urządzenie: analiza do 200k",
       progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
@@ -660,6 +661,7 @@ export const STR = {
     /* Deleting the account and the privacy page (#408). */
     createPrivacy: "What we store about the account and the games:",
     privacyLink: "Privacy",
+    version: { release: (v) => "Version " + v, commit: (c) => "Version, commit " + c, dev: "Version dev" },
     deleteH: "Delete the account",
     deleteIntro: "The account goes for good. Deleting it needs a fresh code from the app.",
     deleteOpen: "Delete the account…",
@@ -801,7 +803,7 @@ export const STR = {
       }
     },
     trainer: {
-      title: "Trainer", switch: "Trainer", newH: "Training with the bot", start: "Start training",
+      title: "Trainer", switch: "Game analysis", newH: "Training with the bot", start: "Start training",
       loading: "Loading the analysis…", unavailable: "Analysis unavailable", pending: "analysing",
       capped: "Slow device: analysis up to 200k",
       progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,

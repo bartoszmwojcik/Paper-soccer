@@ -7,7 +7,11 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- 🏷️ **The installed version** at the bottom of the start screen and of every tab of the admin view (#411): `v0.4.0` for a release (linked to it on GitHub), the short commit for any other build (linked to the commit), `dev` when unknown. It comes from a `build.json` written when packing a release or deploying, so it changes with a deployment and a reload. API, additive: Config `build`.
+
 ### Changed
+- 🔎 In the review of an own game and in the admin view's review, "Trainer" is now **"Game analysis"** ("Analiza gry"), and turning it on rewinds the game at once to the empty board and stops auto-play, so the analysis is followed from the first move; turning it off keeps the position (#413).
 - 🔒 The privacy page says, under "What there is not", that the site does not ask who you are (name, address, phone, email) and that the username and nickname only tell players apart; the "not legal advice" line is gone (#416).
 
 ## [0.5.0] - 2026-12-29
