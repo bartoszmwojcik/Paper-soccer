@@ -77,6 +77,12 @@ test("storing one's games is never called a consent (D54)", () => {
   const all = JSON.stringify(P.PRIVACY) + readFileSync(join(web, "strings.js"), "utf8");
   assert.ok(!/zgod[aęy]|consent/i.test(all), "a text calls something a consent");
 });
+test("\"what there is not\" says we do not ask who the player is, and no legal-advice line is left (#416)", () => {
+  assert.ok(P.PRIVACY.pl.not.some((x) => x.startsWith("Nie prosimy o dane, które mówią, kim jesteś")));
+  assert.ok(P.PRIVACY.en.not.some((x) => x.startsWith("We do not ask for anything that says who you are")));
+  const page = JSON.stringify(P.PRIVACY) + readFileSync(join(web, "privacy.js"), "utf8");
+  assert.ok(!/porad[ąa] prawn|legal advice|\.draft\b/i.test(page), "the legal-advice sentence is still there");
+});
 
 if (failed) { console.log(failed + " privacy test(s) failed"); process.exit(1); }
 console.log("privacy: all tests passed");

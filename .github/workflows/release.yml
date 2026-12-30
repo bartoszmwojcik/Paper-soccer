@@ -121,6 +121,8 @@ jobs:
           # the browser engine is in web/engine/ (E59-S06); a release without it has no trainer
           test -s "dist/$name/web/engine/engine-wasm.wasm"
           test -s "dist/$name/web/engine/ghc_wasm_jsffi.js"
+          # the installed version (#411): this is exactly the tag's code
+          printf '{"version": "%s", "commit": "%s"}\n' "$VERSION" "$GITHUB_SHA" > "dist/$name/web/build.json"
           cp README.md LICENSE CHANGELOG.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
@@ -142,6 +144,10 @@ jobs:
           # the engine is found and served (E59-S06)
           curl -fsS http://127.0.0.1:8099/api/v1/config | grep -q '"engine":true'
           curl -fsS -o /dev/null -w '%{content_type}\n' http://127.0.0.1:8099/engine/engine-wasm.wasm | grep -qx 'application/wasm'
+          # the packed server reports exactly the tag's version (#411)
+          curl -fsS http://127.0.0.1:8099/api/v1/config > config.json
+          grep -q "\"version\":\"$VERSION\"" config.json
+          grep -q "\"commit\":\"$GITHUB_SHA\"" config.json
           kill "$pid"
       - uses: actions/upload-artifact@v4
         with:

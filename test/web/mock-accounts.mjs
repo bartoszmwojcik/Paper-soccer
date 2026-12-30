@@ -18,7 +18,8 @@
 // follow the spec.
 //
 //   createAccounts({ now, historyGames, forget }) → { handle(method, path, body, token) → {status, body, cookie?} | null,
-//                               adminList(), adminReset(username), adminDelete(username), expireSetups(),
+//                               adminList(), adminReset(username), adminDelete(username), adminReject(username),
+//                               ageDeleteRequest(username, days), expireSetups(),
 //                               sessionUser(token), markFor(token), stores(username), countOpen(username) }
 // Own history (spec 2026-12-25-own-game-history, E54): every account has the box
 // `storeGames` (confirm's `storeGames: true` ticks it at creation, #409; POST /api/v1/account/store-games
@@ -32,6 +33,16 @@
 // (from mock-server.mjs: the history drops the marks, nicknames and browser ids)
 // before the account goes. `now()` gives the time in ms. A 5th wrong code in a row is still answered 401;
 // from then on every try is 429 until the lock ends (L7).
+// Deletion requests (#417): POST /api/v1/account/delete-request {"username"} answers
+// {"requested": true} for any name; a real account without a waiting request, and none
+// closed in the last 30 days, gets `deleteRequest` (its time in ms). A login, a visit
+// with a live session and a confirmed reset cancel it and set the once-shown notice
+// (`deleteRequestCancelled` on the Account until POST /api/v1/account/delete-notice-seen).
+// The admin row carries deleteRequest {requestedAt, readyAt, ready} or null, and
+// POST /api/v1/admin/accounts/{username}/reject-delete removes it (adminReject). The mock
+// keeps no per-address or site limits (the server's AccountSpec covers them);
+// ageDeleteRequest(username, days) (POST /__mock/account/age-delete-request) moves a
+// request back in time so the admin sees it ready.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
 export const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
@@ -88,7 +99,13 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
 
   const err = (status, code, message, extra) => ({ status, body: { error: Object.assign({ code }, extra && extra.reason ? { reason: extra.reason } : {}, { message }, extra && extra.retryAfter !== undefined ? { retryAfter: extra.retryAfter } : {}) } });
   const bad = (reason) => err(400, "bad-request", "malformed " + reason, { reason });
-  const accountBody = (a) => ({ account: { username: a.username, createdAt: a.createdAt, storeGames: a.storeGames === true } });
+  const accountBody = (a) => ({ account: { username: a.username, createdAt: a.createdAt, storeGames: a.storeGames === true, deleteRequestCancelled: a.deleteNotice === true } });
+  /* #417: any use of the account cancels a waiting deletion request; the player is told once. */
+  const WAIT_MS = 30 * DAY;
+  function useAccount(a) {
+    if (a.deleteRequest === undefined || a.deleteRequest === null) return;
+    Object.assign(a, { deleteRequest: null, deleteClosed: now(), deleteNotice: true });
+  }
   const setCookie = (token) => COOKIE + "=" + token + "; Max-Age=" + (SESSION_DAYS * DAY / 1000) + "; Path=/; HttpOnly; Secure; SameSite=Lax";
   const clearCookie = COOKIE + "=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
 
@@ -181,6 +198,7 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
     // a reset keeps the box and the opens whatever is sent.
     const rec = a || { username: p.username, createdAt: iso(now()), sessions: new Map(), storeGames: b.storeGames === true, historyOpens: 0 };
     Object.assign(rec, { state: "active", used: p.used, lastStep: p.lastStep, reset: null });
+    useAccount(rec); // #417: a confirmed reset is a use
     accounts.set(rec.username, rec);
     failures.delete(rec.username);
     return { status: 201, body: accountBody(rec), cookie: setCookie(session(rec)) };
@@ -195,6 +213,7 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
     const a = accounts.get(u);
     if (!a || a.state !== "active" || !accept(a, c)) { failed(u); return err(401, "bad-code", "wrong code"); }
     failures.delete(u);
+    useAccount(a); // #417
     return { status: 200, body: accountBody(a), cookie: setCookie(session(a)) };
   }
 
@@ -204,9 +223,23 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
       const cur = current(token);
       if (!cur) return { status: 200, body: { account: null }, cookie: token ? clearCookie : undefined };
       cur.s.lastSeenAt = now();
+      useAccount(cur.a); // #417: a visit with a live session
       return { status: 200, body: accountBody(cur.a), cookie: setCookie(token) };
     }
     if (method !== "POST") return null;
+    if (path === "/api/v1/account/delete-request") {
+      // #417: the same answer whatever the name; only a real account's request is kept
+      const u = username(b.username), a = u && accounts.get(u);
+      if (a && (a.deleteRequest === undefined || a.deleteRequest === null) && !(a.deleteClosed && now() - a.deleteClosed < WAIT_MS)) a.deleteRequest = now();
+      return { status: 200, body: { requested: true } };
+    }
+    if (path === "/api/v1/account/delete-notice-seen") {
+      const u = sessionUser(token);
+      if (!u) return err(401, "unauthorized", "no valid session");
+      const a = accounts.get(u);
+      a.deleteNotice = false;
+      return { status: 200, body: accountBody(a) };
+    }
     if (path === "/api/v1/account/store-games") {
       // E54 (R1, H1): a valid session only; not a visit, so no cookie is sent (H3).
       const u = sessionUser(token);
@@ -260,7 +293,8 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
     const rows = [...accounts.values()].sort((x, y) => (x.username < y.username ? -1 : 1)).map((a) => {
       const seen = [...a.sessions.values()].map((s) => s.lastSeenAt);
       return { username: a.username, state: a.state, createdAt: a.createdAt, lastSeenAt: seen.length ? iso(Math.max(...seen)) : null, sessions: a.sessions.size,
-        storeGames: a.storeGames === true, historyGames: historyGames(a.username), historyOpens: a.historyOpens || 0 };
+        storeGames: a.storeGames === true, historyGames: historyGames(a.username), historyOpens: a.historyOpens || 0,
+        deleteRequest: typeof a.deleteRequest === "number" ? { requestedAt: iso(a.deleteRequest), readyAt: iso(a.deleteRequest + WAIT_MS), ready: now() - a.deleteRequest >= WAIT_MS } : null };
     });
     return { status: 200, body: { accounts: rows } };
   }
@@ -273,6 +307,22 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
     const bytes = randomBytes(10), resetCode = Array.from(bytes, (x) => RESET_ALPHABET[x % RESET_ALPHABET.length]).join("");
     Object.assign(a, { state: "reset", used: new Set(), lastStep: -1, reset: { code: resetCode, expiresAt: now() + RESET_MS } });
     return { status: 200, body: { username: a.username, resetCode, resetExpiresAt: iso(a.reset.expiresAt) } };
+  }
+
+  /* POST /api/v1/admin/accounts/{username}/reject-delete (#417): the request goes, the account stays. */
+  function adminReject(name) {
+    const a = accounts.get(String(name).toLowerCase());
+    if (!a) return err(404, "not-found", "no such account");
+    if (typeof a.deleteRequest !== "number") return err(404, "not-found", "no deletion request for this account");
+    Object.assign(a, { deleteRequest: null, deleteClosed: now() });
+    return { status: 200, body: { username: a.username, deleteRequest: null } };
+  }
+  /* Mock only (#417): a waiting request made `days` earlier (POST /__mock/account/age-delete-request). */
+  function ageDeleteRequest(name, days) {
+    const a = accounts.get(String(name || "").toLowerCase());
+    if (!a || typeof a.deleteRequest !== "number") return false;
+    a.deleteRequest -= Math.max(0, Number(days) || 0) * DAY;
+    return true;
   }
 
   /* Mock only: every pending setup expires now (POST /__mock/account/expire-setups). */
@@ -292,5 +342,5 @@ export function createAccounts({ now, historyGames = () => 0, forget = () => {} 
   /* E54 (H10): one more own entry opened by `u`. */
   function countOpen(u) { const a = accounts.get(u); if (a) a.historyOpens = (a.historyOpens || 0) + 1; }
 
-  return { handle, adminList, adminReset, adminDelete, expireSetups, sessionUser, markFor, stores, countOpen };
+  return { handle, adminList, adminReset, adminDelete, adminReject, ageDeleteRequest, expireSetups, sessionUser, markFor, stores, countOpen };
 }

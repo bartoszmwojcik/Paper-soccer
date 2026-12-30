@@ -11,6 +11,7 @@
 module PaperSoccer.Api
   ( -- * Games
     GameRecord (..)
+  , isOver
   , PassRecord (..)
   , Side (..)
   , NewGame (..)
@@ -196,6 +197,17 @@ data ApiError
   -- ^ a takeback with no move of the human's to remove (E61-S03)
   | Busy
   -- ^ a takeback while a request on the same game is processed (E61-S03)
+  | ClaimNotOver
+  -- ^ saving a game to the account before it is over (#415): @409
+  -- game-not-over@
+  | NotYourGame
+  -- ^ saving a game this browser did not play (#415): @403 not-your-game@
+  | SeatTaken
+  -- ^ saving a game whose seat is another account's (#415): @409
+  -- seat-taken@
+  | TrainingNotSaved
+  -- ^ saving a training game, which is never saved (#415, R19): @409
+  -- training-not-saved@
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -229,6 +241,10 @@ errorStatus e = case e of
   NotTraining -> 409
   NothingToTakeBack -> 409
   Busy -> 409
+  ClaimNotOver -> 409
+  NotYourGame -> 403
+  SeatTaken -> 409
+  TrainingNotSaved -> 409
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -723,6 +739,10 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotTraining -> ("not-training", [], "only a training game takes moves back")
       NothingToTakeBack -> ("nothing-to-take-back", [], "there is no move of yours to take back")
       Busy -> ("busy", [], "a pass of this game is being processed; try again when it answers")
+      ClaimNotOver -> ("game-not-over", [], "only a finished game can be saved to an account")
+      NotYourGame -> ("not-your-game", [], "this browser did not play this game (X-Browser-Id or X-Seat-Token)")
+      SeatTaken -> ("seat-taken", [], "this game is already in another account's games")
+      TrainingNotSaved -> ("training-not-saved", [], "a training game is never saved")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)

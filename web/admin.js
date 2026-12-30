@@ -41,6 +41,7 @@ import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 import * as TrainerView from "./trainer-view.js";
+import { renderVersion } from "./version.js";
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 100;
@@ -83,6 +84,8 @@ const accts = { rows: [], loaded: false, gen: 0 };
 const reset = { username: null, busy: false, warn: null, result: null };
 /* #408: the account deletion's dialog, and the line saying which account went. */
 const del = { username: null, busy: false, warn: null, done: null };
+/* #417: rejecting a deletion request: the username being rejected, the last one rejected, a warning. */
+const rej = { busy: null, done: null, warn: null };
 
 const t = () => STR[ui.lang];
 const A = () => t().admin;
@@ -163,6 +166,7 @@ function renderAll() {
     $("btn-retry").hidden = refusedKey !== "network" && refusedKey !== "server";
   }
   if (mode !== "main") return;
+  renderVersion($("version-line"), config, t().version); // #411: under every tab
   $("memory-note").hidden = !session || session.dataDir !== false;
   $("hide-admin").checked = hideAdmin;
   const w = $("admin-warn");
@@ -606,10 +610,17 @@ function renderStats() {
 /* ---------- Accounts (E53, S13, S14) ---------- */
 function renderAccounts() {
   const a = A().accounts, c = a.col;
-  $("accounts-head").innerHTML = [c.username, c.state, c.createdAt, c.lastSeenAt, c.sessions, c.storeGames, c.historyGames, c.historyOpens, c.action]
+  $("accounts-head").innerHTML = [c.username, c.state, c.createdAt, c.lastSeenAt, c.sessions, c.storeGames, c.historyGames, c.historyOpens, a.requestCol, c.action]
     .map((h) => "<th scope=\"col\">" + esc(h) + "</th>").join("");
-  if (!accts.loaded) { $("accounts").innerHTML = "<tr><td colspan=\"9\" class=\"t-soft\">" + esc(A().loading) + "</td></tr>"; return; }
-  if (!accts.rows.length) { $("accounts").innerHTML = "<tr><td colspan=\"9\" class=\"t-soft\">" + esc(a.empty) + "</td></tr>"; return; }
+  renderRequests();
+  if (!accts.loaded) { $("accounts").innerHTML = "<tr><td colspan=\"10\" class=\"t-soft\">" + esc(A().loading) + "</td></tr>"; return; }
+  if (!accts.rows.length) { $("accounts").innerHTML = "<tr><td colspan=\"10\" class=\"t-soft\">" + esc(a.empty) + "</td></tr>"; return; }
+  // #417: a waiting deletion request, "to decide" once it has waited 30 days
+  const reqOf = (r) => (r.deleteRequest && typeof r.deleteRequest.requestedAt === "string" ? r.deleteRequest : null);
+  const reqCell = (q) => !q ? "<td class=\"delete-request\" data-request=\"none\">" + esc(a.requestNone) + "</td>"
+    : "<td class=\"delete-request\" data-request=\"" + (q.ready === true ? "ready" : "waiting") + "\">" +
+      esc(q.ready === true ? a.requestReady(fmtTime(q.requestedAt)) : a.requestWaiting(fmtTime(q.requestedAt), fmtTime(q.readyAt))) + "</td>";
+  const rejectBtn = (r) => !reqOf(r) ? "" : " <button type=\"button\" class=\"btn-doodle reject-delete\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.rejectLabel(r.username)) + "\"" + (rej.busy ? " disabled" : "") + ">" + esc(a.reject) + "</button>";
   const num = (v) => (typeof v === "number" ? v : "—");
   $("accounts").innerHTML = accts.rows.map((r) =>
     "<tr class=\"account-row\" data-username=\"" + esc(r.username) + "\">" +
@@ -622,11 +633,36 @@ function renderAccounts() {
     "<td class=\"store-games\">" + esc(r.storeGames === true ? A().yes : A().no) + "</td>" +
     "<td class=\"num history-games\">" + esc(num(r.historyGames)) + "</td>" +
     "<td class=\"num history-opens\">" + esc(num(r.historyOpens)) + "</td>" +
+    reqCell(reqOf(r)) +
     "<td class=\"account-actions\"><button type=\"button\" class=\"btn-doodle reset-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.resetLabel(r.username)) + "\">" + esc(a.reset) + "</button>" +
     // #408: beside the reset, behind a confirmation
-    " <button type=\"button\" class=\"btn-doodle delete-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.deleteLabel(r.username)) + "\">" + esc(a.delete) + "</button></td></tr>").join("");
-  $("accounts-note").hidden = !del.done;
-  $("accounts-note").textContent = del.done ? a.deleted(del.done) : "";
+    " <button type=\"button\" class=\"btn-doodle delete-account\" data-username=\"" + esc(r.username) + "\" aria-label=\"" + esc(a.deleteLabel(r.username)) + "\">" + esc(a.delete) + "</button>" + rejectBtn(r) + "</td></tr>").join("");
+  const note = del.done ? a.deleted(del.done) : rej.done ? a.rejected(rej.done) : rej.warn ? (rej.warn === "refused" ? A().refused : rej.warn === "gone" ? a.rejectGone : t().warn[rej.warn] || t().warn.server) : "";
+  $("accounts-note").hidden = !note;
+  $("accounts-note").textContent = note;
+}
+/* #417: the count of waiting requests and of those past 30 days, above the table. */
+function renderRequests() {
+  const a = A().accounts, qs = accts.loaded ? accts.rows.map((r) => r.deleteRequest).filter((q) => q && typeof q.requestedAt === "string") : [];
+  const ready = qs.filter((q) => q.ready === true).length;
+  $("accounts-requests").hidden = !qs.length;
+  $("accounts-requests").textContent = qs.length ? a.requests(qs.length - ready, ready) : "";
+}
+/* #417: rejecting removes the request and leaves the account as it is. */
+async function doReject(username) {
+  if (rej.busy) return;
+  Object.assign(rej, { busy: username, done: null, warn: null });
+  del.done = null;
+  renderAll();
+  try {
+    const r = await api.adminRejectDelete(username);
+    Object.assign(rej, { busy: null, done: (r && r.username) || username });
+    await loadAccounts();
+  } catch (e) {
+    rej.busy = null;
+    rej.warn = !(e instanceof api.ApiError) ? "server" : e.status === 401 ? "refused" : e.status === 0 ? "network" : e.status === 404 ? "gone" : "server";
+    if (rej.warn === "gone") await loadAccounts(); else renderAll();
+  }
 }
 async function loadAccounts() {
   const my = ++accts.gen;
@@ -812,13 +848,20 @@ document.addEventListener("click", (e) => {
     TV.deepen(Number(b.dataset.move));
     replayGo(Replay.endOfMove(rp.all, Number(b.dataset.move)), false);
   }
-  else if (b.id === "rp-trainer" && view === "review") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "rp-trainer" && view === "review") {
+    // "Analiza gry" (#413): turning it on rewinds the game to the empty board, as ⏮ does,
+    // and stops auto-play; turning it off keeps the position.
+    trainerOn = !trainerOn;
+    if (trainerOn && rp) { stopReplay(); if (rp.cursor !== 0) { replayGo(0, false); return; } }
+    renderAll();
+  }
   else if (b.id === "btn-proposal") TV.toggleProposal();
   else if (b.dataset.speed) { speed = b.dataset.speed; renderAll(); }
   else if (b.classList.contains("reset-account")) openReset(b.dataset.username);
   else if (b.id === "btn-reset-yes") doReset();
   else if (b.id === "btn-reset-no" || b.id === "btn-reset-close") closeReset();
-  else if (b.classList.contains("delete-account")) openDelete(b.dataset.username);
+  else if (b.classList.contains("delete-account")) { rej.done = null; rej.warn = null; openDelete(b.dataset.username); }
+  else if (b.classList.contains("reject-delete")) doReject(b.dataset.username);
   else if (b.id === "btn-delete-yes") doDelete();
   else if (b.id === "btn-delete-no") closeDelete();
 });

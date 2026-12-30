@@ -19,3 +19,6 @@ __pycache__/
 # the other files in web/engine/ are committed
 web/engine/engine-wasm.wasm
 web/engine/ghc_wasm_jsffi.js
+# the installed version (#411): written when packing a release or deploying (deploy/build-info.sh)
+web/build.json
+web/build.json.new

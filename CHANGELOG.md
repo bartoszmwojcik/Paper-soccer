@@ -7,6 +7,16 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- 🗑️ **Ask for an account to be deleted** from the privacy page, without logging in (#417): for a player who lost the phone with the app. The request waits 30 days, any use of the account cancels it (the player is told once), and then the administrator deletes the account or rejects the request in the admin view; nothing is deleted automatically. Every request gets the same answer, with limits per account, per network address (held only in memory) and per day. API, additive: `POST /api/v1/account/delete-request`, `/account/delete-notice-seen`, `/admin/accounts/{username}/reject-delete`, Account `deleteRequestCancelled`, AccountRow `deleteRequest`; new flag `--trusted-proxy`.
+- 🏷️ **The installed version** at the bottom of the start screen and of every tab of the admin view (#411): `v0.4.0` for a release (linked to it on GitHub), the short commit for any other build (linked to the commit), `dev` when unknown. It comes from a `build.json` written when packing a release or deploying, so it changes with a deployment and a reload. API, additive: Config `build`.
+- 🧐 **"Game analysis" on the result screen** (#414): one press after a game against the bot, a game of a series, a training game or a game against a friend rewinds it and grades every move, from the passes the browser already holds, so guests and unstored games get it too. The other result buttons keep working; a new game turns it off.
+- 💾 **Keep a game you just analysed** (#415): a guest analysing the game just ended is told it is not saved, and can log in or create an account in a dialog over the analysis; the game (for a series, the series with its finished games; against a friend, only your own seat) then goes into "My games", and the analysis stays open where it was. A reload while switching to the authenticator app keeps the offer. A training game gets only the notice. API, additive: `POST /api/v1/account/games` and the codes `game-not-over`, `not-your-game`, `seat-taken`, `training-not-saved`.
+
+### Changed
+- 🔎 In the review of an own game and in the admin view's review, "Trainer" is now **"Game analysis"** ("Analiza gry"), and turning it on rewinds the game at once to the empty board and stops auto-play, so the analysis is followed from the first move; turning it off keeps the position (#413).
+- 🔒 The privacy page says, under "What there is not", that the site does not ask who you are (name, address, phone, email) and that the username and nickname only tell players apart; the "not legal advice" line is gone (#416).
+
 ## [0.5.0] - 2026-12-29
 
 Accounts you can delete, a page that says what the site stores, and the trainer

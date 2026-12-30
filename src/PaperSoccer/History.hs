@@ -23,6 +23,8 @@ module PaperSoccer.History
   , parseKind
   , Key
   , Meta (..)
+  , ownMarkedAt
+  , guestMarkedAt
   , newMeta
   , Entry (..)
   , Body (..)
@@ -153,12 +155,25 @@ data Meta = Meta
   , mBrowser :: Maybe Text
   , mAccount :: Maybe Text
   -- ^ the username of the own history the entry is in (E54, H2), if any
+  , mAccountAt :: Maybe UTCTime
+  -- ^ when 'mAccount' was set after the start: a finished game saved to an
+  -- account by its player (#415); 'Nothing' for a mark set at the start
   }
   deriving (Eq, Show)
 
 -- | A new entry's marks, started now, in nobody's own history.
 newMeta :: UTCTime -> Bool -> Maybe Text -> Meta
-newMeta now admin browser = Meta (truncateMs now) Nothing admin browser Nothing
+newMeta now admin browser = Meta (truncateMs now) Nothing admin browser Nothing Nothing
+
+-- | When the entry's own seat was marked with its account: at the start, or
+-- when its player saved it later (#415, 'mAccountAt').
+ownMarkedAt :: Meta -> UTCTime
+ownMarkedAt m = fromMaybe (mStartedAt m) (mAccountAt m)
+
+-- | When a pvp game's guest seat was marked with its account: at the join,
+-- or when the guest saved it later (#415, 'pdGuestAccountAt').
+guestMarkedAt :: Meta -> PvpDoc -> UTCTime
+guestMarkedAt m d = fromMaybe (fromMaybe (mStartedAt m) (pdJoinedAt d)) (pdGuestAccountAt d)
 
 -- | A full snapshot of one entry: the saved document (H6).
 data Entry = Entry
@@ -238,6 +253,9 @@ data PvpDoc = PvpDoc
   , pdResult :: Value
   , pdGuestAccount :: Maybe Text
   -- ^ the guest's username when the join carried a ticked session (E54, H14)
+  , pdGuestAccountAt :: Maybe UTCTime
+  -- ^ when 'pdGuestAccount' was set after the join: the guest saved the
+  -- finished game (#415)
   }
   deriving (Eq, Show)
 
@@ -294,7 +312,7 @@ encodeEntry :: Entry -> Value
 encodeEntry e = object (common <> owner <> specific)
   where
     m = eMeta e
-    owner = maybe [] (\u -> ["account" .= u]) (mAccount m)
+    owner = maybe [] (\u -> ["account" .= u]) (mAccount m) <> maybe [] (\t -> ["accountAt" .= formatTimeMs t]) (mAccountAt m)
     common =
       [ "format" .= savedFormat
       , "kind" .= kindText (entryKind e)
@@ -351,6 +369,8 @@ encodeEntry e = object (common <> owner <> specific)
         ]
           -- written only when set (E54, H14), so an unmarked pvp file keeps its bytes
           <> maybe [] (\u -> ["guestAccount" .= u]) (pdGuestAccount d)
+          -- #415: written only for a seat saved after the game, as above
+          <> maybe [] (\t -> ["guestAccountAt" .= formatTimeMs t]) (pdGuestAccountAt d)
 
 -- | Reads a saved document; an unknown format or kind, or a missing field,
 -- is an error.
@@ -367,7 +387,9 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
   browser <- o .: "browser"
   -- optional since E54: missing or null is no mark
   account <- o .:? "account"
-  let meta = Meta started lastMove admin browser account
+  -- optional since #415: when a finished game was saved to the account
+  accountAt <- o .:? "accountAt" >>= traverse time
+  let meta = Meta started lastMove admin browser account accountAt
   body <- case kind of
     KGame ->
       fmap BGame $
@@ -423,6 +445,7 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
           <*> o .: "passes"
           <*> o .: "result"
           <*> o .:? "guestAccount"
+          <*> (o .:? "guestAccountAt" >>= traverse time)
   pure (Entry eid meta body)
   where
     time :: Text -> Parser UTCTime
@@ -598,9 +621,13 @@ record :: History -> Entry -> IO ()
 record h e = atomically (recordSTM h e)
 
 recordSTM :: History -> Entry -> STM ()
-recordSTM h e0 = recordAtSTM h (mStartedAt m, mStartedAt m) e0
+recordSTM h e0 = recordAtSTM h (ownMarkedAt m, guest) e0
   where
     m = eMeta e0
+    -- a seat saved after the game (#415) was marked then, not at the start
+    guest = case eBody e0 of
+      BPvp d | Just t <- pdGuestAccountAt d -> t
+      _ -> mStartedAt m
 
 -- | 'record' of an entry whose seats were marked at other times than its
 -- start: the host's (or the entry's own) mark and the guest's. A rematch's
@@ -678,7 +705,7 @@ forgetEntry :: Forget -> Entry -> Entry
 forgetEntry f e = e {eMeta = meta, eBody = body}
   where
     m = eMeta e
-    meta = if fgOwn f then m {mAccount = Nothing, mBrowser = Nothing} else m
+    meta = if fgOwn f then m {mAccount = Nothing, mAccountAt = Nothing, mBrowser = Nothing} else m
     body = case eBody e of
       BPvp d ->
         BPvp
@@ -687,6 +714,7 @@ forgetEntry f e = e {eMeta = meta, eBody = body}
             , pdGuest = if fgGuest f then deletedNickname <$ pdGuest d else pdGuest d
             , pdGuestBrowser = if fgGuest f then Nothing else pdGuestBrowser d
             , pdGuestAccount = if fgGuest f then Nothing else pdGuestAccount d
+            , pdGuestAccountAt = if fgGuest f then Nothing else pdGuestAccountAt d
             }
       b -> b
 
@@ -872,7 +900,7 @@ expiredKeys now sums = concat [ks | ks <- Map.elems groups, expired now (maximum
   where
     groups = Map.fromListWith (<>) [(rootOf s, [summaryKey s]) | s <- Map.elems sums]
     activity k = maybe (mStartedAt (meta k)) id (mLastMoveAt (meta k))
-    meta k = maybe (Meta now Nothing False Nothing Nothing) (eMeta . suEntry) (Map.lookup k sums)
+    meta k = maybe (Meta now Nothing False Nothing Nothing Nothing) (eMeta . suEntry) (Map.lookup k sums)
     rootOf s = case parentKey s of
       Just p | Map.member p sums -> p
       _ -> summaryKey s
@@ -1322,11 +1350,12 @@ ownEntryTimes sums =
     nubOn f = foldr (\x acc -> x : filter ((/= f x) . f) acc) []
 
 -- | The accounts an entry is marked with, each with the time its seat was
--- marked: the entry's own mark at its start, a pvp guest's at the join.
+-- marked: the entry's own mark at its start, a pvp guest's at the join, or
+-- either when its player saved the finished game (#415).
 seatMarks :: Summary -> [(Text, UTCTime)]
 seatMarks s =
-  [(u, mStartedAt m) | Just u <- [mAccount m]] <> case eBody (suEntry s) of
-    BPvp d -> [(u, fromMaybe (mStartedAt m) (pdJoinedAt d)) | Just u <- [pdGuestAccount d]]
+  [(u, ownMarkedAt m) | Just u <- [mAccount m]] <> case eBody (suEntry s) of
+    BPvp d -> [(u, guestMarkedAt m d) | Just u <- [pdGuestAccount d]]
     _ -> []
   where
     m = summaryMeta s
@@ -1344,12 +1373,13 @@ sinceCreated user created = Map.map unmark
     unmark s =
       let e = suEntry s
           m = eMeta e
-          m' = if mAccount m == Just user && stale (mStartedAt m) then m {mAccount = Nothing} else m
+          -- a seat saved after the game (#415) counts from when it was saved
+          m' = if mAccount m == Just user && stale (ownMarkedAt m) then m {mAccount = Nothing, mAccountAt = Nothing} else m
           body = case eBody e of
             BPvp d
               | pdGuestAccount d == Just user
-              , stale (fromMaybe (mStartedAt m) (pdJoinedAt d)) ->
-                  BPvp d {pdGuestAccount = Nothing}
+              , stale (guestMarkedAt m d) ->
+                  BPvp d {pdGuestAccount = Nothing, pdGuestAccountAt = Nothing}
             b -> b
        in if m' == m && body == eBody e then s else s {suEntry = e {eMeta = m', eBody = body}}
 

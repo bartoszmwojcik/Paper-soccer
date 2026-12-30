@@ -1,6 +1,6 @@
 -- | @paper-soccer-server [--port N] [--host H] [--web DIR] [--creator]
 -- [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE]
--- [--operator-file FILE] [--book FILE] [--version]@
+-- [--operator-file FILE] [--trusted-proxy ADDR]... [--book FILE] [--version]@
 --
 -- Serves the frontend in DIR (default @web@) and the game API
 -- (@docs/api.md@). The port also comes from the @PORT@ environment variable;
@@ -22,19 +22,27 @@
 -- (@backupDays@ optional), kept out of the repository. A bad file stops the
 -- server; with accounts on and no such file the server warns at start and
 -- the page says the operator has given no contact.
+-- @--trusted-proxy ADDR@ (repeatable) names a reverse proxy, besides
+-- loopback, whose @X-Forwarded-For@ is believed for the deletion requests'
+-- per-address limit (#417); connections from anywhere else count by their
+-- own address.
 -- @--version@ prints the package version and exits. When DIR holds
 -- @engine/engine-wasm.wasm@ at start (built by @wasm/build.sh@), the config
--- reports the browser engine as served (@Config.engine@, E59-S06).
+-- reports the browser engine as served (@Config.engine@, E59-S06). When DIR
+-- holds @build.json@ at start (written when packing a release or deploying,
+-- #411), the config reports the installed version (@Config.build@); a
+-- malformed file is a warning and no version is shown.
 module Main (main) where
 
 import Control.Concurrent (forkIO)
 import Data.String (fromString)
+import Data.Text qualified as T
 import Data.Time (getCurrentTime)
 import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
-import PaperSoccer.Account (AccountsConfig (..), openAccounts)
+import PaperSoccer.Account (AccountsConfig (..), openAccounts, trustProxies)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (StoreConfig (..), app, bookThinker, findEngine, loadAccountsKey, loadAdminToken, loadOperator, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withEngine, withOperator)
+import PaperSoccer.Server (Build (..), StoreConfig (..), app, bookThinker, findBuild, findEngine, loadAccountsKey, loadAdminToken, loadOperator, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withBuild, withEngine, withOperator)
 import PaperSoccer.Totp (randomBytes)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
@@ -52,6 +60,7 @@ data Options = Options
   , optBook :: Maybe FilePath
   , optAccountsKey :: Maybe FilePath
   , optOperator :: Maybe FilePath
+  , optTrusted :: [T.Text]
   }
 
 parseArgs :: Options -> [String] -> Either String Options
@@ -66,10 +75,11 @@ parseArgs o args = case args of
   "--book" : v : rest -> parseArgs o {optBook = Just v} rest
   "--accounts-key-file" : v : rest -> parseArgs o {optAccountsKey = Just v} rest
   "--operator-file" : v : rest -> parseArgs o {optOperator = Just v} rest
+  "--trusted-proxy" : v : rest -> parseArgs o {optTrusted = optTrusted o <> [T.pack v]} rest
   a : _ -> Left ("unknown or incomplete option: " <> a)
 
 usage :: String
-usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE] [--operator-file FILE] [--book FILE] [--version]"
+usage = "usage: paper-soccer-server [--port N] [--host H] [--web DIR] [--creator] [--data-dir DIR] [--admin-token-file FILE] [--accounts-key-file FILE] [--operator-file FILE] [--trusted-proxy ADDR]... [--book FILE] [--version]"
 
 -- | Stops the server before it listens (H5, H10).
 orDie :: Either String a -> IO a
@@ -78,7 +88,7 @@ orDie = either (\err -> hPutStrLn stderr ("paper-soccer-server: " <> err) >> exi
 main :: IO ()
 main = do
   envPort <- lookupEnv "PORT"
-  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing Nothing Nothing
+  let defaults = Options (maybe 8080 id (envPort >>= readMaybe)) "127.0.0.1" "web" False Nothing Nothing Nothing Nothing Nothing []
   args <- getArgs
   if "--version" `elem` args
     then putStrLn ("paper-soccer-server " <> showVersion version) >> exitSuccess
@@ -103,7 +113,7 @@ main = do
           key <- loadAccountsKey keyFile >>= orDie
           (ax, logs) <- openAccounts (AccountsConfig dir key getCurrentTime randomBytes) >>= orDie
           mapM_ (hPutStrLn stderr . ("paper-soccer-server: " <>)) logs
-          pure (Just ax)
+          pure (Just (trustProxies (optTrusted o) ax))
       -- the privacy page's operator (#408): never in the repository
       operator <- maybe (pure Nothing) (fmap Just . (orDie =<<) . loadOperator) (optOperator o)
       case (accounts, operator) of
@@ -112,7 +122,9 @@ main = do
       store0 <- newStoreFrom (StoreConfig (optCreator o) (bookThinker book (serverThinker (optCreator o))) history token)
       -- the browser engine is looked for once, at start (E59-S06)
       engine <- findEngine (optWeb o)
-      let store = maybe id withOperator operator (withEngine engine (maybe store0 (`withAccounts` store0) accounts))
+      -- the installed version (#411): DIR/build.json, written when packing or deploying
+      build <- findBuild (optWeb o) >>= either (\e -> hPutStrLn stderr ("paper-soccer-server: warning: " <> e) >> pure Nothing) pure
+      let store = withBuild build (maybe id withOperator operator (withEngine engine (maybe store0 (`withAccounts` store0) accounts)))
       -- PvP games past their time limits end within 30 s (E52, P23)
       _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
@@ -122,6 +134,7 @@ main = do
           <> maybe "" (const ", admin endpoints on") token
           <> maybe "" (const ", accounts on") accounts
           <> (if engine then ", browser engine served" else ", no browser engine (web/engine/engine-wasm.wasm not built)")
+          <> maybe ", version unknown (no build.json)" (\b -> ", version " <> maybe ("commit " <> T.unpack (buildCommit b)) (("v" <>) . T.unpack) (buildVersion b)) build
       -- a catalogue bot may think up to 60 s, past warp's default 30 s
       let timeoutS = if optCreator o then 90 else 30
       runSettings (setTimeout timeoutS (setHost (fromString (optHost o)) (setPort (optPort o) defaultSettings))) (app store (optWeb o))

@@ -70,6 +70,7 @@ import * as Board from "./board.js";
 import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 import * as TrainerView from "./trainer-view.js";
+import { renderVersion } from "./version.js";
 
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
 const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
@@ -279,6 +280,7 @@ function renderFront() {
   renderStartWarn("start-warn");
   $("retry-row").hidden = !!config;
   $("admin-entry").hidden = !api.adminToken();
+  renderVersion($("version-line"), config, s.version);
   $("card-bot").disabled = !config;
   $("card-person").disabled = !config;
   // Training (issue #383): its own door, only with the browser engine (Config.engine and WebAssembly).
@@ -628,8 +630,14 @@ function renderResult() {
 }
 
 function show(name) {
+  const prev = screen;
   if (name !== screen) closeMenu(false);
+  // Leaving a screen, or starting another game, turns the analysis off (#414): the next result opens without it.
+  if (name !== screen) { trainerOn = false; dropSaveDialog(); }
   screen = name;
+  // #415: a reload while logging in to keep this game (the phone switched to the authenticator app)
+  // finds the analysis on again, with the offer.
+  if (name !== prev && (name === "result" || name === "pvp-result")) { const sub = saveSubject(); if (sub && pendingSave() === sub.key) trainerOn = true; }
   if (name !== "start") stopDemo();
   const form = FORM_SCREENS.includes(name);
   $("app").classList.toggle("is-start", form);
@@ -662,6 +670,8 @@ function renderAll() {
   syncTrainer();
   syncProposal();
   renderReplay();
+  renderAnalysisButton();
+  renderSaveOffer();
   if (screen === "start") return renderFront();
   if (screen === "new-bot" || screen === "new-training") return renderNewBot();
   if (screen === "new-person") return renderNewPerson();
@@ -954,9 +964,28 @@ function renderReplay() {
   set("rp-last", rp.cursor === n, s.replayBtn.last);
   document.querySelectorAll("[data-unit]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.unit === rp.unit)));
   // The trainer switch (E60-S02): the replay of an own game only, with the engine served and WebAssembly.
+  // A result screen has its own "Analiza gry" button among its actions instead (#414).
   $("rp-trainer-row").hidden = !(screen === "own" && engineOk());
   $("rp-trainer").textContent = s.trainer.switch;
   $("rp-trainer").setAttribute("aria-pressed", String(trainerOn));
+}
+
+/* "Analiza gry" on a result screen (#414): the game just ended, with the engine served and
+ * WebAssembly, a game with passes, and for a person-vs-person game only its two players. */
+function analysisOffered() {
+  if (!engineOk() || !rp || !rp.all.length) return false;
+  if (screen === "result") return !!(game && game.result);
+  if (screen === "pvp-result") return !!(pvp && pvp.result && myPvpSeat(pvp));
+  return false;
+}
+function renderAnalysisButton() {
+  const s = t(), on = analysisOffered();
+  for (const [id, scr] of [["btn-analysis", "result"], ["btn-analysis-p", "pvp-result"]]) {
+    const b = $(id);
+    b.hidden = !(on && screen === scr);
+    b.textContent = s.trainer.switch;
+    b.setAttribute("aria-pressed", String(trainerOn && !b.hidden));
+  }
 }
 
 /* The result card away from the final position: the outcome hides and the card
@@ -1027,11 +1056,135 @@ async function replayToggle() {
  * #407): a training game, or the "Trener" switch in the replay of an own game. This page says
  * which trainer it wants (trainerWant) and where its board stands. */
 const engineOk = () => TrainerView.engineOk(config);
-let trainerOn = false;               // the "Trener" switch of an own game's replay
+let trainerOn = false;               // the "Analiza gry" switch of an own game's replay
+
+/* "Analiza gry" (#413): turning it on rewinds the game to the empty board at once, as ⏮
+ * does, and stops auto-play; turning it off keeps the position. The same on a result
+ * screen (#414), from the passes the browser holds. */
+function toggleAnalysis() {
+  trainerOn = !trainerOn;
+  if (trainerOn && rp) { stopReplay(); if (rp.cursor !== 0) { replayGo(0, false); return; } }
+  renderAll();
+}
+
+/* ---------- Keeping a game just analysed (#415) ---------- */
+/* During the analysis on a result screen a guest is told the game is not saved, and may log in or
+ * create an account in a dialog (the account screen's own forms, moved in while it is open), after
+ * which the game is saved to that account at once (POST /account/games). A logged-in player sees
+ * nothing; a training game is never saved; with accounts off only the notice shows. While the
+ * dialog is open the game's key waits in sessionStorage, so a reload brings the analysis back. */
+const SAVE_KEY = "paper-soccer.save-pending";
+const save = { key: null, state: null, warn: null, saved: null, open: false, home: null };
+function pendingSave() { try { return sessionStorage.getItem(SAVE_KEY); } catch { return null; } }
+function keepPending(k) { try { if (k) sessionStorage.setItem(SAVE_KEY, k); else sessionStorage.removeItem(SAVE_KEY); } catch { /* private mode */ } }
+/* The game on the result screen that could be kept: {kind, id, training, key}, or null. */
+function saveSubject() {
+  if (screen === "result" && game && game.result) return { kind: "game", id: game.id, training: !!game.training, key: "game/" + game.id };
+  if (screen === "pvp-result" && pvp && pvp.result && myPvpSeat(pvp)) return { kind: "pvp", id: pvp.id, training: false, key: "pvp/" + pvp.id };
+  return null;
+}
+function saveFailure(e) {
+  if (!(e instanceof api.ApiError) || e.status === 0) return "network";
+  if (e.status === 404) return "gone";
+  if (e.status === 403) return "notYours";
+  if (e.code === "seat-taken") return "taken";
+  if (e.code === "training-not-saved") return "training";
+  if (e.code === "game-not-over") return "notOver";
+  return "server";
+}
+function renderSaveOffer() {
+  const s = t().save;
+  for (const [id, scr] of [["result-save", "result"], ["pvp-result-save", "pvp-result"]]) {
+    const el = $(id), sub = screen === scr && trainerOn && analysisOffered() ? saveSubject() : null;
+    if (sub && save.key !== sub.key) Object.assign(save, { key: sub.key, state: null, warn: null, saved: null });
+    let html = "";
+    if (!sub) html = "";
+    else if (save.state === "saved" && save.saved) {
+      html = "<p id=\"save-done\" tabindex=\"-1\"><strong>" + esc(s.saved) + "</strong></p><p><a class=\"account-link\" id=\"save-link\" href=\"#history/" +
+        encodeURIComponent(save.saved.kind) + "/" + encodeURIComponent(save.saved.id) + "\">" + esc(s.open) + "</a></p>";
+    } else if (save.state === "saving") html = "<p>" + esc(s.saving) + "</p>";
+    else if (save.state === "failed") {
+      const retry = save.warn === "network" || save.warn === "server";
+      html = "<p id=\"save-failed\" tabindex=\"-1\">" + esc(s.failed[save.warn] || s.failed.server) + "</p>" +
+        (retry ? "<div class=\"actions\"><button type=\"button\" class=\"btn-doodle\" id=\"btn-save-retry\">" + esc(s.retry) + "</button></div>" : "");
+    } else if (sub.training) html = "<p>" + esc(s.training) + "</p>";
+    else if (!accountsOn()) html = "<p>" + esc(s.notSaved) + "</p>";
+    else if (me || !meKnown) html = "";
+    else {
+      html = "<p><strong>" + esc(s.notSaved) + "</strong> " + esc(s.keep) + "</p><div class=\"actions\">" +
+        "<button type=\"button\" class=\"btn-sticky\" id=\"btn-save-login\">" + esc(s.login) + "</button>" +
+        "<button type=\"button\" class=\"btn-doodle\" id=\"btn-save-create\">" + esc(s.create) + "</button></div>";
+    }
+    el.hidden = !html;
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+  }
+  if (save.open) renderAccount();
+}
+function openSaveDialog(which) {
+  const sub = saveSubject();
+  if (!sub || sub.training || me || !accountsOn() || save.open) return;
+  const forms = $("account-forms");
+  save.home = { parent: forms.parentNode, next: forms.nextSibling };
+  $("save-dialog-forms").appendChild(forms);
+  resetAccountForms(); acc.reset = false; acc.deleted = false;
+  save.open = true;
+  keepPending(sub.key);
+  renderAll();
+  const d = $("save-dialog");
+  if (!d.open) d.showModal();
+  $(which === "create" ? "create-username" : "login-username").focus();
+}
+/* Puts the account forms back where they live, without drawing (a screen change). */
+function dropSaveDialog() {
+  if (!save.open) return;
+  save.open = false;
+  const d = $("save-dialog");
+  if (d.open) d.close();
+  const forms = $("account-forms");
+  if (save.home && save.home.parent) save.home.parent.insertBefore(forms, save.home.next);
+  save.home = null;
+  resetAccountForms();
+}
+/* "Anuluj" or Esc: back to the analysis, at the same position. */
+function cancelSaveDialog() {
+  if (!save.open || acc.busy) return;
+  dropSaveDialog();
+  keepPending(null);
+  renderAll();
+  const b = $("btn-save-login");
+  if (b) b.focus();
+}
+async function doSave() {
+  const sub = saveSubject();
+  if (!sub || !me || sub.training || save.state === "saving") return;
+  Object.assign(save, { key: sub.key, state: "saving", warn: null, saved: null });
+  renderAll();
+  try {
+    const r = await api.saveGame(sub.kind, sub.id);
+    Object.assign(save, { state: "saved", saved: r && r.saved ? r.saved : { kind: sub.kind, id: sub.id } });
+    keepPending(null);
+    hist.loaded = false; // "Moje gry" reads the list again
+  } catch (e) {
+    // the login ended meanwhile: the offer comes back
+    if (e instanceof api.ApiError && e.status === 401) { me = null; forgetOwn(); Object.assign(save, { state: null, warn: null }); }
+    else Object.assign(save, { state: "failed", warn: saveFailure(e) });
+  }
+  renderAll();
+  const f = $("save-done") || $("save-failed");
+  if (f && f.offsetParent) f.focus();
+}
 
 /* The trainer the screen wants, or null. */
 function trainerWant() {
   if (!engineOk()) return null;
+  // The analysis of a game just ended, on its result screen (#414): a review of the passes held here.
+  if (trainerOn && screen === "result" && game && game.result && rp) {
+    return { key: "r:" + game.id, mode: "review", size: TrainerView.sizeName(game.size), passes: game.passes, over: TrainerView.boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
+  }
+  if (trainerOn && screen === "pvp-result" && pvp && pvp.result && rp && myPvpSeat(pvp)) {
+    const me = myPvpSeat(pvp);
+    return { key: "rp:" + pvp.id, mode: "review", size: TrainerView.sizeName(pvp.size), passes: pvp.passes, over: TrainerView.boardOver(pvp.result), seat: pvpSeatIdx(me), isHuman: (p) => p.by === me };
+  }
   if ((screen === "game" || screen === "result") && game && game.training) {
     return { key: "g:" + game.id, mode: "game", size: TrainerView.sizeName(game.size), passes: game.passes, over: TrainerView.boardOver(game.result), seat: humanSeat(game), isHuman: (p) => p.by === "human" };
   }
@@ -1046,11 +1199,12 @@ function trainerWant() {
 }
 const syncTrainer = () => TV.sync(trainerWant());
 const renderTrainer = () => TV.render();
-const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : game.human !== "first");
+const boardFlip = () => (screen === "own" ? (ownPv() ? pvpFlip(ownPv()) : ownItem().human !== "first") : isPvpBoard() ? pvpFlip(pvp) : game.human !== "first");
 const TV = TrainerView.createTrainerView({
   t,
-  active: () => ["game", "result", "own"].includes(screen),
-  reviewing: () => screen === "own",
+  active: () => ["game", "result", "own", "pvp-result"].includes(screen),
+  // a review: an own game's replay, or the analysis on a result screen (#414)
+  reviewing: () => screen === "own" || (trainerOn && (screen === "result" || screen === "pvp-result")),
   playing: () => screen === "game",
   rp: () => rp,
   shownCount: () => (shown ? shown.passes.length : 0),
@@ -1973,6 +2127,7 @@ const accountsOn = () => !!(config && config.accounts === true);
  * "Moje gry", "Konto", "Wyloguj". Only with accounts on. */
 const shortName = (u) => (u.length > 12 ? u.slice(0, 12) + "…" : u);
 function renderCorner() {
+  renderDeleteNotice();
   const s = t(), on = accountsOn() && meKnown;
   $("account-box").hidden = !on;
   $("account-login").hidden = !on || !!me;
@@ -1985,6 +2140,31 @@ function renderCorner() {
   const current = (id, on) => { if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current"); };
   current("menu-history", screen === "history" || screen === "own");
   current("menu-account", screen === "account");
+}
+
+/* #417: someone asked for this account's deletion and a use cancelled it. The page tells the player once,
+ * under the masthead, and tells the server at once that it was shown (POST delete-notice-seen); "Rozumiem"
+ * closes it. If that POST fails the next page load shows it again. */
+const delNotice = { shown: false, closed: false };
+function renderDeleteNotice() {
+  if (me && me.deleteRequestCancelled === true && !delNotice.shown) {
+    delNotice.shown = true;
+    me.deleteRequestCancelled = false;
+    api.deleteNoticeSeen().catch(() => { /* shown again at the next page load */ });
+  }
+  let el = $("delete-notice");
+  const on = delNotice.shown && !delNotice.closed;
+  if (!on) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "delete-notice"; el.className = "delete-notice"; el.setAttribute("role", "status");
+    el.innerHTML = "<p id=\"delete-notice-msg\"></p><button type=\"button\" class=\"btn-doodle\" id=\"btn-delete-notice\"></button>";
+    document.querySelector(".masthead").after(el);
+    $("btn-delete-notice").addEventListener("click", () => { delNotice.closed = true; renderDeleteNotice(); });
+  }
+  el.hidden = false;
+  $("delete-notice-msg").textContent = t().deleteNotice;
+  $("btn-delete-notice").textContent = t().deleteNoticeOk;
 }
 
 /* The account menu (§ F): Esc closes it and focus returns to the button; a tap outside closes it and focus stays
@@ -2197,6 +2377,8 @@ function loggedIn(a) {
   ["login-username", "create-username"].forEach((id) => { $(id).value = ""; });
   // #409: the next account made on this page starts with the box ticked again
   $("create-store").checked = true;
+  // #415: logged in from the offer to keep a game: back to the analysis, and the game is saved at once
+  if (save.open) { dropSaveDialog(); renderAll(); doSave(); return; }
   // Asked to log in by #history (R11): back to the list it asked for.
   go(acc.forHistory ? "history" : "start");
 }
@@ -2643,7 +2825,11 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-resign") resign();
   else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
-  else if (b.id === "rp-trainer" && screen === "own") { trainerOn = !trainerOn; renderAll(); }
+  else if (b.id === "rp-trainer" && screen === "own") toggleAnalysis();
+  else if ((b.id === "btn-analysis" && screen === "result") || (b.id === "btn-analysis-p" && screen === "pvp-result")) { if (analysisOffered()) toggleAnalysis(); }
+  else if (b.id === "btn-save-login" || b.id === "btn-save-create") openSaveDialog(b.id === "btn-save-create" ? "create" : "login");
+  else if (b.id === "btn-save-cancel") cancelSaveDialog();
+  else if (b.id === "btn-save-retry") doSave();
   else if (b.id === "btn-proposal") TV.toggleProposal();
   else if (b.dataset.better && screen === "game") TV.toggleBetter(Number(b.dataset.better));
   else if (b.id === "btn-change" || b.id === "btn-match-change") { startWarn = null; go(b.id === "btn-change" && game && game.training ? "new/training" : "new/bot"); }
@@ -2694,6 +2880,8 @@ document.addEventListener("click", (e) => {
 });
 /* #408: Escape closes the deletion's dialog as "Anuluj" does (not while it deletes). */
 $("delete-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeDelete(); });
+/* #415: Escape closes the keep-the-game dialog as "Anuluj" does. */
+$("save-dialog").addEventListener("cancel", (e) => { e.preventDefault(); cancelSaveDialog(); });
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
 document.addEventListener("submit", (e) => {
   const f = e.target;

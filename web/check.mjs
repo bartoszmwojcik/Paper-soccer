@@ -11,6 +11,7 @@
 //   no-rules     no rule logic in the browser (ADR 0001 §6)
 //   replay       test/web/replay.test.mjs: the replay cursor arithmetic (web/replay.js)
 //   privacy      test/web/privacy.test.mjs: the privacy page's localStorage keys and cookie match the code (#408)
+//   version      test/web/version.test.mjs: the version line (web/version.js) and deploy/build-info.sh (#411)
 //   tokens       also: the depth ramp --depth-0…3 keeps ink readable (≥ 4.5:1) in both themes,
 //                and each --grade-* colour stands out from the paper (≥ 3:1)
 //   trainer      web/trainer.js with a fake Worker (queue, cache, ladder, device cap, cancel, crash)
@@ -103,8 +104,9 @@ check("references", (bad) => {
 });
 
 check("no-remote", (bad) => {
-  // XML namespace identifiers are names, not loads.
-  const allowed = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
+  // XML namespace identifiers are names, not loads; the repository's address in web/version.js
+  // is a link the user follows (#411), never loaded by the page.
+  const allowed = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$|^https:\/\/github\.com\/bartoszmwojcik\/Paper-soccer$/;
   for (const f of runtime) {
     const ext = extname(f), raw = read(f);
     const src = ext === ".js" ? stripJsComments(raw) : ext === ".css" ? stripCssComments(raw) : stripHtmlComments(raw);
@@ -691,6 +693,13 @@ const PRIVACY_TEST = join(WEB, "..", "test", "web", "privacy.test.mjs");
 if (existsSync(PRIVACY_TEST)) check("privacy", (bad) => {
   const r = spawnSync(process.execPath, [PRIVACY_TEST], { encoding: "utf8", timeout: 60000 });
   if (r.status !== 0) bad.push(rel(PRIVACY_TEST) + " failed:\n" + ((r.stdout || "") + (r.stderr || "")).trim().split("\n").map((l) => "       " + l).join("\n"));
+});
+
+/* The installed version (#411, no browser): web/version.js and deploy/build-info.sh. */
+const VERSION_TEST = join(WEB, "..", "test", "web", "version.test.mjs");
+if (existsSync(VERSION_TEST)) check("version", (bad) => {
+  const r = spawnSync(process.execPath, [VERSION_TEST], { encoding: "utf8", timeout: 60000 });
+  if (r.status !== 0) bad.push(rel(VERSION_TEST) + " failed:\n" + ((r.stdout || "") + (r.stderr || "")).trim().split("\n").map((l) => "       " + l).join("\n"));
 });
 
 /* The replay unit test (no browser). */

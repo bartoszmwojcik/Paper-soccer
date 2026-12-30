@@ -2,9 +2,10 @@
  * long and whom to ask, in Polish and English, in both themes. No login. The text
  * is web/privacy-text.js; who runs the site comes from GET /api/v1/config
  * (`operator`, from the server's --operator-file), and the account parts show only
- * when the config says `accounts: true`. Language and theme are the game page's
+ * when the config says `accounts: true`, with them the form that asks for an account to be deleted
+ * (#417, POST /api/v1/account/delete-request). Language and theme are the game page's
  * (localStorage, or ?lang= and ?theme=). */
-import { getConfig } from "./api.js";
+import { getConfig, deleteRequest, ApiError } from "./api.js";
 import { PRIVACY, STORAGE_KEYS, COOKIE } from "./privacy-text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +20,9 @@ const ui = {
 };
 /* The config once it answered: null while loading, false when it could not be read. */
 let config = null;
+/* #417: the deletion request form — what is typed (kept across a language switch), whether it is
+ * sending, and the last outcome: "sent" (the server's one answer), "network", "failed" or "empty". */
+const req = { value: "", busy: false, result: null };
 
 const list = (items) => "<ul>" + items.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
 const section = (id, h, body) => "<section class=\"privacy-part\" id=\"" + id + "\"><h2 class=\"t-heading\">" + esc(h) + "</h2>" + body + "</section>";
@@ -55,10 +59,47 @@ function render() {
       "<p class=\"note\">" + esc(p.browserNote) + "</p>") +
     section("privacy-not", p.notH, list(p.not)) +
     section("privacy-long", p.howLongH, list((accounts ? p.howLong : p.howLong.slice(2)).concat([days !== null ? p.backups(days) : p.noBackups]))) +
-    (accounts ? section("privacy-delete", p.deleteH, list(p.delete) + "<p>" + esc(p.rights) + "</p>") : section("privacy-rights", p.deleteH, "<p>" + esc(p.rights) + "</p>")) +
-    section("privacy-others", p.othersH, "<p>" + esc(p.others) + "</p>") +
-    "<p class=\"note\">" + esc(p.draft) + "</p>";
+    (accounts ? section("privacy-delete", p.deleteH, list(p.delete) + requestForm(p) + "<p>" + esc(p.rights) + "</p>") : section("privacy-rights", p.deleteH, "<p>" + esc(p.rights) + "</p>")) +
+    section("privacy-others", p.othersH, "<p>" + esc(p.others) + "</p>");
+  if (accounts) { $("delete-request-username").value = req.value; renderRequest(); }
 }
+
+/* #417: one field and a button; the status line is a live region, so the outcome is read out. */
+function requestForm(p) {
+  return "<form class=\"delete-request\" id=\"delete-request\" novalidate aria-labelledby=\"delete-request-h\">" +
+    "<h3 class=\"t-small privacy-sub\" id=\"delete-request-h\">" + esc(p.requestH) + "</h3>" +
+    "<p id=\"delete-request-intro\">" + esc(p.requestIntro) + "</p>" +
+    "<div class=\"delete-request-row\"><label class=\"picker\"><span class=\"lbl\">" + esc(p.requestLabel) + "</span>" +
+    "<input type=\"text\" id=\"delete-request-username\" name=\"username\" autocomplete=\"username\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" maxlength=\"40\" enterkeyhint=\"send\" aria-describedby=\"delete-request-intro delete-request-status\"></label>" +
+    "<button type=\"submit\" class=\"btn-sticky\" id=\"delete-request-send\"></button></div>" +
+    "<p class=\"delete-request-status\" id=\"delete-request-status\" role=\"status\"></p></form>";
+}
+function renderRequest() {
+  const p = PRIVACY[ui.lang], btn = $("delete-request-send"), st = $("delete-request-status");
+  if (!btn) return;
+  btn.disabled = req.busy;
+  btn.textContent = req.busy ? p.requestSending : p.requestSend;
+  st.textContent = { sent: p.requestSent, network: p.requestNetwork, failed: p.requestFailed, empty: p.requestEmpty }[req.result] || "";
+  st.dataset.result = req.result || "";
+}
+async function sendRequest() {
+  if (req.busy) return;
+  const name = req.value.trim();
+  if (!name) { req.result = "empty"; renderRequest(); $("delete-request-username").focus(); return; }
+  req.busy = true; req.result = null; renderRequest();
+  try {
+    await deleteRequest(name);
+    req.result = "sent"; req.value = "";
+    if ($("delete-request-username")) $("delete-request-username").value = "";
+  } catch (e) {
+    // a network failure is never shown as a sent request
+    req.result = e instanceof ApiError && e.status === 0 ? "network" : "failed";
+  }
+  req.busy = false;
+  renderRequest();
+}
+document.addEventListener("input", (e) => { if (e.target.id === "delete-request-username") req.value = e.target.value; });
+document.addEventListener("submit", (e) => { if (e.target.id === "delete-request") { e.preventDefault(); sendRequest(); } });
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");

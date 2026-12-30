@@ -69,9 +69,12 @@ When the human's pass ends their move (the pass landed on a free point), the ser
   "defaults": {"size": "10x8", "level": "ab2", "first": "human"},
   "accounts": false,
   "engine": false,
-  "operator": null
+  "operator": null,
+  "build": {"version": "0.4.0", "commit": "c31b491…"}
 }
 ```
+
+- `build` (#411, additive, always present) is the installed version of this server: `{"version": "X.Y.Z", "commit": "<7 to 40 lowercase hex>"}` when the server runs exactly the code of the tag `vX.Y.Z`, `{"version": null, "commit": "…"}` for any other commit (a commit after 0.4.0 is never `0.4.0`, whatever the package version says), or `null` when unknown (started by hand from a working copy). The server reads it once, at start, from `build.json` in its web directory, which is written when packing a release (`release.yml`) or deploying (`deploy/build-info.sh`, run by `deploy/prodesk1.sh`) and is git-ignored; a malformed file is a warning at start and `null`. The client shows `v0.4.0` (linked to the GitHub release), the short commit (linked to the commit) or `dev`, at the bottom of the start screen and of the admin view, and accepts only `X.Y.Z` and 7–40 hex characters before building a link.
 
 - `accounts` (E53, additive) says whether this server has accounts and login ([Accounts and login](#accounts-and-login)).
 - `operator` (#408, additive, always present) is who runs this server, for the privacy page (`web/privacy.html`): `{"name": "…", "contact": "…", "backupDays": 14}` from the server's `--operator-file FILE` (`README.md`; `backupDays` is `null` when the file does not give it), or `null` without the file. The server never invents it; a client shows "no contact given" for `null`.
@@ -498,12 +501,16 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 | `POST /api/v1/account/login` | `{"username": "…", "code": "123456"}` | `200` Account + session cookie | `400` (`username`, `code`), `401 bad-code`, `429 too-many-attempts` |
 | `POST /api/v1/account/logout` | — (empty or `{}`) | `200 {"account": null}` + clearing cookie | — |
 | `POST /api/v1/account/store-games` | `{"on": true \| false}` | `200` Account | `400` (`content-type`, `on`), `401 unauthorized` |
+| `POST /api/v1/account/games` | `{"kind": "game" \| "pvp", "id": "…"}` (#415), with `X-Browser-Id` (`game`) or `X-Seat-Token` (`pvp`) | `200 {"saved": {"kind": "game" \| "series" \| "pvp", "id": "…"}}` | `400` (`content-type`, body), `401 unauthorized`, `403 not-your-game`, `404`, `409 game-not-over`, `409 seat-taken`, `409 training-not-saved` |
 | `GET /api/v1/account/history` | — (query: `offset`, `limit`) | `200` [EntryList](#entrylist) of the own entries | `400`, `401 unauthorized` |
 | `GET /api/v1/account/history/{kind}/{id}` | — | `200` [EntryDetail](#entrydetail) | `401 unauthorized`, `404` |
 | `GET /api/v1/admin/accounts` | — | `200 {"accounts": [AccountRow]}` | `401` |
 | `POST /api/v1/admin/accounts/{username}/reset` | — | `200` Reset | `401`, `404` |
 | `POST /api/v1/account/delete` | `{"code": "123456"}` (#408) | `200 {"account": null}` + clearing cookie | `400` (`content-type`, `code`), `401 unauthorized` (no valid session), `401 bad-code`, `429 too-many-attempts`, `500 server-error` (the disk refused; the account stays) |
 | `POST /api/v1/admin/accounts/{username}/delete` | — (#408) | `200 {"username": "ala", "deleted": true}` | `401`, `404`, `409 account-unreadable`, `500 server-error` (the disk refused; the account stays) |
+| `POST /api/v1/account/delete-request` | `{"username": "…"}` (#417, no login) | always `200 {"requested": true}` | `400` (`content-type`) only |
+| `POST /api/v1/account/delete-notice-seen` | `{}` (#417) | `200` Account | `400` (`content-type`), `401 unauthorized` |
+| `POST /api/v1/admin/accounts/{username}/reject-delete` | — (#417) | `200 {"username": "ala", "deleteRequest": null}` | `401`, `404` (no such account, or no waiting request) |
 
 - Every account `POST` needs `Content-Type: application/json`. Without it the answer is `400 bad-request`, reason `content-type`.
 - A username is trimmed and lowercased, then must be 3–20 characters of `a–z 0–9 _ - .` starting with a letter or a digit. Otherwise the answer is `400 bad-request`, reason `username`.
@@ -533,6 +540,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 ```
 
 `storeGames` (additive, E54) is the box "I want to store my games for future review", as `confirm` set it and the player changed it since (#409, [Own history](#own-history)).
+`deleteRequestCancelled` (additive, #417, always present) is `true` when a use of the account cancelled someone's [deletion request](#a-request-to-delete-an-account) and the player has not been told yet; it stays `true` on every Account answer until `POST /api/v1/account/delete-notice-seen`.
 
 **Setup** is the only answer that carries the secret:
 
@@ -550,8 +558,11 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 
 ```json
 {"username": "ala", "state": "active", "createdAt": "…", "lastSeenAt": "…", "sessions": 2,
- "storeGames": true, "historyGames": 14, "historyOpens": 5}
+ "storeGames": true, "historyGames": 14, "historyOpens": 5,
+ "deleteRequest": {"requestedAt": "2026-12-24T10:16:00.123Z", "readyAt": "2027-01-23T10:16:00.123Z", "ready": false}}
 ```
+
+`deleteRequest` (additive, #417, always present) is `null`, or the waiting [deletion request](#a-request-to-delete-an-account): when it was made, when its 30 days end, and `ready` once they have (the administrator decides).
 
 `state` is `active`, or `reset` while the account waits for its reset code. `lastSeenAt` is the latest visit among its sessions, or `null`. Additive since E54: `storeGames` is the account's box, `historyGames` the number of its top-level own entries (single games, series and joined PvP games; a PvP game counts for each account that holds a seat in it), `historyOpens` how many times it opened one of them (`GET /account/history/{kind}/{id}` answering `200`); no time or entry id is kept with the count.
 
@@ -580,12 +591,24 @@ Added by #408 (additive). A logged-in player deletes their own account with a **
 - The 3-year retention of saved entries is unchanged. Entry files the server could not read at start are not rewritten.
 - With accounts off both paths answer `404`, like every `/account` and `/admin/accounts` path.
 
+### A request to delete an account
+
+Added by #417 (addendum to spec `.ai/specs/2026-12-24-login-authenticator-code.md`). A player who lost the phone with the app cannot log in, so cannot delete the account; the privacy page lets anyone ask for a named account to be deleted. A request deletes nothing by itself.
+
+- **The request.** `POST /api/v1/account/delete-request` `{"username": "…"}` needs no login, and `Content-Type: application/json` (otherwise `400`, reason `content-type`, as every account `POST`). Past that **every** request answers the same `200 {"requested": true}`: a real account, an unknown or badly formed username, a body that is not JSON or has no `username`, an account that already has a request, a request over a limit. The answer comes no sooner than 50 ms after the request, so the time a write takes does not tell a real account from an unknown one.
+- **What is saved.** Only a real account's request, as its time in the account file (`deleteRequestedAt`, see `BACKWARD_COMPATIBILITY.md`). It survives a restart.
+- **Limits.** One waiting request per account; a new request for an account whose last one was cancelled or rejected is taken only 30 days after that. At most 3 requests per network address in 24 hours (counted whatever they name) and 50 saved requests a day for the whole site. Above a limit nothing more is saved and the answer stays the same. The counts live in memory and start again at a restart.
+- **The network address.** The connection's own address, unless the connection comes from a trusted proxy: loopback by default (`127.0.0.0/8`, `::1`), plus any `--trusted-proxy ADDR`. Then it is the last address of the last `X-Forwarded-For` header, the one that proxy added; an address a client wrote further left is never believed. The server keeps it only in memory, as a salted SHA-256, for 24 hours; it is never written to disk or to a log.
+- **Cancelled by any use.** A login, a visit with a valid session (`GET /api/v1/account`, written to disk at once, not on the hourly visit cadence) and a confirmed reset (`confirm` of a reset-code setup) cancel a waiting request, also after its 30 days, until the administrator decides. The Account answers then carry `deleteRequestCancelled: true` until the client sends `POST /api/v1/account/delete-notice-seen` (`{}`; a valid session, not a visit, no cookie sent). A session that ended (30 days without a visit) is not a use. The administrator's reset alone is not a use: the request waits until the player confirms the reset code.
+- **The administrator decides.** AccountRow's `deleteRequest` shows a waiting request; after 30 days it is `ready`. Nothing is ever deleted automatically. The administrator deletes the account with the existing `POST /api/v1/admin/accounts/{username}/delete` (the request goes with the file) or rejects it with `POST /api/v1/admin/accounts/{username}/reject-delete`, which removes the request and leaves the account unchanged (`404` for an unknown username or when no request waits). Both need the admin token.
+- With accounts off the three paths answer `404`, like every `/account` and `/admin/accounts` path.
+
 ### Own history
 
 Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logged-in player keeps their own games against a bot, and their person-vs-person games, for review.
 
 - **The box.** `POST /api/v1/account/store-games` with `{"on": true}` ticks it, `{"on": false}` unticks it; the answer is the Account. It needs `Content-Type: application/json` (otherwise `400`, reason `content-type`) and a valid session (otherwise `401 unauthorized`). A body without a boolean `on` is `400 bad-request`, reason `on`. The box is saved with the account. A new account starts with the `storeGames` of its `confirm` (#409, additive): only a literal `true` ticks it; missing, `false` or any other value leaves it `false`, so an older client creates the account unticked as before. It is written in the same write as the account, so no answer can leave an account with another choice. A `confirm` of a reset setup ignores `storeGames`: the account keeps the box it had. The web client's create-account form sends the box ticked at first; storing one's own games is a feature of the account, not a consent (product brief D54).
-- **What enters it.** A single game (`POST /games`) or a series and its first game (`POST /series`) enters the own history when it **starts** while the request carries the `ps_session` cookie of a valid session of an account with the box ticked: its history entry gets `account` = the username. Each later game of a series (`POST /series/{id}/next`) enters it only when its series did **and** the request carries a valid session of that same account, with its box still ticked: a series left open after logging out, or played on under another login, adds nothing more. Games started unticked or without a session never enter it, and nothing marks them later; unticking keeps what is in it. Matches and bot series never enter it.
+- **What enters it.** A single game (`POST /games`) or a series and its first game (`POST /series`) enters the own history when it **starts** while the request carries the `ps_session` cookie of a valid session of an account with the box ticked: its history entry gets `account` = the username. Each later game of a series (`POST /series/{id}/next`) enters it only when its series did **and** the request carries a valid session of that same account, with its box still ticked: a series left open after logging out, or played on under another login, adds nothing more. Games started unticked or without a session never enter it, and nothing marks them later but the player's own [save after the fact](#saving-a-game-after-the-fact) of one finished game; unticking keeps what is in it. Matches and bot series never enter it.
 - **PvP games.** Each seat is marked on its own, by its own request: the host at `POST /api/v1/pvp` (the entry's `account`), the guest at `POST /api/v1/pvp/{id}/join` (the entry's `guestAccount`), each when that request carries a valid session of an account with the box ticked. A logged-out or unticked seat leaves its mark empty without touching the other's; a seat token (`X-Seat-Token`) never marks anything, and no later request on the same game reads the session. The next game of a [rematch](#rematch) is marked the same way: the proposer's seat by the proposal's own session, the accepter's by the acceptance's (#395). A pvp entry is in an account's own history when its `account` or its `guestAccount` is that username, and only once the guest has joined: an invite nobody took, `invite-expired` included, never shows.
 - **No visit.** The game start reads the session without being a visit: it never extends the 30 days, never sets or clears a cookie, and answers exactly as without the cookie. The three paths above read the session the same way: no cookie is ever sent, and the 30 days do not start again.
 - **The list.** `GET /api/v1/account/history` is an [EntryList](#entrylist) of the session's own top-level entries (single games, series and joined PvP games), newest `startedAt` first, ties by id. Only `offset` (default 0) and `limit` (default 100, at most 500) are read, as on the admin list; any other parameter is ignored, a malformed `offset` or `limit` is `400`.
@@ -599,6 +622,17 @@ Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logg
 
 - With accounts off, these paths answer `404` like every `/account` path, and no entry is ever marked.
 
+### Saving a game after the fact
+
+Added by #415 (additive; addendum to the spec `.ai/specs/2026-12-25-own-game-history.md`). A player who has just played a game without a session (or with the box unticked) can put that one finished game into their own history: `POST /api/v1/account/games` with `{"kind": "game", "id": "…"}` (a game against the bot, single or of a series) or `{"kind": "pvp", "id": "…"}`.
+
+- **The session.** It needs `Content-Type: application/json` (otherwise `400`, reason `content-type`) and a valid session (otherwise `401 unauthorized`). A body without `kind` `game` or `pvp` and a non-empty `id` is `400 bad-request`. Like the other own-history paths it is not a visit. The box does not matter: the player asked for this game, and the box itself does not change.
+- **The proof of who played.** Knowing the game's address is not enough. A game against the bot needs the request's `X-Browser-Id` to be the one its start carried; a game started without one cannot be saved. A pvp game needs the `X-Seat-Token` of one of its seats, and saves only that seat (the host's `account` or the guest's `guestAccount`), never the other. Anything else answers `403 not-your-game`.
+- **What can be saved.** Only a finished game the server still holds in memory (an unknown id, or one gone after a restart or past the in-memory limit, is `404`; a pvp invite nobody joined is `404` too). An unfinished game is `409 game-not-over`, a training game `409 training-not-saved`, a game or seat already marked with another account `409 seat-taken` (a mark of a deleted namesake counts as another account's). Bot matches and bot series cannot be saved.
+- **A series.** Saving a game of a series marks the series and every finished game of it played by the same browser; the answer names the series (`{"saved": {"kind": "series", "id": "…"}}`). Its later games follow the rule of [Own history](#own-history): they enter it when started with a valid session of the same account with the box ticked.
+- **Repeating it** for the same account changes nothing and answers `200` again.
+- **The time of the mark.** The entry remembers when it was marked (`accountAt`, for a pvp guest `guestAccountAt`, in the saved file only; see [Saved history entries](../BACKWARD_COMPATIBILITY.md)): an entry saved this way is in the history of an account created after the game, and the deletion of that account forgets it as any other mark. These fields are never sent by any endpoint.
+
 ### New error codes
 
 | Status | `code` | When |
@@ -607,6 +641,10 @@ Added by E54 (spec `.ai/specs/2026-12-25-own-game-history.md`, additive). A logg
 | `401` | `unauthorized` | an own-history path, or `account/delete`, without a valid session (E54, #408) |
 | `401` | `bad-code` | a wrong, used or unknown code or reset code, or an unknown username at login |
 | `409` | `username-taken` | the username has an account |
+| `403` | `not-your-game` | `account/games` without this game's browser id or a seat token of it (#415) |
+| `409` | `game-not-over` | `account/games` of a game still in play (#415) |
+| `409` | `seat-taken` | `account/games` of a game or seat marked with another account (#415) |
+| `409` | `training-not-saved` | `account/games` of a training game (#415) |
 | `409` | `account-unreadable` | the admin deletion of an account whose file could not be read at start (#408) |
 | `429` | `too-many-attempts` (with `retryAfter`) | the username is locked |
 | `500` | `server-error` | a deletion the disk refused: an entry could not be saved or the account file removed; the account stays (#408) |

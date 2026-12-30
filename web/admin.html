@@ -141,7 +141,7 @@
                 </div>
                 <!-- The trainer switch (#407): off by default; hidden without the browser engine (Config engine) or WebAssembly. -->
                 <div class="row" id="rp-trainer-row" hidden>
-                  <button type="button" class="chip" id="rp-trainer" aria-pressed="false" data-i18n="trainer.switch">Trener</button>
+                  <button type="button" class="chip" id="rp-trainer" aria-pressed="false" data-i18n="trainer.switch">Analiza gry</button>
                 </div>
                 <div class="row" role="group" aria-labelledby="lbl-rp-speed">
                   <span class="lbl" id="lbl-rp-speed" data-i18n="speed">Tempo</span>
@@ -166,6 +166,8 @@
       <!-- ===== Accounts (E53, S13, S14): the list and the reset ===== -->
       <section class="accounts" id="view-accounts" aria-labelledby="tab-accounts" hidden>
         <p class="t-soft" data-i18n="admin.accounts.intro"></p>
+        <!-- #417: how many deletion requests wait, and how many are past 30 days and wait for a decision -->
+        <p class="note accounts-requests" id="accounts-requests" hidden></p>
         <p class="note" id="accounts-note" aria-live="polite" hidden></p>
         <div class="table-wrap">
           <table class="admin-table" id="accounts-table">
@@ -188,6 +190,8 @@
           <div class="columns" id="stats-day"></div>
         </section>
       </section>
+      <!-- #411: the installed version, under every tab (web/version.js). -->
+      <footer class="admin-foot" id="admin-foot"><span class="version-line" id="version-line" hidden></span></footer>
     </div>
   </div>
 

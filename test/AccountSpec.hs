@@ -24,10 +24,11 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Types (HeaderName, Method, methodGet, methodPost)
 import Network.Wai (Application, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), defaultRequest, runSession, setPath, srequest)
-import PaperSoccer.Account (AccountsConfig (..), openAccounts)
+import PaperSoccer.Account (Accounts, AccountsConfig (..), openAccounts, trustProxies)
 import PaperSoccer.Api (pureThinker)
 import PaperSoccer.History (History, flush, forgetAccount, openHistory, prepareDataDir)
 import PaperSoccer.Server (StoreConfig (..), app, newStoreFrom, withAccounts)
@@ -49,6 +50,8 @@ tests =
     , storeTests
     , ownTests
     , deleteTests
+    , saveTests
+    , deleteRequestTests
     ]
 
 -- Fixed times, keys and the server ------------------------------------------------------
@@ -86,7 +89,11 @@ freshDir name = do
 -- | A server with accounts on over the directory, with the given key, a
 -- clock starting at the given time and a random source that never repeats.
 serverAt :: FilePath -> AccountsKey -> UTCTime -> IO (Srv, [String])
-serverAt dir key start = do
+serverAt = serverAtWith id
+
+-- | 'serverAt' with a change to the account store (#417: the trusted proxies).
+serverAtWith :: (Accounts -> Accounts) -> FilePath -> AccountsKey -> UTCTime -> IO (Srv, [String])
+serverAtWith change dir key start = do
   prepareDataDir dir >>= either assertFailure pure
   clock <- newIORef start
   counter <- newIORef (0 :: Int)
@@ -99,7 +106,7 @@ serverAt dir key start = do
   (ax, logs) <- either (\e -> assertFailure e >> undefined) pure r
   web <- (</> "paper-soccer-account-test-web") <$> getTemporaryDirectory
   createDirectoryIfMissing True web
-  pure (Srv (app (withAccounts ax store) web) clock h, logs)
+  pure (Srv (app (withAccounts (change ax) store) web) clock h, logs)
 
 server :: String -> IO Srv
 server name = do
@@ -236,7 +243,7 @@ offTests =
         let a = app store web
         cfg <- request a methodGet "/api/v1/config" [] Nothing
         field "accounts" (rBody cfg) @?= Bool False
-        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout"), (methodPost, "/api/v1/account/store-games"), (methodPost, "/api/v1/account/delete"), (methodGet, "/api/v1/account/history"), (methodGet, "/api/v1/account/history/game/0000000000000000")] $ \(m, p) -> do
+        forM_ [(methodGet, "/api/v1/account"), (methodPost, "/api/v1/account/setup"), (methodPost, "/api/v1/account/login"), (methodPost, "/api/v1/account/logout"), (methodPost, "/api/v1/account/store-games"), (methodPost, "/api/v1/account/delete"), (methodPost, "/api/v1/account/delete-request"), (methodPost, "/api/v1/account/delete-notice-seen"), (methodGet, "/api/v1/account/history"), (methodGet, "/api/v1/account/history/game/0000000000000000")] $ \(m, p) -> do
           r <- request a m p json (Just (object ["username" .= ("ala" :: Text)]))
           rStatus r @?= 404
         r1 <- request a methodGet "/api/v1/admin/accounts" admin Nothing
@@ -245,6 +252,8 @@ offTests =
         rStatus r2 @?= 404
         r3 <- request a methodPost "/api/v1/admin/accounts/ala/delete" admin Nothing
         rStatus r3 @?= 404
+        r4 <- request a methodPost "/api/v1/admin/accounts/ala/reject-delete" admin Nothing
+        rStatus r4 @?= 404
     , testCase "with accounts on, Config says accounts: true" $ do
         s <- server "on"
         cfg <- get s "/api/v1/config" []
@@ -521,7 +530,8 @@ resetTests =
               [] -> assertFailure "no rows" >> pure Null
             str "state" ala @?= "active"
             int "sessions" ala @?= Just 2
-            keysOf ala @?= ["createdAt", "historyGames", "historyOpens", "lastSeenAt", "sessions", "state", "storeGames", "username"]
+            keysOf ala @?= ["createdAt", "deleteRequest", "historyGames", "historyOpens", "lastSeenAt", "sessions", "state", "storeGames", "username"]
+            field "deleteRequest" ala @?= Null
           other -> assertFailure (show other)
         rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
         rStatus rr @?= 200
@@ -1530,3 +1540,359 @@ readOnly d = do
 
 writable :: FilePath -> IO ()
 writable d = getPermissions d >>= setPermissions d . setOwnerWritable True
+
+-- Saving a finished game to an account (#415) ---------------------------------------
+
+saveGame :: Srv -> [(HeaderName, ByteString)] -> Text -> Text -> IO Resp
+saveGame s hs kind i = post s "/api/v1/account/games" hs (object ["kind" .= kind, "id" .= i])
+
+-- | A guest's finished game against the bot (resigned) with the given headers.
+guestGame :: Srv -> [(HeaderName, ByteString)] -> IO Text
+guestGame s hs = do
+  g <- startGame s hs
+  r <- post s ("/api/v1/games/" <> idOf g <> "/resign") [] (object [])
+  rStatus r @?= 200
+  pure (idOf g)
+
+savedOf :: Resp -> (Text, Text)
+savedOf r = let v = field "saved" (rBody r) in (str "kind" v, str "id" v)
+
+saveTests :: TestTree
+saveTests =
+  testGroup
+    "saving a finished game to an account (#415)"
+    [ testCase "a guest's game is saved to an account created after it, once; it is in the own history, also after a restart" $ do
+        dir <- freshDir "save-guest"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        advance s 120
+        (_, tok) <- createAccount s "ala"
+        ownIds <$> ownList s tok >>= (@?= [])
+        r <- saveGame s (as' tok 'a') "game" gid
+        (rStatus r, savedOf r) @?= (200, ("game", gid))
+        ownIds <$> ownList s tok >>= (@?= [gid])
+        again <- saveGame s (as' tok 'a') "game" gid
+        (rStatus again, savedOf again) @?= (200, ("game", gid))
+        ownIds <$> ownList s tok >>= (@?= [gid])
+        flush (sHistory s)
+        now <- readIORef (sClock s)
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 now)
+        ownIds <$> ownList s2 tok >>= (@?= [gid])
+        -- after the restart the game is no longer in memory: nothing more can be saved from it
+        gone <- saveGame s2 (as' tok 'a') "game" gid
+        (rStatus gone, errCode gone) @?= (404, "not-found")
+    , testCase "refusals: no session, no JSON, a bad body, an unknown, unfinished or training game, another browser, no browser id, another account's seat (negative)" $ do
+        s <- server "save-refuse"
+        (_, tok) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        ns <- saveGame s [("X-Browser-Id", browser 'a')] "game" gid
+        (rStatus ns, errCode ns) @?= (401, "unauthorized")
+        nc <- request (sApp s) methodPost "/api/v1/account/games" (as' tok 'a') (Just (object ["kind" .= ("game" :: Text), "id" .= gid]))
+        (rStatus nc, errReason nc) @?= (400, "content-type")
+        forM_ [object [], object ["kind" .= ("series" :: Text), "id" .= gid], object ["kind" .= ("game" :: Text)], object ["kind" .= ("game" :: Text), "id" .= ("" :: Text)]] $ \b -> do
+          r <- post s "/api/v1/account/games" (as' tok 'a') b
+          (rStatus r, errCode r) @?= (400, "bad-request")
+        unknown <- saveGame s (as' tok 'a') "game" "0000000000000000"
+        (rStatus unknown, errCode unknown) @?= (404, "not-found")
+        on <- startGame s [("X-Browser-Id", browser 'a')]
+        unfinished <- saveGame s (as' tok 'a') "game" (idOf on)
+        (rStatus unfinished, errCode unfinished) @?= (409, "game-not-over")
+        other <- saveGame s (as' tok 'b') "game" gid
+        (rStatus other, errCode other) @?= (403, "not-your-game")
+        noId <- saveGame s (withCookie tok) "game" gid
+        (rStatus noId, errCode noId) @?= (403, "not-your-game")
+        anon <- guestGame s []
+        noBrowser <- saveGame s (as' tok 'a') "game" anon
+        (rStatus noBrowser, errCode noBrowser) @?= (403, "not-your-game")
+        tg <- post s "/api/v1/games" [("X-Browser-Id", browser 'a')] (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text), "training" .= True])
+        rStatus tg @?= 201
+        _ <- post s ("/api/v1/games/" <> idOf tg <> "/resign") [] (object [])
+        training <- saveGame s (as' tok 'a') "game" (idOf tg)
+        (rStatus training, errCode training) @?= (409, "training-not-saved")
+        ok <- saveGame s (as' tokO 'a') "game" gid
+        rStatus ok @?= 200
+        taken <- saveGame s (as' tok 'a') "game" gid
+        (rStatus taken, errCode taken) @?= (409, "seat-taken")
+        ownIds <$> ownList s tok >>= (@?= [])
+        ownIds <$> ownList s tokO >>= (@?= [gid])
+    , testCase "a game of a series saves the series with its finished games" $ do
+        s <- server "save-series"
+        let hs = [("X-Browser-Id", browser 'a')]
+        sr <- startSeries s hs
+        sr2 <- nextGame s hs sr
+        let [g1, _] = seriesGameIds sr2
+        (_, tok) <- createAccount s "ala"
+        r <- saveGame s (as' tok 'a') "game" g1
+        (rStatus r, savedOf r) @?= (200, ("series", idOf sr))
+        ownIds <$> ownList s tok >>= (@?= [idOf sr])
+        d <- get s ("/api/v1/account/history/series/" <> idOf sr) (withCookie tok)
+        rStatus d @?= 200
+        assertBool "the series' finished game is among its items" (g1 `elem` map (str "id") (items "items" (rBody d)))
+    , testCase "person vs person: each player saves only their own seat, with their seat token; neither sees the other's account" $ do
+        s <- server "save-pvp"
+        (_, tokA) <- createAccount s "ala"
+        (_, tokB) <- createAccount s "ola"
+        (h, g) <- pvpBetween s ("Ala", [("X-Browser-Id", browser 'a')]) ("Ola", [("X-Browser-Id", browser 'b')])
+        let pid = idOf h
+        early <- saveGame s (withCookie tokB <> seatHeader g) "pvp" pid
+        (rStatus early, errCode early) @?= (409, "game-not-over")
+        rr <- post s ("/api/v1/pvp/" <> pid <> "/resign") (seatHeader h) (object [])
+        rStatus rr @?= 200
+        noSeat <- saveGame s (withCookie tokB) "pvp" pid
+        (rStatus noSeat, errCode noSeat) @?= (403, "not-your-game")
+        rb <- saveGame s (withCookie tokB <> seatHeader g) "pvp" pid
+        (rStatus rb, savedOf rb) @?= (200, ("pvp", pid))
+        ownIds <$> ownList s tokB >>= (@?= [pid])
+        ownIds <$> ownList s tokA >>= (@?= [])
+        -- the guest's token cannot save the host's seat; it is the guest's, so another account is refused
+        steal <- saveGame s (withCookie tokA <> seatHeader g) "pvp" pid
+        (rStatus steal, errCode steal) @?= (409, "seat-taken")
+        ra <- saveGame s (withCookie tokA <> seatHeader h) "pvp" pid
+        rStatus ra @?= 200
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        forM_ [(tokA, "ola"), (tokB, "ala")] $ \(t, otherName) -> do
+          v <- ownItem s t pid
+          assertBool "no other account's username" (not (encodeUtf8 otherName `BS.isInfixOf` BL.toStrict (encode v)))
+    , testCase "a re-registered namesake cannot take a deleted account's saved game (negative)" $ do
+        s <- server "save-namesake"
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        (secret, tok) <- createAccount s "bob"
+        rStatus <$> saveGame s (as' tok 'a') "game" gid >>= (@?= 200)
+        advance s 30
+        code <- codeNow s secret
+        rStatus <$> deleteWith s tok code >>= (@?= 200)
+        advance s 30
+        (_, tok2) <- createAccount s "bob"
+        r <- saveGame s (as' tok2 'a') "game" gid
+        (rStatus r, errCode r) @?= (409, "seat-taken")
+        ownIds <$> ownList s tok2 >>= (@?= [])
+    , testCase "deleting the account forgets a saved game, on disk too; an entry without the new fields is unchanged" $ do
+        dir <- freshDir "save-delete"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        plain <- guestGame s [("X-Browser-Id", browser 'c')]
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        (secret, tok) <- createAccount s "ala"
+        rStatus <$> saveGame s (as' tok 'a') "game" gid >>= (@?= 200)
+        flush (sHistory s)
+        files <- entryFiles dir
+        let holds needle n = any (\(f, raw) -> T.unpack n `isInfixOf` f && needle `BS.isInfixOf` raw) files
+        assertBool "the saved entry holds accountAt" (holds "\"accountAt\"" gid)
+        assertBool "an untouched entry has no accountAt" (not (holds "accountAt" plain))
+        advance s 30
+        code <- codeNow s secret
+        rStatus <$> deleteWith s tok code >>= (@?= 200)
+        flush (sHistory s)
+        assertNoneHolds dir ["\"ala\"", "accountAt", BC.replicate 32 'a']
+    ]
+
+-- Deletion requests (#417) ----------------------------------------------------------------
+
+-- | A server that believes @X-Forwarded-For@ from the test connection
+-- (@0.0.0.0@), as from a proxy given with @--trusted-proxy@.
+trustingServer :: String -> IO (Srv, FilePath)
+trustingServer name = do
+  dir <- freshDir name
+  (s, _) <- serverAtWith (trustProxies ["0.0.0.0"]) dir (keyOf 'a') t0
+  pure (s, dir)
+
+-- | A deletion request, with the given headers (an @X-Forwarded-For@).
+askDelete :: Srv -> [(HeaderName, ByteString)] -> Value -> IO Resp
+askDelete s hs body = post s "/api/v1/account/delete-request" hs body
+
+-- | A request for the username from the address (through the trusted proxy).
+askFrom :: Srv -> ByteString -> Text -> IO Resp
+askFrom s addr user = askDelete s [("X-Forwarded-For", addr)] (object ["username" .= user])
+
+-- | The waiting request of an account's admin row ('Null' when none).
+requestOf :: Srv -> Text -> IO Value
+requestOf s u = field "deleteRequest" <$> adminRow s u
+
+requestedAt :: Srv -> Text -> IO Text
+requestedAt s u = str "requestedAt" <$> requestOf s u
+
+cancelledOf :: Resp -> Value
+cancelledOf = field "deleteRequestCancelled" . field "account" . rBody
+
+-- | The one answer every deletion request gets.
+sameAnswer :: Resp -> Assertion
+sameAnswer r = do
+  rStatus r @?= 200
+  rBody r @?= object ["requested" .= True]
+
+deleteRequestTests :: TestTree
+deleteRequestTests =
+  testGroup
+    "a request to delete an account (#417)"
+    [ testCase "a real account's request is saved with its date and survives a restart; an unknown, a malformed name or body answers the same and saves nothing" $ do
+        dir <- freshDir "delreq-save"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        _ <- createAccount s "ala"
+        _ <- createAccount s "ola"
+        before <- BS.readFile (dir </> "accounts" </> "ola.json")
+        assertBool "no request in a file without one" (not ("deleteRequest" `BS.isInfixOf` before))
+        advance s 60
+        t1 <- getMonotonicTime
+        real <- askDelete s [] (object ["username" .= (" ALA " :: Text)])
+        t2 <- getMonotonicTime
+        sameAnswer real
+        requestedAt s "ala" >>= (@?= "2026-12-24T10:16:00.123Z")
+        str "readyAt" <$> requestOf s "ala" >>= (@?= "2027-01-23T10:16:00.123Z")
+        field "ready" <$> requestOf s "ala" >>= (@?= Bool False)
+        requestOf s "ola" >>= (@?= Null)
+        t3 <- getMonotonicTime
+        unknown <- askDelete s [] (object ["username" .= ("nobody" :: Text)])
+        t4 <- getMonotonicTime
+        sameAnswer unknown
+        -- both take at least the floor, so the disk write does not show
+        assertBool "the real request takes the floor" (t2 - t1 >= 0.05)
+        assertBool "the unknown request takes the floor" (t4 - t3 >= 0.05)
+        -- the third request of the day from this address: a bad name (the limit is per address)
+        askDelete s [] (object ["username" .= ("x" :: Text)]) >>= sameAnswer
+        sort <$> listDirectory (dir </> "accounts") >>= (@?= ["ala.json", "ola.json"])
+        BS.readFile (dir </> "accounts" </> "ola.json") >>= (@?= before)
+        -- a restart keeps the request
+        (s2, _) <- serverAt dir (keyOf 'a') (later 3600 t0)
+        requestedAt s2 "ala" >>= (@?= "2026-12-24T10:16:00.123Z")
+        requestOf s2 "ola" >>= (@?= Null)
+        forM_ [object [], String "ala", object ["username" .= (5 :: Int)], object ["user" .= ("ola" :: Text)]] $ \b ->
+          askDelete s2 [] b >>= sameAnswer
+        requestOf s2 "ola" >>= (@?= Null)
+    , testCase "a request needs Content-Type: application/json, as the other account POSTs" $ do
+        s <- server "delreq-content"
+        _ <- createAccount s "ala"
+        r <- request (sApp s) methodPost "/api/v1/account/delete-request" [] (Just (object ["username" .= ("ala" :: Text)]))
+        (rStatus r, errReason r) @?= (400, "content-type")
+        requestOf s "ala" >>= (@?= Null)
+    , testCase "limits: one waiting request per account, 3 a day per network address; above them nothing is saved and the answer is the same" $ do
+        (s, dir) <- trustingServer "delreq-limits"
+        _ <- createAccount s "ala"
+        _ <- createAccount s "ola"
+        askFrom s "10.0.0.1" "ala" >>= sameAnswer
+        at <- requestedAt s "ala"
+        advance s 60
+        -- one waiting request: a second one does not move its date
+        askFrom s "10.0.0.2" "ala" >>= sameAnswer
+        requestedAt s "ala" >>= (@?= at)
+        -- 3 a day from one address, whatever they name
+        forM_ ["nobody", "ala", "x"] (askFrom s "10.0.0.3")
+        askFrom s "10.0.0.3" "ola" >>= sameAnswer
+        requestOf s "ola" >>= (@?= Null)
+        -- a client cannot pick its address: only the proxy's last hop counts
+        askDelete s [("X-Forwarded-For", "10.0.0.9, 10.0.0.3")] (object ["username" .= ("ola" :: Text)]) >>= sameAnswer
+        requestOf s "ola" >>= (@?= Null)
+        -- a day later the address may ask again
+        advance s day
+        askFrom s "10.0.0.3" "ola" >>= sameAnswer
+        assertBool "saved" . (/= Null) =<< requestOf s "ola"
+        -- the address is never on disk
+        raws <- mapM (BS.readFile . ((dir </> "accounts") </>)) ["ala.json", "ola.json"]
+        forM_ raws $ \raw -> assertBool "no address" (not ("10.0.0" `BS.isInfixOf` raw))
+    , testCase "without a trusted proxy X-Forwarded-For is ignored: the connection's own address counts" $ do
+        s <- server "delreq-untrusted"
+        _ <- createAccount s "ala"
+        forM_ ["10.0.0.1", "10.0.0.2", "10.0.0.3"] $ \a -> askFrom s a "nobody"
+        askFrom s "10.0.0.4" "ala" >>= sameAnswer
+        requestOf s "ala" >>= (@?= Null)
+    , testCase "the site saves at most 50 requests a day; the 51st saves nothing and answers the same" $ do
+        (s, _) <- trustingServer "delreq-site"
+        let users = [T.pack ("user" <> show i) | i <- [1 .. 51 :: Int]]
+        forM_ users (createAccount s)
+        forM_ (zip [1 :: Int ..] users) $ \(i, u) -> askFrom s (BC.pack ("10.1.0." <> show i)) u >>= sameAnswer
+        saved <- mapM (requestOf s) users
+        length (filter (/= Null) saved) @?= 50
+        requestOf s "user51" >>= (@?= Null)
+        advance s day
+        askFrom s "10.2.0.1" "user51" >>= sameAnswer
+        assertBool "saved a day later" . (/= Null) =<< requestOf s "user51"
+    , testCase "a login cancels the request; the player is told until delete-notice-seen; a new request waits 30 days" $ do
+        (s, _) <- trustingServer "delreq-login"
+        (secret, _) <- createAccount s "ala"
+        askFrom s "10.0.0.1" "ala" >>= sameAnswer
+        advance s (2 * day)
+        r <- loginNext s "ala" secret
+        rStatus r @?= 200
+        cancelledOf r @?= Bool True
+        requestOf s "ala" >>= (@?= Null)
+        let tok = fromMaybe "" (cookieToken r)
+        -- told on every answer until the page says it was shown
+        cancelledOf <$> whoAmI s (Just tok) >>= (@?= Bool True)
+        noCookie <- post s "/api/v1/account/delete-notice-seen" [] (object [])
+        rStatus noCookie @?= 401
+        seen <- post s "/api/v1/account/delete-notice-seen" (withCookie tok) (object [])
+        (rStatus seen, cancelledOf seen) @?= (200, Bool False)
+        assertBool "no cookie on delete-notice-seen" (null (setCookies seen))
+        cancelledOf <$> whoAmI s (Just tok) >>= (@?= Bool False)
+        -- a new request is taken only 30 days after the cancellation
+        askFrom s "10.0.0.2" "ala" >>= sameAnswer
+        requestOf s "ala" >>= (@?= Null)
+        advance s (30 * day - 1)
+        askFrom s "10.0.0.3" "ala" >>= sameAnswer
+        requestOf s "ala" >>= (@?= Null)
+        advance s 1
+        askFrom s "10.0.0.4" "ala" >>= sameAnswer
+        assertBool "taken after 30 days" . (/= Null) =<< requestOf s "ala"
+    , testCase "a visit with a live session cancels it, written at once (a restart keeps it); an ended session does not" $ do
+        dir <- freshDir "delreq-visit"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (_, tok) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        askDelete s [] (object ["username" .= ("ala" :: Text)]) >>= sameAnswer
+        advance s 600
+        -- within the hour a visit is not written, but a cancellation is
+        cancelledOf <$> whoAmI s (Just tok) >>= (@?= Bool True)
+        (s2, _) <- serverAt dir (keyOf 'a') (later 900 t0)
+        requestOf s2 "ala" >>= (@?= Null)
+        cancelledOf <$> whoAmI s2 (Just tok) >>= (@?= Bool True)
+        -- an ended session is not a use
+        askDelete s2 [] (object ["username" .= ("ola" :: Text)]) >>= sameAnswer
+        advance s2 (30 * day)
+        whoAmI s2 (Just tokO) >>= (@?= Null) . field "account" . rBody
+        field "ready" <$> requestOf s2 "ola" >>= (@?= Bool True)
+    , testCase "a confirmed reset cancels it; the administrator's reset alone does not" $ do
+        s <- server "delreq-reset"
+        _ <- createAccount s "ala"
+        askDelete s [] (object ["username" .= ("ala" :: Text)]) >>= sameAnswer
+        rr <- post s "/api/v1/admin/accounts/ala/reset" admin (object [])
+        assertBool "still waiting after the reset" . (/= Null) =<< requestOf s "ala"
+        (r, secret2) <- setupWith s (object ["username" .= ("ala" :: Text), "resetCode" .= str "resetCode" (rBody rr)])
+        c <- codeNow s secret2 >>= confirm s r
+        (rStatus c, cancelledOf c) @?= (201, Bool True)
+        requestOf s "ala" >>= (@?= Null)
+    , testCase "ready at 30 days, not a second before; nothing is deleted without the administrator; reject keeps the account; delete removes both" $ do
+        dir <- freshDir "delreq-decide"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        (secret, _) <- createAccount s "ala"
+        _ <- createAccount s "ola"
+        askDelete s [] (object ["username" .= ("ala" :: Text)]) >>= sameAnswer
+        askDelete s [] (object ["username" .= ("ola" :: Text)]) >>= sameAnswer
+        advance s (30 * day - 1)
+        field "ready" <$> requestOf s "ala" >>= (@?= Bool False)
+        advance s 1
+        field "ready" <$> requestOf s "ala" >>= (@?= Bool True)
+        advance s (100 * day)
+        field "ready" <$> requestOf s "ala" >>= (@?= Bool True)
+        doesFileExist (dir </> "accounts" </> "ala.json") >>= (@?= True)
+        -- reject: admin token only
+        forM_ [[], [("X-Admin-Token", "wrong-token-wrong-token")]] $ \hs -> do
+          r <- post s "/api/v1/admin/accounts/ala/reject-delete" hs (object [])
+          rStatus r @?= 401
+        rj <- post s "/api/v1/admin/accounts/ALA/reject-delete" admin (object [])
+        rStatus rj @?= 200
+        rBody rj @?= object ["username" .= ("ala" :: Text), "deleteRequest" .= Null]
+        requestOf s "ala" >>= (@?= Null)
+        again <- post s "/api/v1/admin/accounts/ala/reject-delete" admin (object [])
+        (rStatus again, errCode again) @?= (404, "not-found")
+        (rStatus <$> post s "/api/v1/admin/accounts/nobody/reject-delete" admin (object [])) >>= (@?= 404)
+        r <- loginNext s "ala" secret
+        (rStatus r, cancelledOf r) @?= (200, Bool False)
+        -- a rejected request waits 30 days too
+        askDelete s [("X-Forwarded-For", "10.0.0.1")] (object ["username" .= ("ala" :: Text)]) >>= sameAnswer
+        requestOf s "ala" >>= (@?= Null)
+        -- deleting is today's admin deletion; the request goes with the file
+        d <- post s "/api/v1/admin/accounts/ola/delete" admin (object [])
+        rStatus d @?= 200
+        doesFileExist (dir </> "accounts" </> "ola.json") >>= (@?= False)
+        r2 <- get s "/api/v1/admin/accounts" admin
+        map (str "username") (items "accounts" (rBody r2)) @?= ["ala"]
+    ]

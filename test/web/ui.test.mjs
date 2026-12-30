@@ -2921,6 +2921,153 @@ async function privacyPage(page, url, offUrl) {
   expect(offFoot, "the footer link is there with accounts off too");
 }
 
+/* ---------- #417: asking for an account to be deleted from the privacy page ---------- */
+/* In the page: an account made and logged out again, so no visit of this page cancels its request. */
+const madeLoggedOut = async (u, name) => {
+  const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  await post("api/v1/account/logout", {});
+  const st = await post("api/v1/account/setup", { username: name });
+  const c = await post("api/v1/account/confirm", { setupId: st.body.setupId, code: "123456" });
+  await post("api/v1/account/logout", {});
+  return [st.status, c.status];
+};
+const adminRows = (u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()).then((j) => j.accounts);
+const requestState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const f = b("delete-request"), btn = b("delete-request-send"), inp = b("delete-request-username"), st = b("delete-request-status");
+  const r = (el) => { const x = el.getBoundingClientRect(); return { left: Math.round(x.left), right: Math.round(x.right) }; };
+  return f ? { form: vis(f), h: b("delete-request-h").textContent, intro: b("delete-request-intro").textContent, label: f.querySelector("label .lbl").textContent,
+    btn: btn.textContent, busy: btn.disabled, value: inp.value, status: st.textContent, result: st.dataset.result, role: st.getAttribute("role"),
+    inForm: b("privacy-delete").contains(f), text: b("privacy-body").innerText, boxes: [r(inp), r(btn)], width: document.documentElement.clientWidth,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth } : { form: false, text: b("privacy-body").innerText };
+};
+/* Types into the form's field (as an input event) and clicks the button. */
+async function sendDeleteRequest(page, name) {
+  await page.evaluate((v) => { const i = document.getElementById("delete-request-username"); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }, name);
+  await page.click("#delete-request-send");
+}
+async function deleteRequestForm(page, url, offUrl) {
+  console.log("a request to delete an account (#417): the privacy page's form, by keyboard, PL and EN, 375 px, a network failure, accounts off");
+  await page.goto(url + "privacy.html?lang=pl&load=" + (++loads));
+  const made = await page.evaluate(madeLoggedOut, url, "prosba");
+  expect(made[0] === 200 && made[1] === 201, "an account to ask about, logged out", made);
+  await page.goto(url + "privacy.html?lang=pl&theme=light&load=" + (++loads));
+  let s = await page.waitFor("the form", () => document.getElementById("privacy-body").dataset.ready === "true" && document.getElementById("delete-request")).then(() => page.evaluate(requestState));
+  expect(s.form && s.inForm && s.h === "Prośba o usunięcie konta" && s.label === "Nazwa użytkownika" && s.btn === "Wyślij prośbę" && s.role === "status",
+    "under \"Usunięcie konta i twoje prawa\" the form has one username field and a button", s);
+  expect(/Czeka 30 dni/.test(s.intro) && /wciąż zalogowane, więc tam najpierw się wyloguj/.test(s.intro), "the form says a request waits 30 days, a use cancels it, and to log out first on a logged-in device", s.intro);
+  expect(/poproś o usunięcie konta formularzem poniżej/.test(s.text) && /UODO/.test(s.text), "the lost-phone paragraph points to the form; the rights and UODO stay", s.text);
+  expect(/trzyma adres tylko w pamięci, jako skrót, przez 24 godziny/.test(s.text) && /datę prośby/.test(s.text) && !/Strona sama nie zapisuje adresów IP\.$/m.test(s.text),
+    "the page says the request and its date are stored and network addresses are held briefly in memory", s.text);
+  // keyboard: the field, then the button
+  await page.evaluate(() => document.getElementById("delete-request-username").focus());
+  await page.key("Tab");
+  const focus = await page.evaluate(() => document.activeElement.id);
+  expect(focus === "delete-request-send", "Tab goes from the field to the button", focus);
+  await page.click("#delete-request-send");
+  s = await page.waitFor("the empty-name note", () => document.getElementById("delete-request-status").dataset.result === "empty").then(() => page.evaluate(requestState));
+  expect(s.status === "Wpisz nazwę użytkownika.", "an empty field sends nothing and says so", s.status);
+  const sentPl = "Jeśli takie konto istnieje, rozpatrzymy prośbę po 30 dniach. Użycie konta w tym czasie ją anuluje.";
+  await sendDeleteRequest(page, "Prosba");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent").then(() => page.evaluate(requestState));
+  let rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  const mine = rows.find((r) => r.username === "prosba");
+  expect(s.status === sentPl && s.value === "" && mine && mine.deleteRequest && mine.deleteRequest.ready === false, "a real account's request is sent, the field cleared, and the admin sees it", { s, mine });
+  await page.shot("61a-delete-request-pl");
+  await sendDeleteRequest(page, "nikt-taki-tu");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent" && document.getElementById("delete-request-username").value === "").then(() => page.evaluate(requestState));
+  rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(s.status === sentPl && !rows.some((r) => r.username === "nikt-taki-tu"), "an unknown name gets the same answer", s.status);
+  // a network failure is not a sent request (fetch fails once in the page: Chrome would retry a dropped POST on its own)
+  await page.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith("/account/delete-request")) { window.fetch = f; return Promise.reject(new TypeError("Failed to fetch")); } return f(u, o); }; });
+  await sendDeleteRequest(page, "prosba");
+  s = await page.waitFor("the network note", () => document.getElementById("delete-request-status").dataset.result === "network").then(() => page.evaluate(requestState));
+  expect(/Nie udało się połączyć z serwerem, więc prośba nie została wysłana/.test(s.status) && s.value === "prosba" && !s.busy, "a lost connection says the request was not sent and keeps the name", s);
+  // English, the typed name kept
+  await page.click("[data-set-lang=en]");
+  s = await page.evaluate(requestState);
+  expect(s.h === "Ask for an account to be deleted" && s.label === "Username" && s.btn === "Send the request" && /not sent/.test(s.status) && s.value === "prosba",
+    "in English the form and its message are English, and the name stays typed", s);
+  await sendDeleteRequest(page, "prosba");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent").then(() => page.evaluate(requestState));
+  expect(s.status === "If such an account exists, we will consider the request after 30 days. Using the account in that time cancels it.", "the English answer", s.status);
+  await page.viewport(375, 800, true);
+  try {
+    await sendDeleteRequest(page, "prosba");
+    s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent" && document.getElementById("delete-request-username").value === "").then(() => page.evaluate(requestState));
+    expect(s.overflow <= 0 && s.boxes.every((b) => b.left >= 0 && b.right <= s.width), "at 375 px the form fits with no horizontal scroll", s);
+    await page.shot("61b-delete-request-en-375");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  await page.goto(offUrl + "privacy.html?lang=pl&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(requestState));
+  expect(!s.form, "with accounts off there is no form", s);
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.lang"));
+}
+/* The admin's Accounts tab (#417): the waiting request, ready after 30 days, rejected. */
+async function deleteRequestAdmin(page, url) {
+  console.log("a request to delete an account (#417): the admin sees it waiting, then ready, and rejects it; the account stays");
+  const rowState = (u) => {
+    const tr = document.querySelector(".account-row[data-username=\"" + u + "\"]"), b = (id) => document.getElementById(id);
+    if (!tr) return null;
+    const c = tr.querySelector(".delete-request"), rj = tr.querySelector(".reject-delete");
+    return { request: c.dataset.request, text: c.textContent, reject: rj ? { text: rj.textContent, label: rj.getAttribute("aria-label") } : null,
+      head: [...document.querySelectorAll("#accounts-head th")].map((h) => h.textContent), summary: b("accounts-requests").hidden ? null : b("accounts-requests").textContent,
+      note: b("accounts-note").hidden ? null : b("accounts-note").textContent };
+  };
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  let r = await page.waitFor("the row", rowState, "prosba");
+  expect(r.request === "waiting" && /^since .+, waits until .+$/.test(r.text) && r.head.includes("Deletion request") && r.reject && r.reject.text === "Reject the request" &&
+    r.reject.label === "Reject the request to delete the account prosba", "the row shows the waiting request with its date and a Reject button", r);
+  expect(r.summary === "Requests to delete an account: 1 waiting, 0 to decide (after 30 days without a use of the account). Delete the account or reject the request.",
+    "above the table: how many wait and how many are to decide", r.summary);
+  const others = await page.evaluate(() => [...document.querySelectorAll(".account-row")].filter((tr) => tr.dataset.username !== "prosba").map((tr) => tr.querySelector(".delete-request").dataset.request + "|" + !!tr.querySelector(".reject-delete")));
+  expect(others.every((x) => x === "none|false"), "the other accounts show no request and no Reject", others);
+  const aged = await page.evaluate((u) => fetch(u + "__mock/account/age-delete-request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "prosba", days: 30 }) }).then((x) => x.json()), url);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  r = await page.waitFor("the ready row", (u) => { const tr = document.querySelector(".account-row[data-username=\"" + u + "\"] .delete-request"); return tr && tr.dataset.request === "ready"; }, "prosba").then(() => page.evaluate(rowState, "prosba"));
+  expect(aged.aged && /^since .+, to decide$/.test(r.text) && /0 waiting, 1 to decide/.test(r.summary), "after 30 days the request is to decide, and nothing was deleted", r);
+  await page.shot("61c-admin-delete-request");
+  await page.click(".reject-delete[data-username=\"prosba\"]");
+  r = await page.waitFor("the rejected row", (u) => { const tr = document.querySelector(".account-row[data-username=\"" + u + "\"]"); return tr && !tr.querySelector(".reject-delete") && !document.getElementById("accounts-note").hidden; }, "prosba").then(() => page.evaluate(rowState, "prosba"));
+  const rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(r.request === "none" && r.note === "The request to delete the account prosba was rejected; the account stays." && r.summary === null && rows.some((x) => x.username === "prosba" && x.deleteRequest === null),
+    "Reject removes the request and keeps the account", r);
+  const again = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts/prosba/reject-delete", { method: "POST", headers: { "X-Admin-Token": tok, "content-type": "application/json" }, body: "{}" }).then((x) => x.status), url, ADMIN_TOKEN);
+  const noTok = await page.evaluate((u) => fetch(u + "api/v1/admin/accounts/prosba/reject-delete", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.status), url);
+  expect(again === 404 && noTok === 401, "no request left: 404; without the token: 401", { again, noTok });
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+}
+/* The player's notice (#417): a login cancels the request, and the game page says so once. */
+async function deleteRequestNotice(page, url) {
+  console.log("a request to delete an account (#417): a login cancels it and the player is told once");
+  const made = await page.evaluate(madeLoggedOut, url, "uzyte");
+  const asked = await page.evaluate((u) => fetch(u + "api/v1/account/delete-request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "uzyte" }) }).then((x) => x.json()), url);
+  let rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(made[1] === 201 && asked.requested === true && rows.find((r) => r.username === "uzyte").deleteRequest !== null, "a waiting request for the account", { made, asked });
+  const login = await page.evaluate((u) => fetch(u + "api/v1/account/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "uzyte", code: "234567" }) }).then((x) => x.json()), url);
+  rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(login.account && login.account.deleteRequestCancelled === true && rows.find((r) => r.username === "uzyte").deleteRequest === null, "the login cancels it; the admin no longer sees it", login);
+  const noticeState = () => { const n = document.getElementById("delete-notice"); return n && !n.hidden ? { text: n.querySelector("p").textContent, btn: n.querySelector("button").textContent, role: n.getAttribute("role") } : null; };
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const n = await page.waitFor("the notice", noticeState);
+  expect(n.text === "Ktoś poprosił o usunięcie tego konta. Prośbę anulowano, bo konto było w tym czasie używane; konto zostaje." && n.btn === "Rozumiem" && n.role === "status",
+    "the game page tells the player someone asked and the use cancelled it", n);
+  await page.shot("61d-delete-notice");
+  const seen = await page.waitFor("the notice marked as shown", (u) => fetch(u + "api/v1/account").then((x) => x.json()).then((j) => j.account && j.account.deleteRequestCancelled === false), url);
+  expect(seen, "the page tells the server the notice was shown");
+  await page.click("#btn-delete-notice");
+  const closed = await page.evaluate(noticeState);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !document.getElementById("btn-account").hidden);
+  const again = await page.evaluate(noticeState);
+  expect(closed === null && again === null, "\"Rozumiem\" closes it, and it is not shown again", { closed, again });
+  await page.evaluate((u) => fetch(u + "api/v1/account/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), url);
+}
+
 /* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode) ---------- */
 /* The trainer runs against test/web/stub-engine.mjs (mock-server.mjs --stub-engine): canned
  * Evals and Verdicts, "mistake" below 1M and "good" at 1M, the line two moves from the ball. */
@@ -3019,8 +3166,8 @@ const makeAccount = async (u, name) => {
   return [st.status, c.status, g.status];
 };
 /* A game of `want` complete moves or more, played through the API (never into a goal), then resigned. */
-const longGame = async (u, want, body) => {
-  const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+const longGame = async (u, want, body, hdr) => {
+  const post = (p, b) => fetch(u + p, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, hdr || {}), body: JSON.stringify(b) }).then((r) => r.json());
   let g = await post("api/v1/games", body || { size: "10x8", level: "ab2", first: "human" });
   const moves = () => new Set(g.passes.map((p) => p.move)).size;
   for (let i = 0; i < 160 && !g.result && (moves() < want || g.inMove); i++) {
@@ -3045,7 +3192,7 @@ async function trainerAbsent(page, url) {
   await page.click("#history-list .history-row[data-kind=game] a");
   await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
   const s = await page.evaluate(trainerState);
-  expect(!s.switchShown && !s.bar && !s.evalShown, "with Config.engine false the own replay has no \"Trener\" switch, bar or line", s);
+  expect(!s.switchShown && !s.bar && !s.evalShown, "with Config.engine false the own replay has no \"Analiza gry\" switch, bar or line", s);
   expect(s.fetched.length === 0, "nothing of the trainer is fetched (no trainer.js, nothing under engine/)", s.fetched);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
   const door = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && { shown: !!document.getElementById("card-training").offsetParent });
@@ -3066,10 +3213,16 @@ async function trainerReview(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
   await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
   let s = await page.evaluate(trainerState);
-  expect(s.switchShown && s.switchText === "Trener" && s.switchOn === "false" && !s.bar, "the replay bar has the \"Trener\" switch, off", s);
+  expect(s.switchShown && s.switchText === "Analiza gry" && s.switchOn === "false" && !s.bar, "the replay bar has the \"Analiza gry\" switch, off (#413)", s);
   expect(s.fetched.length === 0, "nothing of the trainer is fetched before the switch is on", s.fetched);
+  expect(await page.evaluate(() => document.getElementById("rp-last").disabled), "the own game opens at the final position", null);
   await page.evaluate(watchStatus);
   await page.click("#rp-trainer");
+  // "Analiza gry" rewinds the game to the empty board at once (#413): ⏮ and ◀ disabled.
+  const rw = await page.evaluate(() => ({ first: document.getElementById("rp-first").disabled, prev: document.getElementById("rp-prev").disabled, next: document.getElementById("rp-next").disabled, pos: document.getElementById("replay-pos").textContent, on: document.getElementById("rp-trainer").getAttribute("aria-pressed") }));
+  expect(rw.on === "true" && rw.first && rw.prev && !rw.next, "turning \"Analiza gry\" on rewinds to the empty board: ⏮ and ◀ disabled, ▶ steps from the first move (#413)", rw);
+  // Back to the final position, so the last move is on the board again.
+  await page.click("#rp-last");
   // The last move is on the board, so it goes to 1M first; every other later move is at 200k when
   // the 1M pass starts. The early moves (k 0–9) stay at 20k and are not counted past it (#389).
   s = await page.waitFor("the 200k pass done", () => /^Analiza 1M: 1 \//.test(document.getElementById("trainer-status").textContent)).then(() => page.evaluate(trainerState));
@@ -3215,14 +3368,265 @@ async function trainerReview(page, url) {
 
 /* A proven position (#380): the stub proves the empty 8x8 board, a win of the first player in
  * 3 complete moves. The note under the board counts the player's own moves. */
+/* "Analiza gry" (#413): from mid-game and during auto-play the switch rewinds to the empty
+ * board and stops auto-play; turning it off keeps the position; the English name fits at 375 px. */
+async function analysisRewind(page, url) {
+  console.log("\"Analiza gry\" rewinds an own game to the empty board, from mid-game and during auto-play; off keeps the position (#413)");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  const made = await page.evaluate(makeAccount, url, "analiza");
+  expect(made.join() === "200,201,200", "a test account is made, logged in and storing games", made);
+  const g = await page.evaluate(longGame, url, 12);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+  await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && document.getElementById("rp-last").disabled);
+  const st = () => ({ first: document.getElementById("rp-first").disabled, prev: document.getElementById("rp-prev").disabled, last: document.getElementById("rp-last").disabled,
+    playing: document.getElementById("rp-play").getAttribute("aria-pressed"), pos: document.getElementById("replay-pos").textContent, on: document.getElementById("rp-trainer").getAttribute("aria-pressed") });
+  // Mid-game, then during auto-play.
+  await page.click("#rp-first"); await page.click("#rp-next"); await page.click("#rp-next");
+  await page.click("#rp-play");
+  await page.waitFor("auto-play running", () => document.getElementById("rp-play").getAttribute("aria-pressed") === "true");
+  await page.click("#rp-trainer");
+  let s = await page.evaluate(st);
+  expect(s.on === "true" && s.first && s.prev && !s.last && s.playing === "false", "on during auto-play: auto-play stops and the board is empty", s);
+  await new Promise((r) => setTimeout(r, 900));
+  s = await page.evaluate(st);
+  expect(s.first && s.playing === "false", "auto-play does not resume after the rewind", s);
+  await page.click("#rp-next"); await page.click("#rp-next");
+  const mid = await page.evaluate(st);
+  await page.click("#rp-trainer");
+  s = await page.evaluate(st);
+  expect(s.on === "false" && s.pos === mid.pos && !s.first, "turning it off keeps the position", { mid: mid.pos, now: s.pos });
+  await page.click("#rp-trainer");
+  s = await page.evaluate(st);
+  expect(s.on === "true" && s.first, "turning it on again, from mid-game, rewinds again", s);
+  await page.click("#rp-trainer");
+  // English, at 375 px: the chip reads "Game analysis" and nothing scrolls sideways.
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#history/game/" + g.id);
+  await page.viewport(375, 812, true);
+  try {
+    const en = await page.waitFor("the own entry in English", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("rp-trainer-row").hidden && {
+      text: document.getElementById("rp-trainer").textContent, right: document.getElementById("rp-trainer").getBoundingClientRect().right,
+      vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth });
+    expect(en.text === "Game analysis" && en.right <= en.vw && en.sw <= en.vw, "in English the switch is \"Game analysis\" and fits at 375 px", en);
+  } finally { await page.viewport(1280, 900, false); }
+}
+
+/* #414: "Analiza gry" on the result screen, from the passes the browser holds: a guest's ordinary
+ * game (ended by resignation), the toggle and its rewind, a new game turning it off, 375 px in both
+ * languages, a training game (back to the game's trainer, "Cofnij"), and a person-vs-person game for
+ * its player but not a viewer. */
+/* Keeping a game after the fact (#415): a guest analysing the game just ended is told it is not
+ * saved and can log in or create an account from a dialog; the game then goes to "My games". */
+async function saveAfter(page, url) {
+  console.log("keeping a game after the fact (#415): the warning, the dialog, create and log in, a reload, a failed save, training, a game of another browser");
+  const BID = "0123456789abcdef0123456789abcdef";
+  const svState = () => {
+    const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+    const offer = b("result-save");
+    return { screen: b("app").dataset.screen, offer: vis(offer) ? offer.innerText.replace(/\s+/g, " ").trim() : null,
+      login: vis(b("btn-save-login")), create: vis(b("btn-save-create")), dialog: b("save-dialog").open,
+      formsIn: b("save-dialog-forms").contains(b("account-forms")), loginShown: vis(b("login-part")), createShown: vis(b("create-part")),
+      focus: document.activeElement && document.activeElement.id, on: b("btn-analysis").getAttribute("aria-pressed"), pos: b("replay-pos").textContent,
+      done: vis(b("save-done")) ? b("save-done").textContent : null, link: vis(b("save-link")) ? b("save-link").getAttribute("href") : null,
+      failed: vis(b("save-failed")) ? b("save-failed").textContent : null, retry: vis(b("btn-save-retry")), user: b("account-user").textContent,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  };
+  const logout = () => page.evaluate((u) => fetch(u + "api/v1/account/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status), url);
+  const openResult = async (id) => {
+    await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#result/" + id);
+    await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden && document.body.dataset.busy === "false");
+  };
+  const analyse = async () => {
+    await page.click("#btn-analysis");
+    return page.waitFor("the analysis", () => document.querySelectorAll("#moves .verdict").length > 0).then(() => page.evaluate(svState));
+  };
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  await logout();
+  await page.evaluate((b) => localStorage.setItem("paper-soccer.browserId", b), BID);
+  const g = await page.evaluate(longGame, url, 4, undefined, { "X-Browser-Id": BID });
+  await openResult(g.id);
+  let s = await page.evaluate(svState);
+  expect(s.offer === null, "with the analysis off the result screen says nothing of saving", s);
+  s = await analyse();
+  expect(s.offer && s.offer.startsWith("This game is not saved: once you leave, you cannot come back to this analysis.") && /Log in or create an account/.test(s.offer) && s.login && s.create,
+    "a guest analysing the game is told it is not saved, with \"Log in\" and \"Create an account\" (#415)", s);
+  await page.viewport(375, 812, true);
+  try {
+    s = await page.evaluate(svState);
+    const fit = await page.evaluate(() => [...document.querySelectorAll("#result-save button")].filter((b) => b.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).length);
+    expect(s.offer && fit === 0 && s.overflow <= 0, "at 375 px the warning and its buttons fit, no sideways scroll", { fit, overflow: s.overflow });
+    await page.shot("99-save-offer-phone");
+  } finally { await page.viewport(1280, 900, false); }
+  await page.click("#rp-next"); await page.click("#rp-next");
+  const pos = (await page.evaluate(svState)).pos;
+  await page.click("#btn-save-login");
+  s = await page.waitFor("the dialog", () => document.getElementById("save-dialog").open).then(() => page.evaluate(svState));
+  expect(s.dialog && s.formsIn && s.loginShown && s.createShown && s.focus === "login-username", "\"Log in\" opens a dialog with both forms, the username focused", s);
+  await page.shot("99-save-dialog");
+  await page.click("#btn-save-cancel");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("save-dialog").open).then(() => page.evaluate(svState));
+  expect(!s.formsIn && s.on === "true" && s.pos === pos && s.login, "\"Cancel\" closes it: the analysis stays on, at the same position, the warning still there", s);
+  // Create an account from the dialog: the game is saved and the analysis stays open.
+  await page.click("#btn-save-create");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "create-username", "keep");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  s = await page.waitFor("the game saved", () => !!document.getElementById("save-done") && !!document.getElementById("save-done").offsetParent).then(() => page.evaluate(svState));
+  expect(s.screen === "result" && !s.dialog && s.on === "true" && s.user === "keep" && s.done === "The game is saved in “My games”." && s.link === "#history/game/" + g.id && s.focus === "save-done",
+    "after creating an account the game is saved, the analysis stays open, with a link to it in My games", s);
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(own.body.entries.some((e) => e.id === g.id), "the account's history holds the game", own.body);
+  await page.shot("99-save-done");
+  // Logged in, the next analysis says nothing of saving.
+  const gIn = await page.evaluate(longGame, url, 2, undefined, { "X-Browser-Id": BID });
+  await openResult(gIn.id);
+  s = await analyse();
+  expect(s.offer === null, "a logged-in player's analysis has no warning", s);
+  // A reload with the dialog open keeps the analysis; a failed save offers "Try again".
+  await logout();
+  const g2 = await page.evaluate(longGame, url, 3, undefined, { "X-Browser-Id": BID });
+  await openResult(g2.id);
+  await analyse();
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#result/" + g2.id);
+  s = await page.waitFor("the analysis after a reload", () => document.getElementById("app").dataset.screen === "result" && document.querySelectorAll("#moves .verdict").length > 0 && !!document.getElementById("btn-save-login")).then(() => page.evaluate(svState));
+  expect(s.on === "true" && s.login && !s.dialog, "after a reload the analysis is back on, with the warning", s);
+  await page.evaluate((u) => fetch(u + "__mock/save-fail", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"count\":1}" }), url);
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "login-username", "keep");
+  await fill(page, "login-code", ACC_CODES[1]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the failed save", () => !!document.getElementById("save-failed")).then(() => page.evaluate(svState));
+  expect(s.user === "keep" && s.failed === "The game could not be saved: a server error. You are logged in." && s.retry, "a failed save says so, logged in, with \"Try again\"", s);
+  await page.click("#btn-save-retry");
+  s = await page.waitFor("the game saved", () => !!document.getElementById("save-done")).then(() => page.evaluate(svState));
+  expect(s.link === "#history/game/" + g2.id, "\"Try again\" saves it", s);
+  // A training game: only the notice.
+  await logout();
+  const tg = await page.evaluate(longGame, url, 3, { size: "8x8", level: "ab2", first: "human", training: true }, { "X-Browser-Id": BID });
+  await openResult(tg.id);
+  s = await analyse();
+  expect(s.offer === "A training game is not saved: once you leave, you cannot come back to this analysis." && !s.login && !s.create, "a training game gets only the notice, no buttons", s);
+  // A game this browser did not play: refused, no "Try again".
+  const gx = await page.evaluate(longGame, url, 2);
+  await openResult(gx.id);
+  await analyse();
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "login-username", "keep");
+  await fill(page, "login-code", ACC_CODES[2]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the refused save", () => !!document.getElementById("save-failed")).then(() => page.evaluate(svState));
+  expect(s.failed === "This game was not played in this browser, so it cannot be saved here." && !s.retry, "a game of another browser is refused, without \"Try again\"", s);
+  await logout();
+}
+
+async function resultAnalysis(page, url) {
+  console.log("\"Analiza gry\" on the result screen (#414): one press rewinds and analyses the game just ended, for a guest too");
+  const anState = () => {
+    const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+    return { screen: b("app").dataset.screen, btn: vis(b("btn-analysis")) ? { text: b("btn-analysis").textContent, on: b("btn-analysis").getAttribute("aria-pressed") } : null,
+      btnP: vis(b("btn-analysis-p")) ? { text: b("btn-analysis-p").textContent, on: b("btn-analysis-p").getAttribute("aria-pressed") } : null,
+      switchShown: vis(b("rp-trainer-row")), first: b("rp-first").disabled, last: b("rp-last").disabled, bar: vis(b("trainer-bar")), evalShown: vis(b("eval")),
+      pills: document.querySelectorAll("#moves .verdict").length, pos: b("replay-pos").textContent,
+      fetched: performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /\/trainer\.js$|\/engine\//.test(p)),
+      takebackR: vis(b("btn-takeback-r")), again: vis(b("btn-again")) };
+  };
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  // A guest: log out whatever account an earlier test left in this browser.
+  await page.evaluate((u) => fetch(u + "api/v1/account/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status), url);
+  const g = await page.evaluate(longGame, url, 6);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + g.id);
+  let s = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden).then(() => page.evaluate(anState));
+  expect(s.btn && s.btn.text === "Analiza gry" && s.btn.on === "false" && !s.switchShown && s.last, "a guest's result screen has one \"Analiza gry\" button, off, at the final position (no second switch in the replay bar)", s);
+  expect(s.fetched.length === 0, "nothing of the analysis is fetched before the press", s.fetched);
+  await page.click("#btn-analysis");
+  s = await page.waitFor("the analysis", () => document.querySelectorAll("#moves .verdict").length > 0 && !document.getElementById("trainer-bar").hidden).then(() => page.evaluate(anState));
+  expect(s.btn.on === "true" && s.first && !s.last && s.bar && s.pills > 0 && s.fetched.some((p) => p.endsWith("/trainer.js")), "one press: the empty board, the analysis running (pills, the bar), trainer.js loaded", s);
+  await page.click("#rp-next");
+  s = await page.evaluate(anState);
+  expect(!s.first, "▶ steps from the first move", s.pos);
+  const mid = s.pos;
+  await page.click("#btn-analysis");
+  s = await page.evaluate(anState);
+  expect(s.btn.on === "false" && s.pos === mid && !s.bar && s.pills === 0, "pressing again turns the analysis off and keeps the position", s);
+  await page.click("#btn-analysis");
+  s = await page.evaluate(anState);
+  expect(s.btn.on === "true" && s.first, "on again, from mid-game: the empty board again", s);
+  // 375 px, both languages: the buttons fit, no sideways scroll.
+  await page.viewport(375, 812, true);
+  try {
+    for (const lang of ["en", "pl"]) {
+      await page.click("[data-set-lang=" + lang + "]").catch(() => page.evaluate((l) => { location.search = "?lang=" + l; }, lang));
+      const fit = await page.evaluate(() => {
+        const bs = [...document.querySelectorAll("#result .actions button")].filter((b) => !b.hidden && b.offsetParent);
+        return { text: document.getElementById("btn-analysis").textContent, n: bs.length, out: bs.filter((b) => b.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).length,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      expect(fit.text === (lang === "en" ? "Game analysis" : "Analiza gry") && fit.out === 0 && fit.overflow <= 0, "at 375 px (" + lang + ") the result buttons fit, with \"" + fit.text + "\"", fit);
+    }
+    await page.shot("98-result-analysis-phone");
+  } finally { await page.viewport(1280, 900, false); }
+  // "Zagraj jeszcze raz" still works, and the next result opens with the analysis off.
+  await page.click("#btn-again");
+  s = await page.waitFor("a new game", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false").then(() => page.evaluate(anState));
+  expect(!s.bar && !s.evalShown, "a new game: the analysis is gone", s);
+  const g2 = await page.evaluate(longGame, url, 2);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + g2.id);
+  s = await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden).then(() => page.evaluate(anState));
+  expect(s.btn && s.btn.on === "false" && !s.bar, "the next result opens with the analysis off", s);
+
+  // A training game: the button too; off goes back to the game's trainer; "Cofnij" reopens the game.
+  const tg = await page.evaluate(longGame, url, 3, { size: "8x8", level: "ab2", first: "human", training: true });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#result/" + tg.id);
+  s = await page.waitFor("the training result", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden && !document.getElementById("btn-takeback-r").hidden).then(() => page.evaluate(anState));
+  expect(s.btn && s.btn.on === "false" && s.takebackR, "a finished training game has \"Analiza gry\" beside \"Cofnij\"", s);
+  await page.click("#btn-analysis");
+  s = await page.waitFor("the analysis", () => document.querySelectorAll("#moves .verdict").length > 0).then(() => page.evaluate(anState));
+  expect(s.btn.on === "true" && s.first && s.takebackR, "on: the empty board; \"Cofnij\" still there", s);
+  await page.click("#btn-analysis");
+  s = await page.waitFor("the game's trainer back", () => document.querySelectorAll("#moves .verdict").length > 0).then(() => page.evaluate(anState));
+  expect(s.btn.on === "false" && s.pills > 0, "off: the training game's own grades are back", s);
+  await page.click("#btn-analysis");
+  await page.click("#btn-takeback-r");
+  s = await page.waitFor("the game reopened", () => document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false").then(() => page.evaluate(anState));
+  expect(s.screen === "game" && !s.btn, "\"Cofnij\" during the analysis reopens the training game", s);
+
+  // Person vs person: the host (this browser) gets the button; a viewer does not.
+  const host = (await post(url, "api/v1/pvp", { nickname: "Ala" })).body;
+  const guest = (await post(url, "__mock/pvp/" + host.id + "/join", { nickname: "Ola", first: "host" })).body;
+  for (let i = 0; i < 4; i++) await post(url, "__mock/pvp/" + host.id + "/move", {});
+  const res = await post(url, "api/v1/pvp/" + host.id + "/resign", {}, { "X-Seat-Token": guest.seatToken });
+  expect(res.status === 200 && res.body.result && res.body.passes.length > 0, "a finished person-vs-person game with passes", { status: res.status, passes: res.body && res.body.passes && res.body.passes.length });
+  await page.evaluate((i, tk) => localStorage.setItem("paper-soccer.pvp." + i, JSON.stringify({ role: "host", token: tk })), host.id, host.seatToken);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + host.id);
+  s = await page.waitFor("the pvp result", () => document.getElementById("app").dataset.screen === "pvp-result" && !document.getElementById("replay").hidden).then(() => page.evaluate(anState));
+  expect(s.btnP && s.btnP.on === "false", "the player's person-vs-person result has \"Analiza gry\"", s);
+  await page.click("#btn-analysis-p");
+  s = await page.waitFor("the analysis", () => document.querySelectorAll("#moves .verdict").length > 0).then(() => page.evaluate(anState));
+  expect(s.btnP.on === "true" && s.first && s.bar, "one press: the empty board and the analysis", s);
+  const rm = await page.evaluate(() => !document.getElementById("btn-rematch").hidden);
+  expect(rm, "the rematch is still offered during the analysis", rm);
+  await page.evaluate((i) => { localStorage.removeItem("paper-soccer.pvp." + i); return true; }, host.id);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + host.id);
+  s = await page.waitFor("the viewer's result", () => document.getElementById("app").dataset.screen === "pvp-result").then(() => page.evaluate(anState));
+  expect(!s.btnP, "a viewer gets no \"Analiza gry\"", s);
+}
+
 async function trainerProof(page, url) {
   console.log("a proven position (#380): \"Wygrana w 2 ruchach\" / \"Przegrana w 1 ruchu\" in the trainer bar, only with a proof");
   for (const [first, want] of [["human", "Wygrana w 2 ruchach"], ["bot", "Przegrana w 1 ruchu"]]) {
     const g = await page.evaluate(longGame, url, 3, { size: "8x8", level: "ab2", first });
     await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
     await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
-    await page.click("#rp-trainer");
-    await page.click("#rp-first");
+    await page.click("#rp-trainer"); // rewinds to the empty board (#413)
     let s = await page.waitFor("the proof", () => document.getElementById("rp-first").disabled && !document.getElementById("trainer-proof").hidden).then(() => page.evaluate(trainerState));
     expect(s.proof === want && s.evalText.endsWith(". " + want) && s.pct === (first === "human" ? "100%" : "0%"),
       "a proven position says \"" + want + "\" under the board and in the bar's text (" + first + " first)", { proof: s.proof, text: s.evalText, pct: s.pct });
@@ -3370,8 +3774,9 @@ async function trainerDown(page, url) {
   expect(s.off.length === 1 && s.off[0] === "Analiza niedostępna" && s.pills.length === 0, "the move list says \"Analiza niedostępna\" in place of the grades", s.off);
   expect(s.pct === "—", "no bar value", { pct: s.pct });
   const before = s.replayPos;
-  await page.click("#rp-first");
-  s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(trainerState));
+  // The switch rewound to the empty board (#413): step to the end.
+  await page.click("#rp-last");
+  s = await page.waitFor("the final position", () => document.getElementById("rp-last").disabled).then(() => page.evaluate(trainerState));
   expect(s.replayPos !== before && s.moves === g.moves, "replay works as before", { before, after: s.replayPos });
 }
 
@@ -3443,10 +3848,14 @@ async function adminTrainer(page, url, plainUrl, downUrl) {
   const ends = boundaries(g.passes, boardEnd(g.result)), n = ends.length - 1;
   await open("#entry/game/" + g.id);
   let s = await page.evaluate(adminTrainerState);
-  expect(s.switchShown && s.switchText === "Trener" && s.switchOn === "false" && !s.bar && !s.evalShown && s.pills.length === 0, "the review has the \"Trener\" switch, off: the plain review", s);
+  expect(s.switchShown && s.switchText === "Analiza gry" && s.switchOn === "false" && !s.bar && !s.evalShown && s.pills.length === 0, "the review has the \"Analiza gry\" switch, off: the plain review (#413)", s);
   expect(s.fetched.length === 0 && s.wk.made === 0, "off, nothing of the trainer is fetched and no Worker starts", { fetched: s.fetched, wk: s.wk });
   const plainW = s.boardW;
   await page.click("#rp-trainer");
+  // "Analiza gry" rewinds the review to the empty board (#413); back to the end for the last move.
+  const rw = await page.evaluate(() => ({ first: document.getElementById("rp-first").disabled, prev: document.getElementById("rp-prev").disabled, next: document.getElementById("rp-next").disabled }));
+  expect(rw.first && rw.prev && !rw.next, "turning \"Analiza gry\" on rewinds the admin's review to the empty board (#413)", rw);
+  await page.click("#rp-last");
   s = await page.waitFor("every move graded, the last at 1M", (k) => document.querySelectorAll("#moves .verdict").length === k && document.querySelector("#moves .verdict[data-k=\"" + (k - 1) + "\"]")?.dataset.label === "1M" && document.querySelector("#board .badge"), n)
     .then(() => page.evaluate(adminTrainerState));
   expect(s.switchOn === "true" && s.wk.made === 1 && s.wk.live === 1 && s.fetched.some((p) => p.endsWith("/trainer.js")), "on, trainer.js and one engine Worker load", { wk: s.wk, fetched: s.fetched });
@@ -3513,6 +3922,7 @@ async function adminTrainer(page, url, plainUrl, downUrl) {
   // Back on: the finished results are kept while the page is open, so nothing is analysed again.
   const jobs = s.wk.jobs;
   await page.click("#rp-trainer");
+  await page.click("#rp-last"); // the switch rewound to the empty board (#413): back to the analysed final position
   s = await page.waitFor("the grades back", (k) => document.querySelectorAll("#moves .verdict").length === k && document.getElementById("eval-rung").textContent === "1M", n).then(() => page.evaluate(adminTrainerState));
   await settle(400);
   const again = await page.evaluate(adminTrainerState);
@@ -3582,7 +3992,7 @@ async function adminTrainer(page, url, plainUrl, downUrl) {
   const plainGames = await page.evaluate(adminGet, plainUrl, "entries?kind=game&state=over", ADMIN_TOKEN);
   await page.goto(plainUrl + "admin.html?lang=pl&still=1&load=" + (++loads) + "#entry/game/" + plainGames.entries[0].id);
   s = await page.waitFor("the review", () => !document.getElementById("view-review").hidden && document.querySelectorAll("#moves .move-jump").length > 0).then(() => page.evaluate(adminTrainerState));
-  expect(!s.switchShown && s.fetched.length === 0, "with Config engine false the admin's review has no \"Trener\" switch and fetches nothing of it", s);
+  expect(!s.switchShown && s.fetched.length === 0, "with Config engine false the admin's review has no \"Analiza gry\" switch and fetches nothing of it", s);
   const noWasm = await page.addInit("try { Object.defineProperty(window, 'WebAssembly', { value: undefined, configurable: true }); } catch (e) {}");
   await open("#entry/game/" + g.id);
   s = await page.evaluate(adminTrainerState);
@@ -3599,9 +4009,11 @@ async function adminTrainer(page, url, plainUrl, downUrl) {
   s = await page.waitFor("the engine down", () => document.getElementById("trainer-status").textContent === "Analiza niedostępna").then(() => page.evaluate(adminTrainerState));
   expect(s.off.length === 1 && s.off[0] === "Analiza niedostępna" && s.pills.length === 0 && s.pct === "—", "an engine failure says \"Analiza niedostępna\", with no grades and no bar value", s);
   const before = s.pos;
-  await page.click("#rp-first");
-  s = await page.waitFor("the empty board", () => document.getElementById("rp-first").disabled).then(() => page.evaluate(adminTrainerState));
-  expect(s.pos !== before && s.pens === 0, "the replay keeps working", { before, after: s.pos });
+  // The switch rewound to the empty board (#413): step to the end.
+  expect(s.pens === 0, "the switch rewound the review to the empty board (#413)", s.pens);
+  await page.click("#rp-last");
+  s = await page.waitFor("the final position", () => document.getElementById("rp-last").disabled).then(() => page.evaluate(adminTrainerState));
+  expect(s.pos !== before && s.pens > 0, "the replay keeps working", { before, after: s.pos });
   await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
 }
 
@@ -3663,10 +4075,13 @@ async function proposalReview(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
   await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
   let s = await page.evaluate(trainerState);
-  expect(!s.proposal, "with \"Trener\" off there is no \"Propozycja trenera\"", s.proposal);
+  expect(!s.proposal, "with \"Analiza gry\" off there is no \"Propozycja trenera\"", s.proposal);
+  // On first (it rewinds to the empty board, #413), then the move.
+  await page.click("#rp-trainer");
+  await page.waitFor("the pills", () => document.querySelectorAll("#moves .verdict").length > 0);
+  await new Promise((r) => setTimeout(r, 300));
   await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
   await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
-  await page.click("#rp-trainer");
   // Asked for before the position has an evaluation: the button says the analysis is running.
   const pressed = await page.evaluate(pressProposalSoon);
   expect(pressed && pressed.pressed === "true" && pressed.state === "pending" && pressed.text === "Propozycja trenera: analiza w toku…",
@@ -3717,7 +4132,7 @@ async function proposalReview(page, url) {
   await page.click("[data-set-lang=pl]");
   await page.click("#rp-trainer");
   s = await page.waitFor("the trainer off", () => document.getElementById("trainer-bar").hidden).then(() => page.evaluate(trainerState));
-  expect(!s.proposal && s.prop === 0 && s.pens === g.ends[g.same + 1], "with \"Trener\" off the button goes, and the move is shown as played", { proposal: s.proposal, pens: s.pens });
+  expect(!s.proposal && s.prop === 0 && s.pens === g.ends[g.same + 1], "with \"Analiza gry\" off the button goes, and the move is shown as played", { proposal: s.proposal, pens: s.pens });
 }
 
 /* #387: the board has the same size in a game against the bot (no evaluation bar) and in a training game. */
@@ -4019,10 +4434,15 @@ async function proposalBar(page, url) {
   try {
     await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
     await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    await page.click("#rp-trainer"); // rewinds to the empty board (#413), so the move is selected after
+    // the move list redraws with its verdict pills: click a move once it stands still
+    await page.waitFor("the pills", () => document.querySelectorAll("#moves .verdict").length > 0);
+    await new Promise((r) => setTimeout(r, 300));
     await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
     await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
-    await page.click("#rp-trainer");
     await page.waitFor("the move's suggested position held", () => window.__tap.held.length === 1);
+    // the board's own position has its first result before the press (the switch opened on the empty board, #413)
+    await page.waitFor("the board's value", () => document.getElementById("eval-rung").textContent !== "…");
     await page.evaluate(watchBar);
     await page.click("#btn-proposal");
     await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
@@ -4187,6 +4607,93 @@ async function trainingGame(page, url) {
   expect(!s.takeback && !s.bar && !s.evalShown && !/trening/.test(s.subtitle), "from #new/bot the game is ordinary: no Cofnij, no bar", s);
 }
 
+/* ---------- The installed version (#411; web/version.js) ---------- */
+/* The start screen's and the admin view's version line, read in the page: shown, text, link,
+ * aria-label, the contrast of its ink on the sheet, whether it shares a line with the Admin link. */
+const versionState = () => {
+  const el = document.getElementById("version-line"), a = document.getElementById("version-line-text");
+  const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (x, y) => { const [h, l] = [lum(x), lum(y)].sort((p, q) => q - p); return (h + 0.05) / (l + 0.05); };
+  const probe = document.createElement("span");
+  probe.style.color = "var(--paper-sheet)"; document.body.appendChild(probe);
+  const paper = rgb(getComputedStyle(probe).color); probe.remove();
+  const adm = document.getElementById("admin-link");
+  return {
+    shown: !!el && !el.hidden && !!el.offsetParent, text: a ? a.textContent : null, tag: a ? a.tagName : null, href: a ? a.getAttribute("href") : null,
+    aria: a ? a.getAttribute("aria-label") : null, contrast: a ? Math.round(ratio(rgb(getComputedStyle(a).color), paper) * 100) / 100 : 0,
+    sameLine: !!(a && adm && adm.offsetParent) && Math.abs(a.getBoundingClientRect().top - adm.getBoundingClientRect().top) < 4,
+    vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth
+  };
+};
+async function versionLine(page, url) {
+  console.log("the installed version at the bottom of the start screen and the admin view (#411): a release, a commit, dev, a malformed build, both languages and themes, 360 px");
+  const setBuild = (build) => page.evaluate((u, b) => fetch(u + "__mock/build", { method: "POST", body: JSON.stringify({ build: b }) }).then((r) => r.status), url, build);
+  const front = async (q) => {
+    await page.goto(url + "?still=1&" + q + "&load=" + (++loads) + "#start");
+    await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+    return page.evaluate(versionState);
+  };
+  const REPO = "https://github.com/bartoszmwojcik/Paper-soccer";
+  try {
+    await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+    expect(await setBuild({ version: "0.4.0", commit: "c31b491deadbeef" }) === 200, "the mock serves a release's build", null);
+    let v = await front("lang=pl&theme=light");
+    expect(v.shown && v.text === "v0.4.0" && v.tag === "A" && v.href === REPO + "/releases/tag/v0.4.0" && v.aria === "Wersja 0.4.0", "a release shows v0.4.0, linked to its release, \"Wersja 0.4.0\" for a screen reader", v);
+    expect(v.contrast >= 4.5, "the line's contrast is at least 4.5 : 1 in the light theme", v.contrast);
+    v = await front("lang=en&theme=dark");
+    expect(v.shown && v.aria === "Version 0.4.0" && v.contrast >= 4.5, "in English, dark theme: \"Version 0.4.0\", contrast at least 4.5 : 1", { aria: v.aria, contrast: v.contrast });
+    await setBuild({ version: null, commit: "aac96e6f00ba11" });
+    v = await front("lang=pl&theme=light");
+    expect(v.shown && v.text === "aac96e6" && v.href === REPO + "/commit/aac96e6f00ba11" && v.aria === "Wersja, commit aac96e6", "another commit shows its short number, linked to the commit (\"Wersja, commit aac96e6\")", v);
+    v = await front("lang=en&theme=light");
+    expect(v.aria === "Version, commit aac96e6", "in English: \"Version, commit aac96e6\"", v.aria);
+    await setBuild(null);
+    v = await front("lang=pl&theme=light");
+    expect(v.shown && v.text === "dev" && v.tag === "SPAN" && v.href === null, "an unknown version (no version file) shows dev, with no link", v);
+    for (const bad of [{ version: "0.4.0\"><b>x</b>", commit: "aac96e6" }, { version: null, commit: "javascript:alert(1)" }, { version: 4, commit: "aac96e6" }, "absent"]) {
+      await setBuild(bad);
+      v = await front("lang=pl&theme=light");
+      expect(!v.shown, "a malformed or missing build hides the line (" + JSON.stringify(bad) + "), and the page works", v);
+    }
+    // With the Admin link: one line, at 360 px without sideways scrolling; not on the game screen.
+    await setBuild({ version: null, commit: "aac96e6" });
+    await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+    await page.viewport(360, 780, true);
+    try {
+      v = await front("lang=pl&theme=light");
+      expect(v.shown && v.sameLine && v.sw <= v.vw, "at 360 px the version shares the line with the Admin link, with no sideways scroll", v);
+      await page.shot("97-version-front-phone");
+    } finally { await page.viewport(1280, 900, false); }
+    await page.click("#card-bot");
+    await page.waitFor("the bot setup", () => document.getElementById("app").dataset.screen === "new-bot" && !document.getElementById("btn-start").disabled);
+    await page.click("#btn-start");
+    await page.waitFor("the game screen", () => document.getElementById("app").dataset.screen === "game");
+    v = await page.evaluate(versionState);
+    expect(!v.shown && !/aac96e6/.test(await page.evaluate(() => document.body.innerText)), "the game screen has no version line", v);
+    // The admin view: the same line under every tab.
+    for (const tab of ["#list", "#stats"]) {
+      await page.goto(url + "admin.html?lang=pl&still=1&load=" + (++loads) + tab);
+      await page.waitFor("the admin page", () => !document.getElementById("admin-main").hidden);
+      v = await page.evaluate(versionState);
+      expect(v.shown && v.text === "aac96e6" && v.href === REPO + "/commit/aac96e6" && v.contrast >= 4.5, "the admin view shows the version under " + tab, v);
+    }
+    await setBuild({ version: "0.5.0", commit: "b52b2ab" });
+    await page.goto(url + "admin.html?lang=en&theme=dark&still=1&load=" + (++loads) + "#list");
+    await page.waitFor("the admin page", () => !document.getElementById("admin-main").hidden);
+    v = await page.evaluate(versionState);
+    expect(v.shown && v.text === "v0.5.0" && v.aria === "Version 0.5.0" && v.contrast >= 4.5, "the admin view in English, dark: v0.5.0", v);
+    await setBuild(null);
+    await page.goto(url + "admin.html?lang=pl&still=1&load=" + (++loads) + "#list");
+    await page.waitFor("the admin page", () => !document.getElementById("admin-main").hidden);
+    v = await page.evaluate(versionState);
+    expect(v.shown && v.text === "dev" && v.href === null, "the admin view says dev without a version", v);
+  } finally {
+    await setBuild(null);
+    await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+  }
+}
+
 /* ---------- Main ---------- */
 // First, with no browser: the trainer's comparison of the positions after both moves (#400).
 {
@@ -4240,6 +4747,7 @@ try {
   await adminPvp(page, plain.url);
   await adminLogout(page, plain.url);
   await adminRefused(page, plain.url);
+  await versionLine(page, plain.url);
   await accountsCreate(page, acct.url);
   await accountsPvpNick(page, acct.url);
   await accountsLogout(page, acct.url);
@@ -4259,9 +4767,13 @@ try {
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
   await privacyPage(page, acct.url, plain.url);
+  await deleteRequestForm(page, acct.url, plain.url);
+  await deleteRequestAdmin(page, acct.url);
+  await deleteRequestNotice(page, acct.url);
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);
+  await analysisRewind(page, coach.url);
   await trainerProof(page, coach.url);
   await proposalReview(page, coach.url);
   await proposalGame2(page, coach.url);
@@ -4272,6 +4784,9 @@ try {
   await betterBar(page, coach.url);
   await betterEqual(page, coach.url);
   await proposalBar(page, coach.url);
+  // #414 last on this mock: it logs out (a guest's result screen).
+  await resultAnalysis(page, coach.url);
+  await saveAfter(page, coach.url);
   await trainerDown(page, noEngine.url);
   // The trainer in the admin view's review (#407): the admin token with the stub engine, and with the engine down.
   const [adminCoach, adminDown] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN, "--stub-engine", "--seed", "8"]), startMock(["--admin-token", ADMIN_TOKEN, "--engine-down", "--seed", "9"])]);

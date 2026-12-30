@@ -211,6 +211,17 @@ export const logout = () => call("POST", "/account/logout", {});
  * reads are not a visit (H3). */
 /** storeGames(on) → {account} with the saved `storeGames` (R1); 401 without a login. */
 export const storeGames = (on) => call("POST", "/account/store-games", { on: !!on });
+/** saveGame(kind, id) → {saved: {kind, id}} (#415): saves one finished game ("game" against the bot,
+ * or "pvp") to the logged-in account, so it is in "Moje gry". The proof of who played goes with it:
+ * this browser's id for a game against the bot, the stored seat token for a pvp game. 401 without a
+ * login; 403 `not-your-game`, 404 (gone from the server), 409 `game-not-over`, `seat-taken`,
+ * `training-not-saved`. */
+export function saveGame(kind, id) {
+  const extra = {};
+  if (kind === "pvp") { const seat = pvpSeat(id); if (seat) extra["X-Seat-Token"] = seat.token; }
+  else extra["X-Browser-Id"] = browserId();
+  return call("POST", "/account/games", { kind, id }, extra);
+}
 /** deleteAccount(code) → {account: null} (#408): a fresh code deletes the session's account; the server clears the cookie. */
 export const deleteAccount = (code) => call("POST", "/account/delete", { code });
 /** ownHistory(offset, limit) → EntryList of the own games and series, newest first (H6); 401 without a login. */
@@ -222,5 +233,12 @@ export const adminAccounts = () => call("GET", "/admin/accounts", undefined, adm
 /** adminReset(username) → {username, resetCode, resetExpiresAt} (S14). It sends
  * `{}` so it carries Content-Type: application/json like every account POST. */
 export const adminReset = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reset", {}, adminHeaders());
+/** deleteRequest(username) → {requested: true} (#417): asks, without a login, for a named account to be
+ * deleted. The answer is the same whether or not the account exists or a limit was reached. */
+export const deleteRequest = (username) => call("POST", "/account/delete-request", { username });
+/** deleteNoticeSeen() → {account} (#417): the player was shown that a deletion request was cancelled. */
+export const deleteNoticeSeen = () => call("POST", "/account/delete-notice-seen", {});
+/** adminRejectDelete(username) → {username, deleteRequest: null} (#417); 404 when no request waits. */
+export const adminRejectDelete = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reject-delete", {}, adminHeaders());
 /** adminDeleteAccount(username) → {username, deleted: true} (#408); `409 account-unreadable` for a file the server could not read. */
 export const adminDeleteAccount = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/delete", {}, adminHeaders());

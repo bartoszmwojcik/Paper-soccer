@@ -301,7 +301,7 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 /* Desktop (≥ 900 px): choices on the left, the sample rally on the right, the rule notes in a row below. */
 .front { display: grid; max-width: 70rem; column-gap: var(--space-6);
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "rules rules" "admin admin" "foot foot"; }
+  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "rules rules" "foot foot"; }
 .front-title { grid-area: title; font-size: calc(var(--size-display) * 1.4); margin: var(--space-2) 0 var(--space-2); }
 .front-pitch { grid-area: pitch; font-size: 1.3rem; margin: 0 0 var(--space-4); }
 .doors { grid-area: doors; display: grid; gap: var(--space-3); align-content: start; }
@@ -329,12 +329,16 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 .rules { grid-area: rules; list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .rules li { background: var(--paper-sheet); border: 1.5px solid var(--grid); box-shadow: 1px 2px 0 var(--shadow); padding: var(--space-3) var(--space-4); }
 .rule-n { font-family: var(--font-hand); font-size: 1.7rem; font-weight: 700; color: var(--pen-blue); margin-right: var(--space-2); line-height: 1; }
-.front .admin-entry { grid-area: admin; }
-/* #408: the start screen's footer with "Prywatność". */
-.front-foot { grid-area: foot; margin: var(--space-5) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--grid); font-size: var(--size-small); }
+/* #408: the start screen's footer with "Prywatność", the Admin link and the version (#411), on one line. */
+.front-foot { grid-area: foot; margin: var(--space-5) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--grid); font-size: var(--size-small); display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); }
+.front-foot .admin-entry { margin: 0; }
+.version-line[hidden], .front-foot .admin-entry[hidden] { display: none; }
+.version-line .version-link { font-variant-numeric: tabular-nums; }
+/* The admin view's version line (#411), under every tab. */
+.admin-foot { margin: var(--space-6) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--grid); font-size: var(--size-small); }
 .foot-link { color: var(--ink-soft); text-underline-offset: 0.15em; display: inline-flex; align-items: center; min-height: 2.75rem; }
 @media (max-width: 899px) {
-  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "rules" "admin" "foot"; max-width: 40rem; }
+  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "rules" "foot"; max-width: 40rem; }
   .demo { max-width: 100%; margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-2) var(--space-1); transform: rotate(0.6deg); }
   .sheet #demo-board { max-height: 150px; }
   .demo-cap { font-size: 1.15rem; margin: 0; }
@@ -662,3 +666,22 @@ a.btn-sticky { text-decoration: none; display: inline-flex; align-items: center;
   .eval-rung { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi, .badge { transition: none; } .badge-pop { animation: none; } }
+
+/* #415: the notice that a game just analysed is not saved, and the offer to keep it. */
+.save-offer { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border: 1.5px dashed var(--ink-soft); background: var(--paper-sheet); font-size: var(--size-small); }
+.save-offer[hidden] { display: none; }
+.save-offer p { margin: 0 0 var(--space-2); }
+.save-offer p:last-child { margin-bottom: 0; }
+.save-offer .actions { margin: var(--space-2) 0 0; flex-wrap: wrap; }
+.save-dialog { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.save-dialog #account-forms .account-part { margin-top: var(--space-3); }
+/* #417: the deletion request form on the privacy page, and the once-shown notice on the game page */
+.delete-request { margin: var(--space-3) 0; }
+.delete-request-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); }
+.delete-request-row .picker { flex: 1 1 12rem; min-width: 0; }
+.delete-request-row .picker input { width: 100%; box-sizing: border-box; }
+.delete-request-status:empty { display: none; }
+.delete-request-status[data-result="network"], .delete-request-status[data-result="failed"], .delete-request-status[data-result="empty"] { color: var(--warn-ink); font-weight: 700; }
+.delete-notice { position: fixed; z-index: 30; top: var(--space-3); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(36rem, calc(100vw - 2 * var(--space-3))); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3); background: var(--paper-sheet); border: 1.5px dashed var(--ink-soft); border-radius: var(--radius-doodle); box-shadow: 0 4px 14px var(--shadow); }
+.delete-notice[hidden] { display: none; }
+.delete-notice p { margin: 0; flex: 1 1 16rem; }

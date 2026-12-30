@@ -50,6 +50,12 @@ module PaperSoccer.Server
   , engineFile
   , findEngine
   , withEngine
+    -- * The installed version (#411)
+  , Build (..)
+  , buildFile
+  , findBuild
+  , parseBuild
+  , withBuild
   , mimeType
   ) where
 
@@ -75,8 +81,9 @@ import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
-import Data.Time (UTCTime, getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Word (Word64)
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
@@ -146,6 +153,9 @@ data Store = Store
   -- ('findEngine', E59-S06): @Config.engine@
   , stOperator :: Maybe Operator
   -- ^ who runs the site, from @--operator-file@ (#408): @Config.operator@
+  , stBuild :: Maybe Build
+  -- ^ the installed version, from the web directory's 'buildFile' at start
+  -- (#411): @Config.build@
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -237,7 +247,7 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing)
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing Nothing)
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
@@ -251,6 +261,73 @@ withOperator o st = st {stOperator = Just o}
 -- 'findEngine' at the server's start.
 withEngine :: Bool -> Store -> Store
 withEngine on st = st {stEngine = on}
+
+-- | The store with @Config.build@ set (#411): the answer of 'findBuild' at
+-- the server's start.
+withBuild :: Maybe Build -> Store -> Store
+withBuild b st = st {stBuild = b}
+
+-- | The installed version (#411): the release number, only when the code is
+-- exactly a release's tag, and the commit it was built from.
+data Build = Build
+  { buildVersion :: Maybe Text
+  -- ^ @X.Y.Z@ of the tag @vX.Y.Z@, when the commit is that tag's
+  , buildCommit :: Text
+  -- ^ 7 to 40 lowercase hex characters
+  }
+  deriving (Eq, Show)
+
+-- | The version file under the web directory, written when packing a
+-- release (@release.yml@) or deploying (@deploy/prodesk1.sh@), never
+-- committed: @{"version": "0.4.0", "commit": "c31b491"}@, @version@ only for
+-- a tagged commit (absent or @null@ otherwise).
+buildFile :: FilePath
+buildFile = "build.json"
+
+-- | The version file's contents, or 'Nothing' when malformed: a commit of 7
+-- to 40 hex characters and an optional version @X.Y.Z@ (digits only).
+parseBuild :: BL.ByteString -> Maybe Build
+parseBuild raw = case decode raw of
+  Just (Object o) -> do
+    commit <- case KeyMap.lookup "commit" o of
+      Just (String c) | let n = T.length c, n >= 7, n <= 40, T.all isHex c -> Just (T.toLower c)
+      _ -> Nothing
+    version <- case KeyMap.lookup "version" o of
+      Nothing -> Just Nothing
+      Just Null -> Just Nothing
+      Just (String v) | semver v -> Just (Just v)
+      _ -> Nothing
+    Just (Build version commit)
+  _ -> Nothing
+  where
+    isHex c = c `elem` ("0123456789abcdefABCDEF" :: String)
+    semver v = case T.splitOn "." v of
+      [a, b, c] -> all (\x -> not (T.null x) && T.length x <= 9 && T.all (`elem` ("0123456789" :: String)) x) [a, b, c]
+      _ -> False
+
+-- | The installed version, read once at start from the web directory's
+-- 'buildFile': @Right Nothing@ without the file (started by hand from a
+-- working copy), @Left@ naming the file when it is malformed (the server
+-- then starts without a version).
+findBuild :: FilePath -> IO (Either String (Maybe Build))
+findBuild webDir = do
+  let path = webDir </> buildFile
+  there <- doesFileExist path
+  if not there
+    then pure (Right Nothing)
+    else do
+      r <- X.try (BL.readFile path >>= \b -> BL.length b `seq` pure b)
+      pure $ case r of
+        Left (err :: X.IOException) -> Left ("cannot read the version file " <> path <> ": " <> show err)
+        Right raw -> maybe (Left ("the version file " <> path <> " must be JSON {\"version\": \"X.Y.Z\" or null, \"commit\": \"7 to 40 hex characters\"}; no version shown")) (Right . Just) (parseBuild raw)
+
+-- | Config's @build@ field (#411, additive): the installed version, or
+-- @null@ when unknown.
+configWithBuild :: Maybe Build -> Value -> Value
+configWithBuild b (Object o) = Object (KeyMap.insert "build" (maybe Null json b) o)
+  where
+    json x = object ["version" .= buildVersion x, "commit" .= buildCommit x]
+configWithBuild _ v = v
 
 -- | The browser engine's module under the web directory (spec
 -- @.ai/specs/2026-12-26-training-mode.md@, Serving and delivery). It is a
@@ -449,7 +526,7 @@ jsonResponseWith extra code v =
 
 api :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
 api store m path req = case path of
-  ["config"] | m == methodGet -> pure (200, configWithOperator (stOperator store) (configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))))
+  ["config"] | m == methodGet -> pure (200, configWithBuild (stBuild store) $ configWithOperator (stOperator store) (configWithEngine (stEngine store) (configWithAccounts (isJust (stAccounts store)) (configJsonWith (isCreator store)))))
   ["games"] | m == methodPost -> do
     body <- readJson req
     case body >>= parseNewGameWith (levelResolver store) of
@@ -624,6 +701,8 @@ accountJson a =
           [ "username" .= paUsername a
           , "createdAt" .= formatTimeMs (paCreatedAt a)
           , "storeGames" .= paStoreGames a
+          , -- #417: a deletion request was cancelled by a use; true until delete-notice-seen
+            "deleteRequestCancelled" .= paDeleteCancelled a
           ]
     ]
 
@@ -652,6 +731,7 @@ fromAccError e = fromError $ case e of
   A.NoSuchAccount -> NotFound "no such account"
   A.NoSession -> NotLoggedIn
   A.AccountUnreadable -> AccountUnreadable
+  A.NoDeleteRequest -> NotFound "no deletion request for this account"
 
 textField :: Text -> Maybe Value -> Maybe Text
 textField k (Just v) = case jsonField k v of
@@ -677,6 +757,15 @@ accountApi store ax m path req = case path of
           Left e -> pure (plain (fromError e))
           Right b -> post op b
   ["store-games"] | m == methodPost -> plain <$> ownStoreGames ax req
+  ["games"] | m == methodPost -> plain <$> saveOwnGame store ax req
+  ["delete-request"] | m == methodPost -> plain <$> deleteRequest ax req
+  ["delete-notice-seen"] | m == methodPost ->
+    if not (jsonContent req)
+      then pure (plain (fromError BadContentType))
+      else do
+        _ <- consumeRequestBodyStrict req
+        r <- dismissDeleteNotice ax (requestSession req)
+        pure (plain (maybe (fromError NotLoggedIn) (\a -> (200, accountJson a)) r))
   "history" : rest | m == methodGet -> plain <$> ownHistoryApi store ax rest req
   _ -> pure (plain (notFound "unknown API path"))
   where
@@ -717,6 +806,179 @@ ownStoreGames ax req
           -- no session answers 401 before a bad body does
           known <- sessionUser ax (requestSession req)
           pure (fromError (maybe NotLoggedIn (const BadStoreGames) known))
+
+-- | @POST /account/games@ (#415): saves one finished game to the session's
+-- account, so it is in "Moje gry", for a player who played it as a guest
+-- (or with the box unticked). The body is @{"kind": "game" | "pvp", "id":
+-- "…"}@. The proof of who played: for a game against the bot the browser id
+-- (@X-Browser-Id@) the game was started with, for a pvp game the seat token
+-- (@X-Seat-Token@) of the seat to save; knowing the game's address is not
+-- enough. Only a game still held in memory can be saved, and only one that
+-- is over; a training game never is (R19). The seat is marked with the
+-- account and the time of saving ('mAccountAt', 'pcGuestAccountAt'), which
+-- the own history counts from ('sinceCreated', 'seatMarks'), so an account
+-- created after the game sees it. A game of a series saves the series with
+-- its finished games. Repeating it for the same account changes nothing.
+-- Not a visit: no cookie, the session's 30 days do not start again (H3).
+saveOwnGame :: Store -> Accounts -> Request -> IO (Int, Value)
+saveOwnGame store ax req
+  | not (jsonContent req) = pure (fromError BadContentType)
+  | otherwise = do
+      found <- sessionUser ax (requestSession req)
+      body <- readJson req
+      case (found, body) of
+        (Nothing, _) -> pure (fromError NotLoggedIn)
+        (Just a, Right b@(Just _))
+          | Just gid <- textField "id" b, not (T.null gid) -> case textField "kind" b of
+              Just "game" -> saveBotGame store a gid req
+              Just "pvp" -> savePvpGame store a gid req
+              _ -> pure bad
+        _ -> pure bad
+  where
+    bad = fromError (BadRequest "expected {\"kind\": \"game\" or \"pvp\", \"id\": \"…\"}")
+
+-- | The answer of a save: the own-history entry that now holds the game.
+savedJson :: Text -> Text -> Value
+savedJson kind i = object ["saved" .= object ["kind" .= kind, "id" .= i]]
+
+-- | Whether a seat marked @mark@ at @at@ may be saved for account @a@:
+-- @Right True@ to mark it, @Right False@ when it is that account's
+-- already, 'SeatTaken' when another account holds it. A mark of the same
+-- username set before the account was created is a deleted namesake's
+-- ('sinceCreated') and counts as another account's.
+seatFor :: PublicAccount -> Maybe Text -> UTCTime -> Either ApiError Bool
+seatFor a mark at = case mark of
+  Nothing -> Right True
+  Just u
+    | u == paUsername a && at >= truncateMs (paCreatedAt a) -> Right False
+    | otherwise -> Left SeatTaken
+
+-- | Saves a finished game against the bot ('saveOwnGame').
+saveBotGame :: Store -> PublicAccount -> Text -> Request -> IO (Int, Value)
+saveBotGame store a gid req = do
+  now <- truncateMs <$> historyClock (stHistory store)
+  st <- readMVar (stVar store)
+  case Map.lookup gid (games st) of
+    Nothing -> pure (fromError (NotFound "no such game"))
+    Just cell -> do
+      peek <- readMVar cell
+      let seriesCell = grSeries (lvRecord peek) >>= \(sid, _) -> (,) sid <$> Map.lookup sid (series st)
+      -- the series first (its lock, then each game's), as the series' own updates take them
+      r <- case seriesCell of
+        Nothing -> fmap (const (savedJson "game" gid)) <$> markGame now cell
+        -- the proof first: without it nothing tells whether the series is in an account
+        Just _ | not (proven (lvMeta peek)) -> pure (Left NotYourGame)
+        Just (sid, scell) -> modifyMVar scell $ \ls -> do
+          let sm = lvMeta ls
+          case seriesSeat sm of
+            Left e -> pure (ls, Left e)
+            Right markSeries -> do
+              g <- markGame now cell
+              case g of
+                Left e -> pure (ls, Left e)
+                Right _ -> do
+                  -- the series' other finished games, played by the same browser
+                  forM_ (srGames (lvRecord ls)) $ \other -> when (other /= gid) $
+                    forM_ (Map.lookup other (games st)) $ \c -> do
+                      live <- readMVar c
+                      when (isOver (lvRecord live) && mBrowser (lvMeta live) == mBrowser sm) (void (markGame now c))
+                  let ls' = if markSeries then ls {lvMeta = sm {mAccount = Just user, mAccountAt = Just now}} else ls
+                  when markSeries (recordMarkedAt (stHistory store) (now, now) (seriesEntry ls'))
+                  pure (ls', Right (savedJson "series" sid))
+      pure (either fromError (\v -> (200, v)) r)
+  where
+    user = paUsername a
+    browser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
+    seriesSeat sm = seatFor a (mAccount sm) (ownMarkedAt sm)
+    proven m = isJust browser && browser == mBrowser m
+    -- one game under its lock: the checks, then the mark
+    markGame now cell = modifyMVar cell $ \live@(Live g m) ->
+      case check g m of
+        Left e -> pure (live, Left e)
+        Right False -> pure (live, Right ())
+        Right True -> do
+          let live' = Live g m {mAccount = Just user, mAccountAt = Just now}
+          recordMarkedAt (stHistory store) (now, now) (gameEntry live')
+          pure (live', Right ())
+    check g m
+      | grTraining g = Left TrainingNotSaved
+      | not (isOver g) = Left ClaimNotOver
+      | not (proven m) = Left NotYourGame
+      | otherwise = seatFor a (mAccount m) (ownMarkedAt m)
+
+-- | Saves one seat of a finished pvp game ('saveOwnGame'): the seat of the
+-- request's seat token, never the other one.
+savePvpGame :: Store -> PublicAccount -> Text -> Request -> IO (Int, Value)
+savePvpGame store a gid req = do
+  r <- withPvp store False gid $ \now0 c -> do
+    let now = truncateMs now0
+        g = pcGame c
+        m = pcMeta c
+        guestAt = fromMaybe (fromMaybe (mStartedAt m) (pgJoinedAt g)) (pcGuestAccountAt c)
+    case P.roleOf (seatToken req) g of
+      Nothing -> pure (Left NotYourGame)
+      Just role
+        | P.pvpResultJson g == Null -> pure (Left ClaimNotOver)
+        | isNothing (pgGuest g) -> pure (Left (NotFound "this game was never played"))
+        | otherwise -> do
+            let (mark, at) = if role == Host then (mAccount m, ownMarkedAt m) else (pcGuestAccount c, guestAt)
+            case seatFor a mark at of
+              Left e -> pure (Left e)
+              Right False -> pure (Right (c, ()))
+              Right True -> do
+                let c'
+                      | role == Host = c {pcMeta = m {mAccount = Just (paUsername a), mAccountAt = Just now}}
+                      | otherwise = c {pcGuestAccount = Just (paUsername a), pcGuestAccountAt = Just now}
+                    m' = pcMeta c'
+                    tGuest = fromMaybe (fromMaybe (mStartedAt m') (pgJoinedAt g)) (pcGuestAccountAt c')
+                recordMarkedAt (stHistory store) (ownMarkedAt m', tGuest) (pvpEntry c')
+                pure (Right (c', ()))
+  pure (either fromError (const (200, savedJson "pvp" gid)) r)
+-- | @POST /account/delete-request@ (#417): anyone asks for a named account
+-- to be deleted. Content-Type must be JSON, as for the other account POSTs;
+-- past that every request (a real account, an unknown or badly formed name,
+-- a body that is not JSON, a request over a limit) answers the same @200@,
+-- and not before 'deleteRequestFloor' has passed, so the time a disk write
+-- takes does not tell a real account from an unknown one.
+deleteRequest :: Accounts -> Request -> IO (Int, Value)
+deleteRequest ax req
+  | not (jsonContent req) = pure (fromError BadContentType)
+  | otherwise = do
+      started <- getMonotonicTime
+      body <- readJson req
+      requestDeletion ax (clientAddress ax req) (either (const Nothing) (textField "username") body)
+      done <- getMonotonicTime
+      let left = deleteRequestFloor - (done - started)
+      when (left > 0) (threadDelay (ceiling (left * 1000000)))
+      pure (200, object ["requested" .= True])
+
+-- | The least time a deletion request's answer takes, in seconds (#417).
+deleteRequestFloor :: Double
+deleteRequestFloor = 0.05
+
+-- | The network address of a request (#417), for the deletion requests'
+-- limit only: never logged or saved. The connection's own address, unless
+-- it comes from a trusted proxy ('trustsProxy': loopback, or
+-- @--trusted-proxy@); then the last address of the last @X-Forwarded-For@
+-- header, which that proxy added. An address a client wrote further left is
+-- never believed.
+clientAddress :: Accounts -> Request -> Text
+clientAddress ax req
+  | trustsProxy ax peer, Just fwd <- forwarded = fwd
+  | otherwise = peer
+  where
+    peer = socketHost (show (remoteHost req))
+    forwarded = case [v | (k, v) <- requestHeaders req, k == "X-Forwarded-For"] of
+      [] -> Nothing
+      vs -> case filter (not . T.null) (map T.strip (T.splitOn "," (decodeUtf8Lenient (last vs)))) of
+        [] -> Nothing
+        xs -> Just (T.take 64 (last xs))
+
+-- | The host of a shown socket address: @1.2.3.4:5@ or @[::1]:5@.
+socketHost :: String -> Text
+socketHost s = T.pack $ case s of
+  '[' : rest -> takeWhile (/= ']') rest
+  _ -> takeWhile (/= ':') s
 
 -- | @GET /account/history@ and @/account/history/{kind}/{id}@ (E54, H6-H8):
 -- the session's own entries only; another account's, an unmarked or an
@@ -779,6 +1041,10 @@ adminAccountsApi store ax m path = case path of
     -- #408: the same deletion as the player's; an unreadable account file is refused
     r <- adminDeleteAccount ax u (forgetPlayer store)
     pure $ either fromAccError (\name -> (200, object ["username" .= name, "deleted" .= True])) r
+  [u, "reject-delete"] | m == methodPost -> do
+    -- #417: the request goes, the account stays as it was
+    r <- rejectDeleteRequest ax u
+    pure $ either fromAccError (\name -> (200, object ["username" .= name, "deleteRequest" .= Null])) r
   _ -> pure (notFound "unknown API path")
   where
     rowJson r =
@@ -791,6 +1057,11 @@ adminAccountsApi store ax m path = case path of
         , "storeGames" .= arStoreGames r
         , "historyGames" .= arHistoryGames r
         , "historyOpens" .= arHistoryOpens r
+        , -- #417: a waiting deletion request, ready once it has waited 30 days
+          "deleteRequest"
+            .= fmap
+              (\t -> object ["requestedAt" .= formatTimeMs t, "readyAt" .= formatTimeMs (addUTCTime deleteWaitSeconds t), "ready" .= arDeleteReady r])
+              (arDeleteRequestedAt r)
         ]
 
 -- | What deleting an account forgets outside the account file (#408):
@@ -1181,6 +1452,8 @@ data PvpCell = PvpCell
   , pcMeta :: !Meta
   , pcGuestBrowser :: !(Maybe Text)
   , pcGuestAccount :: !(Maybe Text)
+  , pcGuestAccountAt :: !(Maybe UTCTime)
+  -- ^ when the guest saved the finished game to their account (#415)
   , pcProposer :: !(Maybe Meta)
   -- ^ the marks of the pending rematch proposal's own request (#395, R-11):
   -- its browser id, admin mark and account mark go to the proposer's seat of
@@ -1188,7 +1461,7 @@ data PvpCell = PvpCell
   }
 
 pvpEntry :: PvpCell -> Entry
-pvpEntry (PvpCell g m gb ga _) =
+pvpEntry (PvpCell g m gb ga gat _) =
   Entry (pgId g) m . BPvp $
     PvpDoc
       { pdSize = pgSize g
@@ -1200,6 +1473,7 @@ pvpEntry (PvpCell g m gb ga _) =
       , pdPasses = P.pvpPassesJson g
       , pdResult = P.pvpResultJson g
       , pdGuestAccount = ga
+      , pdGuestAccountAt = gat
       }
 
 -- | 128 bits from the operating system's random source as 32 lowercase hex
@@ -1274,6 +1548,7 @@ pvpApi store m path req = case path of
                 , pcMeta = meta {mAdmin = mAdmin meta || isAdmin store req}
                 , pcGuestBrowser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
                 , pcGuestAccount = guestAccount
+                , pcGuestAccountAt = Nothing
                 }
         pure (Right (c', P.pvpJson now (Just Guest) (Just token) g'))
     pure (either fromError (\v -> (200, v)) r)
@@ -1339,7 +1614,7 @@ startRematch store now accepter marks c = do
       meta =
         (newMeta now (mAdmin (pcMeta c) || mAdmin hostM || mAdmin guestM) (mBrowser hostM))
           {mAccount = mAccount hostM}
-      cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing
+      cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing Nothing
   cell <- newMVar cell0
   added <- addPvp store [pgId old] newId Nothing cell
   if not added
@@ -1381,7 +1656,7 @@ createPvp store meta mk = do
   gid <- decodeUtf8Lenient <$> randomHex
   let attempt = do
         jc <- randomCode
-        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing Nothing
+        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing Nothing Nothing
         cell <- newMVar cell0
         added <- addPvp store [] gid (Just jc) cell
         if added then pure cell0 else attempt

@@ -43,6 +43,11 @@
 # ~/.ghc-wasm/env of the deploying account). Without the toolchain the deploy stops before
 # touching the running server, unless --no-engine is given.
 #
+# The installed version (#411): after a successful build the script writes web/build.json
+# (deploy/build-info.sh: the release number only when REF is exactly a tag vX.Y.Z in the repo,
+# else the commit), which the server reads at start and shows at the bottom of the start screen
+# and the admin view. A failed build leaves the old file with the old binary.
+#
 # Always saves games to ~/ps/data (--data-dir, outside ~/ps/src). When ~/ps/admin-token
 # exists (chmod 600, at least 16 characters) the server also gets --admin-token-file.
 set -euo pipefail
@@ -181,7 +186,8 @@ if [ "$RESTART_ONLY" = 0 ]; then
   git_ archive "$REF" | tar -x -C "$TMP"
   mkdir -p "$SRC"
   # the engine's build outputs are not in the archive: keep the last ones until rebuilt
-  rsync -a --delete --exclude dist-newstyle --exclude /web/engine/engine-wasm.wasm --exclude /web/engine/ghc_wasm_jsffi.js "$TMP"/ "$SRC"/
+  # build.json (#411) is replaced only together with the binary, below
+  rsync -a --delete --exclude dist-newstyle --exclude /web/engine/engine-wasm.wasm --exclude /web/engine/ghc_wasm_jsffi.js --exclude /web/build.json "$TMP"/ "$SRC"/
 
   echo "==> building (log: $PS/build.log)"
   if ! (cd "$SRC" && cabal build paper-soccer-server) > "$PS/build.log" 2>&1; then
@@ -203,6 +209,14 @@ if [ "$RESTART_ONLY" = 0 ]; then
   else
     # no engine this time: drop the one an earlier deploy built, so Config.engine is false
     rm -f "$SRC/web/engine/engine-wasm.wasm" "$SRC/web/engine/ghc_wasm_jsffi.js"
+  fi
+  # the installed version (#411), now that the new binary is built; the script is the ref's own
+  if ! "$TMP/deploy/build-info.sh" --repo "$REPO" "$REF" > "$SRC/web/build.json.new"; then
+    rm -f "$SRC/web/build.json.new" "$SRC/web/build.json"
+    echo "    warning: could not tell the version of $REF; the page will say dev" >&2
+  else
+    mv -f "$SRC/web/build.json.new" "$SRC/web/build.json"
+    echo "    version: $(cat "$SRC/web/build.json")"
   fi
   echo "$COMMIT $(date -Is)" > "$PS/DEPLOYED"
 fi

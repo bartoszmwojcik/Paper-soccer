@@ -291,7 +291,7 @@ Mockups (proposals, not accepted designs): `assets/training-mode/mockup-01-train
 | Q6 | What does a takeback undo? | An unfinished move's passes first, otherwise the human's last complete move and the bot's reply; unlimited; it reopens a finished training game | It returns the player to their own turn. |
 | Q7 | Store grades? | No; recompute in the browser | Least new surface, and no personal data. |
 | Q8 | Grade the bot's moves live? | Yes, both sides, with the human's move first in the queue | The brief: both sides, live and in review. |
-| Q9 | Who can use it? | Training game: anyone. Review trainer: logged-in players, on their own history | The brief places review in the own history. The result screen's replay is not extended in v1. |
+| Q9 | Who can use it? | Training game: anyone. Review trainer: logged-in players, on their own history | The brief places review in the own history. The result screen's replay is not extended in v1. **Superseded by #414 (2026-12-30):** the result screen has "Analiza gry" for anyone who played the game, guests included (capability `training-review`). |
 | Q10 | Per-device budgets? | A device cap: stop at 200k when a 20k rung takes over 1.5 s | ADR 0002 asks the spec for per-device budgets. One measured signal is the simplest. |
 | Q11 | Where is the training game started? | ~~A checkbox on the "Zagraj z botem" card~~ Revised by the owner (issue #383, 2026-12-27): its own door "Trening" on the start screen, opening `#new/training` | The checkbox hid the mode on a form about something else. The training setup reuses the bot setup's level, who-starts and pitch pickers. |
 

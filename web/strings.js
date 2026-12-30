@@ -213,6 +213,9 @@ export const STR = {
     },
     /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
     accountLogin: "Zaloguj się", accountLogout: "Wyloguj",
+    /* #417: shown once after a use of the account cancelled someone's deletion request */
+    deleteNotice: "Ktoś poprosił o usunięcie tego konta. Prośbę anulowano, bo konto było w tym czasie używane; konto zostaje.",
+    deleteNoticeOk: "Rozumiem",
     accountAs: "Zalogowano jako",
     accountMenu: (u) => "Konto " + u,
     accountH: "Konto",
@@ -250,6 +253,30 @@ export const STR = {
     /* Deleting the account and the privacy page (#408). */
     createPrivacy: "Co zapisujemy o koncie i o grach:",
     privacyLink: "Prywatność",
+    version: { release: (v) => "Wersja " + v, commit: (c) => "Wersja, commit " + c, dev: "Wersja dev" },
+    // #415: keeping a game just analysed
+    save: {
+      notSaved: "Ta gra nie jest zapisana: gdy stąd wyjdziesz, nie wrócisz do tej analizy.",
+      keep: "Zaloguj się albo załóż konto, a zapiszemy ją w „Moich grach”.",
+      training: "Gra treningowa nie jest zapisywana: gdy stąd wyjdziesz, nie wrócisz do tej analizy.",
+      login: "Zaloguj się", create: "Załóż konto",
+      dialogH: "Zachowaj tę grę",
+      dialogText: "Zaloguj się albo załóż konto: ta gra trafi do twoich „Moich gier”, a analiza zostanie otwarta.",
+      cancel: "Anuluj",
+      saving: "Zapisuję grę…",
+      saved: "Gra jest zapisana w „Moich grach”.",
+      open: "Otwórz ją w „Moich grach”",
+      retry: "Spróbuj jeszcze raz",
+      failed: {
+        network: "Nie udało się zapisać gry: brak połączenia. Jesteś zalogowany(-a).",
+        server: "Nie udało się zapisać gry: błąd serwera. Jesteś zalogowany(-a).",
+        gone: "Tej gry nie ma już na serwerze, więc nie da się jej zapisać.",
+        notYours: "Tej gry nie rozegrano w tej przeglądarce, więc nie da się jej tu zapisać.",
+        taken: "Ta gra jest już zapisana na innym koncie.",
+        training: "Gra treningowa nie jest zapisywana.",
+        notOver: "Tę grę można zapisać dopiero po jej końcu."
+      }
+    },
     deleteH: "Usuń konto",
     deleteIntro: "Konto zniknie na dobre. Do usunięcia potrzebny jest świeży kod z aplikacji.",
     deleteOpen: "Usuń konto…",
@@ -336,7 +363,16 @@ export const STR = {
         deleteBtn: "Usuń konto", deleting: "Usuwam…",
         deleted: (u) => "Usunięto konto " + u + ".",
         gone: "Tego konta już nie ma.",
-        unreadable: "Pliku tego konta nie dało się odczytać przy starcie serwera, więc go nie usunięto. Sprawdź go ręcznie w katalogu danych."
+        unreadable: "Pliku tego konta nie dało się odczytać przy starcie serwera, więc go nie usunięto. Sprawdź go ręcznie w katalogu danych.",
+        /* #417: requests from the privacy page; a use of the account cancels them, the administrator decides after 30 days */
+        requestCol: "Prośba o usunięcie",
+        requestNone: "—",
+        requestWaiting: (at, ready) => "z " + at + ", czeka do " + ready,
+        requestReady: (at) => "z " + at + ", do decyzji",
+        requests: (waiting, ready) => "Prośby o usunięcie konta: " + waiting + " czeka, " + ready + " do decyzji (po 30 dniach bez użycia konta). Usuń konto albo odrzuć prośbę.",
+        reject: "Odrzuć prośbę", rejectLabel: (u) => "Odrzuć prośbę o usunięcie konta " + u,
+        rejected: (u) => "Odrzucono prośbę o usunięcie konta " + u + "; konto zostaje.",
+        rejectGone: "Tej prośby już nie ma: konto zostało użyte albo prośbę rozpatrzono."
       },
       memoryOnly: "Historia nie jest zapisywana na dysku: widać tylko to, co serwer pamięta od startu.",
       filterKind: "Rodzaj", filterState: "Stan", any: "wszystkie",
@@ -394,7 +430,7 @@ export const STR = {
     /* Training mode (spec .ai/specs/2026-12-26-training-mode.md › UI/UX; web/trainer.js gives the
      * mark and label keys). The verdict is always a word in the icon's aria-label and tooltip. */
     trainer: {
-      title: "Trener", switch: "Trener", newH: "Trening z botem", start: "Zacznij trening",
+      title: "Trener", switch: "Analiza gry", newH: "Trening z botem", start: "Zacznij trening",
       loading: "Wczytuję analizę…", unavailable: "Analiza niedostępna", pending: "analiza w toku",
       capped: "Wolne urządzenie: analiza do 200k",
       progress: (rung, n, total) => "Analiza " + rung + ": " + n + " / " + total,
@@ -623,6 +659,9 @@ export const STR = {
     },
     /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
     accountLogin: "Log in", accountLogout: "Log out",
+    /* #417: shown once after a use of the account cancelled someone's deletion request */
+    deleteNotice: "Someone asked for this account to be deleted. The request was cancelled because you used the account, and the account stays.",
+    deleteNoticeOk: "OK",
     accountAs: "Logged in as",
     accountMenu: (u) => "Account " + u,
     accountH: "Account",
@@ -660,6 +699,30 @@ export const STR = {
     /* Deleting the account and the privacy page (#408). */
     createPrivacy: "What we store about the account and the games:",
     privacyLink: "Privacy",
+    version: { release: (v) => "Version " + v, commit: (c) => "Version, commit " + c, dev: "Version dev" },
+    // #415: keeping a game just analysed
+    save: {
+      notSaved: "This game is not saved: once you leave, you cannot come back to this analysis.",
+      keep: "Log in or create an account, and we will keep it in “My games”.",
+      training: "A training game is not saved: once you leave, you cannot come back to this analysis.",
+      login: "Log in", create: "Create an account",
+      dialogH: "Keep this game",
+      dialogText: "Log in or create an account: this game goes into your “My games”, and the analysis stays open.",
+      cancel: "Cancel",
+      saving: "Saving the game…",
+      saved: "The game is saved in “My games”.",
+      open: "Open it in “My games”",
+      retry: "Try again",
+      failed: {
+        network: "The game could not be saved: no connection. You are logged in.",
+        server: "The game could not be saved: a server error. You are logged in.",
+        gone: "This game is no longer on the server, so it cannot be saved.",
+        notYours: "This game was not played in this browser, so it cannot be saved here.",
+        taken: "This game is already saved to another account.",
+        training: "A training game is not saved.",
+        notOver: "This game can be saved only once it has ended."
+      }
+    },
     deleteH: "Delete the account",
     deleteIntro: "The account goes for good. Deleting it needs a fresh code from the app.",
     deleteOpen: "Delete the account…",
@@ -745,7 +808,16 @@ export const STR = {
         deleteBtn: "Delete the account", deleting: "Deleting…",
         deleted: (u) => "The account " + u + " was deleted.",
         gone: "This account is gone already.",
-        unreadable: "This account's file could not be read when the server started, so it was not deleted. Look at it by hand in the data directory."
+        unreadable: "This account's file could not be read when the server started, so it was not deleted. Look at it by hand in the data directory.",
+        /* #417: requests from the privacy page; a use of the account cancels them, the administrator decides after 30 days */
+        requestCol: "Deletion request",
+        requestNone: "—",
+        requestWaiting: (at, ready) => "since " + at + ", waits until " + ready,
+        requestReady: (at) => "since " + at + ", to decide",
+        requests: (waiting, ready) => "Requests to delete an account: " + waiting + " waiting, " + ready + " to decide (after 30 days without a use of the account). Delete the account or reject the request.",
+        reject: "Reject the request", rejectLabel: (u) => "Reject the request to delete the account " + u,
+        rejected: (u) => "The request to delete the account " + u + " was rejected; the account stays.",
+        rejectGone: "This request is gone: the account was used or the request was decided."
       },
       memoryOnly: "History is not saved to disk: only what the server holds since it started shows here.",
       filterKind: "Kind", filterState: "State", any: "all",
@@ -801,7 +873,7 @@ export const STR = {
       }
     },
     trainer: {
-      title: "Trainer", switch: "Trainer", newH: "Training with the bot", start: "Start training",
+      title: "Trainer", switch: "Game analysis", newH: "Training with the bot", start: "Start training",
       loading: "Loading the analysis…", unavailable: "Analysis unavailable", pending: "analysing",
       capped: "Slow device: analysis up to 200k",
       progress: (rung, n, total) => "Analysis " + rung + ": " + n + " / " + total,
