@@ -79,3 +79,8 @@ exist only with accounts on (otherwise `404`).
 ## Not doing
 
 N17 (no cup), N18 (no correspondence games), N19 (no reminders), N20 (no public list), T6.
+
+## Known limits
+
+- When a person's game against a bot starts with the bot's move, the bot thinks (up to 1 s) while the tournament's lock is held; reads of that tournament wait for it.
+- Lock order: a tournament's lock, then a game's or a pvp game's. The account store is never read under a tournament's lock (account deletion takes every tournament's lock while it holds the accounts').

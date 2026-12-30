@@ -46,6 +46,7 @@ module PaperSoccer.League
   , endGame
   , cutGame
   , setWaiting
+  , setLiveGame
   , settle
   , forgetUser
     -- * The table (R25)
@@ -67,11 +68,12 @@ module PaperSoccer.League
   , leagueCells
   , lookupLeague
   , insertLeague
+  , insertLeagueIf
   , saveLeague
   , dropLeague
   ) where
 
-import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, readMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar)
 import Control.Exception (IOException, try)
 import Control.Monad (forM)
 import Data.Aeson (Value (..), eitherDecode, encode, object, (.:), (.=))
@@ -397,6 +399,11 @@ endGame k w l = onMatch k f l
 cutGame :: Int -> League -> League
 cutGame k = onMatch k (\m -> m {maLive = Nothing})
 
+-- | The id of the match's game on, once created (the bot worker reserves
+-- the match first).
+setLiveGame :: Int -> Text -> League -> League
+setLiveGame k gid = onMatch k (\m -> m {maLive = fmap (\g -> g {lgGame = gid}) (maLive m)})
+
 setWaiting :: Int -> Bool -> League -> League
 setWaiting k w = onMatch k (\m -> m {maLive = fmap (\g -> g {lgWaiting = w}) (maLive m)})
 
@@ -417,7 +424,9 @@ settle now l = case lePhase l of
     deleted i = case leContestants l !! i of
       Person Nothing _ _ -> True
       _ -> False
+    -- a pvp invite still waiting at the end was never started (R24)
     decide over m
+      | over, Just g <- maLive m, lgWaiting g = decide over m {maLive = Nothing}
       | isJust (maResult m) || isJust (maLive m) = m
       | over || deleted (maA m) || deleted (maB m) =
           let (x, y) = matchScore m
@@ -709,6 +718,19 @@ insertLeague ls l = do
   saveLeague ls l
   modifyMVar_ (lsVar ls) (pure . Map.insert (leId l) cell)
   pure cell
+
+-- | Adds a new tournament when @ok@ holds for those already there, under
+-- the store's lock (the creation limit, T1); 'False' and nothing added
+-- otherwise.
+insertLeagueIf :: Leagues -> ([League] -> Bool) -> League -> IO Bool
+insertLeagueIf ls ok l = modifyMVar (lsVar ls) $ \m -> do
+  others <- mapM readMVar (Map.elems m)
+  if ok others
+    then do
+      cell <- newMVar l
+      saveLeague ls l
+      pure (Map.insert (leId l) cell m, True)
+    else pure (m, False)
 
 -- | Writes a tournament's file through a temporary file and a rename; a
 -- failure is logged, the tournament stays in memory.

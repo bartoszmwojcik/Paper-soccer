@@ -6,6 +6,10 @@
 -- WAI application, with its own clock and a data directory.
 module LeagueSpec (tests) where
 
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Monad (forM_, replicateM_)
+import System.Timeout (timeout)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -29,9 +33,9 @@ import PaperSoccer.Api (pureThinker)
 import PaperSoccer.Board (Player (..), Size (..))
 import PaperSoccer.History (Body (..), Entry (..), GameDoc (..), decodeEntry, encodeEntry, flush, mTournament, newMeta, openHistory, prepareDataDir)
 import PaperSoccer.League
-import PaperSoccer.Server (Store, StoreConfig (..), app, storeHistory, leagueBotGames, leagueSweep, newStoreFrom, withAccounts, withLeagues)
+import PaperSoccer.Server (Store, StoreConfig (..), app, startTournaments, storeHistory, leagueBotGames, leagueSweep, newStoreFrom, withAccounts, withLeagues)
 import PaperSoccer.Totp (base32Decode, parseAccountsKey, totpAt)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist, getTemporaryDirectory, removeDirectoryRecursive)
+import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist, getTemporaryDirectory, removeDirectoryRecursive)
 import System.FilePath ((</>))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -50,6 +54,7 @@ tests =
     , endTests
     , restartTests
     , deleteTests
+    , startupTests
     ]
 
 -- Pure rules -----------------------------------------------------------------------------
@@ -259,8 +264,8 @@ create s tok body = do
   rStatus r @?= 201
   pure (rBody r)
 
-path :: Value -> Text
-path t = "/api/v1/tournaments/" <> str "id" t
+tourPath :: Value -> Text
+tourPath t = "/api/v1/tournaments/" <> str "id" t
 
 -- | Three people (ala creates and plays, ola and ela sign up), the given
 -- bots; started. Answers the tokens and the tournament.
@@ -270,9 +275,9 @@ threePeople s bestOf bots = do
   o <- account s "ola"
   e <- account s "ela"
   t <- create s a (object ["hours" .= (24 :: Int), "bestOf" .= bestOf, "bots" .= bots, "play" .= True, "name" .= ("Ala" :: Text)])
-  _ <- post s (as o) (path t <> "/join") (object ["name" .= ("Ola" :: Text)])
-  _ <- post s (as e) (path t <> "/join") (object ["name" .= ("Ela" :: Text)])
-  r <- post s (as a) (path t <> "/start") (object [])
+  _ <- post s (as o) (tourPath t <> "/join") (object ["name" .= ("Ola" :: Text)])
+  _ <- post s (as e) (tourPath t <> "/join") (object ["name" .= ("Ela" :: Text)])
+  r <- post s (as a) (tourPath t <> "/start") (object [])
   rStatus r @?= 200
   pure ([a, o, e], rBody r)
 
@@ -284,7 +289,7 @@ matchAt :: Value -> Int -> Value
 matchAt t k = list "matches" t !! k
 
 play :: Srv -> ByteString -> Value -> Int -> IO Resp
-play s tok t k = post s (as tok) (path t <> "/matches/" <> T.pack (show k) <> "/play") (object [])
+play s tok t k = post s (as tok) (tourPath t <> "/matches/" <> T.pack (show k) <> "/play") (object [])
 
 -- HTTP flows -------------------------------------------------------------------------------
 
@@ -314,7 +319,7 @@ createTests =
         map (str "id") (list "tournaments" (rBody mine)) @?= [str "id" t]
         theirs <- get s (as o) "/api/v1/tournaments"
         list "tournaments" (rBody theirs) @?= []
-        anon <- get s [] (path t)
+        anon <- get s [] (tourPath t)
         rStatus anon @?= 200
         field "you" (rBody anon) @?= Null
     , testCase "not logged in: refused, nothing created" $ do
@@ -360,22 +365,22 @@ signUpTests =
         a <- account s "ala"
         o <- account s "ola"
         t <- create s a (object ["hours" .= (24 :: Int), "bots" .= ["ab2" :: Text]])
-        early <- post s (as a) (path t <> "/start") (object [])
+        early <- post s (as a) (tourPath t <> "/start") (object [])
         rStatus early @?= 409
         errCode early @?= "too-few-contestants"
-        j1 <- post s (as o) (path t <> "/join") (object ["name" .= ("Ola" :: Text)])
+        j1 <- post s (as o) (tourPath t <> "/join") (object ["name" .= ("Ola" :: Text)])
         rStatus j1 @?= 200
-        j2 <- post s (as o) (path t <> "/join") (object ["name" .= ("Ola" :: Text)])
+        j2 <- post s (as o) (tourPath t <> "/join") (object ["name" .= ("Ola" :: Text)])
         length (list "contestants" (rBody j2)) @?= 2
         field "you" (rBody j2) @?= object ["creator" .= False, "no" .= (0 :: Int)]
-        anon <- post s [] (path t <> "/join") (object ["name" .= ("X" :: Text)])
+        anon <- post s [] (tourPath t <> "/join") (object ["name" .= ("X" :: Text)])
         rStatus anon @?= 401
-        badName <- post s (as a) (path t <> "/join") (object ["name" .= ("" :: Text)])
+        badName <- post s (as a) (tourPath t <> "/join") (object ["name" .= ("" :: Text)])
         rStatus badName @?= 400
-        notCreator <- post s (as o) (path t <> "/start") (object [])
+        notCreator <- post s (as o) (tourPath t <> "/start") (object [])
         rStatus notCreator @?= 403
         errCode notCreator @?= "not-creator"
-        go <- post s (as a) (path t <> "/start") (object [])
+        go <- post s (as a) (tourPath t <> "/start") (object [])
         rStatus go @?= 200
         let v = rBody go
         str "state" v @?= "running"
@@ -383,7 +388,7 @@ signUpTests =
         length (list "table" v) @?= 2
         str "endsAt" v @?= "2026-12-31T10:00:00.000Z"
         e <- account s "ela"
-        late <- post s (as e) (path t <> "/join") (object ["name" .= ("Ela" :: Text)])
+        late <- post s (as e) (tourPath t <> "/join") (object ["name" .= ("Ela" :: Text)])
         rStatus late @?= 409
         errCode late @?= "sign-up-closed"
         mine <- get s (as o) "/api/v1/tournaments"
@@ -410,7 +415,7 @@ botTests =
         str "id" (field "size" (rBody gameNow)) @?= "10x8"
         str "level" (rBody gameNow) @?= "ab2"
         _ <- post s [] ("/api/v1/games/" <> str "id" g <> "/resign") (object [])
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         field "result" (matchAt t1 k) @?= object ["winner" .= (3 :: Int)]
         [fromMaybe 0 (int "points" r) | r <- list "table" t1, int "no" r == Just 3] @?= [1]
         closed <- play s a t k
@@ -423,7 +428,7 @@ botTests =
         let k = matchOf t 0 3
         _ <- play s a t k
         advance s 601
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         field "result" (matchAt t1 k) @?= object ["winner" .= (3 :: Int)]
     , testCase "best of 3: the match goes on until a side has two wins (R14, R15)" $ do
         s <- server "bot-series"
@@ -432,7 +437,7 @@ botTests =
             loseOne = do
               p <- play s a t k
               _ <- post s [] ("/api/v1/games/" <> str "id" (field "game" (rBody p)) <> "/resign") (object [])
-              rBody <$> get s [] (path t)
+              rBody <$> get s [] (tourPath t)
         t1 <- loseOne
         field "result" (matchAt t1 k) @?= Null
         list "wins" (matchAt t1 k) @?= [Number 3]
@@ -470,7 +475,7 @@ pvpTests =
         field "code" (rBody view) @?= Null
         str "nickname" (field "guest" (rBody view)) @?= "Ola"
         _ <- post s [("X-Seat-Token", encodeUtf8 (str "seatToken" g2))] ("/api/v1/pvp/" <> str "id" g <> "/resign") (object [])
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         field "result" (matchAt t1 k) @?= object ["winner" .= (0 :: Int)]
         rematch <- post s [("X-Seat-Token", encodeUtf8 (str "seatToken" g))] ("/api/v1/pvp/" <> str "id" g <> "/rematch") (object [])
         errCode rematch @?= "no-rematch"
@@ -480,7 +485,7 @@ pvpTests =
         let k = matchOf t 0 1
         _ <- play s a t k
         advance s 3601
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         field "live" (matchAt t1 k) @?= Null
         field "result" (matchAt t1 k) @?= Null
         again <- play s a t k
@@ -503,9 +508,9 @@ botBotTests =
         s <- server "botbot"
         a <- account s "ala"
         t <- create s a (object ["hours" .= (24 :: Int), "bestOf" .= (3 :: Int), "bots" .= ["ab2", "ab2", "ab4" :: Text]])
-        _ <- post s (as a) (path t <> "/start") (object [])
+        _ <- post s (as a) (tourPath t <> "/start") (object [])
         leagueBotGames (sStore s)
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         map (\m -> field "result" m /= Null) (list "matches" t1) @?= [True, True, True]
         sum [fromMaybe 0 (int "points" r) | r <- list "table" t1] @?= 3
         str "state" t1 @?= "running"
@@ -519,7 +524,7 @@ botBotTests =
         leagueBotGames (sStore s)
         r0 <- get s [("X-Admin-Token", adminToken)] "/api/v1/admin/entries?kind=match"
         list "entries" (rBody r0) @?= []
-        _ <- post s (as a) (path t <> "/start") (object [])
+        _ <- post s (as a) (tourPath t <> "/start") (object [])
         leagueBotGames (sStore s)
         leagueBotGames (sStore s)
         r1 <- get s [("X-Admin-Token", adminToken)] "/api/v1/admin/entries?kind=match"
@@ -538,7 +543,7 @@ endTests =
         _ <- post s [] ("/api/v1/games/" <> str "id" (field "game" (rBody p)) <> "/resign") (object [])
         advance s (24 * 3600)
         leagueSweep (sStore s)
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         str "state" t1 @?= "ended"
         str "endedAt" t1 @?= "2026-12-31T10:00:00.000Z"
         [field "result" m | m <- list "matches" t1, int "no" m /= Just k] @?= replicate 5 (object ["winner" .= Null])
@@ -562,11 +567,11 @@ restartTests =
             k2 = matchOf t 0 1
         p <- play s a t k
         _ <- post s [] ("/api/v1/games/" <> str "id" (field "game" (rBody p)) <> "/resign") (object [])
-        _ <- get s [] (path t)
+        _ <- get s [] (tourPath t)
         _ <- play s a t k2
         flush (storeHistory (sStore s))
         s2 <- serverOver dir (addUTCTime 60 t0)
-        t1 <- rBody <$> get s2 [] (path t)
+        t1 <- rBody <$> get s2 [] (tourPath t)
         str "state" t1 @?= "running"
         length (list "contestants" t1) @?= 4
         field "result" (matchAt t1 k) @?= object ["winner" .= (3 :: Int)]
@@ -587,10 +592,10 @@ deleteTests =
         p <- play s a t k
         _ <- play s o t k
         _ <- post s [("X-Seat-Token", encodeUtf8 (str "seatToken" (field "game" (rBody p))))] ("/api/v1/pvp/" <> str "id" (field "game" (rBody p)) <> "/resign") (object [])
-        _ <- get s [] (path t)
+        _ <- get s [] (tourPath t)
         -- ala deletes her account with a fresh code
         deleteWithCode s a
-        t1 <- rBody <$> get s [] (path t)
+        t1 <- rBody <$> get s [] (tourPath t)
         let me = head (list "contestants" t1)
         field "name" me @?= Null
         field "deleted" me @?= Bool True
@@ -608,3 +613,38 @@ deleteTests =
       _ <- pure tok
       r <- post s [("X-Admin-Token", adminToken)] "/api/v1/admin/accounts/ala/delete" (object [])
       rStatus r @?= 200
+
+startupTests :: TestTree
+startupTests =
+  testGroup
+    "the server's start and its locks (review of #438)"
+    [ testCase "startTournaments saves to the data directory and runs the bot worker by itself" $ do
+        dir <- freshDir "startup"
+        s0 <- serverOver dir t0
+        st <- startTournaments (Just dir) (sStore s0)
+        web <- (</> "paper-soccer-league-test-web") <$> getTemporaryDirectory
+        let s = s0 {sApp = app st web, sStore = st}
+        a <- account s "ala"
+        t <- create s a (object ["hours" .= (24 :: Int), "bots" .= ["ab2", "ab2" :: Text]])
+        saved <- doesFileExist (dir </> "tournaments" </> (T.unpack (str "id" t) <> ".json"))
+        saved @?= True
+        _ <- post s (as a) (tourPath t <> "/start") (object [])
+        let waitDone n = do
+              v <- rBody <$> get s [] (tourPath t)
+              if field "result" (matchAt v 0) /= Null || n <= (0 :: Int) then pure v else threadDelay 500000 >> waitDone (n - 1)
+        v <- waitDone 40
+        field "result" (matchAt v 0) /= Null @? "the worker played the bot match without being called"
+    , testCase "deleting an account while its matches are played does not hang" $ do
+        s <- server "delete-race"
+        ([a, o, _], t) <- threePeople s 1 ["ab2"]
+        done <- newEmptyMVar
+        forM_ [(a, matchOf t 0 3), (a, matchOf t 0 1), (o, matchOf t 0 1), (o, matchOf t 1 3)] $ \(tok, k) ->
+          forkIO (replicateM_ 20 (play s tok t k) >> putMVar done ())
+        r <- timeout 20000000 $ do
+          d <- post s [("X-Admin-Token", adminToken)] "/api/v1/admin/accounts/ala/delete" (object [])
+          replicateM_ 4 (takeMVar done)
+          pure (rStatus d)
+        r @?= Just 200
+        t1 <- timeout 5000000 (get s [] (tourPath t))
+        fmap (field "deleted" . head . list "contestants" . rBody) t1 @?= Just (Bool True)
+    ]

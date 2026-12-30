@@ -35,6 +35,7 @@ module PaperSoccer.Server
   , pvpSweepSeconds
     -- * Tournaments (E64-E66)
   , withLeagues
+  , startTournaments
   , leagueSweep
   , leagueBotGames
   , leagueLoop
@@ -266,6 +267,15 @@ newStoreFrom cfg = do
 -- | The store with the tournaments of a data directory ('L.openLeagues').
 withLeagues :: L.Leagues -> Store -> Store
 withLeagues ls st = st {stLeagues = ls}
+
+-- | The server's tournaments at start (T9, T12): those saved in the data
+-- directory (in memory without one), with 'leagueLoop' running.
+startTournaments :: Maybe FilePath -> Store -> IO Store
+startTournaments dir st = do
+  ls <- L.openLeagues dir
+  let st' = withLeagues ls st
+  _ <- forkIO (leagueLoop st')
+  pure st'
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
@@ -1786,16 +1796,12 @@ leagueApi store ax m path req = case path of
   [] | m == methodPost -> posting $ \acc body -> case L.parseNewLeague (isJust . levelById . T.unpack) body of
     Left e -> pure (fromError e)
     Right nl -> do
-      cells <- L.leagueCells ls
-      created <- length . filter (\l -> L.createdBy acc l && L.isActive l) <$> mapM readMVar cells
-      if created >= L.maxActiveCreated
-        then pure (fromError TooManyTournaments)
-        else do
-          lid <- decodeUtf8Lenient <$> randomHex
-          now <- clock
-          let l = L.newLeague lid now acc nl
-          _ <- L.insertLeague ls l
-          pure (201, L.leagueJson now (Just acc) l)
+      lid <- decodeUtf8Lenient <$> randomHex
+      now <- clock
+      let l = L.newLeague lid now acc nl
+      -- the count and the insert under one lock, so two creates at once cannot both pass
+      ok <- L.insertLeagueIf ls (\others -> length (filter (\o -> L.createdBy acc o && L.isActive o) others) < L.maxActiveCreated) l
+      pure (if ok then (201, L.leagueJson now (Just acc) l) else fromError TooManyTournaments)
   [lid] | m == methodGet -> do
     acc <- viewer
     r <- withLeague store lid $ \now l -> pure (Right (l, L.leagueJson now acc l))
@@ -1815,7 +1821,11 @@ leagueApi store ax m path req = case path of
   [lid, "matches", k, "play"]
     | m == methodPost
     , Just n <- readMaybe (T.unpack k) -> posting $ \acc _ -> do
-        r <- withLeague store lid $ \now l -> playMatch store req now acc n l
+        -- the account store is read before the tournament's lock is taken: an
+        -- account deletion holds the accounts' lock while it takes every
+        -- tournament's ('forgetPlayer'), so the other order would deadlock
+        marks <- playerMarks store req
+        r <- withLeague store lid $ \now l -> playMatch store req marks now acc n l
         pure (either fromError (\v -> (200, v)) r)
   _ -> pure (notFound "unknown API path")
   where
@@ -1900,7 +1910,8 @@ refreshLeague store now l0 = L.settle now <$> foldM step l0 (zip [0 ..] (L.leMat
                   Just seat
                     | Just seat == P.seatOfRole pg Host -> L.endGame k person l
                     | otherwise -> L.endGame k (L.opponentOf mt person) l
-          L.LMatch -> pure (if Map.member (L.lgGame g) (matches st) then l else L.cutGame k l)
+          -- an empty id: the worker reserved it and is creating the match
+          L.LMatch -> pure (if T.null (L.lgGame g) || Map.member (L.lgGame g) (matches st) then l else L.cutGame k l)
     idle meta = now >= addUTCTime P.turnSeconds (fromMaybe (mStartedAt meta) (mLastMoveAt meta))
 
 -- | The seat that won a finished PvP game.
@@ -1913,8 +1924,8 @@ pvpWinner pg = case pgEnd pg of
 
 -- | @POST …/matches/{no}/play@ (E65-S01, S02, S04): the game of the match to
 -- play now, started or joined when there is none for this person yet.
-playMatch :: Store -> Request -> UTCTime -> L.Account -> Int -> L.League -> IO (Either ApiError (L.League, Value))
-playMatch store req now acc k l = case L.playable now acc k l of
+playMatch :: Store -> Request -> Meta -> UTCTime -> L.Account -> Int -> L.League -> IO (Either ApiError (L.League, Value))
+playMatch store req marks now acc k l = case L.playable now acc k l of
   Left e -> pure (Left e)
   Right (p, mt) -> do
     let o = L.opponentOf mt p
@@ -1934,7 +1945,8 @@ playMatch store req now acc k l = case L.playable now acc k l of
           Nothing -> pure (Left (NotFound "no such game"))
           Just cell -> do
             token <- randomHex
-            guestAccount <- tickedUser store req
+            -- 'playerMarks' read the account only when its box is ticked (H14)
+            let guestAccount = mAccount marks
             r <- modifyMVar cell $ \c -> do
               let pg = pcGame c
               if L.lgBy g == Just p
@@ -1960,8 +1972,7 @@ playMatch store req now acc k l = case L.playable now acc k l of
               Right t -> answer (L.setWaiting k False l) (pvpRef (L.lgGame g) t)
       Just _ -> pure (Left MatchClosed)
       Nothing -> do
-        meta0 <- playerMarks store req
-        let meta = meta0 {mTournament = tag}
+        let meta = marks {mTournament = tag}
         case L.leContestants l !! o of
           L.BotC lv -> case levelById (T.unpack lv) of
             Nothing -> pure (Left (NotFound "the bot's level is gone"))
@@ -2006,58 +2017,59 @@ leagueBotGames store = do
   now <- historyClock (stHistory store)
   due <- fmap concat . forM cells $ \cell -> do
     l <- readMVar cell
-    pure [(cell, k) | (k, mt) <- zip [0 ..] (L.leMatches l), pending now l mt]
-  case due of
-    [] -> pure ()
-    (cell, k) : _ -> do
-      played <- playBotGame store cell k
-      when played (leagueBotGames store)
-  where
-    pending now l mt = case L.lePhase l of
-      L.Running _ end -> now < end && L.isBotMatch l mt && isNothing (L.maResult mt) && isNothing (L.maLive mt)
-      _ -> False
+    pure [(cell, k) | (k, mt) <- zip [0 ..] (L.leMatches l), botDue now l mt]
+  -- each due match once a round, so one that keeps failing starves no other
+  played <- or <$> mapM (uncurry (playBotGame store)) due
+  when played (leagueBotGames store)
+
+botDue :: UTCTime -> L.League -> L.Match -> Bool
+botDue now l mt = case L.lePhase l of
+  L.Running _ end -> now < end && L.isBotMatch l mt && isNothing (L.maResult mt) && isNothing (L.maLive mt)
+  _ -> False
 
 -- | One bot-against-bot game of match @k@; 'False' when it could not be
--- played (the next sweep tries again).
+-- played (the next round tries again). The match is reserved under the
+-- tournament's lock before anything is created; a failure or an exception
+-- cuts the game, so the match is due again.
 playBotGame :: Store -> MVar L.League -> Int -> IO Bool
 playBotGame store cell k = do
-  l <- readMVar cell
   now <- historyClock (stHistory store)
-  let mt = L.leMatches l !! k
-      size = L.sSize (L.leSettings l)
-      i = L.gameIndex mt
-      first = L.starterOf mt
-      second = L.opponentOf mt first
-      levelOf c = case L.leContestants l !! c of
-        L.BotC lv -> levelById (T.unpack lv)
-        _ -> Nothing
-  case (levelOf first, levelOf second) of
-    (Just a, Just b) -> do
-      let meta = (newMeta now False Nothing) {mTournament = Just (L.leId l, k)}
-          nm = NewMatch size a b (Just ((L.maSeed mt + i) `mod` (fromIntegral matchIdMask + 1)))
-      mr <- createMatchWith store meta nm (openMatch (seriesOpening (L.maSeed mt) i size []))
-      let mid = mrId (lvRecord mr)
-      ok <- modifyMVar cell $ \l1 ->
-        let m1 = L.leMatches l1 !! k
-         in if isNothing (L.maResult m1) && isNothing (L.maLive m1)
-              then pure (L.beginGame k (L.LiveGame L.LMatch mid Nothing False) l1, True)
-              else pure (l1, False)
-      if not ok
-        then pure False
-        else do
-          final <- playOut mid
-          modifyMVar_ cell $ \l1 -> do
-            now' <- historyClock (stHistory store)
-            let ours = fmap L.lgGame (L.maLive (L.leMatches l1 !! k)) == Just mid
-                l2 = case final of
-                  Just w | ours -> L.endGame k (if w == First then first else second) l1
-                  _ | ours -> L.cutGame k l1
-                  _ -> l1
-                l3 = L.settle now' l2
-            when (L.encodeLeague l3 /= L.encodeLeague l1) (L.saveLeague (stLeagues store) l3)
-            pure l3
-          pure (isJust final)
-    _ -> pure False
+  reserved <- modifyMVar cell $ \l ->
+    let mt = L.leMatches l !! k
+     in if botDue now l mt
+          then pure (L.beginGame k (L.LiveGame L.LMatch "" Nothing False) l, Just (l, mt))
+          else pure (l, Nothing)
+  case reserved of
+    Nothing -> pure False
+    Just (l, mt) -> do
+      let size = L.sSize (L.leSettings l)
+          i = L.gameIndex mt
+          first = L.starterOf mt
+          second = L.opponentOf mt first
+          levelOf c = case L.leContestants l !! c of
+            L.BotC lv -> levelById (T.unpack lv)
+            _ -> Nothing
+      final <- X.try $ case (levelOf first, levelOf second) of
+        (Just a, Just b) -> do
+          let meta = (newMeta now False Nothing) {mTournament = Just (L.leId l, k)}
+              nm = NewMatch size a b (Just ((L.maSeed mt + i) `mod` (fromIntegral matchIdMask + 1)))
+          mr <- createMatchWith store meta nm (openMatch (seriesOpening (L.maSeed mt) i size []))
+          let mid = mrId (lvRecord mr)
+          modifyMVar_ cell (pure . L.setLiveGame k mid)
+          playOut mid
+        _ -> pure Nothing
+      let w = either (\(_ :: X.SomeException) -> Nothing) id final
+      modifyMVar_ cell $ \l1 -> do
+        now' <- historyClock (stHistory store)
+        let ours = fmap L.lgKind (L.maLive (L.leMatches l1 !! k)) == Just L.LMatch
+            l2 = case w of
+              Just win | ours -> L.endGame k (if win == First then first else second) l1
+              _ | ours -> L.cutGame k l1
+              _ -> l1
+            l3 = L.settle now' l2
+        when (L.encodeLeague l3 /= L.encodeLeague l1) (L.saveLeague (stLeagues store) l3)
+        pure l3
+      pure (isJust w)
   where
     playOut mid = do
       r <- withMatch store True mid $ \mr ->
