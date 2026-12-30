@@ -669,7 +669,7 @@ There is no list of tournaments: a tournament is reached by its id (32 lowercase
 ### NewTournament
 
 ```json
-{"title": "Zespół, grudzień", "size": "10x8", "bestOf": 1, "hours": 168, "bots": ["ab2", "search-access"], "play": true, "name": "Ala"}
+{"title": "Zespół grudzień", "size": "10x8", "bestOf": 1, "hours": 168, "bots": ["ab2", "search-access"], "play": true, "name": "Ala"}
 ```
 
 | Field | Rule (400 `bad-request` with the `reason` in brackets) |
@@ -688,7 +688,7 @@ With `play` and the bots, at most 16 contestants in all (`bots`). An account has
 
 ```json
 {
-  "id": "7c0e9d3a5b2d4c609f3c1a7e5b2d4c60", "title": "Zespół, grudzień",
+  "id": "7c0e9d3a5b2d4c609f3c1a7e5b2d4c60", "title": "Zespół grudzień",
   "state": "running", "now": "2026-12-30T12:00:00.000Z",
   "createdAt": "2026-12-30T10:00:00.000Z", "startedAt": "2026-12-30T11:00:00.000Z",
   "endsAt": "2027-01-06T11:00:00.000Z", "endedAt": null,
