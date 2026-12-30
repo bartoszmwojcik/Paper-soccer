@@ -22,7 +22,8 @@ export const STORAGE_KEYS = [
   { key: "paper-soccer.nickname", what: "nickname" },
   { key: "paper-soccer.setup", what: "setup" },
   { key: "paper-soccer.replay-unit", what: "replayUnit" },
-  { key: "paper-soccer.adminToken", what: "adminToken" }
+  { key: "paper-soccer.adminToken", what: "adminToken" },
+  { key: "paper-soccer.save-pending", what: "savePending" }
 ];
 
 export const PRIVACY = {
@@ -49,12 +50,13 @@ export const PRIVACY = {
       "Zaszyfrowany klucz do kodów z aplikacji uwierzytelniającej.",
       "Logowania: kiedy każde się zaczęło i kiedy była ostatnia wizyta (bez adresu IP i bez opisu urządzenia).",
       "Wybór „Chcę zapisywać swoje gry do późniejszego przeglądu” i liczba otwarć gier w „Moich grach”.",
+      "Grę rozegraną bez logowania zapisujemy na koncie tylko wtedy, gdy o to poprosisz zaraz po jej końcu, logując się albo zakładając konto przy jej analizie; zapisujemy wtedy też, kiedy to zrobiłeś(-aś).",
       "Zapisywanie własnych gier to funkcja konta: nowe konto ma ją włączoną, a wyłączysz ją w każdej chwili na ekranie konta. Wtedy kolejne gry nie trafiają do „Moich gier”; zapisane zostają, dopóki konto istnieje.",
       "Po co: żeby można się było zalogować i wrócić do swoich gier."
     ],
     accountsOff: "Ten serwer nie ma teraz kont, więc nie zapisuje nic o kontach.",
     browserH: "W twojej przeglądarce",
-    browserIntro: "Strona zapisuje w przeglądarce (ciasteczko i localStorage):",
+    browserIntro: "Strona zapisuje w przeglądarce (ciasteczko, localStorage i sessionStorage):",
     cookie: "(ciasteczko) logowanie na tym urządzeniu; strona nie może go odczytać, wysyła je tylko przeglądarka;",
     keys: {
       browserId: "anonimowy identyfikator przeglądarki;",
@@ -64,7 +66,8 @@ export const PRIVACY = {
       nickname: "ostatnio wpisany pseudonim;",
       setup: "ostatnie ustawienia gry z botem;",
       replayUnit: "czy powtórka idzie ruchami, czy podaniami;",
-      adminToken: "tylko w przeglądarce prowadzącego: jego token administratora."
+      adminToken: "tylko w przeglądarce prowadzącego: jego token administratora;",
+      savePending: "(w sessionStorage, do zamknięcia karty) gra, którą chcesz zachować, gdy logujesz się albo zakładasz konto zaraz po niej."
     },
     browserNote: "Usuniesz je, czyszcząc dane tej strony w przeglądarce.",
     notH: "Czego nie ma",
@@ -116,12 +119,13 @@ export const PRIVACY = {
       "The encrypted key for the codes of the authenticator app.",
       "The logins: when each one started and the last visit (no IP address, no description of the device).",
       "The choice “I want to store my games for future review” and how many times games in “My games” were opened.",
+      "A game played without logging in is saved to an account only when you ask for it right after it ends, by logging in or creating an account at its analysis; we then also store when you did.",
       "Storing your own games is a feature of the account: a new account has it on, and you can turn it off at any time on the account screen. Then new games do not go into “My games”; the stored ones stay while the account exists.",
       "Why: so you can log in and come back to your games."
     ],
     accountsOff: "This server has no accounts now, so it stores nothing about accounts.",
     browserH: "In your browser",
-    browserIntro: "The site stores in the browser (a cookie and localStorage):",
+    browserIntro: "The site stores in the browser (a cookie, localStorage and sessionStorage):",
     cookie: "(a cookie) the login on this device; the page cannot read it, only the browser sends it;",
     keys: {
       browserId: "the anonymous browser id;",
@@ -131,7 +135,8 @@ export const PRIVACY = {
       nickname: "the nickname typed last;",
       setup: "the last settings of a game against the bot;",
       replayUnit: "whether the replay steps by moves or by passes;",
-      adminToken: "only in the operator's browser: the admin token."
+      adminToken: "only in the operator's browser: the admin token;",
+      savePending: "(in sessionStorage, until the tab is closed) the game you want to keep while you log in or create an account right after it."
     },
     browserNote: "You remove them by clearing this site's data in the browser.",
     notH: "What there is not",

@@ -666,3 +666,12 @@ a.btn-sticky { text-decoration: none; display: inline-flex; align-items: center;
   .eval-rung { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi, .badge { transition: none; } .badge-pop { animation: none; } }
+
+/* #415: the notice that a game just analysed is not saved, and the offer to keep it. */
+.save-offer { margin: var(--space-3) 0; padding: var(--space-2) var(--space-3); border: 1.5px dashed var(--ink-soft); background: var(--paper-sheet); font-size: var(--size-small); }
+.save-offer[hidden] { display: none; }
+.save-offer p { margin: 0 0 var(--space-2); }
+.save-offer p:last-child { margin-bottom: 0; }
+.save-offer .actions { margin: var(--space-2) 0 0; flex-wrap: wrap; }
+.save-dialog { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.save-dialog #account-forms .account-part { margin-top: var(--space-3); }

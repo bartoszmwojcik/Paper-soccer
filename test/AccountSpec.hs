@@ -49,6 +49,7 @@ tests =
     , storeTests
     , ownTests
     , deleteTests
+    , saveTests
     ]
 
 -- Fixed times, keys and the server ------------------------------------------------------
@@ -1530,3 +1531,135 @@ readOnly d = do
 
 writable :: FilePath -> IO ()
 writable d = getPermissions d >>= setPermissions d . setOwnerWritable True
+
+-- Saving a finished game to an account (#415) ---------------------------------------
+
+saveGame :: Srv -> [(HeaderName, ByteString)] -> Text -> Text -> IO Resp
+saveGame s hs kind i = post s "/api/v1/account/games" hs (object ["kind" .= kind, "id" .= i])
+
+-- | A guest's finished game against the bot (resigned) with the given headers.
+guestGame :: Srv -> [(HeaderName, ByteString)] -> IO Text
+guestGame s hs = do
+  g <- startGame s hs
+  r <- post s ("/api/v1/games/" <> idOf g <> "/resign") [] (object [])
+  rStatus r @?= 200
+  pure (idOf g)
+
+savedOf :: Resp -> (Text, Text)
+savedOf r = let v = field "saved" (rBody r) in (str "kind" v, str "id" v)
+
+saveTests :: TestTree
+saveTests =
+  testGroup
+    "saving a finished game to an account (#415)"
+    [ testCase "a guest's game is saved to an account created after it, once; it is in the own history, also after a restart" $ do
+        dir <- freshDir "save-guest"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        advance s 120
+        (_, tok) <- createAccount s "ala"
+        ownIds <$> ownList s tok >>= (@?= [])
+        r <- saveGame s (as' tok 'a') "game" gid
+        (rStatus r, savedOf r) @?= (200, ("game", gid))
+        ownIds <$> ownList s tok >>= (@?= [gid])
+        again <- saveGame s (as' tok 'a') "game" gid
+        (rStatus again, savedOf again) @?= (200, ("game", gid))
+        ownIds <$> ownList s tok >>= (@?= [gid])
+        flush (sHistory s)
+        now <- readIORef (sClock s)
+        (s2, _) <- serverAt dir (keyOf 'a') (later 60 now)
+        ownIds <$> ownList s2 tok >>= (@?= [gid])
+        -- after the restart the game is no longer in memory: nothing more can be saved from it
+        gone <- saveGame s2 (as' tok 'a') "game" gid
+        (rStatus gone, errCode gone) @?= (404, "not-found")
+    , testCase "refusals: no session, no JSON, a bad body, an unknown, unfinished or training game, another browser, no browser id, another account's seat (negative)" $ do
+        s <- server "save-refuse"
+        (_, tok) <- createAccount s "ala"
+        (_, tokO) <- createAccount s "ola"
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        ns <- saveGame s [("X-Browser-Id", browser 'a')] "game" gid
+        (rStatus ns, errCode ns) @?= (401, "unauthorized")
+        nc <- request (sApp s) methodPost "/api/v1/account/games" (as' tok 'a') (Just (object ["kind" .= ("game" :: Text), "id" .= gid]))
+        (rStatus nc, errReason nc) @?= (400, "content-type")
+        forM_ [object [], object ["kind" .= ("series" :: Text), "id" .= gid], object ["kind" .= ("game" :: Text)], object ["kind" .= ("game" :: Text), "id" .= ("" :: Text)]] $ \b -> do
+          r <- post s "/api/v1/account/games" (as' tok 'a') b
+          (rStatus r, errCode r) @?= (400, "bad-request")
+        unknown <- saveGame s (as' tok 'a') "game" "0000000000000000"
+        (rStatus unknown, errCode unknown) @?= (404, "not-found")
+        on <- startGame s [("X-Browser-Id", browser 'a')]
+        unfinished <- saveGame s (as' tok 'a') "game" (idOf on)
+        (rStatus unfinished, errCode unfinished) @?= (409, "game-not-over")
+        other <- saveGame s (as' tok 'b') "game" gid
+        (rStatus other, errCode other) @?= (403, "not-your-game")
+        noId <- saveGame s (withCookie tok) "game" gid
+        (rStatus noId, errCode noId) @?= (403, "not-your-game")
+        anon <- guestGame s []
+        noBrowser <- saveGame s (as' tok 'a') "game" anon
+        (rStatus noBrowser, errCode noBrowser) @?= (403, "not-your-game")
+        tg <- post s "/api/v1/games" [("X-Browser-Id", browser 'a')] (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text), "training" .= True])
+        rStatus tg @?= 201
+        _ <- post s ("/api/v1/games/" <> idOf tg <> "/resign") [] (object [])
+        training <- saveGame s (as' tok 'a') "game" (idOf tg)
+        (rStatus training, errCode training) @?= (409, "training-not-saved")
+        ok <- saveGame s (as' tokO 'a') "game" gid
+        rStatus ok @?= 200
+        taken <- saveGame s (as' tok 'a') "game" gid
+        (rStatus taken, errCode taken) @?= (409, "seat-taken")
+        ownIds <$> ownList s tok >>= (@?= [])
+        ownIds <$> ownList s tokO >>= (@?= [gid])
+    , testCase "a game of a series saves the series with its finished games" $ do
+        s <- server "save-series"
+        let hs = [("X-Browser-Id", browser 'a')]
+        sr <- startSeries s hs
+        sr2 <- nextGame s hs sr
+        let [g1, _] = seriesGameIds sr2
+        (_, tok) <- createAccount s "ala"
+        r <- saveGame s (as' tok 'a') "game" g1
+        (rStatus r, savedOf r) @?= (200, ("series", idOf sr))
+        ownIds <$> ownList s tok >>= (@?= [idOf sr])
+        d <- get s ("/api/v1/account/history/series/" <> idOf sr) (withCookie tok)
+        rStatus d @?= 200
+        assertBool "the series' finished game is among its items" (g1 `elem` map (str "id") (items "items" (rBody d)))
+    , testCase "person vs person: each player saves only their own seat, with their seat token; neither sees the other's account" $ do
+        s <- server "save-pvp"
+        (_, tokA) <- createAccount s "ala"
+        (_, tokB) <- createAccount s "ola"
+        (h, g) <- pvpBetween s ("Ala", [("X-Browser-Id", browser 'a')]) ("Ola", [("X-Browser-Id", browser 'b')])
+        let pid = idOf h
+        early <- saveGame s (withCookie tokB <> seatHeader g) "pvp" pid
+        (rStatus early, errCode early) @?= (409, "game-not-over")
+        rr <- post s ("/api/v1/pvp/" <> pid <> "/resign") (seatHeader h) (object [])
+        rStatus rr @?= 200
+        noSeat <- saveGame s (withCookie tokB) "pvp" pid
+        (rStatus noSeat, errCode noSeat) @?= (403, "not-your-game")
+        rb <- saveGame s (withCookie tokB <> seatHeader g) "pvp" pid
+        (rStatus rb, savedOf rb) @?= (200, ("pvp", pid))
+        ownIds <$> ownList s tokB >>= (@?= [pid])
+        ownIds <$> ownList s tokA >>= (@?= [])
+        -- the guest's token cannot save the host's seat; it is the guest's, so another account is refused
+        steal <- saveGame s (withCookie tokA <> seatHeader g) "pvp" pid
+        (rStatus steal, errCode steal) @?= (409, "seat-taken")
+        ra <- saveGame s (withCookie tokA <> seatHeader h) "pvp" pid
+        rStatus ra @?= 200
+        ownIds <$> ownList s tokA >>= (@?= [pid])
+        forM_ [(tokA, "ola"), (tokB, "ala")] $ \(t, otherName) -> do
+          v <- ownItem s t pid
+          assertBool "no other account's username" (not (encodeUtf8 otherName `BS.isInfixOf` BL.toStrict (encode v)))
+    , testCase "deleting the account forgets a saved game, on disk too; an entry without the new fields is unchanged" $ do
+        dir <- freshDir "save-delete"
+        (s, _) <- serverAt dir (keyOf 'a') t0
+        plain <- guestGame s [("X-Browser-Id", browser 'c')]
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        (secret, tok) <- createAccount s "ala"
+        rStatus <$> saveGame s (as' tok 'a') "game" gid >>= (@?= 200)
+        flush (sHistory s)
+        files <- entryFiles dir
+        let holds needle n = any (\(f, raw) -> T.unpack n `isInfixOf` f && needle `BS.isInfixOf` raw) files
+        assertBool "the saved entry holds accountAt" (holds "\"accountAt\"" gid)
+        assertBool "an untouched entry has no accountAt" (not (holds "accountAt" plain))
+        advance s 30
+        code <- codeNow s secret
+        rStatus <$> deleteWith s tok code >>= (@?= 200)
+        flush (sHistory s)
+        assertNoneHolds dir ["\"ala\"", "accountAt", BC.replicate 32 'a']
+    ]

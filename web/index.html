@@ -443,6 +443,7 @@
         <p class="replay-note" id="pvp-result-replay" hidden></p>
         <dl id="pvp-result-facts"></dl>
       </div>
+      <div class="save-offer" id="pvp-result-save" role="status" hidden></div>
       <ul class="legend" id="pvp-legend-r"></ul>
       <!-- Rematch (#395): only for the two players; drawn by renderRematch(). -->
       <div class="rematch" id="pvp-rematch" hidden>
@@ -525,6 +526,8 @@
         <p class="series-line" id="result-series" hidden></p>
         <dl id="result-facts"></dl>
       </div>
+      <!-- #415: during the analysis of a game just ended, a guest is told it is not saved and can keep it (app.js › renderSaveOffer). -->
+      <div class="save-offer" id="result-save" role="status" hidden></div>
       <div class="warn" id="result-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="result-warn-msg"></span></div>
       <ul class="legend" id="legend-r"></ul>
       <div class="actions">
@@ -560,6 +563,14 @@
         <button type="button" class="btn-doodle" id="btn-delete-no" data-i18n="deleteCancel">Anuluj</button>
       </div>
     </form>
+  </dialog>
+  <!-- #415: logging in or creating an account to keep the game just analysed, without leaving the page.
+       The account screen's own forms (#account-forms) move in here while it is open, and back after. -->
+  <dialog class="app-dialog save-dialog" id="save-dialog" aria-labelledby="save-dialog-h">
+    <h2 class="t-title" id="save-dialog-h" data-i18n="save.dialogH">Zachowaj tę grę</h2>
+    <p id="save-dialog-text" data-i18n="save.dialogText"></p>
+    <div id="save-dialog-forms"></div>
+    <div class="actions"><button type="button" class="btn-doodle" id="btn-save-cancel" data-i18n="save.cancel">Anuluj</button></div>
   </dialog>
   <noscript><p class="noscript">Ta gra wymaga JavaScriptu. · This game needs JavaScript.</p></noscript>
 </body>

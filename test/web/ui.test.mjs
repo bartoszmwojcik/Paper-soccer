@@ -3019,8 +3019,8 @@ const makeAccount = async (u, name) => {
   return [st.status, c.status, g.status];
 };
 /* A game of `want` complete moves or more, played through the API (never into a goal), then resigned. */
-const longGame = async (u, want, body) => {
-  const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+const longGame = async (u, want, body, hdr) => {
+  const post = (p, b) => fetch(u + p, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, hdr || {}), body: JSON.stringify(b) }).then((r) => r.json());
   let g = await post("api/v1/games", body || { size: "10x8", level: "ab2", first: "human" });
   const moves = () => new Set(g.passes.map((p) => p.move)).size;
   for (let i = 0; i < 160 && !g.result && (moves() < want || g.inMove); i++) {
@@ -3268,6 +3268,118 @@ async function analysisRewind(page, url) {
  * game (ended by resignation), the toggle and its rewind, a new game turning it off, 375 px in both
  * languages, a training game (back to the game's trainer, "Cofnij"), and a person-vs-person game for
  * its player but not a viewer. */
+/* Keeping a game after the fact (#415): a guest analysing the game just ended is told it is not
+ * saved and can log in or create an account from a dialog; the game then goes to "My games". */
+async function saveAfter(page, url) {
+  console.log("keeping a game after the fact (#415): the warning, the dialog, create and log in, a reload, a failed save, training, a game of another browser");
+  const BID = "0123456789abcdef0123456789abcdef";
+  const svState = () => {
+    const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+    const offer = b("result-save");
+    return { screen: b("app").dataset.screen, offer: vis(offer) ? offer.innerText.replace(/\s+/g, " ").trim() : null,
+      login: vis(b("btn-save-login")), create: vis(b("btn-save-create")), dialog: b("save-dialog").open,
+      formsIn: b("save-dialog-forms").contains(b("account-forms")), loginShown: vis(b("login-part")), createShown: vis(b("create-part")),
+      focus: document.activeElement && document.activeElement.id, on: b("btn-analysis").getAttribute("aria-pressed"), pos: b("replay-pos").textContent,
+      done: vis(b("save-done")) ? b("save-done").textContent : null, link: vis(b("save-link")) ? b("save-link").getAttribute("href") : null,
+      failed: vis(b("save-failed")) ? b("save-failed").textContent : null, retry: vis(b("btn-save-retry")), user: b("account-user").textContent,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  };
+  const logout = () => page.evaluate((u) => fetch(u + "api/v1/account/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status), url);
+  const openResult = async (id) => {
+    await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#result/" + id);
+    await page.waitFor("the result screen", () => document.getElementById("app").dataset.screen === "result" && !document.getElementById("replay").hidden && document.body.dataset.busy === "false");
+  };
+  const analyse = async () => {
+    await page.click("#btn-analysis");
+    return page.waitFor("the analysis", () => document.querySelectorAll("#moves .verdict").length > 0).then(() => page.evaluate(svState));
+  };
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
+  await logout();
+  await page.evaluate((b) => localStorage.setItem("paper-soccer.browserId", b), BID);
+  const g = await page.evaluate(longGame, url, 4, undefined, { "X-Browser-Id": BID });
+  await openResult(g.id);
+  let s = await page.evaluate(svState);
+  expect(s.offer === null, "with the analysis off the result screen says nothing of saving", s);
+  s = await analyse();
+  expect(s.offer && s.offer.startsWith("This game is not saved: once you leave, you cannot come back to this analysis.") && /Log in or create an account/.test(s.offer) && s.login && s.create,
+    "a guest analysing the game is told it is not saved, with \"Log in\" and \"Create an account\" (#415)", s);
+  await page.viewport(375, 812, true);
+  try {
+    s = await page.evaluate(svState);
+    const fit = await page.evaluate(() => [...document.querySelectorAll("#result-save button")].filter((b) => b.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).length);
+    expect(s.offer && fit === 0 && s.overflow <= 0, "at 375 px the warning and its buttons fit, no sideways scroll", { fit, overflow: s.overflow });
+    await page.shot("99-save-offer-phone");
+  } finally { await page.viewport(1280, 900, false); }
+  await page.click("#rp-next"); await page.click("#rp-next");
+  const pos = (await page.evaluate(svState)).pos;
+  await page.click("#btn-save-login");
+  s = await page.waitFor("the dialog", () => document.getElementById("save-dialog").open).then(() => page.evaluate(svState));
+  expect(s.dialog && s.formsIn && s.loginShown && s.createShown && s.focus === "login-username", "\"Log in\" opens a dialog with both forms, the username focused", s);
+  await page.shot("99-save-dialog");
+  await page.click("#btn-save-cancel");
+  s = await page.waitFor("the dialog closed", () => !document.getElementById("save-dialog").open).then(() => page.evaluate(svState));
+  expect(!s.formsIn && s.on === "true" && s.pos === pos && s.login, "\"Cancel\" closes it: the analysis stays on, at the same position, the warning still there", s);
+  // Create an account from the dialog: the game is saved and the analysis stays open.
+  await page.click("#btn-save-create");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "create-username", "keep");
+  await page.click("#btn-next");
+  await page.waitFor("the setup step", () => !document.getElementById("setup-step").hidden);
+  await fill(page, "setup-code", ACC_CODES[0]);
+  await page.click("#btn-confirm");
+  s = await page.waitFor("the game saved", () => !!document.getElementById("save-done") && !!document.getElementById("save-done").offsetParent).then(() => page.evaluate(svState));
+  expect(s.screen === "result" && !s.dialog && s.on === "true" && s.user === "keep" && s.done === "The game is saved in “My games”." && s.link === "#history/game/" + g.id && s.focus === "save-done",
+    "after creating an account the game is saved, the analysis stays open, with a link to it in My games", s);
+  let own = await page.evaluate(inPage, url, "GET", "api/v1/account/history");
+  expect(own.body.entries.some((e) => e.id === g.id), "the account's history holds the game", own.body);
+  await page.shot("99-save-done");
+  // Logged in, the next analysis says nothing of saving.
+  const gIn = await page.evaluate(longGame, url, 2, undefined, { "X-Browser-Id": BID });
+  await openResult(gIn.id);
+  s = await analyse();
+  expect(s.offer === null, "a logged-in player's analysis has no warning", s);
+  // A reload with the dialog open keeps the analysis; a failed save offers "Try again".
+  await logout();
+  const g2 = await page.evaluate(longGame, url, 3, undefined, { "X-Browser-Id": BID });
+  await openResult(g2.id);
+  await analyse();
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#result/" + g2.id);
+  s = await page.waitFor("the analysis after a reload", () => document.getElementById("app").dataset.screen === "result" && document.querySelectorAll("#moves .verdict").length > 0 && !!document.getElementById("btn-save-login")).then(() => page.evaluate(svState));
+  expect(s.on === "true" && s.login && !s.dialog, "after a reload the analysis is back on, with the warning", s);
+  await page.evaluate((u) => fetch(u + "__mock/save-fail", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"count\":1}" }), url);
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "login-username", "keep");
+  await fill(page, "login-code", ACC_CODES[1]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the failed save", () => !!document.getElementById("save-failed")).then(() => page.evaluate(svState));
+  expect(s.user === "keep" && s.failed === "The game could not be saved: a server error. You are logged in." && s.retry, "a failed save says so, logged in, with \"Try again\"", s);
+  await page.click("#btn-save-retry");
+  s = await page.waitFor("the game saved", () => !!document.getElementById("save-done")).then(() => page.evaluate(svState));
+  expect(s.link === "#history/game/" + g2.id, "\"Try again\" saves it", s);
+  // A training game: only the notice.
+  await logout();
+  const tg = await page.evaluate(longGame, url, 3, { size: "8x8", level: "ab2", first: "human", training: true }, { "X-Browser-Id": BID });
+  await openResult(tg.id);
+  s = await analyse();
+  expect(s.offer === "A training game is not saved: once you leave, you cannot come back to this analysis." && !s.login && !s.create, "a training game gets only the notice, no buttons", s);
+  // A game this browser did not play: refused, no "Try again".
+  const gx = await page.evaluate(longGame, url, 2);
+  await openResult(gx.id);
+  await analyse();
+  await page.click("#btn-save-login");
+  await page.waitFor("the dialog", () => document.getElementById("save-dialog").open);
+  await fill(page, "login-username", "keep");
+  await fill(page, "login-code", ACC_CODES[2]);
+  await page.click("#btn-login");
+  s = await page.waitFor("the refused save", () => !!document.getElementById("save-failed")).then(() => page.evaluate(svState));
+  expect(s.failed === "This game was not played in this browser, so it cannot be saved here." && !s.retry, "a game of another browser is refused, without \"Try again\"", s);
+  await logout();
+}
+
 async function resultAnalysis(page, url) {
   console.log("\"Analiza gry\" on the result screen (#414): one press rewinds and analyses the game just ended, for a guest too");
   const anState = () => {
@@ -4182,6 +4294,8 @@ async function proposalBar(page, url) {
     await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
     await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
     await page.waitFor("the move's suggested position held", () => window.__tap.held.length === 1);
+    // the board's own position has its first result before the press (the switch opened on the empty board, #413)
+    await page.waitFor("the board's value", () => document.getElementById("eval-rung").textContent !== "…");
     await page.evaluate(watchBar);
     await page.click("#btn-proposal");
     await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1");
@@ -4510,7 +4624,6 @@ try {
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);
   await analysisRewind(page, coach.url);
-  await resultAnalysis(page, coach.url);
   await trainerProof(page, coach.url);
   await proposalReview(page, coach.url);
   await proposalGame2(page, coach.url);
@@ -4521,6 +4634,9 @@ try {
   await betterBar(page, coach.url);
   await betterEqual(page, coach.url);
   await proposalBar(page, coach.url);
+  // #414 last on this mock: it logs out (a guest's result screen).
+  await resultAnalysis(page, coach.url);
+  await saveAfter(page, coach.url);
   await trainerDown(page, noEngine.url);
   // The trainer in the admin view's review (#407): the admin token with the stub engine, and with the engine down.
   const [adminCoach, adminDown] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN, "--stub-engine", "--seed", "8"]), startMock(["--admin-token", ADMIN_TOKEN, "--engine-down", "--seed", "9"])]);

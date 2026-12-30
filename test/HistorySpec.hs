@@ -280,14 +280,14 @@ fixedSet =
         , (True, gameE "g4" (minutes 11 t0) (Just (minutes 20 t0)) False (Just "b1") "ab2" First 2 Null (Just ("s1", 1)))
         , (False, gameE "g5" (minutes (-3 * 24 * 60) t0) (Just (minutes (-3 * 24 * 60 + 5) t0)) False Nothing "ab2" First 3 Null Nothing)
         , (True, gameE "g6" (minutes (-40) t0) (Just (minutes (-31) t0)) False Nothing "ab2" First 0 Null Nothing)
-        , (True, Entry "s1" (Meta (minutes (-10) t0) Nothing False (Just "b1") Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" False ["g3", "g4"])))
-        , (True, Entry "m1" (Meta (minutes 1 t0) (Just (minutes 2 t0)) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 29) (goalSeat "second") Nothing)))
+        , (True, Entry "s1" (Meta (minutes (-10) t0) Nothing False (Just "b1") Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" False ["g3", "g4"])))
+        , (True, Entry "m1" (Meta (minutes 1 t0) (Just (minutes 2 t0)) False Nothing Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 29) (goalSeat "second") Nothing)))
         ]
     ]
 
 gameE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Text -> Player -> Int -> Value -> Maybe (Text, Int) -> Entry
 gameE i start lastMove adm browser level human lastMoveIx result tag =
-  Entry i (Meta start lastMove adm browser Nothing) . BGame $
+  Entry i (Meta start lastMove adm browser Nothing Nothing) . BGame $
     GameDoc Size10x8 level human (passesTo lastMoveIx) (result == resigned) result tag
 
 -- | Passes whose last one belongs to move @n@.
@@ -310,9 +310,9 @@ sampleEntries :: [Entry]
 sampleEntries =
   [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 3 (goal "bot") (Just ("00000000000000b1", 2))
   , gameE "00000000000000a2" t0 Nothing False Nothing "search-access" First (-1) Null Nothing
-  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 5) Null (Just ("00000000000000b2", 0))))
-  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
-  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 5) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
   ]
 
 -- Saved history over a directory ------------------------------------------------------------
@@ -702,16 +702,16 @@ goldenFiles =
 goldenEntries :: [Entry]
 goldenEntries =
   [ gameE "00000000000000a1" t0 (Just (minutes 3 t0)) True (Just "0123456789abcdef0123456789abcdef") "ab2" Second 1 (goal "bot") (Just ("00000000000000b1", 2))
-  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 0) Null (Just ("00000000000000b2", 0))))
-  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
-  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
+  , Entry "00000000000000a3" (Meta t0 (Just t0) False Nothing Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab:3" 12345 4 (passesTo 0) Null (Just ("00000000000000b2", 0))))
+  , Entry "00000000000000b1" (Meta t0 Nothing True Nothing Nothing Nothing) (BSeries (SeriesDoc 5 Size8x8 "ab4" True ["00000000000000a1"]))
+  , Entry "00000000000000b2" (Meta t0 Nothing False (Just "ffffffffffffffffffffffffffffffff") Nothing Nothing) (BMatchSeries (MatchSeriesDoc 3 Size10x8 ("ab2", "ab:3") 99 1 ["00000000000000a3"]))
   ]
 
 -- | A PvP entry: id, start, last pass, admin, host browser, host seat (none
 -- while waiting), guest browser, last move index, result.
 pvpE :: Text -> UTCTime -> Maybe UTCTime -> Bool -> Maybe Text -> Maybe Player -> Maybe Text -> Int -> Value -> Entry
 pvpE i start lastMove adm browser hostSeat guestBrowser lastMoveIx result =
-  Entry i (Meta start lastMove adm browser Nothing) . BPvp $
+  Entry i (Meta start lastMove adm browser Nothing Nothing) . BPvp $
     PvpDoc
       { pdSize = Size10x8
       , pdHost = "Ala"
@@ -722,6 +722,7 @@ pvpE i start lastMove adm browser hostSeat guestBrowser lastMoveIx result =
       , pdPasses = seatPassesTo lastMoveIx
       , pdResult = result
       , pdGuestAccount = Nothing
+      , pdGuestAccountAt = Nothing
       }
 
 seatPassesTo :: Int -> [Value]
@@ -917,14 +918,14 @@ ownSet =
     [ (entryKey e, summarize True e)
     | e <-
         [ marked "ala" (gameE "o1" (minutes 1 t0) (Just (minutes 2 t0)) False Nothing "ab2" First 5 (goal "human") Nothing)
-        , marked "ala" (Entry "o2" (Meta (minutes 3 t0) Nothing False Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab4" True ["o3", "o4"])))
+        , marked "ala" (Entry "o2" (Meta (minutes 3 t0) Nothing False Nothing Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab4" True ["o3", "o4"])))
         , marked "ala" (gameE "o3" (minutes 3 t0) (Just (minutes 4 t0)) False Nothing "ab4" First 3 (goal "bot") (Just ("o2", 0)))
         , gameE "o4" (minutes 5 t0) (Just (minutes 6 t0)) False Nothing "ab4" Second 2 Null (Just ("o2", 1))
         , marked "ola" (gameE "o5" (minutes 7 t0) Nothing False Nothing "ab2" First (-1) Null Nothing)
         , gameE "o6" (minutes 8 t0) Nothing False Nothing "ab2" First (-1) Null Nothing
-        , Entry "s9" (Meta (minutes 9 t0) Nothing False Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" True ["o7"]))
+        , Entry "s9" (Meta (minutes 9 t0) Nothing False Nothing Nothing Nothing) (BSeries (SeriesDoc 3 Size10x8 "ab2" True ["o7"]))
         , marked "ala" (gameE "o7" (minutes 9 t0) Nothing False Nothing "ab2" First (-1) Null (Just ("s9", 0)))
-        , marked "ala" (Entry "m9" (Meta (minutes 10 t0) Nothing False Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 3) Null Nothing)))
+        , marked "ala" (Entry "m9" (Meta (minutes 10 t0) Nothing False Nothing Nothing Nothing) (BMatch (MatchDoc Size8x8 "ab2" "ab4" 7 0 (passesTo 3) Null Nothing)))
         , marked "ala" (pvpE "v9" (minutes 11 t0) Nothing False Nothing Nothing Nothing (-1) Null)
         ]
     ]
@@ -1069,6 +1070,31 @@ ownTests =
           (eitherDecode (encode v) >>= olderReader) @?= Right (unmark e)
           -- and a key it does not know is ignored, as aeson ignores unknown keys
           decodeEntry (setField "someLaterField" (Number 1) v) @?= Right e
+    , testCase "#415: a mark saved after the fact keeps its time (accountAt, guestAccountAt), written only when set; the older reader ignores it" $ do
+        let at = minutes 45 t0
+            g = firstOf goldenEntries
+            saved = (marked "ala" g) {eMeta = (eMeta (marked "ala" g)) {mAccountAt = Just at}}
+            v = encodeEntry saved
+        (field "account" v, field "accountAt" v, field "format" v) @?= (String "ala", String "2026-12-07T11:00:00.123Z", Number 1)
+        (eitherDecode (encode v) >>= decodeEntry) @?= Right saved
+        ownMarkedAt (eMeta saved) @?= at
+        ownMarkedAt (eMeta (marked "ala" g)) @?= mStartedAt (eMeta g)
+        forM_ (map (marked "ala") goldenEntries) $ \e -> assertBool "no accountAt on a mark set at the start" (not (KeyMap.member "accountAt" (asObject (encodeEntry e))))
+        let older (Object o) = decodeEntry (Object (KeyMap.delete "accountAt" o))
+            older x = decodeEntry x
+        (eitherDecode (encode v) >>= older) @?= Right (marked "ala" g)
+        -- the guest seat of a pvp game
+        let p0 = guestMarked "ola" pvpGoldenEntry
+            p1 = case eBody p0 of
+              BPvp d -> p0 {eBody = BPvp d {pdGuestAccountAt = Just at}}
+              _ -> p0
+            pv = encodeEntry p1
+        field "guestAccountAt" pv @?= String "2026-12-07T11:00:00.123Z"
+        (eitherDecode (encode pv) >>= decodeEntry) @?= Right p1
+        assertBool "no guestAccountAt on a seat marked at the join" (not (KeyMap.member "guestAccountAt" (asObject (encodeEntry p0))))
+        case eBody p1 of
+          BPvp d -> guestMarkedAt (eMeta p1) d @?= at
+          _ -> assertFailure "not a pvp entry"
     , testCase "the admin list and detail carry account: the username when marked, null otherwise (H9)" $ do
         let now = minutes 30 t0
             l = entryList now defaultListQuery ownSet
@@ -1144,7 +1170,7 @@ forgetTests =
             (mAccount (eMeta guest), pdHost g) @?= (Just "ala", "Ala")
             (pdPasses h, pdResult h) @?= (seatPassesTo 3, Null)
           _ -> assertFailure "not pvp"
-        let gm = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
+        let gm = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala") Nothing}
             gf = forgetEntry (Forget True False) gm
         (mAccount (eMeta gf), mBrowser (eMeta gf), eBody gf) @?= (Nothing, Nothing, eBody gm)
         assertBool "the neutral text is not a possible nickname" (T.any (`elem` ("()" :: String)) deletedNickname)
@@ -1153,9 +1179,9 @@ forgetTests =
         prepareDataDir dir >>= either assertFailure pure
         clock <- newIORef t0
         h <- openHistory (Just dir) (readIORef clock)
-        let sr = Entry "s1" (Meta t0 Nothing False (Just "b1") (Just "ala")) (BSeries (SeriesDoc 3 Size8x8 "ab2" True ["g1"]))
-            g1 = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null (Just ("s1", 0))) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
-            other = (gameE "g9" t0 Nothing False (Just "b9") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b9") (Just "ola")}
+        let sr = Entry "s1" (Meta t0 Nothing False (Just "b1") (Just "ala") Nothing) (BSeries (SeriesDoc 3 Size8x8 "ab2" True ["g1"]))
+            g1 = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null (Just ("s1", 0))) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala") Nothing}
+            other = (gameE "g9" t0 Nothing False (Just "b9") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b9") (Just "ola") Nothing}
             p1 = markedPvp "p1" t0
         mapM_ (record h) [sr, g1, other, p1]
         flush h
@@ -1199,7 +1225,7 @@ forgetTests =
         prepareDataDir dir >>= either assertFailure pure
         clock <- newIORef t0
         h <- openHistory (Just dir) (readIORef clock)
-        let g = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
+        let g = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala") Nothing}
         record h g
         flush h
         refused <- readOnly (dir </> "entries")
@@ -1224,7 +1250,7 @@ forgetTests =
         h <- openHistory Nothing (readIORef clock)
         forgetAccount h "ala" >>= (@?= 0)
         -- a bot-first game whose session was read at t0+4, recorded after the deletion at t0+5
-        let late = (gameE "g1" (minutes 4 t0) Nothing False (Just "b1") "ab2" Second 2 Null Nothing) {eMeta = Meta (minutes 4 t0) Nothing False (Just "b1") (Just "ala")}
+        let late = (gameE "g1" (minutes 4 t0) Nothing False (Just "b1") "ab2" Second 2 Null Nothing) {eMeta = Meta (minutes 4 t0) Nothing False (Just "b1") (Just "ala") Nothing}
         record h late
         writeIORef clock (minutes 6 t0)
         record h late {eMeta = (eMeta late) {mLastMoveAt = Just (minutes 6 t0)}}
@@ -1243,14 +1269,14 @@ forgetTests =
         d2 <- fetchDetail h (KPvp, "p2")
         (field "account" <$> d2, field "host" <$> d2, field "guestAccount" <$> d2) @?= (Just Null, Just (String deletedNickname), Just (String "ola"))
         -- a new account named ala marks after the deletion: untouched
-        record h (gameE "g2" (minutes 6 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 6 t0) Nothing False (Just "b2") (Just "ala")}
+        record h (gameE "g2" (minutes 6 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 6 t0) Nothing False (Just "b2") (Just "ala") Nothing}
         fetchDetail h (KGame, "g2") >>= (@?= Just (String "ala")) . fmap (field "account")
     , testCase "an entry marked with a username before its account was created is not in that account's own history (#408)" $ do
-        let old = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala")}
-            new = (gameE "g2" (minutes 10 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 10 t0) Nothing False (Just "b2") (Just "ala")}
+        let old = (gameE "g1" t0 Nothing False (Just "b1") "ab2" First 2 Null Nothing) {eMeta = Meta t0 Nothing False (Just "b1") (Just "ala") Nothing}
+            new = (gameE "g2" (minutes 10 t0) Nothing False (Just "b2") "ab2" First 2 Null Nothing) {eMeta = Meta (minutes 10 t0) Nothing False (Just "b2") (Just "ala") Nothing}
             -- an invite made before ala's account, joined after it: ala's seat counts from the join
             joined = case eBody (pvpE "p1" t0 (Just (minutes 11 t0)) False Nothing (Just First) Nothing 3 Null) of
-              BPvp d -> Entry "p1" (Meta t0 Nothing False Nothing (Just "ola")) (BPvp d {pdJoinedAt = Just (minutes 11 t0), pdGuestAccount = Just "ala"})
+              BPvp d -> Entry "p1" (Meta t0 Nothing False Nothing (Just "ola") Nothing) (BPvp d {pdJoinedAt = Just (minutes 11 t0), pdGuestAccount = Just "ala"})
               _ -> old
             sums = Map.fromList [(entryKey e, summarize False e) | e <- [old, new, joined]]
             created = minutes 5 t0

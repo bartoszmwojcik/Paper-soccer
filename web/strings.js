@@ -251,6 +251,29 @@ export const STR = {
     createPrivacy: "Co zapisujemy o koncie i o grach:",
     privacyLink: "Prywatność",
     version: { release: (v) => "Wersja " + v, commit: (c) => "Wersja, commit " + c, dev: "Wersja dev" },
+    // #415: keeping a game just analysed
+    save: {
+      notSaved: "Ta gra nie jest zapisana: gdy stąd wyjdziesz, nie wrócisz do tej analizy.",
+      keep: "Zaloguj się albo załóż konto, a zapiszemy ją w „Moich grach”.",
+      training: "Gra treningowa nie jest zapisywana: gdy stąd wyjdziesz, nie wrócisz do tej analizy.",
+      login: "Zaloguj się", create: "Załóż konto",
+      dialogH: "Zachowaj tę grę",
+      dialogText: "Zaloguj się albo załóż konto: ta gra trafi do twoich „Moich gier”, a analiza zostanie otwarta.",
+      cancel: "Anuluj",
+      saving: "Zapisuję grę…",
+      saved: "Gra jest zapisana w „Moich grach”.",
+      open: "Otwórz ją w „Moich grach”",
+      retry: "Spróbuj jeszcze raz",
+      failed: {
+        network: "Nie udało się zapisać gry: brak połączenia. Jesteś zalogowany(-a).",
+        server: "Nie udało się zapisać gry: błąd serwera. Jesteś zalogowany(-a).",
+        gone: "Tej gry nie ma już na serwerze, więc nie da się jej zapisać.",
+        notYours: "Tej gry nie rozegrano w tej przeglądarce, więc nie da się jej tu zapisać.",
+        taken: "Ta gra jest już zapisana na innym koncie.",
+        training: "Gra treningowa nie jest zapisywana.",
+        notOver: "Tę grę można zapisać dopiero po jej końcu."
+      }
+    },
     deleteH: "Usuń konto",
     deleteIntro: "Konto zniknie na dobre. Do usunięcia potrzebny jest świeży kod z aplikacji.",
     deleteOpen: "Usuń konto…",
@@ -662,6 +685,29 @@ export const STR = {
     createPrivacy: "What we store about the account and the games:",
     privacyLink: "Privacy",
     version: { release: (v) => "Version " + v, commit: (c) => "Version, commit " + c, dev: "Version dev" },
+    // #415: keeping a game just analysed
+    save: {
+      notSaved: "This game is not saved: once you leave, you cannot come back to this analysis.",
+      keep: "Log in or create an account, and we will keep it in “My games”.",
+      training: "A training game is not saved: once you leave, you cannot come back to this analysis.",
+      login: "Log in", create: "Create an account",
+      dialogH: "Keep this game",
+      dialogText: "Log in or create an account: this game goes into your “My games”, and the analysis stays open.",
+      cancel: "Cancel",
+      saving: "Saving the game…",
+      saved: "The game is saved in “My games”.",
+      open: "Open it in “My games”",
+      retry: "Try again",
+      failed: {
+        network: "The game could not be saved: no connection. You are logged in.",
+        server: "The game could not be saved: a server error. You are logged in.",
+        gone: "This game is no longer on the server, so it cannot be saved.",
+        notYours: "This game was not played in this browser, so it cannot be saved here.",
+        taken: "This game is already saved to another account.",
+        training: "A training game is not saved.",
+        notOver: "This game can be saved only once it has ended."
+      }
+    },
     deleteH: "Delete the account",
     deleteIntro: "The account goes for good. Deleting it needs a fresh code from the app.",
     deleteOpen: "Delete the account…",

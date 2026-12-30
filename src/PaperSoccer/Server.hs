@@ -753,6 +753,7 @@ accountApi store ax m path req = case path of
           Left e -> pure (plain (fromError e))
           Right b -> post op b
   ["store-games"] | m == methodPost -> plain <$> ownStoreGames ax req
+  ["games"] | m == methodPost -> plain <$> saveOwnGame store ax req
   "history" : rest | m == methodGet -> plain <$> ownHistoryApi store ax rest req
   _ -> pure (plain (notFound "unknown API path"))
   where
@@ -793,6 +794,131 @@ ownStoreGames ax req
           -- no session answers 401 before a bad body does
           known <- sessionUser ax (requestSession req)
           pure (fromError (maybe NotLoggedIn (const BadStoreGames) known))
+
+-- | @POST /account/games@ (#415): saves one finished game to the session's
+-- account, so it is in "Moje gry", for a player who played it as a guest
+-- (or with the box unticked). The body is @{"kind": "game" | "pvp", "id":
+-- "…"}@. The proof of who played: for a game against the bot the browser id
+-- (@X-Browser-Id@) the game was started with, for a pvp game the seat token
+-- (@X-Seat-Token@) of the seat to save; knowing the game's address is not
+-- enough. Only a game still held in memory can be saved, and only one that
+-- is over; a training game never is (R19). The seat is marked with the
+-- account and the time of saving ('mAccountAt', 'pcGuestAccountAt'), which
+-- the own history counts from ('sinceCreated', 'seatMarks'), so an account
+-- created after the game sees it. A game of a series saves the series with
+-- its finished games. Repeating it for the same account changes nothing.
+-- Not a visit: no cookie, the session's 30 days do not start again (H3).
+saveOwnGame :: Store -> Accounts -> Request -> IO (Int, Value)
+saveOwnGame store ax req
+  | not (jsonContent req) = pure (fromError BadContentType)
+  | otherwise = do
+      found <- sessionUser ax (requestSession req)
+      body <- readJson req
+      case (found, body) of
+        (Nothing, _) -> pure (fromError NotLoggedIn)
+        (Just a, Right b@(Just _))
+          | Just gid <- textField "id" b, not (T.null gid) -> case textField "kind" b of
+              Just "game" -> saveBotGame store a gid req
+              Just "pvp" -> savePvpGame store a gid req
+              _ -> pure bad
+        _ -> pure bad
+  where
+    bad = fromError (BadRequest "expected {\"kind\": \"game\" or \"pvp\", \"id\": \"…\"}")
+
+-- | The answer of a save: the own-history entry that now holds the game.
+savedJson :: Text -> Text -> Value
+savedJson kind i = object ["saved" .= object ["kind" .= kind, "id" .= i]]
+
+-- | Whether a seat marked @mark@ at @at@ may be saved for account @a@:
+-- @Right True@ to mark it, @Right False@ when it is that account's
+-- already, 'SeatTaken' when another account holds it. A mark of the same
+-- username set before the account was created is a deleted namesake's
+-- ('sinceCreated') and counts as another account's.
+seatFor :: PublicAccount -> Maybe Text -> UTCTime -> Either ApiError Bool
+seatFor a mark at = case mark of
+  Nothing -> Right True
+  Just u
+    | u == paUsername a && at >= truncateMs (paCreatedAt a) -> Right False
+    | otherwise -> Left SeatTaken
+
+-- | Saves a finished game against the bot ('saveOwnGame').
+saveBotGame :: Store -> PublicAccount -> Text -> Request -> IO (Int, Value)
+saveBotGame store a gid req = do
+  now <- truncateMs <$> historyClock (stHistory store)
+  st <- readMVar (stVar store)
+  case Map.lookup gid (games st) of
+    Nothing -> pure (fromError (NotFound "no such game"))
+    Just cell -> do
+      peek <- readMVar cell
+      let seriesCell = grSeries (lvRecord peek) >>= \(sid, _) -> (,) sid <$> Map.lookup sid (series st)
+      -- the series first (its lock, then each game's), as the series' own updates take them
+      r <- case seriesCell of
+        Nothing -> fmap (const (savedJson "game" gid)) <$> markGame now cell
+        Just (sid, scell) -> modifyMVar scell $ \ls -> do
+          let sm = lvMeta ls
+          case seriesSeat sm of
+            Left e -> pure (ls, Left e)
+            Right markSeries -> do
+              g <- markGame now cell
+              case g of
+                Left e -> pure (ls, Left e)
+                Right _ -> do
+                  -- the series' other finished games, played by the same browser
+                  forM_ (srGames (lvRecord ls)) $ \other -> when (other /= gid) $
+                    forM_ (Map.lookup other (games st)) $ \c -> do
+                      live <- readMVar c
+                      when (isOver (lvRecord live) && mBrowser (lvMeta live) == mBrowser sm) (void (markGame now c))
+                  let ls' = if markSeries then ls {lvMeta = sm {mAccount = Just user, mAccountAt = Just now}} else ls
+                  when markSeries (recordMarkedAt (stHistory store) (now, now) (seriesEntry ls'))
+                  pure (ls', Right (savedJson "series" sid))
+      pure (either fromError (\v -> (200, v)) r)
+  where
+    user = paUsername a
+    browser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
+    seriesSeat sm = seatFor a (mAccount sm) (ownMarkedAt sm)
+    -- one game under its lock: the checks, then the mark
+    markGame now cell = modifyMVar cell $ \live@(Live g m) ->
+      case check g m of
+        Left e -> pure (live, Left e)
+        Right False -> pure (live, Right ())
+        Right True -> do
+          let live' = Live g m {mAccount = Just user, mAccountAt = Just now}
+          recordMarkedAt (stHistory store) (now, now) (gameEntry live')
+          pure (live', Right ())
+    check g m
+      | grTraining g = Left TrainingNotSaved
+      | not (isOver g) = Left ClaimNotOver
+      | isNothing browser || browser /= mBrowser m = Left NotYourGame
+      | otherwise = seatFor a (mAccount m) (ownMarkedAt m)
+
+-- | Saves one seat of a finished pvp game ('saveOwnGame'): the seat of the
+-- request's seat token, never the other one.
+savePvpGame :: Store -> PublicAccount -> Text -> Request -> IO (Int, Value)
+savePvpGame store a gid req = do
+  r <- withPvp store False gid $ \now0 c -> do
+    let now = truncateMs now0
+        g = pcGame c
+        m = pcMeta c
+        guestAt = fromMaybe (fromMaybe (mStartedAt m) (pgJoinedAt g)) (pcGuestAccountAt c)
+    case P.roleOf (seatToken req) g of
+      Nothing -> pure (Left NotYourGame)
+      Just role
+        | P.pvpResultJson g == Null -> pure (Left ClaimNotOver)
+        | isNothing (pgGuest g) -> pure (Left (NotFound "this game was never played"))
+        | otherwise -> do
+            let (mark, at) = if role == Host then (mAccount m, ownMarkedAt m) else (pcGuestAccount c, guestAt)
+            case seatFor a mark at of
+              Left e -> pure (Left e)
+              Right False -> pure (Right (c, ()))
+              Right True -> do
+                let c'
+                      | role == Host = c {pcMeta = m {mAccount = Just (paUsername a), mAccountAt = Just now}}
+                      | otherwise = c {pcGuestAccount = Just (paUsername a), pcGuestAccountAt = Just now}
+                    m' = pcMeta c'
+                    tGuest = fromMaybe (fromMaybe (mStartedAt m') (pgJoinedAt g)) (pcGuestAccountAt c')
+                recordMarkedAt (stHistory store) (ownMarkedAt m', tGuest) (pvpEntry c')
+                pure (Right (c', ()))
+  pure (either fromError (const (200, savedJson "pvp" gid)) r)
 
 -- | @GET /account/history@ and @/account/history/{kind}/{id}@ (E54, H6-H8):
 -- the session's own entries only; another account's, an unmarked or an
@@ -1257,6 +1383,8 @@ data PvpCell = PvpCell
   , pcMeta :: !Meta
   , pcGuestBrowser :: !(Maybe Text)
   , pcGuestAccount :: !(Maybe Text)
+  , pcGuestAccountAt :: !(Maybe UTCTime)
+  -- ^ when the guest saved the finished game to their account (#415)
   , pcProposer :: !(Maybe Meta)
   -- ^ the marks of the pending rematch proposal's own request (#395, R-11):
   -- its browser id, admin mark and account mark go to the proposer's seat of
@@ -1264,7 +1392,7 @@ data PvpCell = PvpCell
   }
 
 pvpEntry :: PvpCell -> Entry
-pvpEntry (PvpCell g m gb ga _) =
+pvpEntry (PvpCell g m gb ga gat _) =
   Entry (pgId g) m . BPvp $
     PvpDoc
       { pdSize = pgSize g
@@ -1276,6 +1404,7 @@ pvpEntry (PvpCell g m gb ga _) =
       , pdPasses = P.pvpPassesJson g
       , pdResult = P.pvpResultJson g
       , pdGuestAccount = ga
+      , pdGuestAccountAt = gat
       }
 
 -- | 128 bits from the operating system's random source as 32 lowercase hex
@@ -1350,6 +1479,7 @@ pvpApi store m path req = case path of
                 , pcMeta = meta {mAdmin = mAdmin meta || isAdmin store req}
                 , pcGuestBrowser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
                 , pcGuestAccount = guestAccount
+                , pcGuestAccountAt = Nothing
                 }
         pure (Right (c', P.pvpJson now (Just Guest) (Just token) g'))
     pure (either fromError (\v -> (200, v)) r)
@@ -1415,7 +1545,7 @@ startRematch store now accepter marks c = do
       meta =
         (newMeta now (mAdmin (pcMeta c) || mAdmin hostM || mAdmin guestM) (mBrowser hostM))
           {mAccount = mAccount hostM}
-      cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing
+      cell0 = PvpCell (P.rematchGame newId now hostTok guestTok old) meta (mBrowser guestM) (mAccount guestM) Nothing Nothing
   cell <- newMVar cell0
   added <- addPvp store [pgId old] newId Nothing cell
   if not added
@@ -1457,7 +1587,7 @@ createPvp store meta mk = do
   gid <- decodeUtf8Lenient <$> randomHex
   let attempt = do
         jc <- randomCode
-        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing Nothing
+        let cell0 = PvpCell (mk gid jc) meta Nothing Nothing Nothing Nothing
         cell <- newMVar cell0
         added <- addPvp store [] gid (Just jc) cell
         if added then pure cell0 else attempt

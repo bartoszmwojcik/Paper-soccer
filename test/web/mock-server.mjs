@@ -66,6 +66,8 @@
 //     the request's adminToken and browserId headers, or null).
 //   POST /__mock/forget {"series": id} → 200: the mock forgets that series (or
 //     match series), as the server does after a restart, so it answers 404.
+//   POST /__mock/save-fail {"count": n} → 200: the next n POST /api/v1/account/games answer
+//     500 (#415: a failed save, retried).
 //   POST /__mock/build {"build": {"version": "0.4.0"|null, "commit": "…"} | null | "absent"}
 //     → 200: Config.build from now on (#411; null by default: a server without a version
 //     file; "absent" drops the field, as an older server; anything else is sent as given).
@@ -401,6 +403,7 @@ function seriesGame(se, req) {
   // account whose box is still ticked (no cookie, or another login, marks nothing).
   g.account = se.account && startMark(req) === se.account ? se.account : null;
   g.admin = se.admin;
+  g.browser = se.browser || null; // #415: a series' games carry its browser id
   remember(g);
   se.games.push(g.id);
   const bm = botMove(g);
@@ -465,7 +468,7 @@ async function seriesApi(req, res, path) {
     if (!s || (b.bestOf !== 3 && b.bestOf !== 5)) return fail(res, 400, "bad-request", "bestOf must be 3 or 5; unknown size or level");
     if (trainingRefused(b)) return fail(res, 400, "bad-request", "a series is never a training game");
     const se = { id: randomBytes(8).toString("hex"), bestOf: b.bestOf, size: s.size, level: s.level.id, first0: rnd() < 0.5 ? "human" : "bot", games: [],
-      startedAt: Date.now(), account: startMark(req), admin: isAdmin(req) };
+      startedAt: Date.now(), account: startMark(req), admin: isAdmin(req), browser: req.headers["x-browser-id"] || null };
     keep(series, se);
     const bm = seriesGame(se, req);
     return send(res, 201, seriesView(se, bm));
@@ -859,6 +862,44 @@ function historyApi(req, res, path, query) {
   return send(res, 200, e);
 }
 
+/* POST /api/v1/account/games (#415): one finished game saved to the session's account, with the
+ * proof of who played (X-Browser-Id for a game against the bot, X-Seat-Token for a pvp seat). */
+let saveFails = 0; // POST /__mock/save-fail {"count": n}: the next n saves answer 500
+function saveOwnGame(req, res, b) {
+  const u = accounts.sessionUser(sessionToken(req));
+  if (!u) return fail(res, 401, "unauthorized", "no valid session");
+  if (saveFails > 0) { saveFails--; return fail(res, 500, "internal", "mock: a failed save"); }
+  const id = typeof b.id === "string" ? b.id : "";
+  if (b.kind === "game" && id) {
+    const g = games.get(id);
+    if (!g) return fail(res, 404, "not-found", "no such game");
+    if (g.training) return fail(res, 409, "training-not-saved", "a training game is never saved");
+    if (!g.result) return fail(res, 409, "game-not-over", "only a finished game can be saved");
+    if (!req.headers["x-browser-id"] || req.headers["x-browser-id"] !== g.browser) return fail(res, 403, "not-your-game", "this browser did not play this game");
+    const se = g.seriesRef ? series.get(g.seriesRef.id) : null;
+    if ((g.account && g.account !== u) || (se && se.account && se.account !== u)) return fail(res, 409, "seat-taken", "another account's game");
+    g.account = u;
+    if (se) {
+      se.account = u;
+      for (const gid of se.games) { const o = games.get(gid); if (o && o.result && !o.account && o.browser === g.browser) o.account = u; }
+      return send(res, 200, { saved: { kind: "series", id: se.id } });
+    }
+    return send(res, 200, { saved: { kind: "game", id: g.id } });
+  }
+  if (b.kind === "pvp" && id) {
+    const p = pvps.get(id);
+    if (!p) return fail(res, 404, "not-found", "no such game");
+    const role = roleOfToken(p, req.headers["x-seat-token"]);
+    if (!role) return fail(res, 403, "not-your-game", "this needs the seat token");
+    if (!p.g.result) return fail(res, 409, "game-not-over", "only a finished game can be saved");
+    const k = role === "host" ? "account" : "guestAccount";
+    if (p[k] && p[k] !== u) return fail(res, 409, "seat-taken", "another account's seat");
+    p[k] = u;
+    return send(res, 200, { saved: { kind: "pvp", id: p.id } });
+  }
+  return fail(res, 400, "bad-request", "expected {kind: game or pvp, id}");
+}
+
 async function accountApi(req, res, path, query) {
   if (!ACCOUNTS) return fail(res, 404, "not-found", "unknown API path");
   if (path === "/api/v1/account/history" || path.startsWith("/api/v1/account/history/")) return historyApi(req, res, path, query);
@@ -868,6 +909,7 @@ async function accountApi(req, res, path, query) {
     try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     if (!b || typeof b !== "object") b = {};
   }
+  if (path === "/api/v1/account/games" && req.method === "POST") return saveOwnGame(req, res, b);
   const r = accounts.handle(req.method, path, b, sessionToken(req));
   if (!r) return fail(res, 404, "not-found", "unknown API path");
   return send(res, r.status, r.body, r.cookie);
@@ -916,6 +958,7 @@ async function api(req, res, path, query) {
     g.training = b.training === true;
     // a training game is never marked for an own history (R19)
     g.account = g.training ? null : startMark(req); g.admin = isAdmin(req);
+    g.browser = req.headers["x-browser-id"] || null; // #415: the proof of who played
     remember(g);
     const bm = botMove(g);
     if (bm.length) g.lastAt = Date.now();
@@ -961,6 +1004,11 @@ async function mock(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     dropGets = Math.max(0, Number(b && b.count) || 0);
     return send(res, 200, { drop: dropGets });
+  }
+  if (req.method === "POST" && path === "/__mock/save-fail") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    saveFails = Math.max(0, Number(b && b.count) || 0);
+    return send(res, 200, { count: saveFails });
   }
   if (req.method === "POST" && path === "/__mock/build") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }

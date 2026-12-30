@@ -211,6 +211,17 @@ export const logout = () => call("POST", "/account/logout", {});
  * reads are not a visit (H3). */
 /** storeGames(on) → {account} with the saved `storeGames` (R1); 401 without a login. */
 export const storeGames = (on) => call("POST", "/account/store-games", { on: !!on });
+/** saveGame(kind, id) → {saved: {kind, id}} (#415): saves one finished game ("game" against the bot,
+ * or "pvp") to the logged-in account, so it is in "Moje gry". The proof of who played goes with it:
+ * this browser's id for a game against the bot, the stored seat token for a pvp game. 401 without a
+ * login; 403 `not-your-game`, 404 (gone from the server), 409 `game-not-over`, `seat-taken`,
+ * `training-not-saved`. */
+export function saveGame(kind, id) {
+  const extra = {};
+  if (kind === "pvp") { const seat = pvpSeat(id); if (seat) extra["X-Seat-Token"] = seat.token; }
+  else extra["X-Browser-Id"] = browserId();
+  return call("POST", "/account/games", { kind, id }, extra);
+}
 /** deleteAccount(code) → {account: null} (#408): a fresh code deletes the session's account; the server clears the cookie. */
 export const deleteAccount = (code) => call("POST", "/account/delete", { code });
 /** ownHistory(offset, limit) → EntryList of the own games and series, newest first (H6); 401 without a login. */
