@@ -58,8 +58,14 @@
  * short link #k/<code> (its QR code when the server sends `qr`), and one share
  * message carries both; a guest opening #k/<code> lands on the join form.
  *
+ * Tournaments (E64–E66, spec 2026-12-30-tournament): only with accounts on; the screens
+ * live in tournament.js (#t/new, #t/<id>, "Moje turnieje" on the front page, "Minione
+ * turnieje" on the account screen). A game opened from a tournament is an ordinary game
+ * or PvP game whose result screen offers "Wróć do turnieju" instead of a rematch, a new
+ * game or a takeback.
+ *
  * Routes (location.hash): #start, #new/bot, #new/training, #new/person, #k/<code>, #game/<id>, #result/<id>, #match/<id>,
- * #join/<id>, #pvp/<id>, #account, #history, #history/<game|series>/<id>.
+ * #join/<id>, #pvp/<id>, #account, #history, #history/<game|series>/<id>, #t/new, #t/<id>.
  * `#admin=<token>` (admin view, C1) stores the token, drops the hash and opens
  * admin.html; with a stored token the front page shows a small Admin link (C3).
  * Query: ?lang=pl|en &theme=light|dark &dots=1 (occupied points, unadvertised, A3) &still=1 (no pen animation, no pauses).
@@ -71,6 +77,7 @@ import * as Replay from "./replay.js";
 import { STR } from "./strings.js";
 import * as TrainerView from "./trainer-view.js";
 import { renderVersion } from "./version.js";
+import { createTournaments } from "./tournament.js";
 
 const ARROWS = { "0,-1": "↑", "1,-1": "↗", "1,0": "→", "1,1": "↘", "0,1": "↓", "-1,1": "↙", "-1,0": "←", "-1,-1": "↖" };
 const WARN_RULE = { "segment-used": "R02", "along-side": "R02", "not-neighbour": "R02", "off-board": "R02", illegal: "R02" };
@@ -129,7 +136,7 @@ let busy = false;                  // a request is out or the bot's passes are b
 let warnKey = null, startWarn = null;
 let screen = "start", epoch = 0, animateFrom = -1;
 /* The forms that are not a board: the front page, the setup steps, the PvP waiting and join screens, the account and the history list. */
-const FORM_SCREENS = ["start", "new-bot", "new-training", "new-person", "pvp-wait", "pvp-join", "account", "history"];
+const FORM_SCREENS = ["start", "new-bot", "new-training", "new-person", "pvp-wait", "pvp-join", "account", "history", "tour-new", "tour"];
 let match = null;                  // the last Match the server sent (creator mode)
 let series = null;                 // the last Series the server sent, while a game of it shows
 let mseries = null;                // the last MatchSeries the server sent, while a match of it shows
@@ -228,7 +235,9 @@ function renderTexts() {
   document.documentElement.setAttribute("data-theme", ui.theme);
   document.title = s.title;
   document.querySelectorAll("[data-i18n]").forEach((n) => {
-    const v = s[n.getAttribute("data-i18n")];
+    const k = n.getAttribute("data-i18n");
+    // The tournament texts (tour.…) are nested; other dotted keys are set by their own render.
+    const v = k.startsWith("tour.") ? s.tour[k.slice(5)] : s[k];
     if (typeof v === "string") n.textContent = v;
   });
   document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === ui.lang)));
@@ -294,6 +303,7 @@ function renderFront() {
   $("join-code-warn").hidden = !codeWarn;
   if (codeWarn) $("join-code-warn-msg").textContent = s.codeWarn[codeWarn] || s.warn[codeWarn] || s.warn.server;
   renderDemo();
+  Tour.renderFront();
 }
 
 /* The pitch chips of a setup step, asked last (§ B 7, § C). */
@@ -579,7 +589,7 @@ function renderGame() {
   drawSamples($("legend"));
   $("btn-resign").disabled = busy || !!g.result;
   // "Cofnij": a training game only, disabled while a pass request is out (or the bot's passes are drawn).
-  $("btn-takeback").hidden = !g.training;
+  $("btn-takeback").hidden = !g.training || !!Tour.contextOf(g.id);
   $("btn-takeback").disabled = busy;
   $("btn-takeback").textContent = s.trainer.takeback;
 }
@@ -616,15 +626,18 @@ function renderResult() {
     line.dataset.decided = String(!!w);
   }
   const goesOn = !!se && !se.winner;
-  $("btn-again").hidden = inSeries;
-  $("btn-change").hidden = inSeries;
-  $("btn-next-game").hidden = !goesOn;
+  // A tournament game (E65): no "again", no "change", no new game; the way back to the tournament instead.
+  const inTour = !!Tour.contextOf(g.id);
+  $("btn-again").hidden = inSeries || inTour;
+  $("btn-change").hidden = inSeries || inTour;
+  $("btn-tour-back").hidden = !inTour;
+  $("btn-next-game").hidden = !goesOn || inTour;
   $("btn-next-game").disabled = busy;
-  $("btn-new-game").hidden = !inSeries;
+  $("btn-new-game").hidden = !inSeries || inTour;
   $("btn-new-game").className = goesOn ? "btn-doodle" : "btn-sticky";
   const rw = $("result-warn");
   if (resultWarn) { $("result-warn-msg").textContent = s.warn[resultWarn] || s.trainer[resultWarn] || s.warn.server; rw.hidden = false; } else rw.hidden = true;
-  $("btn-takeback-r").hidden = !g.training;
+  $("btn-takeback-r").hidden = !g.training || inTour;
   $("btn-takeback-r").disabled = busy;
   $("btn-takeback-r").textContent = s.trainer.takeback;
 }
@@ -647,6 +660,8 @@ function show(name) {
   $("new-person").hidden = name !== "new-person";
   $("account").hidden = name !== "account";
   $("history").hidden = name !== "history";
+  $("tour-new").hidden = name !== "tour-new";
+  $("tour").hidden = name !== "tour";
   $("own").hidden = name !== "own";
   $("pvp-wait").hidden = name !== "pvp-wait";
   $("pvp-join").hidden = name !== "pvp-join";
@@ -679,6 +694,8 @@ function renderAll() {
   if (screen === "pvp-wait") return renderPvpWait();
   if (screen === "pvp-join") return renderPvpJoin();
   if (screen === "history") return renderHistory();
+  if (screen === "tour-new") return Tour.renderNew();
+  if (screen === "tour") return Tour.renderTour();
   renderMoves();
   if (screen === "match") { renderMatchBoard(); renderMatch(); }
   else if (isPvpBoard()) { renderPvpBoard(); if (screen === "pvp-game") renderPvpGame(); else renderPvpResult(); }
@@ -1463,6 +1480,10 @@ const pvpView = (p) => p.passes.map((x) => ({ from: x.from, to: x.to, seat: pvpS
 const pvpFlip = (p) => myPvpSeat(p) === "second";
 const pvpMyTurn = (p) => p.state === "on" && !!p.turn && p.turn === myPvpSeat(p);
 const isPvpBoard = () => screen === "pvp-game" || screen === "pvp-result";
+/* The tournament {id, match} of a PvP game: the game's own field, or the one kept when it was opened from the tournament. */
+const pvpTour = (p) => (p && p.tournament && typeof p.tournament.id === "string" ? p.tournament : p ? Tour.contextOf(p.id) : null);
+/* The tournament of the game on screen, for "Wróć do turnieju". */
+const tourOfScreen = () => (isPvpBoard() || screen === "pvp-wait" ? pvpTour(pvp) : game ? Tour.contextOf(game.id) : null);
 const serverNow = () => Date.now() + clockSkew;
 /* The page address the short link starts with: origin and path, no query, no hash. */
 const pageBase = () => location.origin + location.pathname;
@@ -1497,10 +1518,14 @@ function drawBoard() {
 }
 
 function renderPvpWait() {
-  const s = t(), p = pvp, expired = p.state === "expired";
+  const s = t(), p = pvp, expired = p.state === "expired", inTour = !!pvpTour(p);
   $("pvp-wait-h").textContent = expired ? s.inviteExpiredH : s.inviteH;
   $("pvp-wait-open").hidden = expired;
   $("pvp-wait-expired").hidden = !expired;
+  // A tournament game (E65): no code, no link, no new invite; the opponent joins from the tournament page.
+  document.querySelector("#pvp-wait-open .invite-grid").hidden = inTour;
+  $("pvp-wait-tour").hidden = !inTour;
+  $("btn-new-invite").hidden = inTour;
   const code = typeof p.code === "string" ? p.code : "", link = code ? shortLink(code) : "";
   $("invite-code").textContent = groupCode(code);
   $("invite-link").textContent = noScheme(link);
@@ -1646,9 +1671,13 @@ function renderPvpResult() {
 function renderRematch() {
   const s = t(), p = pvp, box = $("pvp-rematch");
   const mine = p ? myPvpSeat(p) : null;
-  const on = !!p && screen === "pvp-result" && p.state === "over" && !!mine && p.result && p.result.kind !== "invite-expired";
+  const inTour = !!p && !!pvpTour(p);
+  const on = !!p && screen === "pvp-result" && p.state === "over" && !!mine && p.result && p.result.kind !== "invite-expired" && !inTour;
   box.hidden = !on;
   $("btn-pvp-new").className = on ? "btn-doodle" : "btn-sticky";
+  // A tournament game (E65): no rematch and no new game, the way back instead.
+  $("btn-pvp-new").hidden = inTour;
+  $("btn-tour-back-p").hidden = !inTour;
   if (!on) return;
   const r = p.rematch, other = pvpNick(p, pvpOther(mine));
   const byMe = !!r && r.by === p.you;
@@ -1742,7 +1771,7 @@ setInterval(tickClocks, 1000);
 function wantPoll() {
   if (!pvp || !pvpId || pvp.id !== pvpId) return false;
   // The result (#395): a seat holder watches for the other player's rematch proposal, with an end.
-  if (screen === "pvp-result") return pvp.state === "over" && !!myPvpSeat(pvp) && !rematchFollowing && !(pvp.rematch && pvp.rematch.state === "agreed") && (rematchPending(pvp) || Date.now() < rematchWatchEnd);
+  if (screen === "pvp-result") return !pvpTour(pvp) && pvp.state === "over" && !!myPvpSeat(pvp) && !rematchFollowing && !(pvp.rematch && pvp.rematch.state === "agreed") && (rematchPending(pvp) || Date.now() < rematchWatchEnd);
   if (screen !== "pvp-wait" && screen !== "pvp-game") return false;
   if (pvp.state === "waiting") return true;
   if (pvp.state !== "on") return false;
@@ -1792,6 +1821,7 @@ document.addEventListener("visibilitychange", () => {
   if (screen === "start") { if (document.hidden) stopDemo(); else renderDemo(); }
   if (document.hidden) stopPoll();
   else if (wantPoll()) { stopPoll(); pollOnce(); }
+  Tour.visible();
 });
 
 /* The game is gone (a restart, the store limit): say so on the message screen. */
@@ -1967,7 +1997,7 @@ async function createInvite() {
 }
 
 /* Copies `text`; where the clipboard is refused, selects the shown link for a manual copy. */
-async function copyText(text) {
+async function copyText(text, quiet) {
   let ok = false;
   try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch { /* not allowed here */ }
   if (!ok) {
@@ -1977,7 +2007,7 @@ async function copyText(text) {
       document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove();
     } catch { ok = false; }
   }
-  if (!ok) { try { const r = document.createRange(); r.selectNodeContents($("invite-link")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch { /* nothing to select */ } }
+  if (!ok && !quiet) { try { const r = document.createRange(); r.selectNodeContents($("invite-link")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch { /* nothing to select */ } }
   return ok;
 }
 /* "Kopiuj link" (§ D): the short link only. */
@@ -2240,7 +2270,7 @@ function renderAccount() {
   $("account-history-note").hidden = !!me || !acc.forHistory;
   // #408: once deleted, the forms say so
   $("account-deleted").hidden = !!me || !acc.deleted;
-  if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; renderStoreGames(); return; }
+  if (me) { $("account-in-who").innerHTML = esc(s.accountAs) + " <strong class=\"account-name\">" + esc(me.username) + "</strong>"; renderStoreGames(); Tour.renderPast(); return; }
   // Log in (S8, S11)
   $("btn-login").disabled = !!acc.busy;
   $("btn-login").textContent = acc.busy === "login" ? s.loggingIn : s.loginBtn;
@@ -2312,6 +2342,9 @@ async function loadAccount() {
   } catch { me = null; }
   meKnown = true;
   renderAll();
+  // Only the screens that list tournaments ask for them (R12: a review asks only its own entry).
+  const h = (location.hash || "#start").slice(1);
+  if (me && (h === "start" || h === "account")) Tour.loadMine();
 }
 /* ---------- "Usuń konto" (#408): a fresh code in a dialog; Esc and "Anuluj" change nothing ---------- */
 const delAcc = { busy: false, warn: null };
@@ -2351,6 +2384,7 @@ async function doDelete() {
     me = null; meKnown = true;
     resetAccountForms(); acc.reset = false; acc.forHistory = false;
     forgetOwn();
+    Tour.forget();
     acc.deleted = true;
     if (screen !== "account") go("account"); else renderAll();
     $("account-deleted").focus();
@@ -2379,8 +2413,9 @@ function loggedIn(a) {
   $("create-store").checked = true;
   // #415: logged in from the offer to keep a game: back to the analysis, and the game is saved at once
   if (save.open) { dropSaveDialog(); renderAll(); doSave(); return; }
-  // Asked to log in by #history (R11): back to the list it asked for.
-  go(acc.forHistory ? "history" : "start");
+  // Asked to log in by a tournament (#426, #429): back to it; by #history (R11): back to the list it asked for.
+  const back = Tour.takeReturn();
+  go(back || (acc.forHistory ? "history" : "start"));
 }
 
 async function doLogin() {
@@ -2448,6 +2483,7 @@ async function doLogout() {
   meKnown = true;
   resetAccountForms();
   forgetOwn();
+  Tour.forget();
   // The history screens show the login prompt in place of the list (R11).
   if (screen === "history" || screen === "own") { route(); return; }
   // the setup and join screens show the nickname field again (no login, no username)
@@ -2685,6 +2721,14 @@ async function routeHistory(kind, id) {
   }
 }
 
+/* ---------- Tournaments (E64–E66): tournament.js, with what it needs from here ---------- */
+const Tour = createTournaments({
+  $, esc, t, go, show, render: () => renderAll(),
+  screen: () => screen, epoch: () => epoch, config: () => config, me: () => (accountsOn() ? me : null),
+  accountReady: () => (meKnown ? null : accountReady), pageBase, fmtTime, sizeLabel,
+  copyText: (text) => copyText(text, true)
+});
+
 /* ---------- Routes ---------- */
 function go(hash) {
   if (location.hash !== "#" + hash) history.pushState(null, "", "#" + hash);
@@ -2705,14 +2749,19 @@ async function route() {
   stopReplay(); rp = null;
   trainerOn = false; // leaving the replay closes the trainer
   stopPoll(); pvpId = null;
+  Tour.leave();
+  // A login asked for by a tournament waits only while the account screen shows.
+  if (h !== "account") Tour.dropReturn();
+  const tm = /^t\/([A-Za-z0-9_-]+)$/.exec(h);
+  if (tm) { busy = false; acc.forHistory = false; return tm[1] === "new" ? Tour.routeNew() : Tour.routeTour(tm[1]); }
   const hm = /^history(?:\/(game|series|pvp)\/([A-Za-z0-9_-]+))?$/.exec(h);
   if (hm) return routeHistory(hm[1], hm[2]);
   acc.forHistory = false;
-  if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); return; }
+  if (h === "account" && accountsOn()) { busy = false; box.note = null; box.warn = null; show("account"); if (me) Tour.loadMine(); return; }
   if (h === "new/bot" || h === "new/training" || h === "new/person") { busy = false; show(h.replace("/", "-")); return; }
   const k = /^k\/(.*)$/.exec(h);
   if (k) return routeShort(k[1]);
-  if (!m) { busy = false; show("start"); return; }
+  if (!m) { busy = false; show("start"); if (me) Tour.loadMine(); return; }
   const [, want, id] = m;
   if (want === "join") return routeJoin(id);
   if (want === "pvp") return routePvp(id);
@@ -2794,6 +2843,7 @@ document.addEventListener("change", (e) => {
   else if (n.id === "match-bestof") setup.mBestOf = Number(n.value) || 1;
   else if (n.id === "match-seed") setup.mSeed = n.value;
   else if (n.id === "store-games") setStoreGames(n.checked);
+  else Tour.change(n);
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "nickname") setup.nickname = e.target.value;
@@ -2805,6 +2855,7 @@ document.addEventListener("input", (e) => {
     joinCode = el.value;
     if (codeWarn) { codeWarn = null; $("join-code-warn").hidden = true; }
   }
+  else Tour.input(e.target);
 });
 document.addEventListener("click", (e) => {
   // A tap outside the open account menu closes it (§ F).
@@ -2812,6 +2863,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("#account-menu a[role=menuitem]")) { closeMenu(false); return; }
   const b = e.target.closest("button");
   if (!b) return;
+  if (Tour.click(b)) return;
+  if (b.id === "btn-tour-back" || b.id === "btn-tour-back-p" || b.id === "btn-tour-back-w") { const tc = tourOfScreen(); if (tc) go("t/" + tc.id); return; }
   if (b.dataset.setLang) { ui.lang = b.dataset.setLang; store("lang", ui.lang); renderAll(); if (screen === "start" && demo.data) drawDemo(); }
   else if (b.id === "btn-theme") { ui.theme = ui.theme === "dark" ? "light" : "dark"; store("theme", ui.theme); renderAll(); }
   else if (b.id === "btn-account") { if ($("account-menu").hidden) openMenu(false); else closeMenu(true); }
@@ -2885,8 +2938,9 @@ $("save-dialog").addEventListener("cancel", (e) => { e.preventDefault(); cancelS
 /* The account forms (W3): Enter or the button submits; nothing is sent as a page navigation. */
 document.addEventListener("submit", (e) => {
   const f = e.target;
-  if (!f || !["login-form", "create-form", "confirm-form", "delete-form"].includes(f.id)) return;
+  if (!f || !["login-form", "create-form", "confirm-form", "delete-form", "tour-form"].includes(f.id)) return;
   e.preventDefault();
+  if (f.id === "tour-form") { Tour.create(); return; }
   if (f.id === "login-form") doLogin(); else if (f.id === "create-form") doSetup(); else if (f.id === "delete-form") doDelete(); else doConfirm();
 });
 /* Replay keys (D16): ← → by the chosen unit, Shift+← → by the other, Home and

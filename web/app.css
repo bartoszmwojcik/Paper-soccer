@@ -301,7 +301,7 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 /* Desktop (≥ 900 px): choices on the left, the sample rally on the right, the rule notes in a row below. */
 .front { display: grid; max-width: 70rem; column-gap: var(--space-6);
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "rules rules" "foot foot"; }
+  grid-template-areas: "title demo" "pitch demo" "doors demo" "code demo" "tour demo" "rules rules" "foot foot"; }
 .front-title { grid-area: title; font-size: calc(var(--size-display) * 1.4); margin: var(--space-2) 0 var(--space-2); }
 .front-pitch { grid-area: pitch; font-size: 1.3rem; margin: 0 0 var(--space-4); }
 .doors { grid-area: doors; display: grid; gap: var(--space-3); align-content: start; }
@@ -338,7 +338,7 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
 .admin-foot { margin: var(--space-6) 0 0; padding-top: var(--space-3); border-top: 1.5px dashed var(--grid); font-size: var(--size-small); }
 .foot-link { color: var(--ink-soft); text-underline-offset: 0.15em; display: inline-flex; align-items: center; min-height: 2.75rem; }
 @media (max-width: 899px) {
-  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "rules" "foot"; max-width: 40rem; }
+  .front { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "pitch" "demo" "doors" "code" "tour" "rules" "foot"; max-width: 40rem; }
   .demo { max-width: 100%; margin: 0 0 var(--space-4); padding: var(--space-2) var(--space-2) var(--space-1); transform: rotate(0.6deg); }
   .sheet #demo-board { max-height: 150px; }
   .demo-cap { font-size: 1.15rem; margin: 0; }
@@ -685,3 +685,47 @@ a.btn-sticky { text-decoration: none; display: inline-flex; align-items: center;
 .delete-notice { position: fixed; z-index: 30; top: var(--space-3); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(36rem, calc(100vw - 2 * var(--space-3))); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3); background: var(--paper-sheet); border: 1.5px dashed var(--ink-soft); border-radius: var(--radius-doodle); box-shadow: 0 4px 14px var(--shadow); }
 .delete-notice[hidden] { display: none; }
 .delete-notice p { margin: 0; flex: 1 1 16rem; }
+
+/* ---------- Tournaments (E64–E66) ---------- */
+/* The front page's part (#428), under the code row; the account screen's past ones (#435). */
+.tour-front { grid-area: tour; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1.5px dashed var(--ink-soft); }
+.tour-front[hidden], #tour-mine-box[hidden], .tour-part[hidden], #tour-new [hidden], #tour [hidden], #pvp-wait [hidden] { display: none; }
+.tour-front .actions { margin-top: var(--space-2); }
+.tour-sub { margin: var(--space-3) 0 var(--space-1); font-weight: 700; }
+.tour-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tour-open { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); padding: var(--space-2) var(--space-3); min-height: 2.75rem;
+  color: var(--ink); text-decoration: none; background: var(--paper-sheet); border: 1.5px solid var(--grid); box-shadow: 1px 2px 0 var(--shadow); }
+.tour-open:hover { border-color: var(--ink-soft); }
+.ti-title { font-weight: 700; overflow-wrap: anywhere; }
+.ti-meta { color: var(--ink-soft); font-size: var(--size-small); }
+/* #t/new */
+.tour-bots { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-2); }
+.tour-bot { display: flex; align-items: flex-end; gap: var(--space-2); }
+.tour-bot .picker { min-width: 0; flex: 0 1 14rem; }
+.tour-hours { margin-top: var(--space-3); }
+.tour-hours .picker { min-width: 0; flex: 0 1 10rem; }
+/* #t/<id> */
+.tour-screen { max-width: 46rem; }
+.tour-status:empty { display: none; }
+.tour-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-3); }
+.tour-facts dt { font-size: var(--size-small); color: var(--ink-soft); }
+.tour-facts dd { margin: 0; font-weight: 700; }
+.tour-part { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1.5px dashed var(--ink-soft); }
+.tour-part .t-heading { margin-bottom: var(--space-3); }
+.tour-part .short-link { overflow-wrap: anywhere; }
+.tour-table-wrap { overflow-x: auto; }
+.tour-table { border-collapse: collapse; min-width: 100%; }
+.tour-table th, .tour-table td { text-align: left; padding: var(--space-1) var(--space-3) var(--space-1) 0; border-bottom: 1px solid var(--grid); overflow-wrap: anywhere; }
+.tour-table th { font-size: var(--size-small); color: var(--ink-soft); font-weight: 400; overflow-wrap: normal; white-space: nowrap; }
+@media (max-width: 480px) { .tour-table th, .tour-table td { padding-right: var(--space-2); } .tour-table .num { padding-right: var(--space-2); } }
+.tour-table .num { text-align: right; font-variant-numeric: tabular-nums; padding-right: var(--space-4); }
+.tour-table tr.is-you td { background: var(--selected-fill); font-weight: 700; }
+.tour-people { margin: 0; padding-left: 1.5rem; columns: 2 14rem; }
+.tour-people li { overflow-wrap: anywhere; }
+.tour-matches { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tour-match { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--grid); }
+.tour-match .tm-pair { font-weight: 700; overflow-wrap: anywhere; }
+.tour-match .tm-name.is-you { text-decoration: underline; text-underline-offset: 3px; }
+.tour-match .tm-score { font-variant-numeric: tabular-nums; }
+.tour-match .tm-state { color: var(--ink-soft); font-size: var(--size-small); }
+.tour-match .tm-play { margin-left: auto; }

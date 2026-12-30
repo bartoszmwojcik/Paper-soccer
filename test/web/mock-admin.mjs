@@ -7,7 +7,8 @@
 // DEV / TEST TOOL ONLY. The history is canned: games played on the mock are not
 // added to it. The shapes are the spec's EntryList, EntryDetail and Stats; the
 // browser id of an entry is kept off the wire (H4: never in the list). Every
-// entry has `account` (E54, H9): null, except one canned game of "ola"; a pvp
+// entry has `account` (E54, H9): null, except one canned game of "ola"; one pvp game carries
+// `tournament` {id, match} (E66, #436), the others no such field; a pvp
 // entry also has `guestAccount` (H14): null, except the canned game Ben O'Neil
 // joined as "ben".
 //
@@ -163,6 +164,8 @@ export function createAdmin({ newGame, applyPass, legal, seeded, sizes, now }) {
     result: { kind: "resign", by: "second", winner: "first", rule: null } }));
   top.push(pvpEntry(duel(big, 7), { startedAt: ago(48), host: "Ola", guest: "Ala", hostSeat: "first", browser: BROWSERS[4], guestBrowser: BROWSERS[0],
     result: { kind: "timeout", by: "second", winner: "first", rule: null } }));
+  // E66 (#436): a tournament game carries the tournament's {id, match}; every other canned entry has no such field (an older file).
+  top[top.length - 1].tournament = { id: "7c0e9d3a5b2d4c609f3c1a7e5b2d4c60", match: 2 };
   top.push(pvpEntry(duel(big, 0), { startedAt: ago(140), host: "Łucja", guest: null, browser: BROWSERS[3],
     result: { kind: "invite-expired", by: null, winner: null, rule: null } }));
   top.push(pvpEntry(duel(small, 8), { startedAt: ago(6), host: "Ala", guest: "Admin", hostSeat: "first", browser: BROWSERS[0], guestBrowser: ADMIN_BROWSER, admin: true, state: "on" }));
