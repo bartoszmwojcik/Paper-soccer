@@ -2,9 +2,33 @@
 
 ## .ai/specs/product-brief.md
 Backlog source: .ai/specs/product-brief.md
-Last filed: 2026-11-27
+Last filed: 2026-12-30
 
 Not recorded locally; the tracker is the authority (E01–E05, #4–#19). Reserved epic ids: E01–E05.
+
+Filed 2026-12-30, the tournament (D56–D60). Earlier epics from this source are on the tracker only.
+
+Owner's answers at filing (2026-12-30):
+- No discovery epic: the talk, the tournament by hand and the account check the agent proposed first were not filed. A15 and A16 stay untested.
+- Accepted with the tree, as proposed by the agent: a won match 1 point, a lost one 0, equal points share a place (R25); in a series cut by the end of the period the contestant ahead wins, and a level score gives zero to both (Q39); a past tournament and its table are always shown, its games' replays only as R19 allows (Q37); a deleted account's results stay under "deleted account" (Q36).
+
+| Id | Issue | Title | Epic | Depends on | Adopted |
+|---|---|---|---|---|---|
+| E64 | #423 | Set up a tournament and sign up for it | — | — | no |
+| E64-S01 | #426 | A logged-in person sets up a tournament with a period, match settings and bots, and gets an invitation to send | #423 | none | no |
+| E64-S02 | #427 | An invited person opens the invitation and signs up with their account | #423 | E64-S01 (#426) | no |
+| E64-S03 | #428 | A contestant finds their tournaments under "My tournaments" on the start screen | #423 | E64-S02 (#427) | no |
+| E64-S04 | #429 | The creator starts the tournament, and every contestant sees the pairings and the table | #423 | E64-S02 (#427) | no |
+| E65 | #424 | Play the tournament's matches | — | — | no |
+| E65-S01 | #430 | Two contestants play their match in one sitting, and the result enters the table | #424 | E64-S04 (#429) | no |
+| E65-S02 | #431 | A contestant plays their match against a tournament bot whenever they like | #424 | E64-S04 (#429) | no |
+| E65-S03 | #432 | The server plays the bot-against-bot matches, and their results enter the table | #424 | E64-S04 (#429) | no |
+| E65-S04 | #433 | A tournament's matches can be a best-of-3 or best-of-5 series | #424 | E65-S01 (#430), E65-S02 (#431), E65-S03 (#432) | no |
+| E65-S05 | #434 | When the period ends, unplayed matches score zero and everyone sees the final table | #424 | E65-S01 (#430), E65-S02 (#431), E65-S03 (#432) | no |
+| E66 | #425 | After the tournament: past tournaments, the admin view and deleted accounts | — | — | no |
+| E66-S01 | #435 | A player opens their past tournaments under the tab with their username | #425 | E64-S03 (#428), E65-S05 (#434) | no |
+| E66-S02 | #436 | The administrator sees tournament games in the admin view | #425 | E65-S01 (#430), E65-S02 (#431), E65-S03 (#432) | no |
+| E66-S03 | #437 | When a contestant deletes their account, their results stay without their name, and the privacy page says what a tournament stores | #425 | E64-S04 (#429), E66-S01 (#435) | no |
 
 ## .ai/specs/2026-11-28-stronger-bot-level.md
 Backlog source: .ai/specs/2026-11-28-stronger-bot-level.md
