@@ -211,3 +211,33 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 ### Phase 4 — Home-network HTTPS and integration (`deploy/`, `docs/lan-https.md`)
 8. `deploy/caddy-install.sh`, `deploy/prodesk1.sh --https` and `--accounts`, `docs/lan-https.md` (N1–N4).
 9. The real server behind Caddy, the browser check (Acceptance), and the `CHANGELOG.md` entry.
+
+## 📝 Addendum — a request to delete an account (#417, 2026-12-30)
+
+A player who lost the phone with the app, and has no copy of the key, can neither log in nor delete the account (#408 needs a fresh code). The privacy page now has a short form that asks for a named account to be deleted. A request deletes nothing by itself: it waits 30 days, any use of the account cancels it, and then the administrator decides. Out of scope: deleting automatically, recovering an account, backup codes, a message field, email, CAPTCHA.
+
+**Endpoint.** `POST /api/v1/account/delete-request` `{"username": "…"}`, no login. `Content-Type: application/json` is required like every account `POST` (L13); past that every request answers the same `200 {"requested": true}`: a real account, an unknown or malformed name or body, an account with a request already, a request over a limit. The answer is held until at least 50 ms after the request arrived, so the account file's write does not show in the timing.
+
+**States** of an account's request (fields of the account file, `format` stays 1, each written only when set):
+
+| State | File | Enters by | Leaves by |
+|---|---|---|---|
+| none | — | — | a request within the limits → waiting |
+| waiting | `deleteRequestedAt` | a request | a use → cancelled; the admin rejects → rejected; the admin deletes → gone |
+| ready (derived) | `deleteRequestedAt` older than 30 days | time | the same as waiting; nothing happens by itself |
+| cancelled | `deleteRequestClosedAt`, `deleteRequestCancelled: true` | a use | the player's page sends `delete-notice-seen` (the notice goes); a new request is taken 30 days after `deleteRequestClosedAt` |
+| rejected | `deleteRequestClosedAt` | `POST /api/v1/admin/accounts/{username}/reject-delete` | a new request is taken 30 days after it |
+
+**A use** is a login, a visit with a valid session (`GET /api/v1/account`) and a confirmed reset (`confirm` of a reset-code setup). The cancellation is written at once, not on the hourly visit cadence (L11). A use cancels a ready request too, as long as the administrator has not decided. The administrator's reset alone is not a use. A device that is still logged in cancels the player's own request by opening the game; the form says so and advises logging out there first. The player is told once: Account answers carry `deleteRequestCancelled: true` until the client sends `POST /api/v1/account/delete-notice-seen`; the game page shows the notice and sends that at once.
+
+**Limits** (in memory, starting again at a restart): one waiting request per account; a new one 30 days after a cancellation or a rejection; 3 requests per network address in 24 hours (all requests count, whatever they name); 50 saved requests a day for the site. Above a limit nothing is saved and the answer is the same.
+
+**The network address and the trusted proxy.** The server sits behind a reverse proxy (Caddy on the same machine, N2), so the connection's own address is the proxy's. The address used is the connection's own, unless the connection comes from a trusted proxy: loopback (`127.0.0.0/8`, `::1`, `::ffff:127.x`) always, plus each `--trusted-proxy ADDR`. From a trusted proxy it is the last address of the last `X-Forwarded-For` header, the one the proxy appended; addresses a client wrote before it are never believed. It is held only in memory, as a SHA-256 with a random salt made at start, for 24 hours, and never written to disk or to a log. Known limit: an IPv6 client with many addresses gets 3 requests per address; the site-wide 50 a day still holds.
+
+**The administrator.** AccountRow's `deleteRequest` (`{requestedAt, readyAt, ready}` or `null`) shows a waiting request, `ready` after 30 days; the admin view lists it with its date, counts waiting and ready requests above the table, and offers "Reject the request" beside Reset and Delete. Deleting is the existing #408 deletion (the request goes with the file). Nothing is deleted without the administrator.
+
+**Privacy page.** The form sits in "Usunięcie konta i twoje prawa", one field and a button, PL and EN, usable by keyboard, fitting 375 px; a network failure says the request was not sent. The lost-phone paragraph points to the form; the page says the request's dates are stored with the account and that network addresses are held briefly in memory against spam, never on disk or in logs.
+
+**Known limits.** The form does not fully hide whether an account exists (setup already answers `username-taken`). It does not replace the operator's name and contact (`--operator-file`), and the GDPR expects an answer within a month as a rule, so the administrator decides promptly once the 30 days have passed.
+
+**Tests.** `test/AccountSpec.hs` › "a request to delete an account (#417)": the same answer and no save for unknown and malformed names, the date in the admin list and after a restart, the content-type rule, the per-account, per-address (trusted and untrusted proxy) and site limits, a login and a visit cancelling (a visit written at once, a restart keeping it; an ended session not a use), a confirmed reset cancelling, the 30-day boundary of `ready` and of a new request, reject and delete with the admin token only. `test/web/ui.test.mjs`: the form (keyboard, PL and EN, 375 px, a network failure, accounts off), the admin view (waiting, ready, reject) and the once-shown notice.

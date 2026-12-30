@@ -81,8 +81,9 @@ import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
-import Data.Time (UTCTime, getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Word (Word64)
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Types
 import Network.Wai
 import Numeric (showHex)
@@ -700,6 +701,8 @@ accountJson a =
           [ "username" .= paUsername a
           , "createdAt" .= formatTimeMs (paCreatedAt a)
           , "storeGames" .= paStoreGames a
+          , -- #417: a deletion request was cancelled by a use; true until delete-notice-seen
+            "deleteRequestCancelled" .= paDeleteCancelled a
           ]
     ]
 
@@ -728,6 +731,7 @@ fromAccError e = fromError $ case e of
   A.NoSuchAccount -> NotFound "no such account"
   A.NoSession -> NotLoggedIn
   A.AccountUnreadable -> AccountUnreadable
+  A.NoDeleteRequest -> NotFound "no deletion request for this account"
 
 textField :: Text -> Maybe Value -> Maybe Text
 textField k (Just v) = case jsonField k v of
@@ -754,6 +758,14 @@ accountApi store ax m path req = case path of
           Right b -> post op b
   ["store-games"] | m == methodPost -> plain <$> ownStoreGames ax req
   ["games"] | m == methodPost -> plain <$> saveOwnGame store ax req
+  ["delete-request"] | m == methodPost -> plain <$> deleteRequest ax req
+  ["delete-notice-seen"] | m == methodPost ->
+    if not (jsonContent req)
+      then pure (plain (fromError BadContentType))
+      else do
+        _ <- consumeRequestBodyStrict req
+        r <- dismissDeleteNotice ax (requestSession req)
+        pure (plain (maybe (fromError NotLoggedIn) (\a -> (200, accountJson a)) r))
   "history" : rest | m == methodGet -> plain <$> ownHistoryApi store ax rest req
   _ -> pure (plain (notFound "unknown API path"))
   where
@@ -919,6 +931,51 @@ savePvpGame store a gid req = do
                 recordMarkedAt (stHistory store) (ownMarkedAt m', tGuest) (pvpEntry c')
                 pure (Right (c', ()))
   pure (either fromError (const (200, savedJson "pvp" gid)) r)
+-- | @POST /account/delete-request@ (#417): anyone asks for a named account
+-- to be deleted. Content-Type must be JSON, as for the other account POSTs;
+-- past that every request (a real account, an unknown or badly formed name,
+-- a body that is not JSON, a request over a limit) answers the same @200@,
+-- and not before 'deleteRequestFloor' has passed, so the time a disk write
+-- takes does not tell a real account from an unknown one.
+deleteRequest :: Accounts -> Request -> IO (Int, Value)
+deleteRequest ax req
+  | not (jsonContent req) = pure (fromError BadContentType)
+  | otherwise = do
+      started <- getMonotonicTime
+      body <- readJson req
+      requestDeletion ax (clientAddress ax req) (either (const Nothing) (textField "username") body)
+      done <- getMonotonicTime
+      let left = deleteRequestFloor - (done - started)
+      when (left > 0) (threadDelay (ceiling (left * 1000000)))
+      pure (200, object ["requested" .= True])
+
+-- | The least time a deletion request's answer takes, in seconds (#417).
+deleteRequestFloor :: Double
+deleteRequestFloor = 0.05
+
+-- | The network address of a request (#417), for the deletion requests'
+-- limit only: never logged or saved. The connection's own address, unless
+-- it comes from a trusted proxy ('trustsProxy': loopback, or
+-- @--trusted-proxy@); then the last address of the last @X-Forwarded-For@
+-- header, which that proxy added. An address a client wrote further left is
+-- never believed.
+clientAddress :: Accounts -> Request -> Text
+clientAddress ax req
+  | trustsProxy ax peer, Just fwd <- forwarded = fwd
+  | otherwise = peer
+  where
+    peer = socketHost (show (remoteHost req))
+    forwarded = case [v | (k, v) <- requestHeaders req, k == "X-Forwarded-For"] of
+      [] -> Nothing
+      vs -> case filter (not . T.null) (map T.strip (T.splitOn "," (decodeUtf8Lenient (last vs)))) of
+        [] -> Nothing
+        xs -> Just (T.take 64 (last xs))
+
+-- | The host of a shown socket address: @1.2.3.4:5@ or @[::1]:5@.
+socketHost :: String -> Text
+socketHost s = T.pack $ case s of
+  '[' : rest -> takeWhile (/= ']') rest
+  _ -> takeWhile (/= ':') s
 
 -- | @GET /account/history@ and @/account/history/{kind}/{id}@ (E54, H6-H8):
 -- the session's own entries only; another account's, an unmarked or an
@@ -981,6 +1038,10 @@ adminAccountsApi store ax m path = case path of
     -- #408: the same deletion as the player's; an unreadable account file is refused
     r <- adminDeleteAccount ax u (forgetPlayer store)
     pure $ either fromAccError (\name -> (200, object ["username" .= name, "deleted" .= True])) r
+  [u, "reject-delete"] | m == methodPost -> do
+    -- #417: the request goes, the account stays as it was
+    r <- rejectDeleteRequest ax u
+    pure $ either fromAccError (\name -> (200, object ["username" .= name, "deleteRequest" .= Null])) r
   _ -> pure (notFound "unknown API path")
   where
     rowJson r =
@@ -993,6 +1054,11 @@ adminAccountsApi store ax m path = case path of
         , "storeGames" .= arStoreGames r
         , "historyGames" .= arHistoryGames r
         , "historyOpens" .= arHistoryOpens r
+        , -- #417: a waiting deletion request, ready once it has waited 30 days
+          "deleteRequest"
+            .= fmap
+              (\t -> object ["requestedAt" .= formatTimeMs t, "readyAt" .= formatTimeMs (addUTCTime deleteWaitSeconds t), "ready" .= arDeleteReady r])
+              (arDeleteRequestedAt r)
         ]
 
 -- | What deleting an account forgets outside the account file (#408):

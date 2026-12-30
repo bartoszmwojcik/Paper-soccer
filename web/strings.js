@@ -213,6 +213,9 @@ export const STR = {
     },
     /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
     accountLogin: "Zaloguj się", accountLogout: "Wyloguj",
+    /* #417: shown once after a use of the account cancelled someone's deletion request */
+    deleteNotice: "Ktoś poprosił o usunięcie tego konta. Prośbę anulowano, bo konto było w tym czasie używane; konto zostaje.",
+    deleteNoticeOk: "Rozumiem",
     accountAs: "Zalogowano jako",
     accountMenu: (u) => "Konto " + u,
     accountH: "Konto",
@@ -360,7 +363,16 @@ export const STR = {
         deleteBtn: "Usuń konto", deleting: "Usuwam…",
         deleted: (u) => "Usunięto konto " + u + ".",
         gone: "Tego konta już nie ma.",
-        unreadable: "Pliku tego konta nie dało się odczytać przy starcie serwera, więc go nie usunięto. Sprawdź go ręcznie w katalogu danych."
+        unreadable: "Pliku tego konta nie dało się odczytać przy starcie serwera, więc go nie usunięto. Sprawdź go ręcznie w katalogu danych.",
+        /* #417: requests from the privacy page; a use of the account cancels them, the administrator decides after 30 days */
+        requestCol: "Prośba o usunięcie",
+        requestNone: "—",
+        requestWaiting: (at, ready) => "z " + at + ", czeka do " + ready,
+        requestReady: (at) => "z " + at + ", do decyzji",
+        requests: (waiting, ready) => "Prośby o usunięcie konta: " + waiting + " czeka, " + ready + " do decyzji (po 30 dniach bez użycia konta). Usuń konto albo odrzuć prośbę.",
+        reject: "Odrzuć prośbę", rejectLabel: (u) => "Odrzuć prośbę o usunięcie konta " + u,
+        rejected: (u) => "Odrzucono prośbę o usunięcie konta " + u + "; konto zostaje.",
+        rejectGone: "Tej prośby już nie ma: konto zostało użyte albo prośbę rozpatrzono."
       },
       memoryOnly: "Historia nie jest zapisywana na dysku: widać tylko to, co serwer pamięta od startu.",
       filterKind: "Rodzaj", filterState: "Stan", any: "wszystkie",
@@ -647,6 +659,9 @@ export const STR = {
     },
     /* Accounts (spec 2026-12-24-login-authenticator-code, W2–W5): a username and a code from an authenticator app; no password, no email. */
     accountLogin: "Log in", accountLogout: "Log out",
+    /* #417: shown once after a use of the account cancelled someone's deletion request */
+    deleteNotice: "Someone asked for this account to be deleted. The request was cancelled because you used the account, and the account stays.",
+    deleteNoticeOk: "OK",
     accountAs: "Logged in as",
     accountMenu: (u) => "Account " + u,
     accountH: "Account",
@@ -793,7 +808,16 @@ export const STR = {
         deleteBtn: "Delete the account", deleting: "Deleting…",
         deleted: (u) => "The account " + u + " was deleted.",
         gone: "This account is gone already.",
-        unreadable: "This account's file could not be read when the server started, so it was not deleted. Look at it by hand in the data directory."
+        unreadable: "This account's file could not be read when the server started, so it was not deleted. Look at it by hand in the data directory.",
+        /* #417: requests from the privacy page; a use of the account cancels them, the administrator decides after 30 days */
+        requestCol: "Deletion request",
+        requestNone: "—",
+        requestWaiting: (at, ready) => "since " + at + ", waits until " + ready,
+        requestReady: (at) => "since " + at + ", to decide",
+        requests: (waiting, ready) => "Requests to delete an account: " + waiting + " waiting, " + ready + " to decide (after 30 days without a use of the account). Delete the account or reject the request.",
+        reject: "Reject the request", rejectLabel: (u) => "Reject the request to delete the account " + u,
+        rejected: (u) => "The request to delete the account " + u + " was rejected; the account stays.",
+        rejectGone: "This request is gone: the account was used or the request was decided."
       },
       memoryOnly: "History is not saved to disk: only what the server holds since it started shows here.",
       filterKind: "Kind", filterState: "State", any: "all",

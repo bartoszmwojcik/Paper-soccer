@@ -104,6 +104,8 @@
 // seat's own POST …/rematch carries its token of the new game (rematch.seatToken).
 //   POST /__mock/account/expire-setups → 200 {"expired": n}: every pending account
 //     setup expires now, so its confirm answers 404 (with --accounts).
+//   POST /__mock/account/age-delete-request {"username", "days"} → 200 {"aged": bool}:
+//     the account's waiting deletion request is moved `days` back (#417).
 //   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
 //     their connection (a network error in the browser).
 //
@@ -927,6 +929,8 @@ function adminApi(req, res, path, query) {
     if (rm) { let u; try { u = decodeURIComponent(rm[1]); } catch { u = rm[1]; } const r = accounts.adminReset(u); return send(res, r.status, r.body); }
     const dm = req.method === "POST" && path.match(/^\/api\/v1\/admin\/accounts\/([^/]+)\/delete$/);
     if (dm) { let u; try { u = decodeURIComponent(dm[1]); } catch { u = dm[1]; } const r = accounts.adminDelete(u); return send(res, r.status, r.body); }
+    const jm = req.method === "POST" && path.match(/^\/api\/v1\/admin\/accounts\/([^/]+)\/reject-delete$/);
+    if (jm) { let u; try { u = decodeURIComponent(jm[1]); } catch { u = jm[1]; } const r = accounts.adminReject(u); return send(res, r.status, r.body); }
     return fail(res, 404, "not-found", "unknown API path");
   }
   if (req.method !== "GET") return fail(res, 404, "not-found", "unknown API path");
@@ -1000,6 +1004,10 @@ async function mock(req, res, path) {
   if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
   if (req.method === "POST" && path.startsWith("/__mock/pvp/")) return pvpMock(req, res, path);
   if (req.method === "POST" && path === "/__mock/account/expire-setups") return send(res, 200, { expired: accounts.expireSetups() });
+  if (req.method === "POST" && path === "/__mock/account/age-delete-request") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    return send(res, 200, { aged: accounts.ageDeleteRequest(b && b.username, b && b.days) });
+  }
   if (req.method === "POST" && path === "/__mock/drop") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     dropGets = Math.max(0, Number(b && b.count) || 0);

@@ -2921,6 +2921,153 @@ async function privacyPage(page, url, offUrl) {
   expect(offFoot, "the footer link is there with accounts off too");
 }
 
+/* ---------- #417: asking for an account to be deleted from the privacy page ---------- */
+/* In the page: an account made and logged out again, so no visit of this page cancels its request. */
+const madeLoggedOut = async (u, name) => {
+  const post = (p, b) => fetch(u + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  await post("api/v1/account/logout", {});
+  const st = await post("api/v1/account/setup", { username: name });
+  const c = await post("api/v1/account/confirm", { setupId: st.body.setupId, code: "123456" });
+  await post("api/v1/account/logout", {});
+  return [st.status, c.status];
+};
+const adminRows = (u, tok) => fetch(u + "api/v1/admin/accounts", { headers: { "X-Admin-Token": tok } }).then((r) => r.json()).then((j) => j.accounts);
+const requestState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const f = b("delete-request"), btn = b("delete-request-send"), inp = b("delete-request-username"), st = b("delete-request-status");
+  const r = (el) => { const x = el.getBoundingClientRect(); return { left: Math.round(x.left), right: Math.round(x.right) }; };
+  return f ? { form: vis(f), h: b("delete-request-h").textContent, intro: b("delete-request-intro").textContent, label: f.querySelector("label .lbl").textContent,
+    btn: btn.textContent, busy: btn.disabled, value: inp.value, status: st.textContent, result: st.dataset.result, role: st.getAttribute("role"),
+    inForm: b("privacy-delete").contains(f), text: b("privacy-body").innerText, boxes: [r(inp), r(btn)], width: document.documentElement.clientWidth,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth } : { form: false, text: b("privacy-body").innerText };
+};
+/* Types into the form's field (as an input event) and clicks the button. */
+async function sendDeleteRequest(page, name) {
+  await page.evaluate((v) => { const i = document.getElementById("delete-request-username"); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }, name);
+  await page.click("#delete-request-send");
+}
+async function deleteRequestForm(page, url, offUrl) {
+  console.log("a request to delete an account (#417): the privacy page's form, by keyboard, PL and EN, 375 px, a network failure, accounts off");
+  await page.goto(url + "privacy.html?lang=pl&load=" + (++loads));
+  const made = await page.evaluate(madeLoggedOut, url, "prosba");
+  expect(made[0] === 200 && made[1] === 201, "an account to ask about, logged out", made);
+  await page.goto(url + "privacy.html?lang=pl&theme=light&load=" + (++loads));
+  let s = await page.waitFor("the form", () => document.getElementById("privacy-body").dataset.ready === "true" && document.getElementById("delete-request")).then(() => page.evaluate(requestState));
+  expect(s.form && s.inForm && s.h === "Prośba o usunięcie konta" && s.label === "Nazwa użytkownika" && s.btn === "Wyślij prośbę" && s.role === "status",
+    "under \"Usunięcie konta i twoje prawa\" the form has one username field and a button", s);
+  expect(/Czeka 30 dni/.test(s.intro) && /wciąż zalogowane, więc tam najpierw się wyloguj/.test(s.intro), "the form says a request waits 30 days, a use cancels it, and to log out first on a logged-in device", s.intro);
+  expect(/poproś o usunięcie konta formularzem poniżej/.test(s.text) && /UODO/.test(s.text), "the lost-phone paragraph points to the form; the rights and UODO stay", s.text);
+  expect(/trzyma adres tylko w pamięci, jako skrót, przez 24 godziny/.test(s.text) && /datę prośby/.test(s.text) && !/Strona sama nie zapisuje adresów IP\.$/m.test(s.text),
+    "the page says the request and its date are stored and network addresses are held briefly in memory", s.text);
+  // keyboard: the field, then the button
+  await page.evaluate(() => document.getElementById("delete-request-username").focus());
+  await page.key("Tab");
+  const focus = await page.evaluate(() => document.activeElement.id);
+  expect(focus === "delete-request-send", "Tab goes from the field to the button", focus);
+  await page.click("#delete-request-send");
+  s = await page.waitFor("the empty-name note", () => document.getElementById("delete-request-status").dataset.result === "empty").then(() => page.evaluate(requestState));
+  expect(s.status === "Wpisz nazwę użytkownika.", "an empty field sends nothing and says so", s.status);
+  const sentPl = "Jeśli takie konto istnieje, rozpatrzymy prośbę po 30 dniach. Użycie konta w tym czasie ją anuluje.";
+  await sendDeleteRequest(page, "Prosba");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent").then(() => page.evaluate(requestState));
+  let rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  const mine = rows.find((r) => r.username === "prosba");
+  expect(s.status === sentPl && s.value === "" && mine && mine.deleteRequest && mine.deleteRequest.ready === false, "a real account's request is sent, the field cleared, and the admin sees it", { s, mine });
+  await page.shot("61a-delete-request-pl");
+  await sendDeleteRequest(page, "nikt-taki-tu");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent" && document.getElementById("delete-request-username").value === "").then(() => page.evaluate(requestState));
+  rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(s.status === sentPl && !rows.some((r) => r.username === "nikt-taki-tu"), "an unknown name gets the same answer", s.status);
+  // a network failure is not a sent request (fetch fails once in the page: Chrome would retry a dropped POST on its own)
+  await page.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => { if (String(u).endsWith("/account/delete-request")) { window.fetch = f; return Promise.reject(new TypeError("Failed to fetch")); } return f(u, o); }; });
+  await sendDeleteRequest(page, "prosba");
+  s = await page.waitFor("the network note", () => document.getElementById("delete-request-status").dataset.result === "network").then(() => page.evaluate(requestState));
+  expect(/Nie udało się połączyć z serwerem, więc prośba nie została wysłana/.test(s.status) && s.value === "prosba" && !s.busy, "a lost connection says the request was not sent and keeps the name", s);
+  // English, the typed name kept
+  await page.click("[data-set-lang=en]");
+  s = await page.evaluate(requestState);
+  expect(s.h === "Ask for an account to be deleted" && s.label === "Username" && s.btn === "Send the request" && /not sent/.test(s.status) && s.value === "prosba",
+    "in English the form and its message are English, and the name stays typed", s);
+  await sendDeleteRequest(page, "prosba");
+  s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent").then(() => page.evaluate(requestState));
+  expect(s.status === "If such an account exists, we will consider the request after 30 days. Using the account in that time cancels it.", "the English answer", s.status);
+  await page.viewport(375, 800, true);
+  try {
+    await sendDeleteRequest(page, "prosba");
+    s = await page.waitFor("the answer", () => document.getElementById("delete-request-status").dataset.result === "sent" && document.getElementById("delete-request-username").value === "").then(() => page.evaluate(requestState));
+    expect(s.overflow <= 0 && s.boxes.every((b) => b.left >= 0 && b.right <= s.width), "at 375 px the form fits with no horizontal scroll", s);
+    await page.shot("61b-delete-request-en-375");
+  } finally {
+    await page.viewport(1280, 900, false);
+  }
+  await page.goto(offUrl + "privacy.html?lang=pl&load=" + (++loads));
+  s = await page.waitFor("the privacy page", () => document.getElementById("privacy-body").dataset.ready === "true").then(() => page.evaluate(requestState));
+  expect(!s.form, "with accounts off there is no form", s);
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.lang"));
+}
+/* The admin's Accounts tab (#417): the waiting request, ready after 30 days, rejected. */
+async function deleteRequestAdmin(page, url) {
+  console.log("a request to delete an account (#417): the admin sees it waiting, then ready, and rejects it; the account stays");
+  const rowState = (u) => {
+    const tr = document.querySelector(".account-row[data-username=\"" + u + "\"]"), b = (id) => document.getElementById(id);
+    if (!tr) return null;
+    const c = tr.querySelector(".delete-request"), rj = tr.querySelector(".reject-delete");
+    return { request: c.dataset.request, text: c.textContent, reject: rj ? { text: rj.textContent, label: rj.getAttribute("aria-label") } : null,
+      head: [...document.querySelectorAll("#accounts-head th")].map((h) => h.textContent), summary: b("accounts-requests").hidden ? null : b("accounts-requests").textContent,
+      note: b("accounts-note").hidden ? null : b("accounts-note").textContent };
+  };
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#start");
+  await page.evaluate((tok) => localStorage.setItem("paper-soccer.adminToken", tok), ADMIN_TOKEN);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  let r = await page.waitFor("the row", rowState, "prosba");
+  expect(r.request === "waiting" && /^since .+, waits until .+$/.test(r.text) && r.head.includes("Deletion request") && r.reject && r.reject.text === "Reject the request" &&
+    r.reject.label === "Reject the request to delete the account prosba", "the row shows the waiting request with its date and a Reject button", r);
+  expect(r.summary === "Requests to delete an account: 1 waiting, 0 to decide (after 30 days without a use of the account). Delete the account or reject the request.",
+    "above the table: how many wait and how many are to decide", r.summary);
+  const others = await page.evaluate(() => [...document.querySelectorAll(".account-row")].filter((tr) => tr.dataset.username !== "prosba").map((tr) => tr.querySelector(".delete-request").dataset.request + "|" + !!tr.querySelector(".reject-delete")));
+  expect(others.every((x) => x === "none|false"), "the other accounts show no request and no Reject", others);
+  const aged = await page.evaluate((u) => fetch(u + "__mock/account/age-delete-request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "prosba", days: 30 }) }).then((x) => x.json()), url);
+  await page.goto(url + "admin.html?lang=en&still=1&load=" + (++loads) + "#accounts");
+  r = await page.waitFor("the ready row", (u) => { const tr = document.querySelector(".account-row[data-username=\"" + u + "\"] .delete-request"); return tr && tr.dataset.request === "ready"; }, "prosba").then(() => page.evaluate(rowState, "prosba"));
+  expect(aged.aged && /^since .+, to decide$/.test(r.text) && /0 waiting, 1 to decide/.test(r.summary), "after 30 days the request is to decide, and nothing was deleted", r);
+  await page.shot("61c-admin-delete-request");
+  await page.click(".reject-delete[data-username=\"prosba\"]");
+  r = await page.waitFor("the rejected row", (u) => { const tr = document.querySelector(".account-row[data-username=\"" + u + "\"]"); return tr && !tr.querySelector(".reject-delete") && !document.getElementById("accounts-note").hidden; }, "prosba").then(() => page.evaluate(rowState, "prosba"));
+  const rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(r.request === "none" && r.note === "The request to delete the account prosba was rejected; the account stays." && r.summary === null && rows.some((x) => x.username === "prosba" && x.deleteRequest === null),
+    "Reject removes the request and keeps the account", r);
+  const again = await page.evaluate((u, tok) => fetch(u + "api/v1/admin/accounts/prosba/reject-delete", { method: "POST", headers: { "X-Admin-Token": tok, "content-type": "application/json" }, body: "{}" }).then((x) => x.status), url, ADMIN_TOKEN);
+  const noTok = await page.evaluate((u) => fetch(u + "api/v1/admin/accounts/prosba/reject-delete", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.status), url);
+  expect(again === 404 && noTok === 401, "no request left: 404; without the token: 401", { again, noTok });
+  await page.evaluate(() => localStorage.removeItem("paper-soccer.adminToken"));
+}
+/* The player's notice (#417): a login cancels the request, and the game page says so once. */
+async function deleteRequestNotice(page, url) {
+  console.log("a request to delete an account (#417): a login cancels it and the player is told once");
+  const made = await page.evaluate(madeLoggedOut, url, "uzyte");
+  const asked = await page.evaluate((u) => fetch(u + "api/v1/account/delete-request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "uzyte" }) }).then((x) => x.json()), url);
+  let rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(made[1] === 201 && asked.requested === true && rows.find((r) => r.username === "uzyte").deleteRequest !== null, "a waiting request for the account", { made, asked });
+  const login = await page.evaluate((u) => fetch(u + "api/v1/account/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "uzyte", code: "234567" }) }).then((x) => x.json()), url);
+  rows = await page.evaluate(adminRows, url, ADMIN_TOKEN);
+  expect(login.account && login.account.deleteRequestCancelled === true && rows.find((r) => r.username === "uzyte").deleteRequest === null, "the login cancels it; the admin no longer sees it", login);
+  const noticeState = () => { const n = document.getElementById("delete-notice"); return n && !n.hidden ? { text: n.querySelector("p").textContent, btn: n.querySelector("button").textContent, role: n.getAttribute("role") } : null; };
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const n = await page.waitFor("the notice", noticeState);
+  expect(n.text === "Ktoś poprosił o usunięcie tego konta. Prośbę anulowano, bo konto było w tym czasie używane; konto zostaje." && n.btn === "Rozumiem" && n.role === "status",
+    "the game page tells the player someone asked and the use cancelled it", n);
+  await page.shot("61d-delete-notice");
+  const seen = await page.waitFor("the notice marked as shown", (u) => fetch(u + "api/v1/account").then((x) => x.json()).then((j) => j.account && j.account.deleteRequestCancelled === false), url);
+  expect(seen, "the page tells the server the notice was shown");
+  await page.click("#btn-delete-notice");
+  const closed = await page.evaluate(noticeState);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !document.getElementById("btn-account").hidden);
+  const again = await page.evaluate(noticeState);
+  expect(closed === null && again === null, "\"Rozumiem\" closes it, and it is not shown again", { closed, again });
+  await page.evaluate((u) => fetch(u + "api/v1/account/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), url);
+}
+
 /* ---------- Training mode (E60-S02, E61-S02/S03; spec 2026-12-26-training-mode) ---------- */
 /* The trainer runs against test/web/stub-engine.mjs (mock-server.mjs --stub-engine): canned
  * Evals and Verdicts, "mistake" below 1M and "good" at 1M, the line two moves from the ball. */
@@ -4620,6 +4767,9 @@ try {
   await accountsPhone(page, acct.url);
   await accountsOff(page, plain.url);
   await privacyPage(page, acct.url, plain.url);
+  await deleteRequestForm(page, acct.url, plain.url);
+  await deleteRequestAdmin(page, acct.url);
+  await deleteRequestNotice(page, acct.url);
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);

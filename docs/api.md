@@ -508,6 +508,9 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 | `POST /api/v1/admin/accounts/{username}/reset` | — | `200` Reset | `401`, `404` |
 | `POST /api/v1/account/delete` | `{"code": "123456"}` (#408) | `200 {"account": null}` + clearing cookie | `400` (`content-type`, `code`), `401 unauthorized` (no valid session), `401 bad-code`, `429 too-many-attempts`, `500 server-error` (the disk refused; the account stays) |
 | `POST /api/v1/admin/accounts/{username}/delete` | — (#408) | `200 {"username": "ala", "deleted": true}` | `401`, `404`, `409 account-unreadable`, `500 server-error` (the disk refused; the account stays) |
+| `POST /api/v1/account/delete-request` | `{"username": "…"}` (#417, no login) | always `200 {"requested": true}` | `400` (`content-type`) only |
+| `POST /api/v1/account/delete-notice-seen` | `{}` (#417) | `200` Account | `400` (`content-type`), `401 unauthorized` |
+| `POST /api/v1/admin/accounts/{username}/reject-delete` | — (#417) | `200 {"username": "ala", "deleteRequest": null}` | `401`, `404` (no such account, or no waiting request) |
 
 - Every account `POST` needs `Content-Type: application/json`. Without it the answer is `400 bad-request`, reason `content-type`.
 - A username is trimmed and lowercased, then must be 3–20 characters of `a–z 0–9 _ - .` starting with a letter or a digit. Otherwise the answer is `400 bad-request`, reason `username`.
@@ -537,6 +540,7 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 ```
 
 `storeGames` (additive, E54) is the box "I want to store my games for future review", as `confirm` set it and the player changed it since (#409, [Own history](#own-history)).
+`deleteRequestCancelled` (additive, #417, always present) is `true` when a use of the account cancelled someone's [deletion request](#a-request-to-delete-an-account) and the player has not been told yet; it stays `true` on every Account answer until `POST /api/v1/account/delete-notice-seen`.
 
 **Setup** is the only answer that carries the secret:
 
@@ -554,8 +558,11 @@ An account is a username and the secret of an authenticator app (TOTP, RFC 6238:
 
 ```json
 {"username": "ala", "state": "active", "createdAt": "…", "lastSeenAt": "…", "sessions": 2,
- "storeGames": true, "historyGames": 14, "historyOpens": 5}
+ "storeGames": true, "historyGames": 14, "historyOpens": 5,
+ "deleteRequest": {"requestedAt": "2026-12-24T10:16:00.123Z", "readyAt": "2027-01-23T10:16:00.123Z", "ready": false}}
 ```
+
+`deleteRequest` (additive, #417, always present) is `null`, or the waiting [deletion request](#a-request-to-delete-an-account): when it was made, when its 30 days end, and `ready` once they have (the administrator decides).
 
 `state` is `active`, or `reset` while the account waits for its reset code. `lastSeenAt` is the latest visit among its sessions, or `null`. Additive since E54: `storeGames` is the account's box, `historyGames` the number of its top-level own entries (single games, series and joined PvP games; a PvP game counts for each account that holds a seat in it), `historyOpens` how many times it opened one of them (`GET /account/history/{kind}/{id}` answering `200`); no time or entry id is kept with the count.
 
@@ -583,6 +590,18 @@ Added by #408 (additive). A logged-in player deletes their own account with a **
 - **A reused username.** An entry counts in an account's own history (and in `historyGames`) only when its seat was marked at or after the account's `createdAt` (a pvp guest's seat at the join): a mark of an earlier account with the same username that a deletion could not clear never shows to the new one.
 - The 3-year retention of saved entries is unchanged. Entry files the server could not read at start are not rewritten.
 - With accounts off both paths answer `404`, like every `/account` and `/admin/accounts` path.
+
+### A request to delete an account
+
+Added by #417 (addendum to spec `.ai/specs/2026-12-24-login-authenticator-code.md`). A player who lost the phone with the app cannot log in, so cannot delete the account; the privacy page lets anyone ask for a named account to be deleted. A request deletes nothing by itself.
+
+- **The request.** `POST /api/v1/account/delete-request` `{"username": "…"}` needs no login, and `Content-Type: application/json` (otherwise `400`, reason `content-type`, as every account `POST`). Past that **every** request answers the same `200 {"requested": true}`: a real account, an unknown or badly formed username, a body that is not JSON or has no `username`, an account that already has a request, a request over a limit. The answer comes no sooner than 50 ms after the request, so the time a write takes does not tell a real account from an unknown one.
+- **What is saved.** Only a real account's request, as its time in the account file (`deleteRequestedAt`, see `BACKWARD_COMPATIBILITY.md`). It survives a restart.
+- **Limits.** One waiting request per account; a new request for an account whose last one was cancelled or rejected is taken only 30 days after that. At most 3 requests per network address in 24 hours (counted whatever they name) and 50 saved requests a day for the whole site. Above a limit nothing more is saved and the answer stays the same. The counts live in memory and start again at a restart.
+- **The network address.** The connection's own address, unless the connection comes from a trusted proxy: loopback by default (`127.0.0.0/8`, `::1`), plus any `--trusted-proxy ADDR`. Then it is the last address of the last `X-Forwarded-For` header, the one that proxy added; an address a client wrote further left is never believed. The server keeps it only in memory, as a salted SHA-256, for 24 hours; it is never written to disk or to a log.
+- **Cancelled by any use.** A login, a visit with a valid session (`GET /api/v1/account`, written to disk at once, not on the hourly visit cadence) and a confirmed reset (`confirm` of a reset-code setup) cancel a waiting request, also after its 30 days, until the administrator decides. The Account answers then carry `deleteRequestCancelled: true` until the client sends `POST /api/v1/account/delete-notice-seen` (`{}`; a valid session, not a visit, no cookie sent). A session that ended (30 days without a visit) is not a use. The administrator's reset alone is not a use: the request waits until the player confirms the reset code.
+- **The administrator decides.** AccountRow's `deleteRequest` shows a waiting request; after 30 days it is `ready`. Nothing is ever deleted automatically. The administrator deletes the account with the existing `POST /api/v1/admin/accounts/{username}/delete` (the request goes with the file) or rejects it with `POST /api/v1/admin/accounts/{username}/reject-delete`, which removes the request and leaves the account unchanged (`404` for an unknown username or when no request waits). Both need the admin token.
+- With accounts off the three paths answer `404`, like every `/account` and `/admin/accounts` path.
 
 ### Own history
 

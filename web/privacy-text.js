@@ -52,7 +52,9 @@ export const PRIVACY = {
       "Wybór „Chcę zapisywać swoje gry do późniejszego przeglądu” i liczba otwarć gier w „Moich grach”.",
       "Grę rozegraną bez logowania zapisujemy na koncie tylko wtedy, gdy o to poprosisz zaraz po jej końcu, logując się albo zakładając konto przy jej analizie; zapisujemy wtedy też, kiedy to zrobiłeś(-aś).",
       "Zapisywanie własnych gier to funkcja konta: nowe konto ma ją włączoną, a wyłączysz ją w każdej chwili na ekranie konta. Wtedy kolejne gry nie trafiają do „Moich gier”; zapisane zostają, dopóki konto istnieje.",
-      "Po co: żeby można się było zalogować i wrócić do swoich gier."
+      "Po co: żeby można się było zalogować i wrócić do swoich gier.",
+      "Prośba o usunięcie konta (formularz niżej): przy koncie zapisujemy datę prośby, dopóki prowadzący jej nie rozpatrzy albo użycie konta jej nie anuluje, a po anulowaniu lub odrzuceniu datę zamknięcia: nową prośbę przyjmujemy dopiero 30 dni później, żeby nikt nie ponawiał jej bez końca. Po anulowaniu zapisujemy też, że trzeba cię o tym raz powiadomić.",
+      "Żeby ograniczyć spam w tym formularzu, serwer liczy prośby z każdego adresu sieciowego: trzyma adres tylko w pamięci, jako skrót, przez 24 godziny. Nie trafia on na dysk ani do dzienników."
     ],
     accountsOff: "Ten serwer nie ma teraz kont, więc nie zapisuje nic o kontach.",
     browserH: "W twojej przeglądarce",
@@ -76,7 +78,7 @@ export const PRIVACY = {
       "Nie prosimy o dane, które mówią, kim jesteś: imię i nazwisko, adres, telefon czy e-mail. Identyfikator przeglądarki jest losowy, a nazwa użytkownika i pseudonim służą tylko do rozróżniania graczy. Wybierasz je sam(a), więc nie wpisuj w nich swojego imienia i nazwiska, jeśli nie chcesz ich ujawniać.",
       "Nie ma reklam ani śledzenia przez inne firmy; strona nie ładuje nic z cudzych serwerów.",
       "Analiza trenera (ocena ruchów) liczy się na twoim urządzeniu, w przeglądarce, a nie na serwerze.",
-      "Strona sama nie zapisuje adresów IP."
+      "Strona sama nie zapisuje adresów IP: ani na dysku, ani w dziennikach."
     ],
     howLongH: "Jak długo",
     howLong: [
@@ -90,8 +92,17 @@ export const PRIVACY = {
     delete: [
       "Konto usuniesz na ekranie konta: „Usuń konto” i świeży kod z aplikacji. Znika konto, jego klucz i logowania na wszystkich urządzeniach, a nazwę może potem zająć ktoś inny.",
       "Zostają zapisane gry, w statystykach. Z gier zapisanych w twoich „Moich grach” znika twoja nazwa, pseudonim i identyfikator przeglądarki: w grach z drugą osobą zamiast twojego pseudonimu jest „konto usunięte”, a druga osoba nadal widzi tę grę u siebie. Gry rozegrane bez zaznaczonego zapisywania gier nie są związane z kontem, więc ich nie zmieniamy: zostają z pseudonimem, jaki wtedy był.",
-      "Bez telefonu z aplikacją poproś prowadzącego: może zresetować albo usunąć konto."
+      "Bez telefonu z aplikacją i bez kopii klucza poproś o usunięcie konta formularzem poniżej. Prowadzący może też zresetować konto, żebyś ustawił(a) aplikację od nowa."
     ],
+    requestH: "Prośba o usunięcie konta",
+    requestIntro: "Prośba niczego od razu nie usuwa. Czeka 30 dni, a każde użycie konta w tym czasie ją anuluje; potem decyduje prowadzący. Użyciem jest logowanie, ale też otwarcie gry na urządzeniu, na którym konto jest wciąż zalogowane, więc tam najpierw się wyloguj.",
+    requestLabel: "Nazwa użytkownika",
+    requestSend: "Wyślij prośbę",
+    requestSending: "Wysyłam…",
+    requestEmpty: "Wpisz nazwę użytkownika.",
+    requestSent: "Jeśli takie konto istnieje, rozpatrzymy prośbę po 30 dniach. Użycie konta w tym czasie ją anuluje.",
+    requestNetwork: "Nie udało się połączyć z serwerem, więc prośba nie została wysłana. Spróbuj jeszcze raz.",
+    requestFailed: "Serwer nie przyjął prośby. Spróbuj później.",
     rights: "O swoje dane (co jest zapisane, kopię, poprawienie, usunięcie) pytaj prowadzącego. Możesz też złożyć skargę do organu nadzorczego; w Polsce to Prezes Urzędu Ochrony Danych Osobowych (UODO, uodo.gov.pl).",
     othersH: "Inni",
     others: "Firma, która utrzymuje serwer, i sieć przed nim mogą zapisywać adresy IP w swoich dziennikach, na swoich zasadach."
@@ -121,7 +132,9 @@ export const PRIVACY = {
       "The choice “I want to store my games for future review” and how many times games in “My games” were opened.",
       "A game played without logging in is saved to an account only when you ask for it right after it ends, by logging in or creating an account at its analysis; we then also store when you did.",
       "Storing your own games is a feature of the account: a new account has it on, and you can turn it off at any time on the account screen. Then new games do not go into “My games”; the stored ones stay while the account exists.",
-      "Why: so you can log in and come back to your games."
+      "Why: so you can log in and come back to your games.",
+      "A request to delete the account (the form below): the account keeps the request's date until the operator decides or a use of the account cancels it, and after a cancellation or a rejection the date it closed: a new request is taken only 30 days later, so nobody can keep asking. After a cancellation it also keeps that you are to be told so once.",
+      "To limit spam through this form, the server counts the requests from each network address: it holds the address in memory only, as a hash, for 24 hours. It never goes to disk or into logs."
     ],
     accountsOff: "This server has no accounts now, so it stores nothing about accounts.",
     browserH: "In your browser",
@@ -145,7 +158,7 @@ export const PRIVACY = {
       "We do not ask for anything that says who you are: your name, address, phone number or email. The browser id is random, and the username and nickname only tell players apart. You choose them yourself, so leave your real name out if you do not want to reveal it.",
       "There is no advertising and no tracking by other companies; the site loads nothing from other servers.",
       "The trainer's analysis (grading the moves) is computed on your own device, in the browser, not on the server.",
-      "The site itself does not store IP addresses."
+      "The site itself does not store IP addresses: not on disk, not in logs."
     ],
     howLongH: "For how long",
     howLong: [
@@ -159,8 +172,17 @@ export const PRIVACY = {
     delete: [
       "You delete the account on the account screen: “Delete the account” and a fresh code from the app. The account, its key and its logins on every device go, and someone else may then take the username.",
       "The saved games stay, in the statistics. The games stored in your “My games” lose your username, nickname and browser id: in games against a person “deleted account” shows instead of your nickname, and the other person still sees the game in theirs. Games played with storing games unticked are not linked to the account, so they are not changed: they keep the nickname they were played under.",
-      "Without the phone with the app, ask the operator: they can reset or delete the account."
+      "Without the phone with the app and without a copy of the key, ask for the account to be deleted with the form below. The operator can also reset the account, so you can set up the app again."
     ],
+    requestH: "Ask for an account to be deleted",
+    requestIntro: "A request deletes nothing at once. It waits 30 days, and any use of the account in that time cancels it; then the operator decides. A login is a use, and so is opening the game on a device where the account is still logged in, so log out there first.",
+    requestLabel: "Username",
+    requestSend: "Send the request",
+    requestSending: "Sending…",
+    requestEmpty: "Type a username.",
+    requestSent: "If such an account exists, we will consider the request after 30 days. Using the account in that time cancels it.",
+    requestNetwork: "The server could not be reached, so the request was not sent. Try again.",
+    requestFailed: "The server did not take the request. Try later.",
     rights: "Ask the operator about your data (what is stored, a copy, a correction, deletion). You can also complain to a supervisory authority; in Poland it is the President of the Personal Data Protection Office (UODO, uodo.gov.pl).",
     othersH: "Others",
     others: "The company that hosts the server and the network in front of it may record IP addresses in their own logs, under their own terms."
