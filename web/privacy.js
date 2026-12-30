@@ -56,8 +56,7 @@ function render() {
     section("privacy-not", p.notH, list(p.not)) +
     section("privacy-long", p.howLongH, list((accounts ? p.howLong : p.howLong.slice(2)).concat([days !== null ? p.backups(days) : p.noBackups]))) +
     (accounts ? section("privacy-delete", p.deleteH, list(p.delete) + "<p>" + esc(p.rights) + "</p>") : section("privacy-rights", p.deleteH, "<p>" + esc(p.rights) + "</p>")) +
-    section("privacy-others", p.othersH, "<p>" + esc(p.others) + "</p>") +
-    "<p class=\"note\">" + esc(p.draft) + "</p>";
+    section("privacy-others", p.othersH, "<p>" + esc(p.others) + "</p>");
 }
 
 document.addEventListener("click", (e) => {

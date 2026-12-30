@@ -5,7 +5,7 @@
  *
  * The page describes only what the software does. Who runs the site and how to reach
  * them come from the server (Config.operator, from --operator-file), never from here:
- * the repository is public. The wording is a draft for the owner, not legal advice.
+ * the repository is public.
  * Storing one's own games is a feature of the account, on by default and possible to
  * turn off; it is never called a consent (product brief D54, #409). */
 
@@ -69,7 +69,8 @@ export const PRIVACY = {
     browserNote: "Usuniesz je, czyszcząc dane tej strony w przeglądarce.",
     notH: "Czego nie ma",
     not: [
-      "Nie ma hasła ani adresu e-mail.",
+      "Nie ma hasła.",
+      "Nie prosimy o dane, które mówią, kim jesteś: imię i nazwisko, adres, telefon czy e-mail. Identyfikator przeglądarki jest losowy, a nazwa użytkownika i pseudonim służą tylko do rozróżniania graczy. Wybierasz je sam(a), więc nie wpisuj w nich swojego imienia i nazwiska, jeśli nie chcesz ich ujawniać.",
       "Nie ma reklam ani śledzenia przez inne firmy; strona nie ładuje nic z cudzych serwerów.",
       "Analiza trenera (ocena ruchów) liczy się na twoim urządzeniu, w przeglądarce, a nie na serwerze.",
       "Strona sama nie zapisuje adresów IP."
@@ -90,8 +91,7 @@ export const PRIVACY = {
     ],
     rights: "O swoje dane (co jest zapisane, kopię, poprawienie, usunięcie) pytaj prowadzącego. Możesz też złożyć skargę do organu nadzorczego; w Polsce to Prezes Urzędu Ochrony Danych Osobowych (UODO, uodo.gov.pl).",
     othersH: "Inni",
-    others: "Firma, która utrzymuje serwer, i sieć przed nim mogą zapisywać adresy IP w swoich dziennikach, na swoich zasadach.",
-    draft: "Ta strona nie jest poradą prawną."
+    others: "Firma, która utrzymuje serwer, i sieć przed nim mogą zapisywać adresy IP w swoich dziennikach, na swoich zasadach."
   },
   en: {
     title: "Privacy — Paper soccer",
@@ -136,7 +136,8 @@ export const PRIVACY = {
     browserNote: "You remove them by clearing this site's data in the browser.",
     notH: "What there is not",
     not: [
-      "There is no password and no email address.",
+      "There is no password.",
+      "We do not ask for anything that says who you are: your name, address, phone number or email. The browser id is random, and the username and nickname only tell players apart. You choose them yourself, so leave your real name out if you do not want to reveal it.",
       "There is no advertising and no tracking by other companies; the site loads nothing from other servers.",
       "The trainer's analysis (grading the moves) is computed on your own device, in the browser, not on the server.",
       "The site itself does not store IP addresses."
@@ -157,7 +158,6 @@ export const PRIVACY = {
     ],
     rights: "Ask the operator about your data (what is stored, a copy, a correction, deletion). You can also complain to a supervisory authority; in Poland it is the President of the Personal Data Protection Office (UODO, uodo.gov.pl).",
     othersH: "Others",
-    others: "The company that hosts the server and the network in front of it may record IP addresses in their own logs, under their own terms.",
-    draft: "This page is not legal advice."
+    others: "The company that hosts the server and the network in front of it may record IP addresses in their own logs, under their own terms."
   }
 };

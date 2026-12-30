@@ -7,6 +7,9 @@ section of the tagged version as the GitHub Release notes.
 
 ## [Unreleased]
 
+### Changed
+- 🔒 The privacy page says, under "What there is not", that the site does not ask who you are (name, address, phone, email) and that the username and nickname only tell players apart; the "not legal advice" line is gone (#416).
+
 ## [0.5.0] - 2026-12-29
 
 Accounts you can delete, a page that says what the site stores, and the trainer
