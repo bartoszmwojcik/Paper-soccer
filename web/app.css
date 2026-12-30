@@ -666,3 +666,14 @@ a.btn-sticky { text-decoration: none; display: inline-flex; align-items: center;
   .eval-rung { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .eval-fill, .verdict .vi, .badge { transition: none; } .badge-pop { animation: none; } }
+
+/* #417: the deletion request form on the privacy page, and the once-shown notice on the game page */
+.delete-request { margin: var(--space-3) 0; }
+.delete-request-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); }
+.delete-request-row .picker { flex: 1 1 12rem; min-width: 0; }
+.delete-request-row .picker input { width: 100%; box-sizing: border-box; }
+.delete-request-status:empty { display: none; }
+.delete-request-status[data-result="network"], .delete-request-status[data-result="failed"], .delete-request-status[data-result="empty"] { color: var(--warn-ink); font-weight: 700; }
+.delete-notice { position: fixed; z-index: 30; top: var(--space-3); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(36rem, calc(100vw - 2 * var(--space-3))); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3); background: var(--paper-sheet); border: 1.5px dashed var(--ink-soft); border-radius: var(--radius-doodle); box-shadow: 0 4px 14px var(--shadow); }
+.delete-notice[hidden] { display: none; }
+.delete-notice p { margin: 0; flex: 1 1 16rem; }

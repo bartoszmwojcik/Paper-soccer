@@ -222,5 +222,12 @@ export const adminAccounts = () => call("GET", "/admin/accounts", undefined, adm
 /** adminReset(username) → {username, resetCode, resetExpiresAt} (S14). It sends
  * `{}` so it carries Content-Type: application/json like every account POST. */
 export const adminReset = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reset", {}, adminHeaders());
+/** deleteRequest(username) → {requested: true} (#417): asks, without a login, for a named account to be
+ * deleted. The answer is the same whether or not the account exists or a limit was reached. */
+export const deleteRequest = (username) => call("POST", "/account/delete-request", { username });
+/** deleteNoticeSeen() → {account} (#417): the player was shown that a deletion request was cancelled. */
+export const deleteNoticeSeen = () => call("POST", "/account/delete-notice-seen", {});
+/** adminRejectDelete(username) → {username, deleteRequest: null} (#417); 404 when no request waits. */
+export const adminRejectDelete = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reject-delete", {}, adminHeaders());
 /** adminDeleteAccount(username) → {username, deleted: true} (#408); `409 account-unreadable` for a file the server could not read. */
 export const adminDeleteAccount = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/delete", {}, adminHeaders());

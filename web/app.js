@@ -2015,6 +2015,7 @@ const accountsOn = () => !!(config && config.accounts === true);
  * "Moje gry", "Konto", "Wyloguj". Only with accounts on. */
 const shortName = (u) => (u.length > 12 ? u.slice(0, 12) + "…" : u);
 function renderCorner() {
+  renderDeleteNotice();
   const s = t(), on = accountsOn() && meKnown;
   $("account-box").hidden = !on;
   $("account-login").hidden = !on || !!me;
@@ -2027,6 +2028,31 @@ function renderCorner() {
   const current = (id, on) => { if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current"); };
   current("menu-history", screen === "history" || screen === "own");
   current("menu-account", screen === "account");
+}
+
+/* #417: someone asked for this account's deletion and a use cancelled it. The page tells the player once,
+ * under the masthead, and tells the server at once that it was shown (POST delete-notice-seen); "Rozumiem"
+ * closes it. If that POST fails the next page load shows it again. */
+const delNotice = { shown: false, closed: false };
+function renderDeleteNotice() {
+  if (me && me.deleteRequestCancelled === true && !delNotice.shown) {
+    delNotice.shown = true;
+    me.deleteRequestCancelled = false;
+    api.deleteNoticeSeen().catch(() => { /* shown again at the next page load */ });
+  }
+  let el = $("delete-notice");
+  const on = delNotice.shown && !delNotice.closed;
+  if (!on) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "delete-notice"; el.className = "delete-notice"; el.setAttribute("role", "status");
+    el.innerHTML = "<p id=\"delete-notice-msg\"></p><button type=\"button\" class=\"btn-doodle\" id=\"btn-delete-notice\"></button>";
+    document.querySelector(".masthead").after(el);
+    $("btn-delete-notice").addEventListener("click", () => { delNotice.closed = true; renderDeleteNotice(); });
+  }
+  el.hidden = false;
+  $("delete-notice-msg").textContent = t().deleteNotice;
+  $("btn-delete-notice").textContent = t().deleteNoticeOk;
 }
 
 /* The account menu (§ F): Esc closes it and focus returns to the button; a tap outside closes it and focus stays
