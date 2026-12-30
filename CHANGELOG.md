@@ -9,6 +9,7 @@ section of the tagged version as the GitHub Release notes.
 
 ### Added
 - 🏷️ **The installed version** at the bottom of the start screen and of every tab of the admin view (#411): `v0.4.0` for a release (linked to it on GitHub), the short commit for any other build (linked to the commit), `dev` when unknown. It comes from a `build.json` written when packing a release or deploying, so it changes with a deployment and a reload. API, additive: Config `build`.
+- 🧐 **"Game analysis" on the result screen** (#414): one press after a game against the bot, a game of a series, a training game or a game against a friend rewinds it and grades every move, from the passes the browser already holds, so guests and unstored games get it too. The other result buttons keep working; a new game turns it off.
 
 ### Changed
 - 🔎 In the review of an own game and in the admin view's review, "Trainer" is now **"Game analysis"** ("Analiza gry"), and turning it on rewinds the game at once to the empty board and stops auto-play, so the analysis is followed from the first move; turning it off keeps the position (#413).

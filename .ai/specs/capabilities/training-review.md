@@ -23,6 +23,17 @@ Added by #413 (2026-12-30). The switch is named "Analiza gry" / "Game analysis" 
 - WHEN the player turns "Analiza gry" on, from the final position, from mid-game or during auto-play
 - THEN the replay jumps at once to the empty board (as ⏮, no pass-by-pass animation), auto-play stops, ⏮ and ◀ are disabled, ▶ steps from the first move, and the analysis starts; turning it off keeps the position on the board. The same holds in the admin view's review. Opening a game without pressing the switch still shows the final position.
 
+### Requirement: The analysis on the result screen
+Added by #414 (2026-12-30). When a game ends, the result screen SHALL offer one "Analiza gry" / "Game analysis" button among its actions, after a game against the bot, each finished game of a series, a training game and a person-vs-person game (for its two players, not a viewer), when the server serves the engine, the browser supports WebAssembly and the game has passes. It opens the same analysis as the review of an own game, from the passes the browser holds, so it works for a guest and for a game that is not stored; nothing of it is fetched before the press and nothing is sent to the server. The replay bar shows no second switch there.
+
+#### Scenario: One press after the game
+- WHEN a player (logged in or not) presses "Analiza gry" on a result screen, including after a resignation
+- THEN the game rewinds to the empty board with the analysis running, ▶ steps from the first move, and pressing again turns it off and keeps the position
+
+#### Scenario: The other result buttons
+- WHEN the analysis is on
+- THEN "Zagraj jeszcze raz", "Następna gra", "Cofnij" of a training game and the rematch still work, a rematch offer arriving is shown without resetting the analysis; leaving the screen or starting another game turns the analysis off, and the next result opens with it off; turning it off after a training game brings back the game's own trainer
+
 #### Scenario: Deepening one move
 - WHEN the player selects a move whose verdict comes from 200 000 nodes
 - THEN that move's positions are evaluated to 1 000 000 nodes ahead of the other moves, on a slow device too, and its icon's ring inks in (and its grade may change) and the bar turns fully green when the rung finishes
@@ -122,7 +133,7 @@ Added by issue #407 (2026-12-28). The system SHALL offer the same trainer switch
 
 ## As built
 
-- **Where:** the chip "Analiza gry" (was "Trener" before #413) in the replay bar of `#history/<game|series|pvp>/<id>` only (not the result screen's replay; spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
+- **Where:** the chip "Analiza gry" (was "Trener" before #413) in the replay bar of `#history/<game|series|pvp>/<id>`, and the button "Analiza gry" among the actions of the result screen (#414, which supersedes spec Q9). Off on every opening; leaving the replay closes the trainer and terminates its Worker.
 - **Views:** a verdict pill after each move-list entry (the icon and its ring in `--grade-<mark>`, the ring's ink by depth, the rung label, the word and depth in `aria-label` and the tooltip); the evaluation bar beside the board (upright on the long side, filling from the bottom; below 720 px it stands in the sheet's own left margin, as tall as the sheet, with the number in the sheet's bottom-left corner, so it is on screen whenever the pitch is and the pitch keeps its size, #390; `role="meter"`, a number and the rung label); the trainer's proposal ("Propozycja trenera") in place of the engine's line, which is no longer drawn; the progress "Wczytuję analizę…" → "Analiza 20k: n / N" → "Analiza 200k: n / N" → "Analiza 1M: n / N" (and the device-cap note) under the board; past 20k it counts only the moves from k 10 on (#389). A move-list click takes that move to 1M first, past the device cap too; an early move climbs only when opened.
 - **Code:** `web/trainer-view.js` (the screen parts, shared with the admin view), `web/app.js` (Training mode section: which trainer the screen wants), `web/board.js` (`line()`), `web/trainer.js` (queue, ladder, cache, device cap), `web/engine/worker.mjs`, `web/strings.js` › `trainer`, `web/app.css` (Training mode), tokens `--depth-0…3`.
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).

@@ -54,6 +54,7 @@ Pick "Training" on the start screen and play any bot level with a trainer lookin
 - 💡 **"Trainer's move"** suggests your next move when you are out of ideas. It never plays for you.
 - ↩️ **"Take back"** undoes your last move and the bot's reply, as often as you like. A training game is practice: it isn't saved or counted anywhere.
 - 🏁 **"Win in 3 moves":** when the trainer can prove how the game ends, it says so.
+- 🧐 **Analyse the game you have just played.** When a game ends, "Game analysis" on the result screen rewinds it and grades every move, for guests too and without storing anything.
 - 🔎 **Review your own games.** With an account, open a finished game from "My games", turn "Game analysis" on (it rewinds the game to the start) and step through it: each move's grade appears beside the ball.
 
 The trainer uses the same engine and learned evaluation as level 5, and it runs **in your browser**: your device does the thinking. Grades arrive quickly and firm up as the analysis goes deeper (20 thousand, then 200 thousand, then 1 million positions; a slow device stops at 200 thousand), so an early grade can still change. The trainer is strong but not perfect: only a result it has proven is certain.
