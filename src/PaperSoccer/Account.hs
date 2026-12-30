@@ -14,6 +14,8 @@ module PaperSoccer.Account
   , AccountsConfig (..)
   , openAccounts
   , accountsDir
+  , trustProxies
+  , trustsProxy
     -- * Results
   , AccError (..)
   , PublicAccount (..)
@@ -31,6 +33,13 @@ module PaperSoccer.Account
   , resetAccount
   , deleteAccount
   , adminDeleteAccount
+    -- * Deletion requests (#417)
+  , requestDeletion
+  , rejectDeleteRequest
+  , dismissDeleteNotice
+  , deleteWaitSeconds
+  , maxRequestsPerAddress
+  , maxRequestsPerDay
     -- * Own history (E54)
   , sessionUser
   , setStoreGames
@@ -123,6 +132,26 @@ resetSeconds = 7 * 86400
 resetCodeLength :: Int
 resetCodeLength = 10
 
+-- | A deletion request waits 30 days before the administrator decides
+-- (#417), and after a cancellation or a rejection a new request for the same
+-- account is taken only 30 days later.
+deleteWaitSeconds :: NominalDiffTime
+deleteWaitSeconds = 30 * 86400
+
+-- | Deletion requests a network address may send in 24 hours, counted
+-- whether or not they name an account (#417).
+maxRequestsPerAddress :: Int
+maxRequestsPerAddress = 3
+
+-- | Deletion requests the whole site saves in 24 hours (#417).
+maxRequestsPerDay :: Int
+maxRequestsPerDay = 50
+
+-- | Network addresses counted at once; beyond that a new address is held
+-- back (its request saves nothing) until the counts of a day ago go.
+maxAddresses :: Int
+maxAddresses = 10000
+
 -- | How often a session's last visit is rewritten on disk (L11).
 saveSeenSeconds :: NominalDiffTime
 saveSeenSeconds = 3600
@@ -154,6 +183,13 @@ data Account = Account
   -- ^ the box "I want to store my games for future review" (E54, H1)
   , aHistoryOpens :: !Int
   -- ^ own entries opened by this account (E54, H10); nothing else is kept
+  , aDeleteRequest :: !(Maybe UTCTime)
+  -- ^ when a deletion request is waiting, the time it was made (#417)
+  , aDeleteClosed :: !(Maybe UTCTime)
+  -- ^ when the last request was cancelled or rejected (#417): a new one is
+  -- taken only 'deleteWaitSeconds' later
+  , aDeleteNotice :: !Bool
+  -- ^ a request was cancelled by a use and the player has not been told yet
   }
 
 data Pending = Pending
@@ -182,6 +218,11 @@ data St = St
   , stFails :: !(Map Text Fails)
   , stOpensSaved :: !(Map Text UTCTime)
   -- ^ when each account's open counter was last written by 'countOpen' (H10)
+  , stReqByAddr :: !(Map Text [UTCTime])
+  -- ^ deletion requests of the last 24 hours by network address (#417),
+  -- keyed by a salted hash of the address; memory only
+  , stReqSite :: !(Seq UTCTime)
+  -- ^ deletion requests saved in the last 24 hours (#417)
   }
 
 -- | What the store is made of: the data directory (the store lives in
@@ -196,6 +237,10 @@ data AccountsConfig = AccountsConfig
 data Accounts = Accounts
   { axConfig :: AccountsConfig
   , axVar :: MVar St
+  , axSalt :: ByteString
+  -- ^ hashes the network addresses of deletion requests (#417); made at start
+  , axTrusted :: [Text]
+  -- ^ proxies, besides loopback, whose forwarded address is believed (#417)
   }
 
 data AccError
@@ -214,6 +259,8 @@ data AccError
   | DeleteFailed
   -- ^ a deletion the disk refused (#408): the history's marks or the file
   -- could not be written or removed; the account stays, a repeat completes it
+  | NoDeleteRequest
+  -- ^ an admin rejection for an account with no waiting request (#417)
   deriving (Eq, Show)
 
 data PublicAccount = PublicAccount
@@ -221,6 +268,8 @@ data PublicAccount = PublicAccount
   , paCreatedAt :: UTCTime
   , paStoreGames :: Bool
   -- ^ the own-history box (E54, H1)
+  , paDeleteCancelled :: Bool
+  -- ^ a deletion request was cancelled by a use, not yet shown (#417)
   }
   deriving (Eq, Show)
 
@@ -243,6 +292,10 @@ data AccountRow = AccountRow
   , arHistoryGames :: Int
   -- ^ the top-level own entries (E54, H10)
   , arHistoryOpens :: Int
+  , arDeleteRequestedAt :: Maybe UTCTime
+  -- ^ a waiting deletion request (#417)
+  , arDeleteReady :: Bool
+  -- ^ the request has waited 'deleteWaitSeconds': the administrator decides
   }
   deriving (Eq, Show)
 
@@ -301,8 +354,9 @@ openAccounts cfg = do
           broken = Set.fromList [s | Left (s, _) <- loaded]
           logs = ["skipped the account file " <> e <> "; the username stays taken" | Left (_, e) <- loaded]
           bySession = Map.fromList [(sHash s, aUser a) | a <- Map.elems accounts, s <- aSessions a]
-      var <- newMVar (St accounts broken bySession Map.empty Seq.empty Map.empty Map.empty)
-      pure (Right (Accounts cfg var, logs <> [show (Map.size accounts) <> " accounts loaded from " <> dir]))
+      var <- newMVar (St accounts broken bySession Map.empty Seq.empty Map.empty Map.empty Map.empty Seq.empty)
+      salt <- acRandom cfg 32
+      pure (Right (Accounts cfg var salt [], logs <> [show (Map.size accounts) <> " accounts loaded from " <> dir]))
 
 writeAccount :: Accounts -> Account -> IO ()
 writeAccount ax a = do
@@ -321,7 +375,7 @@ unb64 t = either fail pure (convertFromBase Base64 (encodeUtf8 t))
 
 encodeAccount :: Account -> Value
 encodeAccount a =
-  object
+  object $
     [ "format" .= (1 :: Int)
     , "username" .= aUser a
     , "createdAt" .= formatTimeMs (aCreated a)
@@ -333,6 +387,10 @@ encodeAccount a =
     , "storeGames" .= aStoreGames a
     , "historyOpens" .= aHistoryOpens a
     ]
+      -- #417: only when there is one, so a file without a request is written as before
+      <> ["deleteRequestedAt" .= formatTimeMs t | Just t <- [aDeleteRequest a]]
+      <> ["deleteRequestClosedAt" .= formatTimeMs t | Just t <- [aDeleteClosed a]]
+      <> ["deleteRequestCancelled" .= True | aDeleteNotice a]
 
 stateOf :: Account -> Text
 stateOf a = if isJust (aSecret a) then "active" else "reset"
@@ -363,7 +421,11 @@ decodeAccount key raw = do
       -- optional since E54: an E53 file reads as unticked, with no opens
       storeGames <- fromMaybe False <$> o .:? "storeGames"
       opens <- fromMaybe 0 <$> o .:? "historyOpens"
-      pure (Account user created secret lastStep sessions reset storeGames opens)
+      -- optional since #417: a file without them has no request
+      requested <- o .:? "deleteRequestedAt" >>= traverse time
+      closed <- o .:? "deleteRequestClosedAt" >>= traverse time
+      notice <- fromMaybe False <$> o .:? "deleteRequestCancelled"
+      pure (Account user created secret lastStep sessions reset storeGames opens requested closed notice)
 
 -- Helpers ---------------------------------------------------------------------------
 
@@ -485,7 +547,7 @@ commit ax st a added removed = do
       }
 
 publicOf :: Account -> PublicAccount
-publicOf a = PublicAccount (aUser a) (aCreated a) (aStoreGames a)
+publicOf a = PublicAccount (aUser a) (aCreated a) (aStoreGames a) (aDeleteNotice a)
 
 -- | A secret no account has, so an unknown username costs the same work
 -- as a known one (L8).
@@ -555,13 +617,14 @@ confirmSetup ax sid codeText storeGames = case validCodeText codeText of
             Just sealed -> case pReset p of
               Nothing
                 | taken st' user -> pure (st', Left UsernameTaken)
-                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing storeGames 0) []
+                | otherwise -> login' st' (Account user now (Just sealed) step [] Nothing storeGames 0 Nothing Nothing False) []
               Just rh -> case Map.lookup user (stAccounts st') of
                 Just a
                   | Just r <- aReset a
                   , rHash r == rh
                   , rExpires r > now ->
-                      login' st' a {aSecret = Just sealed, aLastStep = step, aReset = Nothing} []
+                      -- a confirmed reset is a use: it cancels a deletion request (#417)
+                      login' st' (cancelRequest now a {aSecret = Just sealed, aLastStep = step, aReset = Nothing}) []
                 _ -> pure (st', Left SetupNotFound)
   where
     login' st a removed = do
@@ -594,7 +657,8 @@ loginAccount ax raw codeText = case (normalizeUsername raw, validCodeText codeTe
           (Just a, Just _, Just step) -> do
             token <- newToken ax
             let h = tokenHash token
-                (a', dropped) = addSession (Session h now now now) a {aLastStep = step}
+                -- a login is a use: it cancels a deletion request (#417)
+                (a', dropped) = addSession (Session h now now now) (cancelRequest now a {aLastStep = step})
             st' <- commit ax (clearFails user st) a' [h] dropped
             pure (st', Right (publicOf a', token))
           _ -> pure (registerFail now user st, Left BadCode)
@@ -615,9 +679,11 @@ visitSession ax (Just token) = modifyMVar (axVar ax) $ \st -> do
         | diffUTCTime now (sSeen s) >= sessionSeconds -> do
             st' <- commit ax st a {aSessions = filter ((/= h) . sHash) (aSessions a)} [] [h]
             pure (st', (Nothing, True))
-        | diffUTCTime now (sSaved s) >= saveSeenSeconds -> do
-            st' <- commit ax st (replace a h s {sSeen = now, sSaved = now}) [] []
-            pure (st', (Just (publicOf a), False))
+        | isJust (aDeleteRequest a) || diffUTCTime now (sSaved s) >= saveSeenSeconds -> do
+            -- a visit is a use: a deletion request ends, written at once (#417)
+            let a' = cancelRequest now (replace a h s {sSeen = now, sSaved = now})
+            st' <- commit ax st a' [] []
+            pure (st', (Just (publicOf a'), False))
         | otherwise ->
             -- in memory only; written at most once an hour (L11)
             pure (st {stAccounts = Map.insert (aUser a) (replace a h s {sSeen = now}) (stAccounts st)}, (Just (publicOf a), False))
@@ -643,7 +709,7 @@ listAccounts ax ownEntries = do
   st <- readMVar (axVar ax)
   now <- now' ax
   pure
-    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss) (aStoreGames a) (ownEntries (aUser a) (aCreated a)) (aHistoryOpens a)
+    [ AccountRow (aUser a) (stateOf a) (aCreated a) (if null ss then Nothing else Just (maximum (map sSeen ss))) (length ss) (aStoreGames a) (ownEntries (aUser a) (aCreated a)) (aHistoryOpens a) (aDeleteRequest a) (maybe False (\t -> diffUTCTime now t >= deleteWaitSeconds) (aDeleteRequest a))
     | a <- Map.elems (stAccounts st)
     , let ss = filter (\x -> diffUTCTime now (sSeen x) < sessionSeconds) (aSessions a)
     ]
@@ -732,6 +798,104 @@ removeAccount ax st a forget = do
       , stFails = Map.delete user (stFails st)
       , stOpensSaved = Map.delete user (stOpensSaved st)
       }
+
+-- Deletion requests (#417) ----------------------------------------------------------------
+
+-- | Believes, besides loopback, the forwarded address of these proxies
+-- (their addresses as the connection shows them).
+trustProxies :: [Text] -> Accounts -> Accounts
+trustProxies ps ax = ax {axTrusted = ps}
+
+-- | Whether a connection from this address is a trusted proxy: loopback
+-- (@127.0.0.0/8@, @::1@, @::ffff:127.x.x.x@) or one given to 'trustProxies'.
+trustsProxy :: Accounts -> Text -> Bool
+trustsProxy ax h = "127." `T.isPrefixOf` h || h == "::1" || "::ffff:127." `T.isPrefixOf` T.toLower h || h `elem` axTrusted ax
+
+-- | Any use of the account (a login, a visit with a valid session, a
+-- confirmed reset) cancels a waiting deletion request; the player is told
+-- once ('aDeleteNotice') and a new request waits 30 days.
+cancelRequest :: UTCTime -> Account -> Account
+cancelRequest now a = case aDeleteRequest a of
+  Nothing -> a
+  Just _ -> a {aDeleteRequest = Nothing, aDeleteClosed = Just now, aDeleteNotice = True}
+
+-- | Whether a new request for the account is taken: none is waiting and the
+-- last one was not cancelled or rejected in the last 30 days.
+takesRequest :: UTCTime -> Account -> Bool
+takesRequest now a =
+  isNothing (aDeleteRequest a) && maybe True (\t -> diffUTCTime now t >= deleteWaitSeconds) (aDeleteClosed a)
+
+-- | Drops the counts older than 24 hours.
+sweepRequests :: UTCTime -> St -> St
+sweepRequests now st =
+  st
+    { stReqByAddr = Map.filter (not . null) (Map.map (filter fresh) (stReqByAddr st))
+    , stReqSite = Seq.dropWhileL (not . fresh) (stReqSite st)
+    }
+  where
+    fresh t = diffUTCTime now t < 86400
+
+-- | A request, from anyone, to delete a named account (#417). The answer is
+-- always the same, so it says nothing: only a real account's request is
+-- saved, as its date in the account file, and only within the limits (one
+-- waiting request per account, none within 30 days of a cancelled or
+-- rejected one, 'maxRequestsPerAddress' per network address and
+-- 'maxRequestsPerDay' for the site, both over the last 24 hours). The
+-- address is kept only as a salted hash in memory, for 24 hours. Nothing is
+-- ever deleted by this; the administrator decides. A write the disk refuses
+-- is logged without the address and the answer stays the same.
+requestDeletion :: Accounts -> Text -> Maybe Text -> IO ()
+requestDeletion ax addr mRaw = modifyMVar (axVar ax) $ \st0 -> do
+  now <- now' ax
+  let st1 = sweepRequests now st0
+      byAddr = stReqByAddr st1
+      key = sha256Hex (axSalt ax <> encodeUtf8 addr)
+      mine = maybe 0 length (Map.lookup key byAddr)
+      room = Map.member key byAddr || Map.size byAddr < maxAddresses
+  if mine >= maxRequestsPerAddress || not room
+    then pure (st1, ())
+    else do
+      let st2 = st1 {stReqByAddr = Map.insertWith (<>) key [now] byAddr}
+      case mRaw >>= normalizeUsername >>= (`Map.lookup` stAccounts st2) of
+        Just a
+          | takesRequest now a
+          , Seq.length (stReqSite st2) < maxRequestsPerDay -> do
+              r <- X.try (commit ax st2 a {aDeleteRequest = Just now} [] [])
+              case r of
+                Left (err :: X.IOException) -> do
+                  hPutStrLn stderr ("accounts: a deletion request could not be saved: " <> show err)
+                  pure (st2, ())
+                Right st3 -> pure (st3 {stReqSite = stReqSite st3 |> now}, ())
+        _ -> pure (st2, ())
+
+-- | The administrator rejects a waiting request (#417): the request goes,
+-- the account stays as it was, and a new request waits 30 days.
+rejectDeleteRequest :: Accounts -> Text -> IO (Either AccError Text)
+rejectDeleteRequest ax raw = case normalizeUsername raw of
+  Nothing -> pure (Left NoSuchAccount)
+  Just user -> modifyMVar (axVar ax) $ \st -> case Map.lookup user (stAccounts st) of
+    Nothing -> pure (st, Left NoSuchAccount)
+    Just a
+      | isNothing (aDeleteRequest a) -> pure (st, Left NoDeleteRequest)
+      | otherwise -> do
+          now <- now' ax
+          st' <- commit ax st a {aDeleteRequest = Nothing, aDeleteClosed = Just now} [] []
+          pure (st', Right user)
+
+-- | The player has seen that a request was cancelled (#417): the notice is
+-- not shown again. Not a visit (H3). 'Nothing' without a valid session.
+dismissDeleteNotice :: Accounts -> Maybe Text -> IO (Maybe PublicAccount)
+dismissDeleteNotice _ Nothing = pure Nothing
+dismissDeleteNotice ax (Just token) = modifyMVar (axVar ax) $ \st -> do
+  now <- now' ax
+  case liveAccount st now token of
+    Nothing -> pure (st, Nothing)
+    Just a
+      | not (aDeleteNotice a) -> pure (st, Just (publicOf a))
+      | otherwise -> do
+          let a' = a {aDeleteNotice = False}
+          st' <- commit ax st a' [] []
+          pure (st', Just (publicOf a'))
 
 -- Own history (E54) -------------------------------------------------------------------
 
