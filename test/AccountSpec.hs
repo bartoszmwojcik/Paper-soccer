@@ -1654,6 +1654,19 @@ saveTests =
         forM_ [(tokA, "ola"), (tokB, "ala")] $ \(t, otherName) -> do
           v <- ownItem s t pid
           assertBool "no other account's username" (not (encodeUtf8 otherName `BS.isInfixOf` BL.toStrict (encode v)))
+    , testCase "a re-registered namesake cannot take a deleted account's saved game (negative)" $ do
+        s <- server "save-namesake"
+        gid <- guestGame s [("X-Browser-Id", browser 'a')]
+        (secret, tok) <- createAccount s "bob"
+        rStatus <$> saveGame s (as' tok 'a') "game" gid >>= (@?= 200)
+        advance s 30
+        code <- codeNow s secret
+        rStatus <$> deleteWith s tok code >>= (@?= 200)
+        advance s 30
+        (_, tok2) <- createAccount s "bob"
+        r <- saveGame s (as' tok2 'a') "game" gid
+        (rStatus r, errCode r) @?= (409, "seat-taken")
+        ownIds <$> ownList s tok2 >>= (@?= [])
     , testCase "deleting the account forgets a saved game, on disk too; an entry without the new fields is unchanged" $ do
         dir <- freshDir "save-delete"
         (s, _) <- serverAt dir (keyOf 'a') t0

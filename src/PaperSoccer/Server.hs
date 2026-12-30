@@ -866,6 +866,8 @@ saveBotGame store a gid req = do
       -- the series first (its lock, then each game's), as the series' own updates take them
       r <- case seriesCell of
         Nothing -> fmap (const (savedJson "game" gid)) <$> markGame now cell
+        -- the proof first: without it nothing tells whether the series is in an account
+        Just _ | not (proven (lvMeta peek)) -> pure (Left NotYourGame)
         Just (sid, scell) -> modifyMVar scell $ \ls -> do
           let sm = lvMeta ls
           case seriesSeat sm of
@@ -888,6 +890,7 @@ saveBotGame store a gid req = do
     user = paUsername a
     browser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
     seriesSeat sm = seatFor a (mAccount sm) (ownMarkedAt sm)
+    proven m = isJust browser && browser == mBrowser m
     -- one game under its lock: the checks, then the mark
     markGame now cell = modifyMVar cell $ \live@(Live g m) ->
       case check g m of
@@ -900,7 +903,7 @@ saveBotGame store a gid req = do
     check g m
       | grTraining g = Left TrainingNotSaved
       | not (isOver g) = Left ClaimNotOver
-      | isNothing browser || browser /= mBrowser m = Left NotYourGame
+      | not (proven m) = Left NotYourGame
       | otherwise = seatFor a (mAccount m) (ownMarkedAt m)
 
 -- | Saves one seat of a finished pvp game ('saveOwnGame'): the seat of the
