@@ -1,0 +1,6 @@
+# D56 — A tournament of many contestants, people and bots, played over a period its creator sets
+- Date, owner: 2026-12-30, product owner (session user)
+- Context and the options weighed: D17 used "tournament" for a series between the same two opponents. The owner now asks for a tournament with invited people and one or more bots as contestants. Options for the timing: live in one sitting (agent recommendation, it fits today's in-memory games and time limits), or spread over a period.
+- Decision and why: spread over a period; the person who creates the tournament says how long it lasts. "Choosing how to play" means both the tournament system (such as everyone against everyone, or a cup) and the match settings (such as pitch, single game or series). No reasons were given.
+- Consequences, and what would make us revisit it: the agent's reading is that a tournament must survive a server restart, which today's live games do not (D21, D37). Several people in one tournament goes beyond D39 (two people, single games), and people playing a series goes beyond D39 too. Open: what a game not started in the period scores (a draw, or zero for both), whether one game is played in one sitting, which systems the first version has, and how bots take part.
+- Status: active (extends D17 and D39; does not change series of games)
