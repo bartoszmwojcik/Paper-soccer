@@ -1,7 +1,7 @@
 # Paper Soccer vs Bot — product brief
 
-- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot); refreshed 2026-12-06 (admin view of games and statistics); refreshed 2026-12-22 (person vs person, login, own game history); refreshed 2026-12-27 (the trainer's proposal)
-- Mode: own (2026-11-27, 2026-12-06 and 2026-12-22, the latter two on the running product, with its compatibility checks added); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; own for 2026-12-27 (stated by the owner), on the running product with its compatibility checks added; Owner: product owner (session user); Pass: full
+- Date: 2026-11-27; refreshed 2026-12-01 (move replay); refreshed 2026-12-05 (series of games, epic E05); refreshed 2026-12-05 (E34, the MLP bot); refreshed 2026-12-06 (admin view of games and statistics); refreshed 2026-12-22 (person vs person, login, own game history); refreshed 2026-12-27 (the trainer's proposal); refreshed 2026-12-30 (tournament)
+- Mode: own (2026-11-27, 2026-12-06 and 2026-12-22, the latter two on the running product, with its compatibility checks added); existing for the 2026-12-01 and 2026-12-05 refreshes, with the own-mode assumption checks kept; own for 2026-12-27 and 2026-12-30 (stated by the owner), on the running product with its compatibility checks added; Owner: product owner (session user); Pass: full
 - Evidence basis:
   - There is no user research, usage data or benchmark from anyone other than the owner.
   - Every claim is either the owner's decision (records D01–D37), a measurement of bots against bots (E34 only), an observation of the code or the running server, or an untested belief.
@@ -17,7 +17,8 @@
   - The second 2026-12-05 refresh covers E34 only: the owner's decisions D23–D29 about an MLP bot, and the measured results of the learned-evaluation study (E29–E33) they rest on. Those results are measurements of bots against bots, not of players. Whether players want a stronger level 6 is untested (A08).
   - The 2026-12-06 refresh covers the admin view only: the owner's decisions D30–D37, and what `src/PaperSoccer/Server.hs`, `Api.hs`, `docs/api.md` and the running server on prodesk1 show about the games held in memory.
   - The 2026-12-22 refresh covers person vs person, login and each player's own history only. It rests on the owner's decisions D39–D51 and a fourth direct account from the owner (interview note 2026-12-22), with no recent situation described. The request for person vs person is second-hand, from one person not named. It also uses the first usage data: the public server's admin statistics for 2026-12-07 to 2026-12-22, which show no human game by anyone but the owner.
-- Coverage: 212 claims — 168 sourced (interview 10, data 6, document 138, product 14, benchmark 0), 0 synthetic, 44 assumed; 2 entries on the collection plan. Before the 2026-12-27 refresh it was 191 by the same rule (the header said 190; the D52 row was added later). Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
+  - The 2026-12-30 refresh covers the tournament only. It rests on a sixth direct account from the owner (interview note 2026-12-30): a user, not named, wants to hold a tournament in their own team. The request is second-hand. The team's size, how it plays today and whether this is the person behind an earlier request are unknown, so it is not counted as independent of them. The owner's decisions are D56–D60; the repository was read the same day.
+- Coverage: 254 claims — 192 sourced (interview 11, data 6, document 159, product 16, benchmark 0), 0 synthetic, 62 assumed; 3 entries on the collection plan. Before the 2026-12-30 refresh it was 216 by the same rule (the header said 212; later rows were not counted). Before the 2026-12-27 refresh it was 191 by the same rule (the header said 190; the D52 row was added later). Before the 2026-12-22 refresh it was 130 by the same rule (the header said 129; the D38 row was added later). Before the 2026-12-06 refresh it was 100; before the E34 refresh, 78; the 2026-12-01 header said 53. The 2026-11-27 header said 39; recounting that version by the same rule gives 41. These are tagged lines, not independent sources: every interview line is the owner's.
 - Synthetic hypotheses outside Coverage: 0
 - Definition of Ready signed by: product owner (session user), 2026-11-27.
   - Ready for: implementation planning of the first version (Scope › Now).
@@ -29,13 +30,41 @@
   - Admin view of games and statistics (D30–D37): ready for a feature spec. Shipping the anonymous browser id to the public server waits for Q16. Signed by the owner (session user), 2026-12-06. See the Definition of Ready addendum — admin view.
   - Person vs person, login and own history (D39–D51): ready for feature specs; login on the public server waits for Q24. Signed by the owner (session user), 2026-12-22. See the Definition of Ready addendum — person vs person, login and own history, 2026-12-22.
   - The trainer's proposal (D53): the review half is ready for a spec addendum to the training-mode spec, whose proposals the owner confirms there; the training-game half waits for Q30 and Q32. Not signed in the session: the owner asked the agent to proceed without confirmation (2026-12-27). See the Definition of Ready addendum — the trainer's proposal, 2026-12-27.
+  - Tournament (D56–D60): ready for the test by hand and a feature spec; not for implementation. Signed by the owner (session user), 2026-12-30, with the agent's proposals kept as proposals. See the Definition of Ready addendum — tournament, 2026-12-30.
+- Sources (2026-12-30): `.ai/specs/research/interviews/2026-12-30-owner-multi-player-tournament.md`; `research/decisions/D56-tournament-many-contestants.md` … `D60-tournament-needs-account.md`; `docs/api.md` (PvpGame, Accounts and login, Limits), `README.md`, `BACKWARD_COMPATIBILITY.md`, `.ai/specs/2026-12-24-person-vs-person.md`, `.ai/specs/2026-12-05-series-of-games.md`, issue #157, as read on 2026-12-30.
 - Sources (2026-12-27): `.ai/specs/research/interviews/2026-12-27-owner-trainer-proposal.md`; `research/decisions/D53-trainer-proposal.md`; `web/app.js` (`renderTrainer`, `renderTrainerLast`), `web/board.js` (`line`), `web/strings.js` (`trainer`), `.ai/specs/2026-12-26-training-mode.md`, as read on 2026-12-27.
 - Sources (2026-12-22): `.ai/specs/research/interviews/2026-12-22-owner-history-and-pvp.md`; `research/decisions/D39-person-vs-person-online.md` … `D51-login-month-from-last-visit.md`; `GET /api/v1/admin/stats` on the public server, read 2026-12-22; `docs/api.md` (Request headers, Admin view, Limits), `src/PaperSoccer/History.hs`, `web/api.js`, `docs/adr/0001-frontend-plain-js-svg.md` §5, `BACKWARD_COMPATIBILITY.md`, `~/ps/deploy.sh` on prodesk1, as read on 2026-12-22.
 - Sources: `.ai/specs/research/decisions/D01-target-audience.md` … `D37-unfinished-games-history-only.md`; `.ai/specs/research/interviews/2026-12-01-owner-bot-match-analysis.md`, `2026-12-05-owner-tournament-request.md`, `2026-12-06-owner-admin-traffic.md`; for the admin view, `src/PaperSoccer/Server.hs`, `src/PaperSoccer/Api.hs` (`GameRecord`), `docs/api.md` (Limits, Creator mode), `BACKWARD_COMPATIBILITY.md`, and the server process and `deploy.sh` on prodesk1, as read on 2026-12-06; the session requests (2026-11-27, 2026-12-01, 2026-12-05); epic E05 (#8); `docs/api.md`, `web/app.js` as read on 2026-12-01; `docs/api.md`, `docs/engine.md`, `src/PaperSoccer/Bot.hs` (`chooseMove`), `BACKWARD_COMPATIBILITY.md` as read on 2026-12-05; for E34, `.ai/specs/2026-12-01-learned-eval-bot.md`, `.ai/specs/research/2026-12-learned-eval/README.md`, `learn/runpod-hours.csv`, issues #132 and #154, `docs/api.md` and `test/BotSpec.hs` as read on 2026-12-05.
 
 ## Decision summary
 
-**Current decision (2026-12-27): the trainer can show its best move in place of the player's move, as a proposal (D53).**
+**Current decision (2026-12-30): a tournament of many contestants, people and bots, played over a period its creator sets (D56–D60).**
+
+A user told the owner they want to hold a tournament in their own team (interview note 2026-12-30). This is one second-hand request with no detail. The owner decided:
+- **Who plays:** invited people, each with an account and signed up for the tournament (D60), and one or more bots as full contestants (D58).
+- **How:** everyone plays everyone. The creator picks the match settings and how long the tournament lasts. Each game is played in one sitting, at any time in that period (D56, D57).
+- **A game nobody started** by the end scores zero for both sides (D57). What a half-played series scores is open (Q39).
+- **Finding it again:** "My tournaments" on the start screen, and past tournaments under the tab with the player's username. A lost link does not matter, because the account knows the player's tournaments (D60).
+
+Everything else in Key flows › Tournament is the agent's proposal: points, ties, closing the list at the start, no public list.
+
+This changes two earlier choices. D17 used "tournament" for a series between two opponents, which stays as it is. D43 lets people play each other with only a nickname; a tournament is the one exception.
+
+**Cost and risk:**
+- The largest part is a tournament that outlives a server restart: contestants, results and the table must be saved, while today's live games are not (D21, D37). A game cut off by a restart would be played again (proposal).
+- Accounts must be on. On the public server they wait for the owner's answer on privacy (Q24), so this blocks tournaments there.
+- Every contestant sets up an authenticator app before their first game. The agent advised against requiring an account for this reason; the owner chose it so that nobody loses their tournament (A16).
+- Everyone against everyone grows fast: 8 contestants make 28 matches. Both people must be online together, there is no email to remind them (N13), and whether anyone but the owner has played another person here is unknown (A15).
+
+**Not ready to build yet:** we know what the user asked for, not what their team does today or what fails. Two beliefs are untested, and the owner has not decided whether to go ahead without testing them: that a team arranges and plays its matches in time (A15), and that its members will create accounts (A16).
+
+**What could change this:** A15 most of all. The cheapest check needs no new code: the person who asked runs a small tournament by hand, with today's invite links and a results sheet.
+
+**Not in the first version:** a cup, games by correspondence, reminders, a public list of tournaments (N17–N20).
+
+**Next action:** the owner asks the user about their team (collection plan) and whether they would run the test by hand. A feature spec can be written alongside.
+
+**Earlier decision (2026-12-27): the trainer can show its best move in place of the player's move, as a proposal (D53).**
 
 The owner wants this in a training game and in the review of a game. They want to ask the trainer for its best move "instead of my move". It is drawn as a proposal, looks different from the player's moves, and stays until the player goes on to make their move (interview note 2026-12-27). The owner described no case where it was missing. They did not say why today's trainer is not enough. They then asked the agent to proceed on its own assumptions, so everything below beyond D53 is the agent's proposal, not confirmed.
 
@@ -237,6 +266,8 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - Players want to review their past games to improve. `[ASSUMPTION]` owner's belief ("for training purposes - quite natural"), no player described it (A12)
 - One person, not named, asked the owner for games of person against person. Reported by the owner; who they are, and whether it is the same person who asked for tournaments, is unknown. `[INTERVIEW]` owner, 2026-12-22 (second-hand, `research/interviews/2026-12-22-owner-history-and-pvp.md`)
 - Two players of a person-vs-person game are each on their own phone or computer. `[DOCUMENT]` D39
+- One user, not named, wants to hold a tournament in their own team. Reported by the owner; what kind of team it is, its size and how they play today are unknown. `[INTERVIEW]` owner, 2026-12-30 (second-hand, `research/interviews/2026-12-30-owner-multi-player-tournament.md`)
+- A tournament is for people who know each other and are invited; its creator chooses the contestants. `[ASSUMPTION]` agent reading of the request and N12
 - Decider for scope decisions: the product owner (session user)
 
 ## Problems, with evidence
@@ -268,6 +299,9 @@ Anyone with a browser, on desktop or phone, can play paper soccer against a comp
 - The trainer draws the engine's line (its move and up to 4 replies) as dashed passes in each side's pen, from the position on the board, only when the board stands on a move boundary and "Pokaż linię" is on; it is on by default and remembered per browser. The first move is drawn at full opacity with a dashed ring where the ball stops, the replies at 0.7; after the player's first pass of a move the board is off the boundary and the line is gone. `[PRODUCT]` `web/app.js` `renderTrainer`, `trainerAt`, `web/board.js` `line`, read 2026-12-27
 - In a training game, after the player's move, the engine's preferred move is given only as arrows under the board ("Lepszy był: …"), and only when the verdict says the move was not the engine's. `[PRODUCT]` `web/app.js` `renderTrainerLast`, read 2026-12-27
 - In a review, selecting a move shows the position after it, so the line starts after the played move; the trainer's alternative to it is drawn only when the player steps back one move, with nothing tying it to the move played. `[PRODUCT]` `web/replay.js` (cursor after the move), `web/app.js` `trainerAt`, read 2026-12-27
+- What the user who wants a team tournament does today, and what goes wrong without one, was not described. The request names a solution, not a problem; see the collection plan.
+- A person-vs-person game links two people for one game and its rematches; nothing joins several people or keeps a table of results. `[PRODUCT]` `docs/api.md` (PvpGame, Rematch), read 2026-12-30
+- Live games of every kind are lost on a restart, an invite expires after 1 hour, and a turn after 10 minutes. `[PRODUCT]` `docs/api.md` (Limits), read 2026-12-30
 
 ## Product and how it stands out
 
@@ -293,11 +327,14 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 - The admin view must not change play for anyone else: no login, no new step before a game, and no slower answers. `[ASSUMPTION]` agent proposal, follows from D01 and N02
 - Person vs person outcome (2026-12-22): two people, each on their own device, can play a full game under R01–R07 and R12 after one sends the other a link, with only a nickname each. `[DOCUMENT]` D39, D43
 - History outcome (2026-12-22): a logged-in player who ticked the box can list their games and open any of them with the replay controls. `[DOCUMENT]` D40, D41
-- Person vs person needs no account. `[DOCUMENT]` D43
+- Person vs person needs no account, except in a tournament (D60). `[DOCUMENT]` D43
 - Play against a bot also stays possible without an account; login is never a step before a game. `[ASSUMPTION]` agent reading of D41 ("for the history") and D01
 - No target was set for how many people should play each other or keep a history.
 - Trainer's proposal outcome (2026-12-27): in a training game and in a review, the player can ask for the trainer's best move in place of their own and see it, distinct from their moves, until they go on. `[DOCUMENT]` D53
 - No target was set for how often the proposal is used.
+- Tournament outcome (2026-12-30): a person can invite several people and add bots, set the period and the match settings, and every contestant gets a place in one table. `[DOCUMENT]` D56–D58
+- Contestants see the results and the table during the tournament and after it ends. `[ASSUMPTION]` agent proposal
+- No target was set for how many tournaments are created or how many of their matches are played.
 
 ## Scope
 
@@ -337,11 +374,20 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 
     See Key flows › Person vs person and › Login and own history.
   - Added 2026-12-27: the trainer's proposal (D53), in the training game and in the review of an own game, in `web/` only. The owner said "the review of a game"; limiting it to own games, the only replay with a trainer today, is the agent's reading (Q33). The game half waits for Q30 and Q32. See Key flows › Trainer's proposal. The training mode it extends was specified separately (`.ai/specs/2026-12-26-training-mode.md`, shipped in #367 and #368).
+  - Added 2026-12-30: the tournament (D56–D60).
+    - Everyone against everyone, over a period the creator sets, with a choice of board size and of a single game or a series (D56, D57).
+    - Invited people, each with an account, and bots as full contestants (D58, D60).
+    - "My tournaments" on the start screen, and past tournaments under the username (D60).
+    - A series between two people, as a match setting of a tournament only (D56).
+
+    It depends on login. See Key flows › Tournament.
 - **Later:**
   - ~~Tournaments of many games, scored per R08–R09 (D03).~~ Moved to Now on 2026-12-05 as series of games (D17).
   - Variety inside the bots themselves (a random choice among equal or nearly equal moves, or evaluation noise), if ever wanted: a measured study, not part of this scope (D22).
   - ~~User login (D01).~~ Moved to Now on 2026-12-22 (D41).
   - A series between two people (best of 3 or 5). Not discussed; the agent's reading is that D39 asks for single games. `[ASSUMPTION]` agent reading
+  - The same series outside a tournament stays here (#157).
+  - A cup, where the winner of each pairing goes on (D57). It needs a winner of every pairing and a deadline per round.
 - **Not doing:** see Non-goals
 
 ## Domain glossary
@@ -370,6 +416,10 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | Own history | the list of a logged-in player's games played while their box "I want to store my games" was ticked (D40, R19, D54); a feature of the account, not a consent | owner | that player only |
 | Engine line | the engine's preferred move and up to 4 replies from the position on the board, drawn as dashed passes when "Pokaż linię" is on (training-mode spec) | owner | players with the trainer on |
 | Trainer's proposal | the trainer's best complete move, shown on request in place of the player's own move, looking different from the player's moves, until the player goes on (D53) | owner | players with the trainer on |
+| Tournament | several contestants, people and bots, each playing one match against every other within a period the creator sets, with one table (D56–D58). Not a series, which is two opponents, and not `bot-tune tournament` | owner | its contestants |
+| Contestant | a person with an account who signed up for the tournament, or a bot at a chosen level (D58, D60) | owner | its contestants |
+| Tournament match | the meeting of two contestants: a single game or a best-of-3 or best-of-5 series, as the creator set | owner | its contestants |
+| Tournament creator | the person who sets up the tournament, its period, match settings and bots, and invites people (D56, D58) | owner | its contestants |
 
 ## Key flows
 
@@ -473,6 +523,28 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
   - A position with one complete move, or with a win in one move, shows that move, as the line does. `[ASSUMPTION]` agent proposal, follows the training-mode spec's line
   - When the player's move was the trainer's move, the proposal equals it and the screen says so. `[ASSUMPTION]` agent proposal
 
+### Tournament (D56–D60)
+
+- Decided steps:
+  - The creator sets how long the tournament lasts and the match settings. `[DOCUMENT]` D56
+  - The creator picks the bots and their levels. `[DOCUMENT]` D58
+  - A person opens the invitation, signs up, and must have an account to take part. `[DOCUMENT]` D60
+  - Everyone plays everyone, each game in one sitting at any time in the period. `[DOCUMENT]` D57
+  - A person plays a bot whenever they like; the server plays the bot-against-bot matches itself. `[DOCUMENT]` D58
+  - A player in at least one tournament has "My tournaments" on the start screen, so a lost link is never needed. `[DOCUMENT]` D60
+  - Past tournaments are viewed under the tab with the player's username. `[DOCUMENT]` D60
+- Proposed steps, for the spec to confirm:
+  - Each pair meets once, and all matches have the same board size and length. `[ASSUMPTION]` agent proposal
+  - The creator must have an account too, and says whether they play. `[ASSUMPTION]` agent proposal
+  - Someone without an account who opens the invitation creates one and comes back to the sign-up. `[ASSUMPTION]` agent proposal
+  - The creator starts the tournament; from then on nobody joins. `[ASSUMPTION]` agent proposal
+  - Two people agree on a time outside the app. One opens their match and waits, and the other joins from the tournament page. Today's limits hold: 1 hour of waiting and 10 minutes per turn. A match whose waiting ran out was not started and can be tried again. `[ASSUMPTION]` agent proposal
+  - A game cut off by a server restart is played again; finished results are kept. `[ASSUMPTION]` agent proposal
+  - A game started before the end of the period may finish and counts. `[ASSUMPTION]` agent proposal
+  - The table shows points, matches played and matches left, to contestants and anyone with the tournament's link. There is no public list. `[ASSUMPTION]` agent proposal
+  - A tournament still running is listed in "My tournaments"; one that ended moves under the username. `[ASSUMPTION]` agent reading of D60
+  - Bot-against-bot matches open with a few random passes, as a bot series does (R16). `[ASSUMPTION]` agent proposal
+
 ## Business rules
 
 | Id | Rule | Applies to | Source | Status | Review by | Required path to change | Owner | Supersedes |
@@ -496,9 +568,13 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | R17 | An E34 MLP variant becomes a public level only if it meets both conditions, both by node count (tournament of the full panel) and on the 1 s clock (series of the top bots): (1) it is first by Elo point estimate, with no other bot significantly above it; (2) its difference to G3 (`search-learned-g3:200000`) has a 95% interval, from resampling over seeds, that excludes zero. It also needs the hard limit per move on the clock (#154) first. | public levels, E34 | `[DOCUMENT]` D23, D24; G5 decision of 2026-12-05 (research README) | active | when E34's final tournament is planned | owner approves a superseding row | owner | none |
 | R18 | The admin endpoints exist only when the server is started with the admin token file, and answer only a request carrying exactly that token. Any other request is refused. A request that starts a game, series or match and carries exactly that token marks the new game as the admin's; any other token is ignored and the game starts unmarked. There is one token; replacing the file and restarting revokes the old one. | server, admin view | `[DOCUMENT]` D32, D34 (accepted agent recommendations) | active | with login (N02) | owner approves a superseding row | owner | none |
 | R19 | A player's own history holds only the games they played while logged in with the box "I want to store my games for future review" ticked, and a finished game its player saved to it on request (D55). Unticking it stops later games from being added; games already in it stay. Only that player sees their history. The box does not change what the admin view saves. A new account starts with the box as the create-account form left it, ticked at first; it is a feature of the account the player can turn off, and no text calls it a consent (D54, superseding the consent wording of D40). | server, web, own history | `[DOCUMENT]` D40, D54 | active | when Q16 or Q24 is answered | owner approves a superseding row | owner | none |
-| R20 | A person-vs-person game needs only a nickname from each player; no player has to log in to play it. | person vs person | `[DOCUMENT]` D43 | active | when Q20 is answered | owner approves a superseding row | owner | none |
+| R20 | A person-vs-person game needs only a nickname from each player; no player has to log in to play it. | person vs person | `[DOCUMENT]` D43 | active; superseded by R26 for tournament matches (2026-12-30) | when Q20 is answered | owner approves a superseding row | owner | none |
 | R21 | A login keeps the player logged in on that device until a month passes without a visit; each visit starts the month again, and no new code is asked for within it. Logging out ends the login on that device only. The administrator's account reset ends every login of the account. | login | `[DOCUMENT]` D50, D51; the reset ending every login is the agent's reading of D51's consequence | active | unknown | owner approves a superseding row | owner | none |
 | R22 | Showing the trainer's proposal never draws, plays or sends a pass. The player draws every pass of their move, and the server judges it like any pass. | web, training game, review | `[DOCUMENT]` D53 ("I see it as a proposal"); the training-mode spec ("Nothing the Worker says changes a game"); writing it as a rule is the agent's proposal | proposal | with the training-mode addendum | owner approves | owner | none |
+| R23 | In a tournament, every contestant plays every other contestant, people and bots alike. | tournament | `[DOCUMENT]` D57, D58 | active | when a cup is planned | owner approves a superseding row | owner | none |
+| R24 | A tournament game not started by the end of the period scores zero for both contestants. | tournament | `[DOCUMENT]` D57; that it also holds against a bot is the agent's reading; a series begun but not decided is Q39 | active | if many matches in a real tournament are never started | owner approves a superseding row | owner | none |
+| R25 | A won tournament match gives 1 point and a lost one 0; a series counts as one match. Equal points share a place. | tournament | `[ASSUMPTION]` agent proposal; D57 gives only the zero of R24 | proposal | with the tournament spec | owner approves | owner | none |
+| R26 | Only a person logged in to an account can sign up for a tournament and play its matches as a contestant. | tournament | `[DOCUMENT]` D60 | active | if people drop out at creating an account (A16) | owner approves a superseding row | owner | R20 (tournament matches only) |
 
 ## Non-goals
 
@@ -509,8 +585,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N03 | Native mobile apps | one responsive web app covers desktop and phone | owner | active | if store presence or offline play becomes needed | owner approves a superseding row | `[DOCUMENT]` D02 | none |
 | N04 | Replay or take-back during an unfinished game or match | the owner asked for replay after the end (D14); take-back would change a live game | owner | superseded by D52 for training games only (2026-12-26); active for ordinary games, series, pvp and matches | unknown | owner approves a superseding row | `[DOCUMENT]` D16 (agent proposal, confirmed 2026-12-01) | none |
 | N05 | Server or wire-format changes, saved or exported replays, move notation | the finished Game and Match already carry every pass; persistence and notation would become protected surfaces once they exist (`BACKWARD_COMPATIBILITY.md`) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D16 (agent proposal, confirmed 2026-12-01); data presence per `docs/api.md` | none |
-| N06 | Two humans playing each other, in a single game or a series | the owner chose series against a bot and between bots, not human against human | owner | superseded by D39 for single games (2026-12-22); a series between two people is in Later | when two-player play is raised | owner approves | `[DOCUMENT]` D17 (option (c) not chosen; recording it as a non-goal is the agent's proposal) | none |
-| N07 | A round robin of many bots in the browser | the owner clarified that a tournament means a series between the same two opponents; the round robin stays offline in `bot-tune tournament` | owner | proposal | unknown | owner approves | `[DOCUMENT]` D17 clarification (recording it as a non-goal is the agent's proposal) | none |
+| N06 | Two humans playing each other, in a single game or a series | the owner chose series against a bot and between bots, not human against human | owner | superseded by D39 for single games (2026-12-22); a series between two people is in Later, and in Now only as a tournament's match setting (D56, 2026-12-30) | when two-player play is raised | owner approves | `[DOCUMENT]` D17 (option (c) not chosen; recording it as a non-goal is the agent's proposal) | none |
+| N07 | A round robin of many bots in the browser | the owner clarified that a tournament means a series between the same two opponents; the round robin stays offline in `bot-tune tournament` | owner | superseded in part by D58 (2026-12-30): a tournament may hold several bots, which play each other; a tournament of bots alone was not discussed and stays a proposal | unknown | owner approves | `[DOCUMENT]` D17 clarification (recording it as a non-goal is the agent's proposal) | none |
 | N08 | Path B in E34: policy/value networks with MCTS, or a network on the raw board alone | E34 keeps the learned evaluation inside the existing search (path A) on the study's hand-designed features; spec Q2 still allows a small raw part next to them | owner | active | if the MLP stage fails R17 | owner approves a superseding row | `[DOCUMENT]` spec `.ai/specs/2026-12-01-learned-eval-bot.md` D1 and Q2 (owner, 2026-12-01) | none |
 | N09 | Storing IP addresses or any other personal data to tell players apart | the anonymous browser id is enough to count players; an IP address is personal data under the GDPR | owner | superseded by N15 (D46, 2026-12-22) | unknown | owner approves a superseding row | `[DOCUMENT]` D33 (option (d) not chosen) | none |
 | N10 | Keeping games or statistics across a server restart | the owner was content with what is in memory | owner | superseded by D35 (2026-12-06) | if traffic over a longer period is needed | owner approves a superseding row | `[DOCUMENT]` D31 | none |
@@ -519,6 +595,10 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | N15 | Storing personal data beyond the account a player creates and the nicknames players type, including IP addresses | narrows N09 now that login exists | owner | active | when Q24 is answered | owner approves a superseding row | `[DOCUMENT]` D46 | N09 |
 | N13 | Email, reset by email, and sign-in through Google or another provider | the owner chose a login with no email (D42, kept by D45) | owner | active | when Q21 is answered | owner approves a superseding row | `[DOCUMENT]` D42 (options b and c not chosen) | none |
 | N16 | Playing the trainer's proposal for the player, and limiting or counting how often it is asked for | D53 asks to see a proposal (R22); a training game counts nowhere, and the review is of a finished game | owner | proposal | if the owner wants a "play it" button | owner approves | `[DOCUMENT]` agent proposal in the 2026-12-27 session, not confirmed | none |
+| N17 | A cup or any system but everyone against everyone in the first version | it needs a winner of every pairing and a deadline per round | owner | active | after the first real tournament | owner approves a superseding row | `[DOCUMENT]` D57 | none |
+| N18 | Tournament games by correspondence, a move whenever a player has time | the owner chose one sitting; it would need new limits and a way to notify players | owner | active | if people cannot find a common time (A15) | owner approves a superseding row | `[DOCUMENT]` D57 | none |
+| N19 | Reminders and notifications about matches | there is no email (N13); people agree on a time outside the app | owner | proposal | if many matches are never started | owner approves | `[ASSUMPTION]` agent proposal in the 2026-12-30 session, not confirmed | none |
+| N20 | A public list of tournaments, or joining one without an invitation | keeps N12: people one already knows | owner | proposal | when N12 is reviewed | owner approves | `[ASSUMPTION]` agent proposal in the 2026-12-30 session, not confirmed | none |
 | N14 | A history for players who are not logged in, tied to the browser | the owner chose login for the history over the browser id (D41) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` D41 (option a not chosen) | none |
 
 ## Decisions
@@ -567,7 +647,7 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D40 | 2026-12-22 | Any player may keep a history of their own games by ticking "I want to store my games for future review"; the box governs only their own history; unticking hides future games only (R19) | the owner's idea of consent; making the box also govern the admin view's browser id was the alternative | owner | active; its description of the box as the player's opt-in consent is superseded by D54 | when Q16 or Q24 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D40-opt-in-own-history.md | none |
 | D41 | 2026-12-22 | Login and user authentication come into scope, for the history | the owner's choice over the agent's recommendation of a history tied to the browser id; the reason was not stated (the agent's reading: a history that survives clearing the browser and changing device) | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D41-login-now.md | N02; D01 (login later) |
 | D42 | 2026-12-22 | Log in with a username and password, no email; the administrator resets a lost password | accepted agent recommendation (least personal data, no outside service), chosen as "1a or is there any other easy way"; email with reset and Google sign-in were the alternatives | owner | superseded by D45 (2026-12-22) for the password; no email stays | when Q21 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D42-username-password.md | none |
-| D43 | 2026-12-22 | A person-vs-person game needs only a nickname from each player, no login (R20) | "this should be as the easiest rule" (owner); requiring both to log in was the alternative | owner | active | when Q20 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D43-nickname-only-for-pvp.md | none |
+| D43 | 2026-12-22 | A person-vs-person game needs only a nickname from each player, no login (R20) | "this should be as the easiest rule" (owner); requiring both to log in was the alternative | owner | active; exception for tournaments in D60 | when Q20 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D43-nickname-only-for-pvp.md | none |
 | D44 | 2026-12-22 | Person vs person, login and own history are separate stories; their order is not set | the owner's answer to the agent's proposal to ship person vs person first | owner | active | unknown | owner approves a superseding row | `[DOCUMENT]` research/decisions/D44-separate-stories.md | none |
 | D45 | 2026-12-22 | Log in with a username and a 6-digit code from an authenticator app, no password and no email; it must be very easy to use, "no looking for an app" | the owner's answer to Q21, over password only (agent recommendation), password plus a later passkey, and a passkey | owner | active | when Q28 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D45-login-authenticator-code.md | D42 (password) |
 | D46 | 2026-12-22 | N09 is narrowed: no personal data beyond the account a player creates and the nicknames players type | the owner's answer to Q25; dropping N09 was the alternative | owner | active | when Q24 is answered | owner approves a superseding row | `[DOCUMENT]` research/decisions/D46-n09-narrowed.md | N09 |
@@ -580,6 +660,11 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | D53 | 2026-12-27 | In a training game and in the review of a game, the player can ask to see the trainer's best move in place of their own move, shown as a proposal that looks different from their moves, until they go on to make their move | the owner's request in the 2026-12-27 session; reason not stated; no alternatives weighed. The flow's details are agent proposals (Key flows › Trainer's proposal) | owner | active | when the training-mode addendum is written, or if A14 proves false | owner approves a superseding row | `[DOCUMENT]` research/decisions/D53-trainer-proposal.md | none |
 | D54 | 2026-12-28 | The form that creates an account offers "I want to store my games for future review" ticked at first, and the account is saved with the choice in one write. Storing one's own games is described as a feature of the account that the player can turn off at any time, never as a consent; the form, the account screen and the privacy page say the same. Existing accounts keep their choice; a reset keeps it too | the owner's request on issue #409 (2026-12-28): a new player's first games were lost for the history until they found the box. Background: under the GDPR a box ticked in advance is not consent (CJEU C-673/17 *Planet49*), so the history does not rest on consent. Not legal advice | owner | active | if the privacy page or Q24's answer requires otherwise | owner approves a superseding row | `[DOCUMENT]` research/decisions/D54-store-games-on-by-default.md, issue #409 | D40 (its consent wording only) |
 | D55 | 2026-12-30 | A guest analysing a game just ended may log in or create an account there and keep that one finished game in their own history: a game against the bot (single or of a series, which then takes the finished games of the series along), or their own seat of a person-vs-person game. Proof of who played: the browser id the game started with, or the seat token. An exception to R19 (only games played while logged in with the box ticked), for one game saved by its own player on request; D48 stays (ticking the box brings back no earlier games), training games are never saved (D35), and it answers Q22 for this case only | the owner's request on issue #415 (2026-12-29), implemented in the one PR of #418 | owner | active | when Q22 is answered in general | owner approves a superseding row | `[DOCUMENT]` issue #415; spec `.ai/specs/2026-12-25-own-game-history.md`, #415 addendum | none |
+| D56 | 2026-12-30 | A tournament of many contestants, invited people and bots, played over a period its creator sets; the creator chooses the system and the match settings | the owner's choice over a tournament live in one sitting (agent recommendation); no reason stated | owner | active | after the first real tournament | owner approves a superseding row | `[DOCUMENT]` research/decisions/D56-tournament-many-contestants.md | none; extends D17 and D39 |
+| D57 | 2026-12-30 | Each game in one sitting; the first version is everyone against everyone; a game not started scores zero for both | accepts the agent's recommendations, over correspondence play, a cup from the start and a draw (a point for a draw would reward not playing) | owner | active | if many matches are never started | owner approves a superseding row | `[DOCUMENT]` research/decisions/D57-tournament-one-sitting-round-robin.md | none |
+| D58 | 2026-12-30 | Bots are full contestants: they have a place in the table and play each other | accepts the agent's recommendation, over bots outside the ranking | owner | active | after the first real tournament | owner approves a superseding row | `[DOCUMENT]` research/decisions/D58-bots-full-contestants.md | N07 in part |
+| D59 | 2026-12-30 | A contestant returns by nickname and a personal link, and must be registered | the owner's answer; no reason stated | owner | active; clarified by D60: the account, not the link, says who a contestant is | — | owner approves a superseding row | `[DOCUMENT]` research/decisions/D59-tournament-return-and-registration.md | none |
+| D60 | 2026-12-30 | Taking part needs an account and signing up; "My tournaments" on the start screen for a player in at least one; past tournaments under the username | a player who loses the link still finds the tournament; over signing up without an account (agent recommendation) | owner | active | if people drop out at creating an account (A16) | owner approves a superseding row | `[DOCUMENT]` research/decisions/D60-tournament-needs-account.md | D43 for tournaments only |
 
 ## Riskiest assumptions
 
@@ -599,6 +684,8 @@ Deferred: no existing paper-soccer apps were checked. This becomes relevant if p
 | A12 | Players want to review their own past games to improve `[ASSUMPTION]` owner's belief ("for training purposes - quite natural") | medium: it is the reason for login and the history | none; the owner's own use of replay to study bot matches (2026-12-01) is the closest account | login and the history serve few people | ask the requester and any other player what they do after a lost game; after release, count accounts with the box ticked and history games opened | owner | unknown | untested |
 | A14 | Drawing the trainer's best move in place of the player's own move helps the player more than the existing line and the "Lepszy był" text `[ASSUMPTION]` follows from D53; the owner did not say why the line falls short | low: a small change in `web/` only, easy to remove | the owner's request (interview note 2026-12-27) | the button duplicates the line and adds clutter to the trainer bar | before the addendum: show the owner today's line at their turn (its first move is already the trainer's best) and a sketch of the review proposal, and ask which they meant (Q30, Q32); after it ships: the owner notes, over a few training games and reviews, when the proposal showed what the line did not | owner | before the addendum, then after it ships | untested |
 | A13 | Players can set up and use an authenticator code easily, and accept that only the administrator can reset an account whose phone is lost `[ASSUMPTION]` follows from D45, no material | medium: the owner's condition is "very easy to use" | none | players give up at account creation, or ask the owner for resets; D45 is revisited (Q28) | watch one or two people create an account unaided; note every reset the owner is asked for | owner | after login ships | untested |
+| A15 | People in a team arrange a common time and play their matches before the period ends `[ASSUMPTION]` follows from D57, no material | high: without it the table is mostly zeros | unknown: the statistics were last read on 2026-12-22, before person vs person shipped, and the owner did not answer whether anyone else has played by link since | the tournament needs another form: live in one sitting, correspondence, or fewer matches | the person who asked runs a small tournament by hand, with today's invite links and a results sheet; count the matches played, ask why the others were not, and note what was awkward by hand; if the sheet and links were enough, the feature may not be needed | owner | before building; date unknown | untested |
+| A16 | Team members create an account with an authenticator app in order to take part `[ASSUMPTION]` follows from D60, no material | high: anyone who does not is left out | none (see A13) | the tournament loses contestants at the door, and D60 is revisited | on a server with accounts on, ask the same team to create accounts and count who finishes; the test by hand for A15 does not need accounts and does not answer this | owner | before building; date unknown | untested |
 
 ## Kill criteria
 
@@ -609,6 +696,8 @@ E34: if no MLP variant meets R17 and the CI gate (D27), no public level changes;
 Trainer's proposal (2026-12-27): not decided. A natural trigger is the owner finding, in use, that it shows nothing the line did not (A14); the owner did not state one.
 
 Person vs person, login and own history (2026-12-22): not decided. What result would stop the login and history stories, for example no person-vs-person game by anyone but the owner after the requester gets the link (A11), was not discussed.
+
+Tournament (2026-12-30): not decided. The agent suggests reviewing D57 and D60 if the test by hand leaves most matches unplayed or people refuse to create accounts; the owner has not set what counts as failure.
 
 ## Hypotheses to test
 
@@ -651,6 +740,12 @@ None. No synthetic walkthrough was run.
 | Q31 | In a review, does the proposal also cover the bot's moves, or only the player's own ("instead of my move")? The proposal is the player's own moves only. | no; the addendum proposes | owner | open; the Addendum ships own moves only (E62) |
 | Q32 | In a training game, after the player's move, should the proposal also be drawn in place of the move just played, as a drawn "Lepszy był"? The agent proposes no: it works before the player's move, and "Lepszy był" stays as text. Because the line already covers the player's turn, this may be what the owner meant. | yes for the training-game half of the addendum | owner | answered 2026-12-27 (owner): help is for the next move only; for a move already played, "Cofnij" and ask again. "Lepszy był" stays text (E63) |
 | Q33 | Should the proposal also work in replays that have no trainer today (a bot match, the admin view's review), or only in the own-history review, where the trainer exists? The owner said "the review of a game"; the agent read it as own games. | no for the own-history review; yes for extending the trainer elsewhere | owner | open |
+| Q34 | How many people are in the team that wants the tournament, how long should it last, and what limits should the first version have (contestants, bots, period)? | no for starting the spec, which proposes limits; yes for judging whether the matches fit in the period | the user who asked, through the owner | open |
+| Q35 | Which name does a contestant play under: the username, or a nickname of their choice for the tournament? D59 named a nickname; D60 added the account. The agent proposes the username filled in, which the player can change. | no; the spec proposes | owner | open; related to Q20 |
+| Q36 | What stays in a tournament when a contestant deletes their account? The agent proposes that results stay under "deleted account", as for person-vs-person games. | yes for tournaments on the public server | owner (with Q24) | open |
+| Q37 | Do past tournaments and their games show under the username when "I want to store my games" is off (R19)? The agent proposes: the tournament and its table always, the replays of games only as R19 allows. | yes for the past-tournaments story | owner; the spec proposes | open |
+| Q38 | What happens to a contestant who gives up or whom the creator removes after the start, and can the creator end the tournament early or extend it? | no; the spec proposes | owner | open |
+| Q39 | What does a series score when it has begun but is not decided by the end of the period (for example 1–0)? The agent proposes that the contestant ahead wins the match, and a level score gives zero to both. | no for starting the spec; yes for offering series in a tournament | owner; the spec proposes | open |
 
 ## Definition of Ready addendum (own)
 
@@ -775,7 +870,25 @@ None. No synthetic walkthrough was run.
 - **Decisions still open:** Q30 and Q32 block the training-game half: today's line already shows the trainer's best move at the player's turn, so what the owner meant there is unknown. Q31, Q33, R22 and N16 are for the addendum to propose and the owner to confirm.
 - **Ready for:** a spec addendum to `.ai/specs/2026-12-26-training-mode.md` for the review half (the proposal in place of a played move), and one story. Not ready for: the training-game half, until Q30 and Q32 are answered. Not signed in the session: the owner asked the agent to proceed without confirmation (2026-12-27).
 
+## Definition of Ready addendum — tournament, 2026-12-30
+
+- **Support for the problem:** one second-hand request from a user who wants a tournament in their team (interview note 2026-12-30). It says what they want, not what they do today or what fails. A15 and A16 are untested. The owner has not been asked to accept them untested.
+- **Affected screens:** the start screen (create a tournament; "My tournaments" for a player in at least one), new screens to set up a tournament, sign up, and see the table and matches, the game and result screens within a tournament, and the account area with past tournaments. The admin view needs to show tournament games.
+- **Affected users:** people who take part, who need an account. Everyone else plays as today without one.
+- **What stays unchanged:** rules and both engines, the bots' levels, games and series against a bot, person vs person by link with only a nickname, training.
+- **Impact on existing data:** tournaments, contestants and results become new persisted data tied to accounts, kept through restarts. How long they are kept follows D36 unless the owner says otherwise (agent proposal).
+- **Compatibility surfaces touched:** new endpoints and a new saved kind, both added without changing existing ones (`BACKWARD_COMPATIBILITY.md`); the privacy page, which must name the new data.
+- **Decisions still open:** Q24 and Q36 block tournaments on the public server. Q37 blocks the past-tournaments story. Q34, Q35, Q38, R25, N19 and N20 are for the spec to propose.
+- **Ready for:** the test by hand (A15), and a feature spec that proposes the open points. Not ready for: implementation, until there is some account of what the team needs and the owner has decided what to do about A15 and A16; tournaments on the public server, until Q24 and Q36 are answered. Signed by the owner (session user), 2026-12-30, with the agent's proposals kept as proposals.
+
 ## Collection plan
+### What does the user who wants a team tournament need, and will their team play one?
+
+- What decision or work needs it: building the tournament at all (A15), requiring accounts (A16), and the limits of the first version (Q34)
+- Who can answer it: the user who asked the owner
+- How: a short talk about the last time the team played something together or tried to, how many they are, and how long the tournament should last; then, if they agree, a small tournament by hand with today's invite links and a results sheet
+- Owner and by when: owner; unknown
+- Template: `.ai/specs/research/templates/interview-note.md`
 
 ### How did the person who asked for person vs person picture it, and will they play it?
 
