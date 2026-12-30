@@ -208,6 +208,23 @@ data ApiError
   | TrainingNotSaved
   -- ^ saving a training game, which is never saved (#415, R19): @409
   -- training-not-saved@
+  | BadField Text Text
+  -- ^ a tournament body outside its rules (E64): @400 bad-request@ with
+  -- the reason (the first text) and a message
+  | NotCreator
+  -- ^ starting a tournament by anyone but its creator (E64-S04)
+  | NotYourMatch
+  -- ^ playing a tournament match by anyone but its people (E65)
+  | TooManyTournaments
+  -- ^ an account with 5 tournaments it created that have not ended (T1)
+  | SignUpClosed
+  -- ^ signing up for, or starting, a tournament that is not open (E64)
+  | TournamentFull
+  -- ^ signing up for a tournament with 16 contestants (T1)
+  | TooFewContestants
+  -- ^ starting a tournament with fewer than 2 contestants (E64-S04)
+  | MatchClosed
+  -- ^ playing a decided match, or one of a tournament not running (E65)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -245,6 +262,14 @@ errorStatus e = case e of
   NotYourGame -> 403
   SeatTaken -> 409
   TrainingNotSaved -> 409
+  BadField _ _ -> 400
+  NotCreator -> 403
+  NotYourMatch -> 403
+  TooManyTournaments -> 409
+  SignUpClosed -> 409
+  TournamentFull -> 409
+  TooFewContestants -> 409
+  MatchClosed -> 409
 
 sideOf :: GameRecord -> Player -> Side
 sideOf g p = if p == grHuman g then Human else Bot
@@ -743,6 +768,14 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       NotYourGame -> ("not-your-game", [], "this browser did not play this game (X-Browser-Id or X-Seat-Token)")
       SeatTaken -> ("seat-taken", [], "this game is already in another account's games")
       TrainingNotSaved -> ("training-not-saved", [], "a training game is never saved")
+      BadField r m -> ("bad-request", ["reason" .= r], m)
+      NotCreator -> ("not-creator", [], "only the creator of the tournament can start it")
+      NotYourMatch -> ("not-your-match", [], "only the two people of this match can play it")
+      TooManyTournaments -> ("too-many-tournaments", [], "an account can have at most 5 tournaments it created that have not ended")
+      SignUpClosed -> ("sign-up-closed", [], "the sign-up of this tournament is closed")
+      TournamentFull -> ("tournament-full", [], "this tournament has 16 contestants, the most it can have")
+      TooFewContestants -> ("too-few-contestants", [], "a tournament needs at least 2 contestants to start")
+      MatchClosed -> ("match-closed", [], "this match cannot be played: it is decided, or the tournament is not running")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)

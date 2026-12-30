@@ -33,6 +33,11 @@ module PaperSoccer.Server
   , sweepPvp
   , pvpSweepLoop
   , pvpSweepSeconds
+    -- * Tournaments (E64-E66)
+  , withLeagues
+  , leagueSweep
+  , leagueBotGames
+  , leagueLoop
     -- * The admin token and the browser id (H10, H11, H13)
   , loadAdminToken
   , tokenMatches
@@ -59,9 +64,9 @@ module PaperSoccer.Server
   , mimeType
   ) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, putMVar, readMVar, tryTakeMVar)
-import Control.Monad (forM_, forever, void, when)
+import Control.Monad (foldM, forM, forM_, forever, void, when)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -75,7 +80,9 @@ import Data.Char (isAlphaNum)
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
+import Data.List (sortOn)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Ord (Down (..))
 import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
@@ -90,7 +97,8 @@ import Numeric (showHex)
 import PaperSoccer.Account hiding (AccError (..))
 import PaperSoccer.Account qualified as A
 import PaperSoccer.Api
-import PaperSoccer.Board (sizeName)
+import PaperSoccer.Board (Player (..), sizeName)
+import PaperSoccer.Board qualified as Bd
 import PaperSoccer.Book (Book (..), bookSize, parseBook, withBook)
 import PaperSoccer.Bot (Level (..), chooseMoveTimed, levelById, newGameLevel)
 import PaperSoccer.Sha256 (sha256Hex)
@@ -98,11 +106,13 @@ import PaperSoccer.Totp (AccountsKey, base32Encode, otpauthUri, parseAccountsKey
 import PaperSoccer.QrCode qualified as Qr
 import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
+import PaperSoccer.League qualified as L
 import PaperSoccer.Ladder (catalogueLevel)
 import PaperSoccer.Pvp (PvpGame (..), Role (..), tokenMatches)
 import PaperSoccer.Pvp qualified as P
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Series (firstBotOf, seriesOpening, seriesWinner, startsGame)
+import Text.Read (readMaybe)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, (</>))
 import System.IO (IOMode (ReadMode), withBinaryFile)
@@ -156,6 +166,9 @@ data Store = Store
   , stBuild :: Maybe Build
   -- ^ the installed version, from the web directory's 'buildFile' at start
   -- (#411): @Config.build@
+  , stLeagues :: L.Leagues
+  -- ^ the tournaments (E64-E66), in memory unless 'withLeagues' gave a
+  -- data directory's
   }
 
 -- | What a store is made of: creator mode, the thinker, the history (with
@@ -247,7 +260,12 @@ newStoreFrom :: StoreConfig -> IO Store
 newStoreFrom cfg = do
   g <- initSMGen
   var <- newMVar (Games Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty Seq.empty Map.empty g)
-  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing Nothing)
+  leagues <- L.memoryLeagues
+  pure (Store var (scThinker cfg) (scCreator cfg) (scHistory cfg) (scAdminToken cfg) Nothing False Nothing Nothing leagues)
+
+-- | The store with the tournaments of a data directory ('L.openLeagues').
+withLeagues :: L.Leagues -> Store -> Store
+withLeagues ls st = st {stLeagues = ls}
 
 -- | The store with accounts on (E53, L1).
 withAccounts :: Accounts -> Store -> Store
@@ -564,6 +582,7 @@ api store m path req = case path of
   "matches" : _ | isCreator store -> matchApi store m path req
   "match-series" : _ | isCreator store -> matchSeriesApi store m path req
   "pvp" : rest -> pvpApi store m rest req
+  "tournaments" : rest | Just ax <- stAccounts store -> leagueApi store ax m rest req
   "admin" : rest | Just token <- stToken store -> adminApi store token m rest req
   _ -> pure (notFound "unknown API path")
 
@@ -1072,6 +1091,13 @@ forgetPlayer :: Store -> Text -> IO ()
 forgetPlayer store user = do
   cells <- Map.elems . pvps <$> readMVar (stVar store)
   forM_ cells $ \cell -> modifyMVar_ cell $ \c -> pure c {pcProposer = strip <$> pcProposer c}
+  -- E66-S03 (T13): the tournaments keep the results without the name
+  now <- historyClock (stHistory store)
+  leagues <- L.leagueCells (stLeagues store)
+  forM_ leagues $ \cell -> modifyMVar_ cell $ \l -> do
+    let l' = L.forgetUser now user l
+    when (L.encodeLeague l' /= L.encodeLeague l) (L.saveLeague (stLeagues store) l')
+    pure l'
   void (forgetAccount (stHistory store) user)
   where
     strip m
@@ -1505,7 +1531,31 @@ seatToken req = lookup "X-Seat-Token" (requestHeaders req)
 -- off. Every request on a game first ends it if a time limit has passed
 -- (P23).
 pvpApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
-pvpApi store m path req = case path of
+pvpApi store m path req = do
+  r <- pvpApiWith store m path req
+  case path of
+    gid : _ | gid /= "code" -> tagTournament store gid r
+    _ -> pure r
+
+-- | A tournament's PvP game is joined from the tournament only, and has no
+-- rematch (T7): the given error for it.
+noTournament :: ApiError -> PvpCell -> Either ApiError ()
+noTournament e c = if isJust (mTournament (pcMeta c)) then Left e else Right ()
+
+-- | The answer on a tournament's PvP game carries @tournament@ (additive)
+-- and never a join code or its QR code (T7).
+tagTournament :: Store -> Text -> (Int, Value) -> IO (Int, Value)
+tagTournament store gid r@(code, v) = case v of
+  Object o | code < 300 -> do
+    found <- Map.lookup gid . pvps <$> readMVar (stVar store)
+    tag <- maybe (pure Nothing) (fmap (mTournament . pcMeta) . readMVar) found
+    pure $ case tag of
+      Nothing -> r
+      Just (tid, n) -> (code, Object (KeyMap.insert "tournament" (object ["id" .= tid, "match" .= n]) (KeyMap.insert "code" Null (KeyMap.delete "qr" o))))
+  _ -> pure r
+
+pvpApiWith :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
+pvpApiWith store m path req = case path of
   [] | m == methodPost -> do
     body <- readJson req
     case body >>= \b -> mapM_ (noTrainingField "a game between two people") b >> P.parseNewPvp b of
@@ -1538,7 +1588,7 @@ pvpApi store m path req = case path of
     guestAccount <- tickedUser store req
     token <- randomHex
     coin <- modifyMVar (stVar store) $ \st -> let (w, g1) = nextWord64 (gen st) in pure (st {gen = g1}, w .&. 1 == 0)
-    r <- withPvp store True gid $ \now c -> case P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
+    r <- withPvp store True gid $ \now c -> case noTournament NotYourSeat c >> P.joinable (pcGame c) >> body >>= P.parseJoin >>= \nick -> P.joinPvp now coin token nick (pcGame c) of
       Left e -> pure (Left e)
       Right g' -> do
         let meta = pcMeta c
@@ -1567,7 +1617,7 @@ pvpApi store m path req = case path of
   [gid, "rematch"] | m == methodPost -> do
     -- this seat's marks come from this request only (E54 H14, R-11)
     marks <- playerMarks store req
-    r <- withPvp store False gid $ \now c -> case P.rematchMove (seatToken req) (pcGame c) of
+    r <- withPvp store False gid $ \now c -> case noTournament NoRematch c >> P.rematchMove (seatToken req) (pcGame c) of
       Left e -> pure (Left e)
       Right (role, P.Again) -> pure (Right (c, P.pvpRematchJson now role (pcGame c)))
       Right (role, P.Propose) -> do
@@ -1710,3 +1760,323 @@ pvpSweepLoop :: Store -> IO ()
 pvpSweepLoop store = forever $ do
   threadDelay (pvpSweepSeconds * 1000000)
   void (X.try (sweepPvp store) :: IO (Either X.IOException ()))
+
+-- Tournaments (E64-E66) -------------------------------------------------------------
+
+-- | The tournament account of a session's account (T13): the username and
+-- the account's creation time.
+accountOf :: PublicAccount -> L.Account
+accountOf a = (paUsername a, truncateMs (paCreatedAt a))
+
+-- | The Tournament resource (@docs/api.md@ › Tournaments), with accounts on.
+-- Every @POST@ needs JSON and a session; a read is never a visit (H3).
+leagueApi :: Store -> Accounts -> Method -> [Text] -> Request -> IO (Int, Value)
+leagueApi store ax m path req = case path of
+  [] | m == methodGet -> do
+    found <- viewer
+    case found of
+      Nothing -> pure (fromError NotLoggedIn)
+      Just acc -> do
+        cells <- L.leagueCells ls
+        now <- clock
+        mine <- fmap catMaybes . forM cells $ \cell -> do
+          l0 <- readMVar cell
+          if L.involves acc l0 then Just <$> refreshCell store now cell else pure Nothing
+        pure (200, object ["tournaments" .= map (L.summaryJson acc) (sortOn (Down . L.leCreatedAt) mine)])
+  [] | m == methodPost -> posting $ \acc body -> case L.parseNewLeague (isJust . levelById . T.unpack) body of
+    Left e -> pure (fromError e)
+    Right nl -> do
+      cells <- L.leagueCells ls
+      created <- length . filter (\l -> L.createdBy acc l && L.isActive l) <$> mapM readMVar cells
+      if created >= L.maxActiveCreated
+        then pure (fromError TooManyTournaments)
+        else do
+          lid <- decodeUtf8Lenient <$> randomHex
+          now <- clock
+          let l = L.newLeague lid now acc nl
+          _ <- L.insertLeague ls l
+          pure (201, L.leagueJson now (Just acc) l)
+  [lid] | m == methodGet -> do
+    acc <- viewer
+    r <- withLeague store lid $ \now l -> pure (Right (l, L.leagueJson now acc l))
+    pure (either fromError (\v -> (200, v)) r)
+  [lid, "join"] | m == methodPost -> posting $ \acc body -> do
+    r <- withLeague store lid $ \now l -> pure $ do
+      name <- case body of
+        Just (Object o) | Just (String t) <- KeyMap.lookup "name" o, Just n <- P.validNickname t -> Right n
+        _ -> Left BadNickname
+      l' <- L.signUp acc name l
+      Right (l', L.leagueJson now (Just acc) l')
+    pure (either fromError (\v -> (200, v)) r)
+  [lid, "start"] | m == methodPost -> posting $ \acc _ -> do
+    seed <- modifyMVar (stVar store) $ \st -> let (w, g1) = nextInt (gen st) in pure (st {gen = g1}, w)
+    r <- withLeague store lid $ \now l -> pure ((\l' -> (l', L.leagueJson now (Just acc) l')) <$> L.startLeague now seed acc l)
+    pure (either fromError (\v -> (200, v)) r)
+  [lid, "matches", k, "play"]
+    | m == methodPost
+    , Just n <- readMaybe (T.unpack k) -> posting $ \acc _ -> do
+        r <- withLeague store lid $ \now l -> playMatch store req now acc n l
+        pure (either fromError (\v -> (200, v)) r)
+  _ -> pure (notFound "unknown API path")
+  where
+    ls = stLeagues store
+    clock = historyClock (stHistory store)
+    viewer = fmap accountOf <$> sessionUser ax (requestSession req)
+    posting :: (L.Account -> Maybe Value -> IO (Int, Value)) -> IO (Int, Value)
+    posting f
+      | not (jsonContent req) = pure (fromError BadContentType)
+      | otherwise = do
+          body <- readJson req
+          found <- viewer
+          case (found, body) of
+            (Nothing, _) -> pure (fromError NotLoggedIn)
+            (_, Left e) -> pure (fromError e)
+            (Just acc, Right b) -> f acc b
+
+-- | Runs a request on one tournament under its own lock, after bringing it
+-- up to date ('refreshLeague'); a changed tournament is saved.
+withLeague :: Store -> Text -> (UTCTime -> L.League -> IO (Either ApiError (L.League, a))) -> IO (Either ApiError a)
+withLeague store lid f = do
+  found <- L.lookupLeague (stLeagues store) lid
+  case found of
+    Nothing -> pure (Left (NotFound "no such tournament"))
+    Just cell -> modifyMVar cell $ \l0 -> do
+      now <- historyClock (stHistory store)
+      l1 <- refreshLeague store now l0
+      r <- f now l1
+      let (l2, out) = either (\e -> (l1, Left e)) (\(l', a) -> (l', Right a)) r
+      when (L.encodeLeague l2 /= L.encodeLeague l0) (L.saveLeague (stLeagues store) l2)
+      pure (l2, out)
+
+-- | 'refreshLeague' on a tournament's cell, saved when changed.
+refreshCell :: Store -> UTCTime -> MVar L.League -> IO L.League
+refreshCell store now cell = modifyMVar cell $ \l0 -> do
+  l1 <- refreshLeague store now l0
+  when (L.encodeLeague l1 /= L.encodeLeague l0) (L.saveLeague (stLeagues store) l1)
+  pure (l1, l1)
+
+-- | Brings each game on into the tournament (E65): a finished game counts
+-- (R25), a game no longer in memory or an expired invite is cut (T7, T12),
+-- a person who left a game against a bot for 'P.turnSeconds' on their turn
+-- loses it (T8). Then 'L.settle'.
+refreshLeague :: Store -> UTCTime -> L.League -> IO L.League
+refreshLeague store now l0 = L.settle now <$> foldM step l0 (zip [0 ..] (L.leMatches l0))
+  where
+    step l (k, mt) = case L.maLive mt of
+      Nothing -> pure l
+      Just g -> do
+        st <- readMVar (stVar store)
+        let person = fromMaybe (L.maA mt) (L.lgBy g)
+        case L.lgKind g of
+          L.LGame -> case Map.lookup (L.lgGame g) (games st) of
+            Nothing -> pure (L.cutGame k l)
+            Just cell -> do
+              gr <- modifyMVar cell $ \lv@(Live gr meta) ->
+                if not (isOver gr) && R.toMove (grPosition gr) == grHuman gr && idle meta
+                  then case resign gr of
+                    Right gr' -> do
+                      let lv' = Live gr' meta
+                      remember store (gameEntry lv')
+                      pure (lv', gr')
+                    Left _ -> pure (lv, gr)
+                  else pure (lv, gr)
+              pure $ case gameWinner gr of
+                Nothing -> l
+                Just Human -> L.endGame k person l
+                Just Bot -> L.endGame k (L.opponentOf mt person) l
+          L.LPvp -> case Map.lookup (L.lgGame g) (pvps st) of
+            Nothing -> pure (L.cutGame k l)
+            Just cell -> do
+              c <- modifyMVar cell $ \c0 -> do
+                c1 <- expireCell store now c0
+                pure (c1, c1)
+              let pg = pcGame c
+              pure $ case P.pvpState pg of
+                P.Expired -> L.cutGame k l
+                P.Waiting -> L.setWaiting k True l
+                P.On -> L.setWaiting k False l
+                P.Over -> case pvpWinner pg of
+                  Nothing -> L.cutGame k l
+                  Just seat
+                    | Just seat == P.seatOfRole pg Host -> L.endGame k person l
+                    | otherwise -> L.endGame k (L.opponentOf mt person) l
+          L.LMatch -> pure (if Map.member (L.lgGame g) (matches st) then l else L.cutGame k l)
+    idle meta = now >= addUTCTime P.turnSeconds (fromMaybe (mStartedAt meta) (mLastMoveAt meta))
+
+-- | The seat that won a finished PvP game.
+pvpWinner :: PvpGame -> Maybe Player
+pvpWinner pg = case pgEnd pg of
+  Just (P.Resigned s) -> Just (Bd.other s)
+  Just (P.TimedOut s) -> Just (Bd.other s)
+  Just P.InviteExpired -> Nothing
+  Nothing -> Bd.winner <$> R.ending (pgPosition pg)
+
+-- | @POST …/matches/{no}/play@ (E65-S01, S02, S04): the game of the match to
+-- play now, started or joined when there is none for this person yet.
+playMatch :: Store -> Request -> UTCTime -> L.Account -> Int -> L.League -> IO (Either ApiError (L.League, Value))
+playMatch store req now acc k l = case L.playable now acc k l of
+  Left e -> pure (Left e)
+  Right (p, mt) -> do
+    let o = L.opponentOf mt p
+        size = L.sSize (L.leSettings l)
+        tag = Just (L.leId l, k)
+        nameOf i = case L.leContestants l !! i of
+          L.Person _ _ (Just n) -> n
+          _ -> deletedNickname
+        answer l' game = Right (l', object ["tournament" .= L.leagueJson now (Just acc) l', "game" .= game])
+        gameRef gid = object ["kind" .= ("game" :: Text), "id" .= gid]
+        pvpRef gid tok = object ["kind" .= ("pvp" :: Text), "id" .= gid, "seatToken" .= decodeUtf8Lenient tok]
+    case L.maLive mt of
+      Just g | L.lgKind g == L.LGame -> pure (answer l (gameRef (L.lgGame g)))
+      Just g | L.lgKind g == L.LPvp -> do
+        found <- Map.lookup (L.lgGame g) . pvps <$> readMVar (stVar store)
+        case found of
+          Nothing -> pure (Left (NotFound "no such game"))
+          Just cell -> do
+            token <- randomHex
+            guestAccount <- tickedUser store req
+            r <- modifyMVar cell $ \c -> do
+              let pg = pcGame c
+              if L.lgBy g == Just p
+                then pure (c, Right (pgHostToken pg))
+                else case pgGuestToken pg of
+                  Just t -> pure (c, Right t)
+                  Nothing -> case P.joinPvp now (L.lgBy g == Just (L.starterOf mt)) token (nameOf p) pg of
+                    Left e -> pure (c, Left e)
+                    Right pg' -> do
+                      let meta = pcMeta c
+                          c' =
+                            c
+                              { pcGame = pg'
+                              , pcMeta = meta {mAdmin = mAdmin meta || isAdmin store req}
+                              , pcGuestBrowser = lookup "X-Browser-Id" (requestHeaders req) >>= validBrowserId
+                              , pcGuestAccount = guestAccount
+                              , pcGuestAccountAt = Nothing
+                              }
+                      remember store (pvpEntry c')
+                      pure (c', Right token)
+            pure $ case r of
+              Left e -> Left e
+              Right t -> answer (L.setWaiting k False l) (pvpRef (L.lgGame g) t)
+      Just _ -> pure (Left MatchClosed)
+      Nothing -> do
+        meta0 <- playerMarks store req
+        let meta = meta0 {mTournament = tag}
+        case L.leContestants l !! o of
+          L.BotC lv -> case levelById (T.unpack lv) of
+            Nothing -> pure (Left (NotFound "the bot's level is gone"))
+            Just level -> do
+              (g, _) <- create store Nothing meta (NewGame size level (if L.starterOf mt == p then Human else Bot) False)
+              let gid = grId (lvRecord g)
+              pure (answer (L.beginGame k (L.LiveGame L.LGame gid (Just p) False) l) (gameRef gid))
+          _ -> do
+            token <- randomHex
+            gid <- decodeUtf8Lenient <$> randomHex
+            let cell0 = PvpCell (P.newPvp gid "" token now size (nameOf p) Nothing) meta Nothing Nothing Nothing Nothing
+            cell <- newMVar cell0
+            added <- addPvp store [] gid Nothing cell
+            if not added
+              then pure (Left (NotFound "no such game"))
+              else do
+                remember store (pvpEntry cell0)
+                pure (answer (L.beginGame k (L.LiveGame L.LPvp gid (Just p) True) l) (pvpRef gid token))
+
+-- | Brings every tournament up to date ('refreshLeague'), and deletes one
+-- three years after it ended (T16). It runs every 'pvpSweepSeconds'.
+leagueSweep :: Store -> IO ()
+leagueSweep store = do
+  cells <- L.leagueCells (stLeagues store)
+  now <- historyClock (stHistory store)
+  forM_ cells $ \cell -> do
+    l <- refreshCell store now cell
+    let gone = case L.lePhase l of
+          L.Ended _ _ at -> expired now at
+          L.Cancelled at -> expired now at
+          _ -> False
+    when gone (L.dropLeague (stLeagues store) (L.leId l))
+
+-- | Plays every bot-against-bot game due now, one at a time (T9): a
+-- running tournament before its end, a match of two bots with no result and
+-- no game on. Each game is an ordinary match in the history, opened with
+-- the seeded random passes of a bot series (R16). No tournament's lock is
+-- held while the bots think.
+leagueBotGames :: Store -> IO ()
+leagueBotGames store = do
+  cells <- L.leagueCells (stLeagues store)
+  now <- historyClock (stHistory store)
+  due <- fmap concat . forM cells $ \cell -> do
+    l <- readMVar cell
+    pure [(cell, k) | (k, mt) <- zip [0 ..] (L.leMatches l), pending now l mt]
+  case due of
+    [] -> pure ()
+    (cell, k) : _ -> do
+      played <- playBotGame store cell k
+      when played (leagueBotGames store)
+  where
+    pending now l mt = case L.lePhase l of
+      L.Running _ end -> now < end && L.isBotMatch l mt && isNothing (L.maResult mt) && isNothing (L.maLive mt)
+      _ -> False
+
+-- | One bot-against-bot game of match @k@; 'False' when it could not be
+-- played (the next sweep tries again).
+playBotGame :: Store -> MVar L.League -> Int -> IO Bool
+playBotGame store cell k = do
+  l <- readMVar cell
+  now <- historyClock (stHistory store)
+  let mt = L.leMatches l !! k
+      size = L.sSize (L.leSettings l)
+      i = L.gameIndex mt
+      first = L.starterOf mt
+      second = L.opponentOf mt first
+      levelOf c = case L.leContestants l !! c of
+        L.BotC lv -> levelById (T.unpack lv)
+        _ -> Nothing
+  case (levelOf first, levelOf second) of
+    (Just a, Just b) -> do
+      let meta = (newMeta now False Nothing) {mTournament = Just (L.leId l, k)}
+          nm = NewMatch size a b (Just ((L.maSeed mt + i) `mod` (fromIntegral matchIdMask + 1)))
+      mr <- createMatchWith store meta nm (openMatch (seriesOpening (L.maSeed mt) i size []))
+      let mid = mrId (lvRecord mr)
+      ok <- modifyMVar cell $ \l1 ->
+        let m1 = L.leMatches l1 !! k
+         in if isNothing (L.maResult m1) && isNothing (L.maLive m1)
+              then pure (L.beginGame k (L.LiveGame L.LMatch mid Nothing False) l1, True)
+              else pure (l1, False)
+      if not ok
+        then pure False
+        else do
+          final <- playOut mid
+          modifyMVar_ cell $ \l1 -> do
+            now' <- historyClock (stHistory store)
+            let ours = fmap L.lgGame (L.maLive (L.leMatches l1 !! k)) == Just mid
+                l2 = case final of
+                  Just w | ours -> L.endGame k (if w == First then first else second) l1
+                  _ | ours -> L.cutGame k l1
+                  _ -> l1
+                l3 = L.settle now' l2
+            when (L.encodeLeague l3 /= L.encodeLeague l1) (L.saveLeague (stLeagues store) l3)
+            pure l3
+          pure (isJust final)
+    _ -> pure False
+  where
+    playOut mid = do
+      r <- withMatch store True mid $ \mr ->
+        if matchOver mr
+          then pure (Right (mr, mr))
+          else fmap (\mr' -> (mr', mr')) <$> matchNextWith (thinker store) mr
+      case r of
+        Left _ -> pure Nothing
+        Right mr
+          | matchOver mr -> pure (matchWinner mr)
+          | otherwise -> playOut mid
+
+-- | The tournaments' background work, for ever: the bot games every 5 s in
+-- their own thread, the sweep every 'pvpSweepSeconds'.
+leagueLoop :: Store -> IO ()
+leagueLoop store = do
+  _ <- forkIO . forever $ do
+    threadDelay 5000000
+    void (X.try (leagueBotGames store) :: IO (Either X.SomeException ()))
+  forever $ do
+    threadDelay (pvpSweepSeconds * 1000000)
+    void (X.try (leagueSweep store) :: IO (Either X.SomeException ()))
