@@ -760,4 +760,3 @@ dropLeague ls lid = do
         Right () -> pure ()
   where
     lid' = T.unpack lid
-
