@@ -713,7 +713,7 @@ With `play` and the bots, at most 16 contestants in all (`bots`). An account has
 | `state` | `open` (sign-up), `running`, `ended`, or `cancelled` (its creator deleted their account before the start) |
 | `now` | the server's time of the answer |
 | `startedAt`, `endsAt` | `null` while open; `endsAt` is `startedAt` + `hours` |
-| `endedAt` | when it ended: the end time, or later when a game on at the end finished later; `null` before |
+| `endedAt` | when the server ended it: the end time when every match was decided by then, later when a game on at the end finished later or the server was off; for `cancelled`, when it was cancelled; `null` before |
 | `contestants` | in sign-up order, `no` from 0: the creator first when they play, then the people, then the bots. `name` is the chosen name (`null` for a bot and a deleted account); `level` a bot's level id; `deleted` marks a deleted account (T13) |
 | `table` | `[]` while open; then every contestant, by `place` then `no`. A won match gives 1 point (R25); `played` counts the matches with a result, `left` the others; equal points share a place |
 | `matches` | `[]` while open; one per pair (R23). `wins` the winner `no` of each finished game, in order; `score` the games won by `a` and by `b`; `result` `null` until decided, then `{"winner": no}` or `{"winner": null}` (zero for both, R24). `live` the game on: `kind` `game` (a person against a bot), `pvp` or `match` (bot against bot), `by` the person who opened it (`null` for `match`), `waiting` whether a `pvp` game waits for the opponent |
