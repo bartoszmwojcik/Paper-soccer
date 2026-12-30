@@ -103,6 +103,8 @@ function fmtTime(iso) {
 }
 const sizeText = (z) => (z && typeof z === "object" ? z.length + " × " + z.width : String(z || "—").replace("x", " × "));
 const botKind = (e) => e.kind === "match" || e.kind === "match-series";
+/* E66 (#436): the {id, match} of a tournament game, or null (absent on older servers and entries). */
+const tourOf = (e) => (e && e.tournament && typeof e.tournament === "object" && typeof e.tournament.id === "string" ? e.tournament : null);
 /* #408: the server's nickname of a deleted account's seat, shown in the page's language. */
 const DELETED_NICKNAME = "(deleted account)";
 const shownNick = (n) => (n === DELETED_NICKNAME ? t().deletedAccount : n);
@@ -220,7 +222,9 @@ function renderList() {
       "<td><button type=\"button\" class=\"open-entry\" data-kind=\"" + esc(e.kind) + "\" data-id=\"" + esc(e.id) + "\" aria-label=\"" + esc(A().openEntry(kind, fmtTime(e.startedAt))) + "\">" + esc(kind) + "</button>" +
         // E54 (H9): the account whose own history holds the entry, only when it has one.
         (e.account ? "<span class=\"entry-account\">" + esc(A().accountTag(e.account)) + "</span>" : "") +
-        (e.guestAccount ? "<span class=\"entry-guest-account\">" + esc(A().guestAccountTag(e.guestAccount)) + "</span>" : "") + "</td>" +
+        (e.guestAccount ? "<span class=\"entry-guest-account\">" + esc(A().guestAccountTag(e.guestAccount)) + "</span>" : "") +
+        // E66 (#436): a tournament game carries {id, match}; an entry without the field renders as before.
+        (tourOf(e) ? "<span class=\"entry-tournament\" title=\"" + esc(tourOf(e).id) + "\">" + esc(A().tournamentTag) + "</span>" : "") + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.startedAt)) + "</td>" +
       "<td class=\"time\">" + esc(fmtTime(e.lastMoveAt)) + "</td>" +
       "<td class=\"nowrap\">" + esc(sizeText(e.size)) + "</td>" +
@@ -342,6 +346,9 @@ function renderReview() {
   facts.push([a.facts.account, acct || "—"]);
   // E54 (H14): a PvP game's guest seat is marked on its own.
   if (item.kind === "pvp") facts.push([a.facts.guestAccount, item.guestAccount || "—"]);
+  // E66 (#436): the tournament of a tournament game, with its match number.
+  const tour = tourOf(item) || tourOf(review.detail);
+  if (tour) facts.push([a.facts.tournament, tour.id + " · #" + tour.match]);
   facts.push([a.facts.id, item.id]);
   $("review-facts").innerHTML = facts.map((f) => "<dt>" + esc(f[0]) + "</dt><dd>" + esc(f[1]) + "</dd>").join("");
   renderLegend(item);

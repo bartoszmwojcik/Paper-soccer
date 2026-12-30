@@ -54,11 +54,13 @@ function render() {
     section("privacy-what", p.whatH,
       "<h3 class=\"t-small privacy-sub\">" + esc(p.gameH) + "</h3>" + list(p.game) +
       "<h3 class=\"t-small privacy-sub\">" + esc(p.accountH) + "</h3>" + (accounts ? list(p.account) : "<p id=\"privacy-accounts-off\">" + esc(p.accountsOff) + "</p>") +
+      // Tournaments (#437) exist only with accounts on.
+      (accounts ? "<h3 class=\"t-small privacy-sub\" id=\"privacy-tour\">" + esc(p.tourH) + "</h3>" + list(p.tour) : "") +
       "<h3 class=\"t-small privacy-sub\">" + esc(p.browserH) + "</h3><p>" + esc(p.browserIntro) + "</p>" +
       "<ul id=\"privacy-storage\">" + (accounts ? "<li><code class=\"storage-cookie\">" + esc(COOKIE) + "</code> " + esc(p.cookie) + "</li>" : "") + keys + "</ul>" +
       "<p class=\"note\">" + esc(p.browserNote) + "</p>") +
     section("privacy-not", p.notH, list(p.not)) +
-    section("privacy-long", p.howLongH, list((accounts ? p.howLong : p.howLong.slice(2)).concat([days !== null ? p.backups(days) : p.noBackups]))) +
+    section("privacy-long", p.howLongH, list((accounts ? p.howLong.concat([p.howLongTour]) : p.howLong.slice(2)).concat([days !== null ? p.backups(days) : p.noBackups]))) +
     (accounts ? section("privacy-delete", p.deleteH, list(p.delete) + requestForm(p) + "<p>" + esc(p.rights) + "</p>") : section("privacy-rights", p.deleteH, "<p>" + esc(p.rights) + "</p>")) +
     section("privacy-others", p.othersH, "<p>" + esc(p.others) + "</p>");
   if (accounts) { $("delete-request-username").value = req.value; renderRequest(); }

@@ -109,6 +109,11 @@
 //   POST /__mock/drop {"count": n} → 200: the next n GET /api/v1/pvp/{id} lose
 //     their connection (a network error in the browser).
 //
+// Tournaments (E64–E66, docs/api.md "Tournaments"; with --accounts): /api/v1/tournaments…
+// from test/web/mock-tournaments.mjs, with its hooks /__mock/tournament/{id}/join|play|end.
+// A tournament's PvP game has no join code, carries "tournament": {id, match}, answers
+// /pvp/{id}/join with 403 not-your-seat and /pvp/{id}/rematch with 409 no-rematch.
+//
 // Own history (spec 2026-12-25-own-game-history, E54; with --accounts): POST
 // /api/v1/account/store-games {"on": bool} ticks the box; a game (POST /games) or
 // a series (POST /series) started with a session of a ticked account is marked
@@ -128,6 +133,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { createAdmin, gameEntry, listItem, pvpDetail } from "./mock-admin.mjs";
 import { createAccounts } from "./mock-accounts.mjs";
+import { createTournaments } from "./mock-tournaments.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = normalize(join(here, "..", "..", "web"));
@@ -645,6 +651,7 @@ function pvpView(p, role, token) {
     rematch: rematchView(p, role, token === true)
   };
   if (token && token !== true) v.seatToken = token;
+  if (p.tournament) v.tournament = p.tournament;
   // E58: only the host, only while waiting, only with a linkBase; never kept in a saved record
   if (st === "waiting" && role === "host" && p.linkBase) v.qr = mockQr(p.linkBase + "#k/" + p.code);
   return v;
@@ -699,6 +706,8 @@ async function pvpApi(req, res, path) {
   if (req.method !== "POST") return fail(res, 404, "not-found", "unknown API path");
   let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
   const st = pvpState(p);
+  if (m[2] === "/join" && p.tournament) return fail(res, 403, "not-your-seat", "a tournament game is joined from the tournament page");
+  if (m[2] === "/rematch" && p.tournament) return fail(res, 409, "no-rematch", "a tournament game has no rematch");
   if (m[2] === "/join") {
     const nick = nickname(b && b.nickname);
     if (!nick) return fail(res, 400, "bad-request", "the nickname is 1–20 letters, digits, spaces or - _ . '", "nickname");
@@ -792,6 +801,7 @@ const accounts = createAccounts({ now: () => Date.now(), historyGames: (u) => ow
  * neutral nickname and no browser id (as the server's History.forgetAccount). */
 const DELETED_NICKNAME = "(deleted account)";
 function forgetAccount(u) {
+  tournaments.forget(u);
   for (const g of games.values()) if (g.account === u) { g.account = null; g.browser = null; }
   for (const se of series.values()) if (se.account === u) { se.account = null; se.browser = null; }
   for (const p of pvps.values()) {
@@ -799,6 +809,44 @@ function forgetAccount(u) {
     if (p.guestAccount === u) { p.guestAccount = null; if (p.guest) p.guest.nickname = DELETED_NICKNAME; p.guestBrowser = null; }
   }
 }
+/* ---------- Tournaments (E64–E66) ---------- */
+const tournaments = createTournaments({
+  now: () => Date.now(), sizes: CONFIG.sizes, levels: CONFIG.levels, nickname,
+  startBotGame({ size, level, humanFirst, tournament }) {
+    const g = newGame(size, level, humanFirst ? "human" : "bot");
+    g.tournament = tournament;
+    remember(g);
+    if (botMove(g).length) g.lastAt = Date.now();
+    return g.id;
+  },
+  botWinner(id) { const g = games.get(id); return !g ? undefined : g.result ? g.result.winner : null; },
+  openPvp({ size, nickname: nick, tournament }) {
+    const p = newPvpGame(size, nick, null);
+    p.code = null; p.tournament = tournament;
+    keep(pvps, p);
+    return { id: p.id, token: p.host.token };
+  },
+  joinPvp(id, nick) { const p = pvps.get(id); joinGuest(p, nick, null, null); return p.guest.token; },
+  pvpOutcome(id) {
+    const p = pvps.get(id);
+    if (!p) return { state: "gone", winner: null };
+    enforce(p);
+    const st = pvpState(p), w = st === "over" && p.g.result ? p.g.result.winner : null;
+    return { state: st, winner: w ? (p.host.seat === w ? "host" : "guest") : null };
+  }
+});
+async function tournamentApi(req, res, path) {
+  if (!ACCOUNTS) return fail(res, 404, "not-found", "unknown API path");
+  let b = {};
+  if (req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) return fail(res, 400, "bad-request", "Content-Type must be application/json", "content-type");
+    try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+  }
+  const r = tournaments.handle(req.method, path, b, accounts.sessionUser(sessionToken(req)));
+  if (!r) return fail(res, 404, "not-found", "unknown API path");
+  return send(res, r.status, r.body);
+}
+
 const sessionToken = (req) => {
   const m = /(?:^|;\s*)ps_session=([^;]*)/.exec(req.headers.cookie || "");
   return m && m[1] ? m[1] : null;
@@ -948,6 +996,7 @@ async function api(req, res, path, query) {
   if (path === "/api/v1/account" || path.startsWith("/api/v1/account/")) return accountApi(req, res, path, query);
   if (path === "/api/v1/admin" || path.startsWith("/api/v1/admin/")) return adminApi(req, res, path, query);
   if (path === "/api/v1/pvp" || path.startsWith("/api/v1/pvp/")) return pvpApi(req, res, path);
+  if (path === "/api/v1/tournaments" || path.startsWith("/api/v1/tournaments/")) return tournamentApi(req, res, path);
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
   if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
@@ -1003,6 +1052,11 @@ async function api(req, res, path, query) {
 async function mock(req, res, path) {
   if (req.method === "GET" && path === "/__mock/log") return send(res, 200, log);
   if (req.method === "POST" && path.startsWith("/__mock/pvp/")) return pvpMock(req, res, path);
+  if (req.method === "POST" && path.startsWith("/__mock/tournament/")) {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const r = tournaments.hook(path, b || {});
+    return r ? send(res, r.status, r.body) : fail(res, 404, "not-found", "unknown mock path");
+  }
   if (req.method === "POST" && path === "/__mock/account/expire-setups") return send(res, 200, { expired: accounts.expireSetups() });
   if (req.method === "POST" && path === "/__mock/account/age-delete-request") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }

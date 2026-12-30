@@ -23,7 +23,9 @@ export const STORAGE_KEYS = [
   { key: "paper-soccer.setup", what: "setup" },
   { key: "paper-soccer.replay-unit", what: "replayUnit" },
   { key: "paper-soccer.adminToken", what: "adminToken" },
-  { key: "paper-soccer.save-pending", what: "savePending" }
+  { key: "paper-soccer.save-pending", what: "savePending" },
+  { key: "paper-soccer.tournament-game.", what: "tournamentGame" },
+  { key: "paper-soccer.tournament-return", what: "tournamentReturn" }
 ];
 
 export const PRIVACY = {
@@ -56,6 +58,12 @@ export const PRIVACY = {
       "Prośba o usunięcie konta (formularz niżej): przy koncie zapisujemy datę prośby, dopóki prowadzący jej nie rozpatrzy albo użycie konta jej nie anuluje, a po anulowaniu lub odrzuceniu datę zamknięcia: nową prośbę przyjmujemy dopiero 30 dni później, żeby nikt nie ponawiał jej bez końca. Po anulowaniu zapisujemy też, że trzeba cię o tym raz powiadomić.",
       "Żeby ograniczyć spam w tym formularzu, serwer liczy prośby z każdego adresu sieciowego: trzyma adres tylko w pamięci, jako skrót, przez 24 godziny. Nie trafia on na dysk ani do dzienników."
     ],
+    tourH: "Turniej",
+    tour: [
+      "Przy każdym turnieju: konto osoby, która go utworzyła, i konta uczestników (z datą założenia konta), imiona wybrane do turnieju, ustawienia, mecze i ich wyniki.",
+      "Po co: żeby turniej mógł się odbyć i żeby każdy, kto ma jego link, widział tabelę, mecze i imiona uczestników. Nazw użytkowników nikt tam nie widzi.",
+      "Gry turnieju zapisujemy jak inne gry, z oznaczeniem turnieju."
+    ],
     accountsOff: "Ten serwer nie ma teraz kont, więc nie zapisuje nic o kontach.",
     browserH: "W twojej przeglądarce",
     browserIntro: "Strona zapisuje w przeglądarce (ciasteczko, localStorage i sessionStorage):",
@@ -69,7 +77,9 @@ export const PRIVACY = {
       setup: "ostatnie ustawienia gry z botem;",
       replayUnit: "czy powtórka idzie ruchami, czy podaniami;",
       adminToken: "tylko w przeglądarce prowadzącego: jego token administratora;",
-      savePending: "(w sessionStorage, do zamknięcia karty) gra, którą chcesz zachować, gdy logujesz się albo zakładasz konto zaraz po niej."
+      savePending: "(w sessionStorage, do zamknięcia karty) gra, którą chcesz zachować, gdy logujesz się albo zakładasz konto zaraz po niej.",
+      tournamentGame: "(w sessionStorage, do zamknięcia karty) turniej i mecz każdej gry otwartej z turnieju (jeden na grę), żeby po niej wrócić do turnieju;",
+      tournamentReturn: "(w sessionStorage, do zamknięcia karty) turniej, do którego wracasz po zalogowaniu albo założeniu konta."
     },
     browserNote: "Usuniesz je, czyszcząc dane tej strony w przeglądarce.",
     notH: "Czego nie ma",
@@ -88,11 +98,13 @@ export const PRIVACY = {
     ],
     backups: (days) => "Kopie zapasowe danych: najwyżej " + days + " " + (days === 1 ? "dzień" : "dni") + "; kopia zrobiona przed usunięciem konta może je jeszcze zawierać przez ten czas.",
     noBackups: "Prowadzący stronę nie podał, jak długo trzyma kopie zapasowe danych; kopia zrobiona przed usunięciem konta może je jeszcze zawierać.",
+    howLongTour: "Turniej: trzy lata od jego zakończenia, potem znika sam.",
     deleteH: "Usunięcie konta i twoje prawa",
     delete: [
       "Konto usuniesz na ekranie konta: „Usuń konto” i świeży kod z aplikacji. Znika konto, jego klucz i logowania na wszystkich urządzeniach, a nazwę może potem zająć ktoś inny.",
       "Zostają zapisane gry, w statystykach. Z gier zapisanych w twoich „Moich grach” znika twoja nazwa, pseudonim i identyfikator przeglądarki: w grach z drugą osobą zamiast twojego pseudonimu jest „konto usunięte”, a druga osoba nadal widzi tę grę u siebie. Gry rozegrane bez zaznaczonego zapisywania gier nie są związane z kontem, więc ich nie zmieniamy: zostają z pseudonimem, jaki wtedy był.",
-      "Bez telefonu z aplikacją i bez kopii klucza poproś o usunięcie konta formularzem poniżej. Prowadzący może też zresetować konto, żebyś ustawił(a) aplikację od nowa."
+      "Bez telefonu z aplikacją i bez kopii klucza poproś o usunięcie konta formularzem poniżej. Prowadzący może też zresetować konto, żebyś ustawił(a) aplikację od nowa.",
+      "Z turniejów znika twoja nazwa użytkownika i imię wybrane do turnieju; wyniki zostają, podpisane „usunięte konto”. Turniej, który utworzyłeś(-aś) i który jeszcze się nie zaczął, zostaje odwołany."
     ],
     requestH: "Prośba o usunięcie konta",
     requestIntro: "Prośba niczego od razu nie usuwa. Czeka 30 dni, a każde użycie konta w tym czasie ją anuluje; potem decyduje prowadzący. Użyciem jest logowanie, ale też otwarcie gry na urządzeniu, na którym konto jest wciąż zalogowane, więc tam najpierw się wyloguj.",
@@ -136,6 +148,12 @@ export const PRIVACY = {
       "A request to delete the account (the form below): the account keeps the request's date until the operator decides or a use of the account cancels it, and after a cancellation or a rejection the date it closed: a new request is taken only 30 days later, so nobody can keep asking. After a cancellation it also keeps that you are to be told so once.",
       "To limit spam through this form, the server counts the requests from each network address: it holds the address in memory only, as a hash, for 24 hours. It never goes to disk or into logs."
     ],
+    tourH: "A tournament",
+    tour: [
+      "For each tournament: the account of the person who created it and the accounts of the contestants (with the date each account was created), the names chosen for the tournament, its settings, the matches and their results.",
+      "Why: so the tournament can be played, and so anyone with its link sees the table, the matches and the contestants' names. Nobody sees the usernames there.",
+      "The tournament's games are stored as other games are, marked with the tournament."
+    ],
     accountsOff: "This server has no accounts now, so it stores nothing about accounts.",
     browserH: "In your browser",
     browserIntro: "The site stores in the browser (a cookie, localStorage and sessionStorage):",
@@ -149,7 +167,9 @@ export const PRIVACY = {
       setup: "the last settings of a game against the bot;",
       replayUnit: "whether the replay steps by moves or by passes;",
       adminToken: "only in the operator's browser: the admin token;",
-      savePending: "(in sessionStorage, until the tab is closed) the game you want to keep while you log in or create an account right after it."
+      savePending: "(in sessionStorage, until the tab is closed) the game you want to keep while you log in or create an account right after it.",
+      tournamentGame: "(in sessionStorage, until the tab is closed) the tournament and match of each game opened from a tournament (one per game), to come back to the tournament after it;",
+      tournamentReturn: "(in sessionStorage, until the tab is closed) the tournament you come back to after logging in or creating an account."
     },
     browserNote: "You remove them by clearing this site's data in the browser.",
     notH: "What there is not",
@@ -168,11 +188,13 @@ export const PRIVACY = {
     ],
     backups: (days) => "Backups of the data: at most " + days + " " + (days === 1 ? "day" : "days") + "; a backup made before an account was deleted may still hold it for that long.",
     noBackups: "The operator has not said how long backups of the data are kept; a backup made before an account was deleted may still hold it.",
+    howLongTour: "A tournament: three years after it ended, then it is deleted automatically.",
     deleteH: "Deleting the account, and your rights",
     delete: [
       "You delete the account on the account screen: “Delete the account” and a fresh code from the app. The account, its key and its logins on every device go, and someone else may then take the username.",
       "The saved games stay, in the statistics. The games stored in your “My games” lose your username, nickname and browser id: in games against a person “deleted account” shows instead of your nickname, and the other person still sees the game in theirs. Games played with storing games unticked are not linked to the account, so they are not changed: they keep the nickname they were played under.",
-      "Without the phone with the app and without a copy of the key, ask for the account to be deleted with the form below. The operator can also reset the account, so you can set up the app again."
+      "Without the phone with the app and without a copy of the key, ask for the account to be deleted with the form below. The operator can also reset the account, so you can set up the app again.",
+      "Tournaments lose your username and the name you chose for them; the results stay, signed “deleted account”. A tournament you created that has not started yet is cancelled."
     ],
     requestH: "Ask for an account to be deleted",
     requestIntro: "A request deletes nothing at once. It waits 30 days, and any use of the account in that time cancels it; then the operator decides. A login is a use, and so is opening the game on a device where the account is still logged in, so log out there first.",
