@@ -8,6 +8,7 @@ section of the tagged version as the GitHub Release notes.
 ## [Unreleased]
 
 ### Added
+- 🗑️ **Ask for an account to be deleted** from the privacy page, without logging in (#417): for a player who lost the phone with the app. The request waits 30 days, any use of the account cancels it (the player is told once), and then the administrator deletes the account or rejects the request in the admin view; nothing is deleted automatically. Every request gets the same answer, with limits per account, per network address (held only in memory) and per day. API, additive: `POST /api/v1/account/delete-request`, `/account/delete-notice-seen`, `/admin/accounts/{username}/reject-delete`, Account `deleteRequestCancelled`, AccountRow `deleteRequest`; new flag `--trusted-proxy`.
 - 🏷️ **The installed version** at the bottom of the start screen and of every tab of the admin view (#411): `v0.4.0` for a release (linked to it on GitHub), the short commit for any other build (linked to the commit), `dev` when unknown. It comes from a `build.json` written when packing a release or deploying, so it changes with a deployment and a reload. API, additive: Config `build`.
 - 🧐 **"Game analysis" on the result screen** (#414): one press after a game against the bot, a game of a series, a training game or a game against a friend rewinds it and grades every move, from the passes the browser already holds, so guests and unstored games get it too. The other result buttons keep working; a new game turns it off.
 
