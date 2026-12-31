@@ -34,6 +34,11 @@ module PaperSoccer.Pvp
   , joinable
   , pvpPass
   , pvpResign
+    -- * Held passes: take back and confirm (#440)
+  , pvpHold
+  , pvpUndo
+  , pvpConfirm
+  , pvpConfirmDeadline
     -- * Rematch (#395)
   , Rematch (..)
   , RematchMove (..)
@@ -78,6 +83,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import PaperSoccer.Api (ApiError (..), SeatPass (..), parseSizeField)
 import PaperSoccer.Board
 import PaperSoccer.History (formatTimeMs, truncateMs)
+import PaperSoccer.Pending
 import PaperSoccer.QrCode qualified as Qr
 import PaperSoccer.Readable qualified as R
 
@@ -145,6 +151,9 @@ data PvpGame = PvpGame
   -- saved and never shown to the guest or the admin
   , pgRematch :: Maybe Rematch
   -- ^ the rematch after the end (#395); live only, never saved
+  , pgPending :: Pending
+  -- ^ the held passes of the side to move, not yet confirmed (#440): both
+  -- players see them, but they are not in 'pgPasses', so never saved
   }
   deriving (Eq, Show)
 
@@ -170,6 +179,7 @@ newPvp gid jc token now s nick lb =
     , pgTurnSince = truncateMs now
     , pgLinkBase = lb
     , pgRematch = Nothing
+    , pgPending = noPending
     }
 
 pvpState :: PvpGame -> PvpState
@@ -289,27 +299,101 @@ actingSeat tok g = case roleOf tok g of
 -- readable engine (J5). A rejected pass changes nothing. An accepted one
 -- restarts the clock, a bounce included (P21). Call 'expire' first.
 pvpPass :: UTCTime -> Maybe ByteString -> Point -> PvpGame -> Either ApiError PvpGame
-pvpPass now tok to g = do
-  seat <- actingSeat tok g
-  let pos = pgPosition g
+pvpPass now tok to g0 = do
+  seat <- actingSeat tok g0
+  if R.toMove (pgPosition g0) /= seat then Left (Rejected NotYourTurn) else pure ()
+  if pendingEnds seat (pgPending g0) then Left AwaitingConfirmation else pure ()
+  -- a pass without @hold@ confirms the passes held before it (#440)
+  let g = flushPvp now g0
+      pos = pgPosition g
   d <- maybe (Left NotANeighbour) Right (directionTo (R.ball pos) to)
   pos' <- either (Left . Rejected) Right (R.passAs seat d pos)
-  let over = isJust (R.ending pos')
-      bounce = not over && R.toMove pos' == seat
-      moveEnded = not over && not bounce
-  pure
-    g
-      { pgPosition = pos'
-      , pgPasses = SeatPass (R.ball pos) (R.ball pos') seat (pgMove g) bounce False : pgPasses g
-      , pgMove = if moveEnded then pgMove g + 1 else pgMove g
-      , pgTurnSince = truncateMs now
-      }
+  pure (enterPass now seat pos' g)
+
+-- | One checked pass entering the game: it restarts the clock (P21).
+enterPass :: UTCTime -> Player -> R.Position -> PvpGame -> PvpGame
+enterPass now seat pos' g =
+  g
+    { pgPosition = pos'
+    , pgPasses = SeatPass (R.ball pos) (R.ball pos') seat (pgMove g) bounce False : pgPasses g
+    , pgMove = if moveEnded then pgMove g + 1 else pgMove g
+    , pgTurnSince = truncateMs now
+    }
+  where
+    pos = pgPosition g
+    over = isJust (R.ending pos')
+    bounce = not over && R.toMove pos' == seat
+    moveEnded = not over && not bounce
+
+-- | The held passes entering the game at @now@, as they were checked.
+flushPvp :: UTCTime -> PvpGame -> PvpGame
+flushPvp now g = (foldl enter g (reverse (pnSteps (pgPending g)))) {pgPending = noPending}
+  where
+    seat = R.toMove (pgPosition g)
+    enter acc (_, pos') = enterPass now seat pos' acc
+
+-- | A held pass (@"hold": true@, #440) by the seat whose token the request
+-- carried: checked by the readable engine from the position after the
+-- passes already held. It does not enter the game until 'pvpConfirm'; the
+-- other player sees it as provisional. A held bounce restarts the clock
+-- only when it holds more passes than this turn ever held before, so a pass
+-- taken back and made again gives no extra time. Call 'expire' first.
+pvpHold :: UTCTime -> Maybe ByteString -> Point -> PvpGame -> Either ApiError PvpGame
+pvpHold now tok to g = do
+  seat <- actingSeat tok g
+  let base = pgPosition g
+      p = pgPending g
+  if R.toMove base /= seat then Left (Rejected NotYourTurn) else pure ()
+  d <- maybe (Left NotANeighbour) Right (directionTo (R.ball (pendingPosition base p)) to)
+  p' <- case holdStep now seat base d p of
+    Left Nothing -> Left AwaitingConfirmation
+    Left (Just e) -> Left (Rejected e)
+    Right q -> Right q
+  let further = pnReach p' > pnReach p && not (pendingEnds seat p')
+  pure g {pgPending = p', pgTurnSince = if further then truncateMs now else pgTurnSince g}
+
+-- | The seat's own held passes: @403@ without a seat's token, @409
+-- not-your-turn@ for the waiting seat, @409 pending-changed@ when the
+-- request's count is stale (a double press, #440).
+heldBy :: Maybe ByteString -> Maybe Int -> PvpGame -> Either ApiError Player
+heldBy tok expected g = do
+  seat <- actingSeat tok g
+  if R.toMove (pgPosition g) /= seat then Left (Rejected NotYourTurn) else pure ()
+  case expected of
+    Just n | n /= pendingCount (pgPending g) -> Left PendingChanged
+    _ -> Right seat
+
+-- | Takes back the seat's newest held pass (#440).
+pvpUndo :: Maybe ByteString -> Maybe Int -> PvpGame -> Either ApiError PvpGame
+pvpUndo tok expected g = do
+  _ <- heldBy tok expected g
+  maybe (Left NothingPending) (\p -> Right g {pgPending = p}) (undoStep (pgPending g))
+
+-- | Confirms the seat's held move at @now@ (#440): its passes enter the
+-- game and the other seat's turn starts.
+pvpConfirm :: UTCTime -> Maybe ByteString -> Maybe Int -> PvpGame -> Either ApiError PvpGame
+pvpConfirm now tok expected g = do
+  seat <- heldBy tok expected g
+  if pendingCount (pgPending g) == 0
+    then Left NothingPending
+    else
+      if not (pendingEnds seat (pgPending g))
+        then Left MoveNotFinished
+        else Right (flushPvp now g)
+
+-- | When the held move confirms itself (#440): one minute after it was
+-- finished, never after the turn's deadline. 'Nothing' unless a finished
+-- move is held in a game that is on.
+pvpConfirmDeadline :: PvpGame -> Maybe UTCTime
+pvpConfirmDeadline g
+  | pvpState g == On = confirmDeadline (turnDeadline g) (pgPending g)
+  | otherwise = Nothing
 
 -- | Either seat resigns while the game is on (J4).
 pvpResign :: Maybe ByteString -> PvpGame -> Either ApiError PvpGame
 pvpResign tok g = do
   seat <- actingSeat tok g
-  pure g {pgEnd = Just (Resigned seat)}
+  pure g {pgEnd = Just (Resigned seat), pgPending = noPending}
 
 -- Rematch (#395) ---------------------------------------------------------------------------
 
@@ -408,7 +492,9 @@ turnDeadline g = addUTCTime turnSeconds (pgTurnSince g)
 expire :: UTCTime -> PvpGame -> PvpGame
 expire now g = case pvpState g of
   Waiting | now >= inviteExpiresAt g -> g {pgEnd = Just InviteExpired}
-  On | now >= turnDeadline g -> g {pgEnd = Just (TimedOut (R.toMove (pgPosition g)))}
+  -- a finished held move confirms itself first (#440), at its deadline
+  On | Just t <- pvpConfirmDeadline g, now >= t -> expire now (flushPvp t g)
+  On | now >= turnDeadline g -> g {pgEnd = Just (TimedOut (R.toMove (pgPosition g))), pgPending = noPending}
   Over | Just (Proposed r t) <- pgRematch g, now >= t -> g {pgRematch = Just (Lapsed r)}
   _ -> g
 
@@ -557,8 +643,12 @@ pvpJsonWith withToken now you token g =
     , "turn" .= (if st == On then String (seatText (R.toMove pos)) else Null)
     , "inMove" .= (st == On && inMove)
     , "ball" .= pointJson (R.ball pos)
-    , "legal" .= (if yourTurn then map (pointJson . (`step` R.ball pos)) (R.legalPasses pos) else [])
+    , "legal" .= (if yourTurn && not ends then map (pointJson . (`step` R.ball held)) (R.legalPasses held) else [])
     , "passes" .= pvpPassesJson g
+    , "pending" .= (if st == On then [passJson (SeatPass f t (R.toMove pos) (pgMove g) b False) | (f, t, b) <- pendingSteps (R.toMove pos) pos (pgPending g)] else [])
+    , "awaitingConfirm" .= (st == On && ends)
+    , "pendingResult" .= (if st == On then heldResult else Null)
+    , "confirmDeadline" .= maybe Null (String . formatTimeMs) (pvpConfirmDeadline g)
     , "result" .= pvpResultJson g
     , "now" .= formatTimeMs now
     , "code" .= (if st == Waiting then String (pgCode g) else Null)
@@ -572,6 +662,15 @@ pvpJsonWith withToken now you token g =
   where
     st = pvpState g
     pos = pgPosition g
+    held = pendingPosition pos (pgPending g)
+    ends = pendingEnds (R.toMove pos) (pgPending g)
+    heldResult = case R.ending held of
+      Nothing -> Null
+      Just e@(Goal p) -> heldEnd "goal" p e "R04"
+      Just e@(OwnGoal p) -> heldEnd "own-goal" p e "R04"
+      Just e@(Stuck p) -> heldEnd "stuck" p e "R07"
+    heldEnd :: Text -> Player -> Ending -> Text -> Value
+    heldEnd kind p e rule = object ["kind" .= kind, "by" .= seatText p, "winner" .= seatText (winner e), "rule" .= rule]
     yourTurn = st == On && (you >>= seatOfRole g) == Just (R.toMove pos)
     inMove = case pgPasses g of
       (p : _) -> spBounce p

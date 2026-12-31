@@ -81,6 +81,7 @@
         <div id="tour-mine-box" hidden>
           <h3 class="t-small tour-sub" id="tour-mine-h" data-i18n="tour.mineH">Moje turnieje</h3>
           <ul class="tour-list" id="tour-mine" aria-labelledby="tour-mine-h"></ul>
+          <p class="visually-hidden" id="tour-front-said" aria-live="polite"></p>
         </div>
       </section>
       <ol class="rules" aria-label="Zasady" id="rules">
@@ -396,7 +397,13 @@
       <!-- The own matches (#431–#433): play, join, continue, the next game of a series. -->
       <section class="tour-part" id="tour-mine-matches" aria-labelledby="tour-your-h" hidden>
         <h3 class="t-heading" id="tour-your-h" data-i18n="tour.yourH">Twoje mecze</h3>
-        <ul class="tour-matches" id="tour-your"></ul>
+        <!-- #442: the matches still to play first (one whose opponent waits at the top), then the decided ones. -->
+        <h4 class="t-small tour-sub" id="tour-your-todo-h"></h4>
+        <p class="note" id="tour-your-none" hidden></p>
+        <ul class="tour-matches" id="tour-your" aria-labelledby="tour-your-todo-h"></ul>
+        <h4 class="t-small tour-sub" id="tour-your-done-h" hidden></h4>
+        <ul class="tour-matches" id="tour-your-done" aria-labelledby="tour-your-done-h" hidden></ul>
+        <p class="visually-hidden" id="tour-wait-said" aria-live="polite"></p>
       </section>
       <section class="tour-part" id="tour-table-part" aria-labelledby="tour-table-h" hidden>
         <h3 class="t-heading" id="tour-table-h" data-i18n="tour.tableH">Tabela</h3>
@@ -408,6 +415,8 @@
       </section>
       <section class="tour-part" id="tour-matches-part" aria-labelledby="tour-matches-h" hidden>
         <h3 class="t-heading" id="tour-matches-h" data-i18n="tour.matchesH">Mecze</h3>
+        <!-- #442: while running, the unplayed pairs first with their number, so the creator sees whom to nudge. -->
+        <p class="t-small tour-sub" id="tour-matches-todo" hidden></p>
         <ul class="tour-matches" id="tour-matches"></ul>
       </section>
       <p class="note net-note" id="tour-net" role="status" hidden></p>
@@ -478,6 +487,9 @@
     </aside>
 
     <main class="main screen" id="board-col" hidden>
+      <!-- The turn clock (#441, #440): games with a time limit only; its line is reserved from the start, so the board never moves. -->
+      <p class="turn-clock" id="turn-clock" role="timer" aria-live="off" data-on="false" hidden></p>
+      <p class="visually-hidden" id="turn-clock-said" aria-live="polite"></p>
       <div class="board-row">
         <!-- Training mode: the evaluation bar at the board's long side (the player's win chance, tinted by the analysis depth). -->
         <div class="eval" id="eval" role="meter" aria-valuemin="0" aria-valuemax="100" hidden>
@@ -488,6 +500,14 @@
           <span class="tape tape-l" aria-hidden="true"></span>
           <span class="tape tape-r" aria-hidden="true"></span>
           <svg id="board"></svg>
+        </div>
+      </div>
+      <!-- Held passes (#440): confirm the finished move or take back the newest pass; for the other player, what is happening. Under the board, so showing it never moves the board. -->
+      <div class="held-bar" id="held-bar" hidden>
+        <p class="held-note" id="held-note" role="status"></p>
+        <div class="held-btns">
+          <button type="button" class="btn-sticky" id="btn-confirm-move" hidden>Zatwierdź ruch</button>
+          <button type="button" class="btn-doodle" id="btn-unpass" hidden>Cofnij podanie</button>
         </div>
       </div>
       <!-- Training mode: the analysis state and the trainer's proposal (a training game, or the trainer of an own game). -->
@@ -542,7 +562,7 @@
     <section class="tools screen" id="game-tools" hidden>
       <ul class="legend" id="legend"></ul>
       <div class="actions">
-        <button type="button" class="btn-doodle" id="btn-takeback" hidden>Cofnij</button>
+        <button type="button" class="btn-doodle" id="btn-takeback" hidden>Cofnij ruch</button>
         <button type="button" class="btn-doodle" id="btn-resign" data-i18n="resign">Poddaj partię</button>
       </div>
     </section>
@@ -553,7 +573,6 @@
       <p class="explain" id="pvp-explain"></p>
       <!-- The last move in words, for screen readers only (the board shows it). -->
       <p class="visually-hidden" id="pvp-said"></p>
-      <p class="note" id="pvp-clock" aria-live="off"></p>
       <div class="warn" id="pvp-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="pvp-warn-msg"></span></div>
       <p class="note net-note" id="pvp-net" role="status" hidden></p>
     </section>
@@ -664,7 +683,7 @@
       <ul class="legend" id="legend-r"></ul>
       <div class="actions">
         <!-- A finished training game: "Cofnij" reopens it (E61-S03). -->
-        <button type="button" class="btn-doodle" id="btn-takeback-r" hidden>Cofnij</button>
+        <button type="button" class="btn-doodle" id="btn-takeback-r" hidden>Cofnij ruch</button>
         <!-- #414: the analysis of the game just ended, here on the result screen (the same switch as
              "Analiza gry" in an own game's replay; app.js › toggleAnalysis). Only with the engine. -->
         <button type="button" class="btn-doodle btn-analysis" id="btn-analysis" aria-pressed="false" hidden data-i18n="trainer.switch">Analiza gry</button>

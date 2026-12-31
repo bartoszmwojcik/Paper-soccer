@@ -430,6 +430,31 @@ botTests =
         advance s 601
         t1 <- rBody <$> get s [] (tourPath t)
         field "result" (matchAt t1 k) @?= object ["winner" .= (3 :: Int)]
+    , testCase "a bot game carries the turn clock; a held pass confirms itself after a minute (#440, #441)" $ do
+        s <- server "bot-held"
+        ([a, _, _], t) <- threePeople s 1 ["ab2"]
+        p <- play s a t (matchOf t 0 3)
+        let gp = "/api/v1/games/" <> str "id" (field "game" (rBody p))
+        g <- rBody <$> get s (as a) gp
+        str "turn" g @?= "human"
+        (str "turnDeadline" g /= "") @?= True
+        field "confirmDeadline" g @?= Null
+        let to = case list "legal" g of
+              (x : _) -> x
+              [] -> Null
+        h <- post s (as a) (gp <> "/passes") (object ["to" .= to, "hold" .= True])
+        rStatus h @?= 200
+        field "awaitingConfirm" (rBody h) @?= Bool True
+        (str "confirmDeadline" (rBody h) /= "") @?= True
+        advance s 30
+        early <- rBody <$> get s (as a) gp
+        length (list "pending" early) @?= 1
+        advance s 31
+        done <- rBody <$> get s (as a) gp
+        list "pending" done @?= []
+        field "awaitingConfirm" done @?= Bool False
+        (length (list "passes" done) >= 2) @?= True
+        str "turn" done @?= "human"
     , testCase "best of 3: the match goes on until a side has two wins (R14, R15)" $ do
         s <- server "bot-series"
         ([a, _, _], t) <- threePeople s 3 ["ab2"]
@@ -460,12 +485,23 @@ pvpTests =
         let g = field "game" (rBody p1)
         str "kind" g @?= "pvp"
         field "live" (matchAt (field "tournament" (rBody p1)) k) @?= object ["kind" .= ("pvp" :: Text), "by" .= (0 :: Int), "waiting" .= True]
+        -- #442: the opponent's own list says who waits for them; the opener's and a third person's do not
+        let aName = head [str "name" c | c <- list "contestants" (field "tournament" (rBody p1)), field "no" c == Number 0]
+            waitingOf r = [w | x <- list "tournaments" (rBody r), str "id" x == str "id" t, Array ws <- [field "waiting" x], String w <- toList ws]
+        forOpp <- get s (as o) "/api/v1/tournaments"
+        waitingOf forOpp @?= [aName]
+        forOpener <- get s (as a) "/api/v1/tournaments"
+        waitingOf forOpener @?= []
+        forThird <- get s (as e) "/api/v1/tournaments"
+        waitingOf forThird @?= []
         intruder <- play s e t k
         errCode intruder @?= "not-your-match"
         byLink <- post s [] ("/api/v1/pvp/" <> str "id" g <> "/join") (object ["nickname" .= ("X" :: Text)])
         rStatus byLink @?= 403
         p2 <- play s o t k
         let g2 = field "game" (rBody p2)
+        joined <- get s (as o) "/api/v1/tournaments"
+        [w | x <- list "tournaments" (rBody joined), Array ws <- [field "waiting" x], w <- toList ws] @?= []
         str "id" g2 @?= str "id" g
         p2again <- play s o t k
         str "seatToken" (field "game" (rBody p2again)) @?= str "seatToken" g2

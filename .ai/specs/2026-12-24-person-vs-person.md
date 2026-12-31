@@ -255,6 +255,15 @@ The owner asked for a rematch button for both players (2026-12-28). Until now a 
 | A5 | Q20 | no accounts yet, so nothing is reserved and no entry links to an account | owner, with E53 |
 | A6 | Same nickname twice | allowed | owner |
 
+## 📝 Addendum — Held passes and the turn clock (#440, #441, 2026-12-31)
+
+Passes are held until the mover confirms the move (spec `2026-12-31-confirm-and-take-back-a-pass.md`, D62).
+For P21: the opponent's turn starts at the confirmation; a finished held move confirms itself after a minute,
+never past the turn deadline; a held bounce restarts the clock only beyond the furthest held pass of that move.
+The clock is "⏱ m:ss" at the top of the board column, for both sides once 8:00 or less is left (T4 unchanged),
+with ⚠ and an outline in the last minute. The `pending`, `awaitingConfirm`, `pendingResult` and
+`confirmDeadline` fields are additive (`docs/api.md`).
+
 ## 📋 Implementation Plan
 
 ### Phase 1 — Server (`src/PaperSoccer/Pvp.hs` (new, pure), `Api.hs`, `Server.hs`, `History.hs`, `app/Main.hs`)

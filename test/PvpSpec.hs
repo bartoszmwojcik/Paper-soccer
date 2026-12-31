@@ -52,6 +52,7 @@ tests =
     , compatTests
     , inviteQrTests
     , rematchTests
+    , heldTests
     ]
 
 -- Fixed times and marks -----------------------------------------------------------------
@@ -646,11 +647,12 @@ compatTests =
         (c1, g) <- request a methodPost "/api/v1/games" [("X-Seat-Token", "x")] (Just (object ["size" .= ("8x8" :: Text)]))
         c1 @?= 201
         -- E61-S02 added Game.training (additive, always present)
-        keys g @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "training"]
+        -- #440 added pending, awaitingConfirm and pendingResult (additive, always present)
+        keys g @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "training", "pending", "awaitingConfirm", "pendingResult"]
         (c2, s) <- request a methodPost "/api/v1/series" [] (Just (object ["bestOf" .= (3 :: Int), "size" .= ("8x8" :: Text)]))
         c2 @?= 201
         keys s @?= sort ["id", "bestOf", "size", "level", "score", "games", "winner", "game"]
-        keys (field "game" s) @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "series", "training"]
+        keys (field "game" s) @?= sort ["id", "size", "level", "human", "turn", "inMove", "ball", "legal", "passes", "botMove", "result", "series", "training", "pending", "awaitingConfirm", "pendingResult"]
         (c3, m) <- request a methodPost "/api/v1/matches" [] (Just (object ["size" .= ("8x8" :: Text), "first" .= ("ab2" :: Text), "second" .= ("ab2" :: Text)]))
         c3 @?= 201
         keys m @?= sort ["id", "size", "first", "second", "seed", "ball", "passes", "lastMove", "turn", "result"]
@@ -957,6 +959,161 @@ rematchTests =
 
 -- | A game resigned by the first seat: the host's create answer, the
 -- guest's join answer, the first and the second seat's tokens.
+-- Held passes (#440) ---------------------------------------------------------------------
+
+heldTests :: TestTree
+heldTests =
+  testGroup
+    "held passes: take back and confirm (#440)"
+    [ testCase "a held pass: both players see it as pending, the other seat cannot move, the turn does not change" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        (c, p1) <- holdAs a h (Just first') (4, 4)
+        c @?= 200
+        arr "passes" p1 @?= []
+        arr "pending" p1 @?= [passV (4, 5) (4, 4) "first" 0 False]
+        field "awaitingConfirm" p1 @?= Bool True
+        str "turn" p1 @?= "first"
+        arr "legal" p1 @?= []
+        (_, v) <- get a h (Just second')
+        arr "pending" v @?= arr "pending" p1
+        field "awaitingConfirm" v @?= Bool True
+        assertBool "a confirmDeadline" (field "confirmDeadline" v /= Null)
+        (c2, e2) <- passAs a h (Just second') (3, 4)
+        (c2, code e2) @?= (409, "not-your-turn")
+        (c3, e3) <- request a methodPost (pvpUrl h <> "/confirm") (seatHeader (Just second')) Nothing
+        (c3, code e3) @?= (409, "not-your-turn")
+        (c4, e4) <- request a methodPost (pvpUrl h <> "/passes/undo") (seatHeader (Just second')) Nothing
+        (c4, code e4) @?= (409, "not-your-turn")
+        (c5, e5) <- request a methodPost (pvpUrl h <> "/confirm") [] Nothing
+        (c5, code e5) @?= (403, "not-your-seat")
+    , testCase "take back and confirm; a double press never takes back or confirms twice (pending-changed)" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        _ <- holdAs a h (Just first') (4, 4)
+        (c1, u) <- undo a h first' (Just 1)
+        c1 @?= 200
+        arr "pending" u @?= []
+        assertBool "legal again" (not (null (arr "legal" u)))
+        (c2, e2) <- undo a h first' (Just 1)
+        (c2, code e2) @?= (409, "pending-changed")
+        _ <- holdAs a h (Just first') (5, 4)
+        (c3, k) <- confirm a h first' (Just 1)
+        c3 @?= 200
+        arr "passes" k @?= [passV (4, 5) (5, 4) "first" 0 False]
+        arr "pending" k @?= []
+        str "turn" k @?= "second"
+        (c4, e4) <- confirm a h first' (Just 1)
+        (c4, code e4) @?= (409, "not-your-turn")
+        (_, v) <- get a h (Just second')
+        assertBool "the other seat may pass now" (not (null (arr "legal" v)))
+    , testCase "a held bounce keeps the move open; a pass without hold confirms the held passes before it" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        _ <- passAs a h (Just first') (4, 4)
+        _ <- passAs a h (Just second') (3, 4)
+        (_, b) <- holdAs a h (Just first') (4, 5)
+        arr "pending" b @?= [passV (3, 4) (4, 5) "first" 2 True]
+        field "awaitingConfirm" b @?= Bool False
+        assertBool "legal from the held ball" (not (null (arr "legal" b)))
+        (c, e) <- confirm a h first' Nothing
+        (c, code e) @?= (409, "move-not-finished")
+        let t = point (firstOf (arr "legal" b))
+        (c2, p) <- passAs a h (Just first') t
+        c2 @?= 200
+        arr "pending" p @?= []
+        length (arr "passes" p) @?= 4
+    , testCase "a provisional goal does not end the game: state on, result null, pendingResult names it" $ do
+        (a, _, _, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        final <- playHeldToGoal a h first' second'
+        str "state" final @?= "on"
+        field "result" final @?= Null
+        assertBool "pendingResult" (str "kind" (field "pendingResult" final) `elem` ["goal", "own-goal"])
+        let tok = if str "turn" final == "first" then first' else second'
+        (_, k) <- confirm a h tok Nothing
+        str "state" k @?= "over"
+        assertBool "the result" (field "result" k /= Null)
+    , testCase "the confirmation minute: a finished held move confirms itself 60 s after, also for nobody asking (sweep)" $ do
+        (a, store, clock, _) <- server False Nothing Nothing
+        (first', _, h) <- started a
+        let at s = writeIORef clock (secondsAfter s t0)
+        at 120
+        (_, p) <- holdAs a h (Just first') (4, 4)
+        field "confirmDeadline" p @?= String "2026-12-24T10:18:00.123Z"
+        at 179.999
+        (_, v1) <- get a h Nothing
+        arr "passes" v1 @?= []
+        at 180
+        sweepPvp store
+        (_, v2) <- get a h Nothing
+        arr "passes" v2 @?= [passV (4, 5) (4, 4) "first" 0 False]
+        str "turn" v2 @?= "second"
+        field "turnDeadline" v2 @?= String "2026-12-24T10:28:00.123Z"
+        field "confirmDeadline" v2 @?= Null
+    , testCase "the confirmation minute never outlasts the turn: at the turn's end the finished move is confirmed, not lost on time" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (first', _, h) <- started a
+        let at s = writeIORef clock (secondsAfter s t0)
+        at 570
+        (_, p) <- holdAs a h (Just first') (4, 4)
+        field "confirmDeadline" p @?= String "2026-12-24T10:25:00.123Z"
+        at 600
+        (_, v) <- get a h Nothing
+        str "state" v @?= "on"
+        str "turn" v @?= "second"
+    , testCase "an unfinished held move still loses on time; take-backs give no extra time" $ do
+        (a, _, clock, _) <- server False Nothing Nothing
+        (first', second', h) <- started a
+        let at s = writeIORef clock (secondsAfter s t0)
+        _ <- passAs a h (Just first') (4, 4)
+        _ <- passAs a h (Just second') (3, 4)
+        at 60
+        (_, b) <- holdAs a h (Just first') (4, 5)
+        -- a held bounce beyond what this turn held restarts the clock (P21)
+        field "turnDeadline" b @?= String "2026-12-24T10:26:00.123Z"
+        at 120
+        _ <- undo a h first' Nothing
+        (_, b2) <- holdAs a h (Just first') (4, 5)
+        field "turnDeadline" b2 @?= String "2026-12-24T10:26:00.123Z"
+        at 660
+        (_, v) <- get a h Nothing
+        str "kind" (field "result" v) @?= "timeout"
+        arr "pending" v @?= []
+    , testCase "held passes are not saved: the history has only confirmed passes" $ do
+        dir <- freshDir "held"
+        (a, _, _, hist) <- server False (Just dir) (Just adminToken)
+        (first', _, h) <- started a
+        _ <- holdAs a h (Just first') (4, 4)
+        flush hist
+        (_, l) <- admin a ("/api/v1/admin/entries/pvp/" <> str "id" h)
+        arr "passes" l @?= []
+    ]
+  where
+    holdAs :: Application -> Value -> Maybe Text -> (Int, Int) -> IO (Int, Value)
+    holdAs a g tok (x, y) = request a methodPost (pvpUrl g <> "/passes") (seatHeader tok) (Just (object ["to" .= object ["x" .= x, "y" .= y], "hold" .= True]))
+    undo :: Application -> Value -> Text -> Maybe Int -> IO (Int, Value)
+    undo a g tok n = request a methodPost (pvpUrl g <> "/passes/undo") (seatHeader (Just tok)) (fmap (\k -> object ["pending" .= k]) n)
+    confirm :: Application -> Value -> Text -> Maybe Int -> IO (Int, Value)
+    confirm a g tok n = request a methodPost (pvpUrl g <> "/confirm") (seatHeader (Just tok)) (fmap (\k -> object ["pending" .= (k :: Int)]) n)
+    -- both seats hold and confirm toward the top goal until a held pass ends the game
+    playHeldToGoal :: Application -> Value -> Text -> Text -> IO Value
+    playHeldToGoal a h first' second' = go (300 :: Int)
+      where
+        go 0 = snd <$> get a h Nothing
+        go n = do
+          (_, v) <- get a h Nothing
+          let tok = if str "turn" v == "first" then first' else second'
+          (_, mine) <- get a h (Just tok)
+          if field "pendingResult" mine /= Null
+            then pure mine
+            else
+              if field "awaitingConfirm" mine == Bool True
+                then confirm a h tok Nothing >> go (n - 1)
+                else case sortOn (\p -> (snd (point p), abs (fst (point p) - 4))) (arr "legal" mine) of
+                  (t : _) -> holdAs a h (Just tok) (point t) >> go (n - 1)
+                  [] -> assertFailure "no legal pass while on" >> pure v
+
 finished :: Application -> IO (Value, Value, Text, Text)
 finished a = do
   (_, h) <- create a "Ala" [] Nothing

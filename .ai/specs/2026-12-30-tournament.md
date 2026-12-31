@@ -77,6 +77,17 @@ exist only with accounts on (otherwise `404`).
   restart from the data directory, account deletion, history marks and the old files.
 - `web/check.mjs` and the mock server cover the screens.
 
+## Amendments (2026-12-31)
+
+- **T8 (#441, #440):** a game against a bot carries `now`, `turnDeadline` and `confirmDeadline`, so the page shows
+  the same turn clock as against a person; the server checks the limit on every request and every 5 s. A finished
+  held move confirms itself after a minute, and the 10-minute loss is unchanged.
+- **Who waits for you (#442):** TournamentSummary gains `waiting` (the names of opponents who opened a match and
+  wait for this player; additive). "Twoje mecze" lists "Do rozegrania" first (who waits for you at the top, worded to
+  the reader, marked ⏳), then "Rozegrane"; "Mecze" lists the unplayed pairs first with their count while the
+  tournament runs. "Moje turnieje" on the start screen shows "⏳ X czeka na Ciebie" and is read again every 15 s while
+  the screen is shown. T14 holds: only names, no usernames.
+
 ## Not doing
 
 N17 (no cup), N18 (no correspondence games), N19 (no reminders), N20 (no public list), T6.

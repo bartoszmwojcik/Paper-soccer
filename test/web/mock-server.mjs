@@ -58,6 +58,19 @@
 // The mock answers at once, so it is never busy on its own: POST /__mock/busy (below)
 // makes takebacks answer 409 busy.
 //
+// Held passes (#440, docs/api.md "Held passes"): a pass with "hold": true is held, not
+// answered by the bot; POST …/games/{id}/passes/undo and …/confirm (body {"pending": n},
+// optional) take back the newest one and confirm the finished move; the same on
+// …/pvp/{id}/passes/undo and …/pvp/{id}/confirm. Game and PvpGame carry pending,
+// awaitingConfirm and pendingResult; PvpGame and a tournament Game confirmDeadline, a
+// tournament Game also now and turnDeadline (#441).
+//   POST /__mock/pvp/{id}/hold {"seat": "host"|"guest", "one": true} → 200: that seat holds
+//     passes until its move is finished (or just one with "one"), never into a goal.
+//   POST /__mock/pvp/{id}/undo | confirm {"seat"} → 200: that seat takes back or confirms.
+//   POST /__mock/pvp/{id}/age {"ms": n} → 200: the turn's clock and the confirmation
+//     minute run n ms further.
+//   POST /__mock/game-age {"game": id, "ms": n} → 200: the same for a game against a bot.
+//
 // Extra, mock-only endpoints (outside /api/, never used by the app):
 //   POST /__mock/scenario {"size":"8x8","first":"human","outcome":"goal|own-goal|stuck|bot-stuck|bot-goal|bot-own-goal"}
 //     → 201 {"id", "hint": [Point…]}: a game one human move before that outcome.
@@ -256,14 +269,66 @@ function botMove(g) {
   return g.passes.slice(start);
 }
 
+/* ---------- Held passes (#440): take back and confirm ----------
+ * A pass with "hold": true is applied to the game but remembered on a stack of
+ * snapshots, so it can be taken back; the view shows the state before the first
+ * held pass as the confirmed one and the held passes as `pending`. */
+const snap = (g) => ({ ball: { x: g.st.ball.x, y: g.st.ball.y }, used: new Set(g.st.used), touched: new Set(g.st.touched), toMove: g.toMove, inMove: g.inMove, move: g.move, n: g.passes.length, result: g.result });
+function restore(g, sn) {
+  g.st = { ball: sn.ball, used: sn.used, touched: sn.touched };
+  g.toMove = sn.toMove; g.inMove = sn.inMove; g.move = sn.move; g.result = sn.result; g.passes = g.passes.slice(0, sn.n);
+}
+const heldN = (g) => (g.held ? g.held.length : 0);
+const heldEnds = (g) => heldN(g) > 0 && (!!g.result || g.toMove !== g.held[0].toMove);
+function holdPass(g, to) {
+  if (!g.held) g.held = [];
+  g.held.push(snap(g));
+  applyPass(g, to);
+  if (heldEnds(g)) g.heldEndedAt = Date.now();
+}
+function undoHeld(g) { restore(g, g.held.pop()); g.heldEndedAt = null; if (!g.held.length) g.held = null; }
+function confirmHeld(g) { g.held = null; g.heldEndedAt = null; }
+/* The confirmed fields of a view, and the held ones (#440). */
+function heldFields(g) {
+  if (!heldN(g)) return { pending: [], awaitingConfirm: false, pendingResult: null };
+  const b = g.held[0];
+  return {
+    confirmed: { toMove: b.toMove, inMove: b.inMove, ball: b.ball, passes: g.passes.slice(0, b.n), result: null },
+    pending: g.passes.slice(b.n), awaitingConfirm: heldEnds(g), pendingResult: g.result
+  };
+}
+/* A tournament game's clock (#441): the person's turn counts from the bot's last move. */
+const turnStartOf = (g) => g.lastAt || g.startedAt;
 function view(g, bot) {
-  const on = !g.result;
-  return Object.assign({
+  const h = heldFields(g), c = h.confirmed || { toMove: g.toMove, inMove: g.inMove, ball: g.st.ball, passes: g.passes, result: g.result };
+  const on = !c.result;
+  const v = Object.assign({
     id: g.id, size: g.size, level: g.level, human: g.human === 0 ? "first" : "second",
-    turn: on ? sideName(g, g.toMove) : null, inMove: on && g.inMove, ball: g.st.ball,
-    legal: on && g.toMove === g.human ? g.M.legal(g.st) : [],
-    passes: g.passes, botMove: bot || [], result: g.result, training: !!g.training
+    turn: on ? sideName(g, c.toMove) : null, inMove: on && c.inMove, ball: c.ball,
+    legal: on && c.toMove === g.human && !h.awaitingConfirm ? g.M.legal(g.st) : [],
+    passes: c.passes, botMove: bot || [], result: c.result, training: !!g.training,
+    pending: h.pending, awaitingConfirm: h.awaitingConfirm, pendingResult: h.pendingResult
   }, g.seriesRef ? { series: g.seriesRef } : {});
+  if (g.tournament) {
+    const mine = on && c.toMove === g.human, end = turnStartOf(g) + TURN_MS;
+    Object.assign(v, { now: isoAt(Date.now()), turnDeadline: mine ? isoAt(end) : null,
+      confirmDeadline: mine && h.awaitingConfirm && g.heldEndedAt ? isoAt(Math.min(end, g.heldEndedAt + CONFIRM_MS)) : null });
+  }
+  return v;
+}
+/* A tournament game's limits (T8, #440): the held finished move confirms itself, an idle turn loses. */
+function enforceGame(g) {
+  if (!g.tournament || g.result && !heldN(g)) return;
+  const h = heldFields(g), c = h.confirmed || { toMove: g.toMove, result: g.result };
+  if (c.result || c.toMove !== g.human) return;
+  const now = Date.now(), end = turnStartOf(g) + TURN_MS;
+  if (h.awaitingConfirm && now >= Math.min(end, g.heldEndedAt + CONFIRM_MS)) {
+    confirmHeld(g); g.lastAt = Date.now();
+    if (!g.result && g.toMove !== g.human) { botMove(g); g.lastAt = Date.now(); }
+  } else if (now >= end) {
+    if (heldN(g)) restore(g, g.held[0]), g.held = null;
+    g.result = { kind: "resign", by: "human", winner: "bot", rule: null };
+  }
 }
 
 /* ---------- Scenarios (mock only): random playouts until the wanted end ---------- */
@@ -524,7 +589,7 @@ async function mseriesApi(req, res, path) {
 }
 
 /* ---------- Person vs person (E52) ---------- */
-const INVITE_MS = 60 * 60000, TURN_MS = 10 * 60000, REMATCH_MS = 10 * 60000;
+const INVITE_MS = 60 * 60000, TURN_MS = 10 * 60000, REMATCH_MS = 10 * 60000, CONFIRM_MS = 60000;
 const pvps = new Map();
 let dropGets = 0;
 const isoAt = (ms) => new Date(ms).toISOString();
@@ -590,13 +655,16 @@ function newPvpGame(size, host, account) {
 }
 const seatOfRole = (p, role) => (role === "host" ? p.host.seat : role === "guest" && p.guest ? p.guest.seat : null);
 const roleOfToken = (p, tok) => (tok && tok === p.host.token ? "host" : tok && p.guest && tok === p.guest.token ? "guest" : null);
-const pvpState = (p) => (p.expiredAt ? "expired" : !p.guest ? "waiting" : p.g.result ? "over" : "on");
-const seatToMove = (p) => (p.g.toMove === 0 ? "first" : "second");
+const pvpState = (p) => (p.expiredAt ? "expired" : !p.guest ? "waiting" : (heldN(p.g) ? null : p.g.result) ? "over" : "on");
+const seatToMove = (p) => ((heldN(p.g) ? p.g.held[0].toMove : p.g.toMove) === 0 ? "first" : "second");
 /* P23: before any answer on the game, end it if a limit has passed. */
 function enforce(p) {
   const now = Date.now(), st = pvpState(p);
   if (st === "waiting" && now >= p.createdAt + p.inviteMs) p.expiredAt = now;
-  else if (st === "on" && now >= p.turnStart + p.turnMs) {
+  else if (st === "on" && heldEnds(p.g) && now >= Math.min(p.turnStart + p.turnMs, p.g.heldEndedAt + CONFIRM_MS)) {
+    confirmHeld(p.g); p.turnStart = p.lastAt = now; // the finished held move confirms itself (#440)
+  } else if (st === "on" && now >= p.turnStart + p.turnMs) {
+    if (heldN(p.g)) { restore(p.g, p.g.held[0]); p.g.held = null; }
     const idle = seatToMove(p);
     p.g.result = { kind: "timeout", by: idle, winner: idle === "first" ? "second" : "first", rule: null };
   } else if (st === "over" && p.rematch && p.rematch.state === "proposed" && now >= p.rematch.until) p.rematch = { state: "lapsed", by: p.rematch.by };
@@ -640,12 +708,15 @@ function rematchCancel(p, role) {
 function pvpView(p, role, token) {
   const st = pvpState(p), g = p.g, now = Date.now();
   const me = role ? seatOfRole(p, role) : null;
+  const h = heldFields(g), c = h.confirmed || { inMove: g.inMove, ball: g.st.ball, passes: g.passes, result: g.result };
   const v = {
     id: p.id, size: p.size, state: st,
     host: { nickname: p.host.nickname, seat: p.host.seat }, guest: p.guest ? { nickname: p.guest.nickname, seat: p.guest.seat } : null,
-    you: role, turn: st === "on" ? seatToMove(p) : null, inMove: st === "on" && g.inMove, ball: g.st.ball,
-    legal: st === "on" && me && me === seatToMove(p) ? g.M.legal(g.st) : [],
-    passes: g.passes, result: st === "expired" ? { kind: "invite-expired", by: null, winner: null, rule: null } : g.result,
+    you: role, turn: st === "on" ? seatToMove(p) : null, inMove: st === "on" && c.inMove, ball: c.ball,
+    legal: st === "on" && me && me === seatToMove(p) && !h.awaitingConfirm ? g.M.legal(g.st) : [],
+    passes: c.passes, result: st === "expired" ? { kind: "invite-expired", by: null, winner: null, rule: null } : c.result,
+    pending: st === "on" ? h.pending : [], awaitingConfirm: st === "on" && h.awaitingConfirm, pendingResult: st === "on" ? h.pendingResult : null,
+    confirmDeadline: st === "on" && h.awaitingConfirm ? isoAt(Math.min(p.turnStart + p.turnMs, g.heldEndedAt + CONFIRM_MS)) : null,
     code: st === "waiting" ? p.code : null,
     now: isoAt(now), inviteExpiresAt: st === "waiting" ? isoAt(p.createdAt + p.inviteMs) : null, turnDeadline: st === "on" ? isoAt(p.turnStart + p.turnMs) : null,
     rematch: rematchView(p, role, token === true)
@@ -666,6 +737,21 @@ function joinGuest(p, nick, first, account) {
   p.turnStart = Date.now();
 }
 function pvpApply(p, to) { applyPass(p.g, to); p.turnStart = p.lastAt = Date.now(); } // a bounce restarts the clock too (P21)
+/* A held pass (#440): a held bounce beyond what this turn held restarts the clock. */
+function pvpHold(p, to) {
+  holdPass(p.g, to);
+  p.reach = Math.max(p.reach || 0, heldN(p.g));
+  if (heldN(p.g) === p.reach && !heldEnds(p.g) && heldN(p.g) > (p.reachTimed || 0)) { p.turnStart = Date.now(); p.reachTimed = heldN(p.g); }
+}
+function pvpConfirm(p) { confirmHeld(p.g); p.turnStart = p.lastAt = Date.now(); p.reach = p.reachTimed = 0; }
+/* The held-pass endpoints of either kind of game (#440): the error, or null. */
+function heldStep(g, kind, b) {
+  const n = b && typeof b.pending === "number" ? b.pending : null;
+  if (n !== null && n !== heldN(g)) return [409, "pending-changed", "the held passes changed since this request was made"];
+  if (!heldN(g)) return [409, "nothing-pending", "no pass is held"];
+  if (kind === "confirm" && !heldEnds(g)) return [409, "move-not-finished", "the held passes do not end the move yet"];
+  return null;
+}
 
 async function pvpApi(req, res, path) {
   if (req.method === "POST" && path === "/api/v1/pvp") {
@@ -694,7 +780,7 @@ async function pvpApi(req, res, path) {
     if (st !== "waiting") return fail(res, 409, "game-taken", "the game already has a guest");
     return send(res, 200, pvpView(p, null));
   }
-  const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/resign|\/rematch|\/rematch\/cancel)?$/);
+  const m = path.match(/^\/api\/v1\/pvp\/([^/]+)(\/join|\/passes|\/passes\/undo|\/confirm|\/resign|\/rematch|\/rematch\/cancel)?$/);
   const p = m && pvps.get(m[1]);
   if (!m || !p) return fail(res, 404, "not-found", m ? "no such game" : "unknown API path");
   enforce(p);
@@ -728,14 +814,23 @@ async function pvpApi(req, res, path) {
   if (st === "over") return fail(res, 409, "game-over", "the game is over (R06)");
   if (m[2] === "/resign") {
     const by = seatOfRole(p, role);
+    if (heldN(p.g)) { restore(p.g, p.g.held[0]); p.g.held = null; }
     p.g.result = { kind: "resign", by, winner: by === "first" ? "second" : "first", rule: null };
     return send(res, 200, pvpView(p, role));
   }
-  if (!b || !isPoint(b.to)) return fail(res, 400, "bad-request", "missing or malformed to");
   if (seatOfRole(p, role) !== seatToMove(p)) return fail(res, 409, "not-your-turn", "the other seat is to move");
+  if (m[2] === "/passes/undo" || m[2] === "/confirm") {
+    const err = heldStep(p.g, m[2] === "/confirm" ? "confirm" : "undo", b);
+    if (err) return fail(res, err[0], err[1], err[2]);
+    if (m[2] === "/confirm") pvpConfirm(p); else undoHeld(p.g);
+    return send(res, 200, pvpView(p, role));
+  }
+  if (!b || !isPoint(b.to)) return fail(res, 400, "bad-request", "missing or malformed to");
+  if (heldEnds(p.g)) return fail(res, 409, "move-not-confirmed", "the held passes end the move: confirm it or take a pass back first");
   const why = p.g.M.reason(p.g.st, b.to);
   if (why) return fail(res, 409, "illegal-pass", MESSAGES[why], why);
-  pvpApply(p, { x: b.to.x, y: b.to.y });
+  if (b.hold === true) pvpHold(p, { x: b.to.x, y: b.to.y });
+  else { if (heldN(p.g)) confirmHeld(p.g); pvpApply(p, { x: b.to.x, y: b.to.y }); }
   return send(res, 200, pvpView(p, role));
 }
 
@@ -751,7 +846,7 @@ async function pvpMock(req, res, path) {
     keep(pvps, p);
     return send(res, 201, pvpView(p, "host", p.host.token));
   }
-  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|expire|forget|marks|rematch|rematch-cancel|rematch-lapse)$/);
+  const m = path.match(/^\/__mock\/pvp\/([^/]+)\/(join|move|hold|undo|confirm|age|expire|forget|marks|rematch|rematch-cancel|rematch-lapse)$/);
   const p = m && pvps.get(m[1]);
   if (!p) return fail(res, 404, "not-found", "no such game");
   let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
@@ -783,10 +878,33 @@ async function pvpMock(req, res, path) {
     joinGuest(p, hookNick(b, "Ola"), (b && b.first) || p.first, b && typeof b.account === "string" ? b.account : null);
     return send(res, 200, pvpView(p, "guest", p.guest.token));
   }
+  if (m[2] === "age") {
+    // the clocks of the turn and of a held finished move run `ms` further (#440, #441)
+    const ms = b && typeof b.ms === "number" ? b.ms : 0;
+    if (p.turnStart) p.turnStart -= ms;
+    if (p.g.heldEndedAt) p.g.heldEndedAt -= ms;
+    return send(res, 200, { aged: ms });
+  }
   if (st !== "on") return fail(res, 409, "game-over", "the game is not on");
   const seat = b && b.seat ? seatOfRole(p, b.seat) : seatToMove(p);
   if (seat !== seatToMove(p)) return fail(res, 409, "not-your-turn", "that seat is not to move");
   const g = p.g, mover = g.toMove;
+  if (m[2] === "hold") {
+    // that seat holds passes until its move is finished, and waits (#440): a goal is never chosen
+    if (heldEnds(g)) return fail(res, 409, "move-not-confirmed", "the held move waits");
+    const one = b && b.one === true;
+    do {
+      const opts = g.M.legal(g.st), safe = opts.filter((q) => !g.M.goalOf(q));
+      pvpHold(p, (safe.length ? safe : opts)[Math.floor(rnd() * (safe.length || opts.length))]);
+    } while (!one && !heldEnds(g));
+    return send(res, 200, pvpView(p, null));
+  }
+  if (m[2] === "undo" || m[2] === "confirm") {
+    const err = heldStep(g, m[2], null);
+    if (err) return fail(res, err[0], err[1], err[2]);
+    if (m[2] === "confirm") pvpConfirm(p); else undoHeld(g);
+    return send(res, 200, pvpView(p, null));
+  }
   while (!g.result && g.toMove === mover) {
     const opts = g.M.legal(g.st), safe = opts.filter((q) => !g.M.goalOf(q));
     const pool = safe.length ? safe : opts;
@@ -1000,7 +1118,7 @@ async function api(req, res, path, query) {
   if (CREATOR && path.startsWith("/api/v1/matches")) return matchApi(req, res, path);
   if (CREATOR && (path === "/api/v1/match-series" || path.startsWith("/api/v1/match-series/"))) return mseriesApi(req, res, path);
   if (path === "/api/v1/series" || path.startsWith("/api/v1/series/")) return seriesApi(req, res, path);
-  const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/resign|\/takeback)?$/);
+  const m = path.match(/^\/api\/v1\/games\/([^/]+)(\/passes|\/passes\/undo|\/confirm|\/resign|\/takeback)?$/);
   if (req.method === "GET" && path === "/api/v1/config") return send(res, 200, CONFIG);
   if (req.method === "POST" && path === "/api/v1/games") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
@@ -1020,15 +1138,28 @@ async function api(req, res, path, query) {
   if (m) {
     const g = games.get(m[1]);
     if (!g) return fail(res, 404, "not-found", "no such game");
+    enforceGame(g);
     if (!m[2] && req.method === "GET") return send(res, 200, view(g));
+    if ((m[2] === "/passes/undo" || m[2] === "/confirm") && req.method === "POST") {
+      let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+      const err = heldStep(g, m[2] === "/confirm" ? "confirm" : "undo", b);
+      if (err) return fail(res, err[0], err[1], err[2]);
+      if (m[2] === "/passes/undo") { undoHeld(g); return send(res, 200, view(g)); }
+      confirmHeld(g); g.lastAt = Date.now();
+      const bm = !g.result && g.toMove !== g.human ? botMove(g) : [];
+      if (bm.length) g.lastAt = Date.now();
+      return send(res, 200, view(g, bm));
+    }
     if (m[2] === "/takeback" && req.method === "POST") {
       if (g.busy > 0) { g.busy--; return fail(res, 409, "busy", "a pass of this game is being processed; try again when it answers"); }
       if (!g.training) return fail(res, 409, "not-training", "only a training game takes moves back");
+      if (heldN(g)) { restore(g, g.held[0]); g.held = null; return send(res, 200, view(g)); } // held passes go first (#440)
       if (!takeback(g)) return fail(res, 409, "nothing-to-take-back", "there is no move of yours to take back");
       return send(res, 200, view(g));
     }
     if (m[2] === "/resign" && req.method === "POST") {
-      if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
+      if (g.result && !heldN(g)) return fail(res, 409, "game-over", "the game is over (R06)");
+      if (heldN(g)) { restore(g, g.held[0]); g.held = null; }
       g.result = { kind: "resign", by: "human", winner: "bot", rule: null };
       g.lastAt = Date.now();
       return send(res, 200, view(g));
@@ -1036,10 +1167,13 @@ async function api(req, res, path, query) {
     if (m[2] === "/passes" && req.method === "POST") {
       let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
       if (!b || !isPoint(b.to)) return fail(res, 400, "bad-request", "missing or malformed to");
+      if (heldEnds(g)) return fail(res, 409, "move-not-confirmed", "the held passes end the move: confirm it or take a pass back first");
       if (g.result) return fail(res, 409, "game-over", "the game is over (R06)");
       if (g.toMove !== g.human) return fail(res, 409, "not-your-turn", "the bot is to move");
       const why = g.M.reason(g.st, b.to);
       if (why) return fail(res, 409, "illegal-pass", MESSAGES[why], why);
+      if (b.hold === true) { holdPass(g, { x: b.to.x, y: b.to.y }); return send(res, 200, view(g)); }
+      if (heldN(g)) confirmHeld(g);
       applyPass(g, { x: b.to.x, y: b.to.y });
       g.lastAt = Date.now();
       const bm = !g.result && g.toMove !== g.human ? botMove(g) : [];
@@ -1076,6 +1210,14 @@ async function mock(req, res, path) {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
     if (b && b.build === "absent") delete CONFIG.build; else CONFIG.build = b ? b.build : null;
     return send(res, 200, { build: CONFIG.build === undefined ? "absent" : CONFIG.build });
+  }
+  if (req.method === "POST" && path === "/__mock/game-age") {
+    let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }
+    const g = games.get(b && b.game), ms = b && typeof b.ms === "number" ? b.ms : 0;
+    if (!g) return fail(res, 404, "not-found", "no such game");
+    if (g.lastAt) g.lastAt -= ms; else g.startedAt -= ms;
+    if (g.heldEndedAt) g.heldEndedAt -= ms;
+    return send(res, 200, { aged: ms });
   }
   if (req.method === "POST" && path === "/__mock/busy") {
     let b; try { b = await body(req); } catch { return fail(res, 400, "bad-request", "malformed JSON"); }

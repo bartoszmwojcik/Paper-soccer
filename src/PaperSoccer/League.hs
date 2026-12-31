@@ -573,10 +573,31 @@ summaryJson acc l =
     , "you" .= youJson (Just acc) l
     , "place" .= fmap rPlace own
     , "points" .= fmap rPoints own
+    , "waiting" .= waitingFor acc l
     ]
   where
     (s, e, at) = times (lePhase l)
     own = personNo acc l >>= \p -> lookup p [(rNo r, r) | r <- standings l]
+
+-- | The contestant names of the opponents who opened a match with the
+-- account's own contestant and wait for it to join (#442), in match order:
+-- a running tournament's undecided matches only, and names only, never a
+-- username or a game id (T14). A deleted account's name is not given.
+waitingFor :: Account -> League -> [Text]
+waitingFor acc l = case (lePhase l, personNo acc l) of
+  (Running _ _, Just me) ->
+    [ n
+    | m <- leMatches l
+    , isNothing (maResult m)
+    , me == maA m || me == maB m
+    , Just g <- [maLive m]
+    , lgKind g == LPvp
+    , lgWaiting g
+    , Just by <- [lgBy g]
+    , by /= me
+    , Person _ _ (Just n) <- [leContestants l !! by]
+    ]
+  _ -> []
 
 -- The saved document -------------------------------------------------------------------
 

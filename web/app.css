@@ -455,7 +455,39 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
   .invite-code .code { font-size: 2.6rem; }
 }
 #pvp-wait .turn { margin-top: var(--space-4); }
-#pvp-clock[data-low="true"] { color: var(--warn-ink); font-weight: 700; }
+/* The turn clock (#441, #440): one small line above the board in games with a time limit.
+ * Its height is reserved from the start (only its content appears), so the board never moves;
+ * it sticks to the top of the screen while the board scrolls on a phone, at the right edge,
+ * over the board's margin rather than its points. */
+/* #442: a match or tournament where someone waits for the reader: a sign and bold words, not colour alone. */
+.tm-wait, .ti-wait { font-weight: 700; }
+.tour-match[data-waits="you"] { border-left: 4px solid var(--ink); padding-left: var(--space-2); }
+.tour-item .ti-wait { display: block; }
+.turn-clock { position: sticky; top: 0; z-index: 3; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2);
+  min-height: 2rem; margin: 0 0 var(--space-1); pointer-events: none; font-variant-numeric: tabular-nums; }
+.turn-clock[hidden] { display: none; }
+.turn-clock[data-on="true"] > * { background: var(--paper-sheet); }
+.turn-clock .tc-icon { font-size: 1.1rem; line-height: 1; padding: 0.15rem 0 0.15rem 0.4rem; border-radius: var(--radius-doodle) 0 0 var(--radius-doodle); }
+.turn-clock .tc-time { font-family: var(--font-hand); font-size: 1.45rem; font-weight: 700; line-height: 1.2; padding: 0 0.15rem; }
+.turn-clock .tc-who { font-size: var(--size-small); color: var(--ink-soft); padding: 0.2rem 0.5rem 0.2rem 0; border-radius: 0 var(--radius-doodle) var(--radius-doodle) 0; }
+/* The last minute: the warning ink, bold, a warning sign instead of the stopwatch and an outline. */
+.turn-clock[data-low="true"] .tc-time { color: var(--warn-ink); }
+.turn-clock[data-low="true"] > * { outline: 2px solid var(--warn-ink); outline-offset: -1px; }
+.turn-clock[data-kind="confirm"] .tc-who { font-weight: 700; color: var(--ink); }
+
+/* Held passes (#440): the bar under the board with "Zatwierdź ruch" and "Cofnij podanie". */
+.held-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3); border: 2px dashed var(--ink-soft); border-radius: var(--radius-doodle); background: var(--paper-sheet); }
+.held-bar[hidden] { display: none; }
+.held-bar[data-kind="confirm"] { border-style: solid; border-color: var(--ink); }
+.held-bar[data-end="own-goal"] { border-color: var(--warn-ink); }
+.held-note { margin: 0; flex: 1 1 14rem; }
+.held-btns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.held-btns > button { min-height: 2.75rem; }
+@media (max-width: 720px) {
+  .held-btns { width: 100%; }
+  .held-btns > button { flex: 1 1 0; }
+}
 .net-note { font-style: italic; }
 /* The join code (E52): big, unambiguous glyphs on the host's screen; one input and a button on the start screen. */
 .invite-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }

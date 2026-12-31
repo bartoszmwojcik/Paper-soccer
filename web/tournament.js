@@ -47,8 +47,8 @@ export function createTournaments(ctx) {
   const S = () => ctx.t().tour;
   const on = () => { const c = ctx.config(); return !!(c && c.accounts === true); };
   const form = { title: "", size: null, bestOf: 1, hours: 168, bots: [], play: true, name: null, busy: false, warn: null };
-  const page = { id: null, data: null, state: "loading", warn: null, busy: null, net: false, copyNote: null, joinName: null, skew: 0 };
-  const mine = { list: null, gen: 0 };
+  const page = { id: null, data: null, state: "loading", warn: null, busy: null, net: false, copyNote: null, joinName: null, skew: 0, waitSaid: "" };
+  const mine = { list: null, gen: 0, said: "" };
   let pollTimer = null;
   const html = new Map();
   /* innerHTML only when it changed, so a poll leaves focus and selection alone. */
@@ -93,7 +93,21 @@ export function createTournaments(ctx) {
       if (my !== mine.gen) return;
       mine.list = Array.isArray(r && r.tournaments) ? r.tournaments : [];
     } catch { if (my === mine.gen) mine.list = null; }
-    if (my === mine.gen && (ctx.screen() === "start" || ctx.screen() === "account")) ctx.render();
+    if (my === mine.gen && (ctx.screen() === "start" || ctx.screen() === "account")) {
+      const said = ctx.screen() === "start" ? (mine.list || []).filter((x) => x.state === "running" && Array.isArray(x.waiting) && x.waiting.length).map((x) => S().frontWaits(x.waiting) + ": " + titleOf(x)).join(". ") : "";
+      if (said !== mine.said) { mine.said = said; $("tour-front-said").textContent = said; }
+      ctx.render();
+    }
+    mineSchedule();
+  }
+  /* #442: while the start screen shows, the player has a running tournament and the tab is
+   * visible, "Moje turnieje" is read again every 15 s, so who waits appears and goes by itself. */
+  const MINE_POLL_MS = 15000;
+  let mineTimer = null;
+  function mineWanted() { return on() && !!ctx.me() && ctx.screen() === "start" && !document.hidden && (mine.list || []).some((x) => x.state === "running"); }
+  function mineSchedule() {
+    clearTimeout(mineTimer); mineTimer = null;
+    if (mineWanted()) mineTimer = setTimeout(() => { mineTimer = null; if (mineWanted()) loadMine(); }, MINE_POLL_MS);
   }
   function forget() { mine.gen++; mine.list = null; html.clear(); }
   function itemHtml(x) {
@@ -102,8 +116,12 @@ export function createTournaments(ctx) {
     if (x.state === "running" && x.endsAt) meta.push(s.endsOn(ctx.fmtTime(x.endsAt)));
     if ((x.state === "ended" || x.state === "cancelled") && x.endedAt) meta.push(s.endedOn(ctx.fmtTime(x.endedAt)));
     if (x.place !== null && x.place !== undefined && x.points !== null && x.points !== undefined) meta.push(s.placePoints(x.place, x.points));
-    return "<li class=\"tour-item\" data-id=\"" + esc(x.id) + "\" data-state=\"" + esc(x.state) + "\"><a class=\"tour-open\" href=\"#t/" + esc(encodeURIComponent(x.id)) + "\" aria-label=\"" +
-      esc(s.open(title) + ", " + meta.join(", ")) + "\"><span class=\"ti-title\">" + esc(title) + "</span><span class=\"ti-meta\">" + esc(meta.join(" · ")) + "</span></a></li>";
+    // #442: who waits for this reader in that tournament (names only, T14).
+    const waits = x.state === "running" && Array.isArray(x.waiting) ? x.waiting.filter((n) => typeof n === "string" && n) : [];
+    const w = waits.length ? s.frontWaits(waits) : "";
+    return "<li class=\"tour-item\" data-id=\"" + esc(x.id) + "\" data-state=\"" + esc(x.state) + "\"" + (w ? " data-waits=\"you\"" : "") + "><a class=\"tour-open\" href=\"#t/" + esc(encodeURIComponent(x.id)) + "\" aria-label=\"" +
+      esc(s.open(title) + ", " + (w ? w + ", " : "") + meta.join(", ")) + "\"><span class=\"ti-title\">" + esc(title) + "</span>" +
+      (w ? "<span class=\"ti-wait\">⏳ " + esc(w) + "</span>" : "") + "<span class=\"ti-meta\">" + esc(meta.join(" · ")) + "</span></a></li>";
   }
   function renderFront() {
     const show = on() && !!ctx.me();
@@ -231,14 +249,25 @@ export function createTournaments(ctx) {
     leave();
     if (wantPoll()) pollTimer = setTimeout(() => { pollTimer = null; if (!wantPoll()) return; if (page.busy) { schedule(); return; } load(true); }, POLL_MS);
   }
-  function visible() { if (document.hidden) leave(); else if (wantPoll() && !pollTimer) load(true); }
+  function visible() {
+    if (document.hidden) { leave(); clearTimeout(mineTimer); mineTimer = null; }
+    else { if (wantPoll() && !pollTimer) load(true); if (mineWanted() && !mineTimer) loadMine(); }
+  }
 
   const link = () => ctx.pageBase() + "#t/" + page.id;
   const youNo = (d) => (d.you && Number.isInteger(d.you.no) ? d.you.no : null);
-  function matchText(d, m) {
-    const s = S();
+  /* A match whose opponent opened its game and waits for the reader (#442). */
+  const waitsFor = (m, me) => !m.result && !!m.live && m.live.kind === "pvp" && !!m.live.waiting && me !== null && m.live.by !== me && (m.a === me || m.b === me);
+  function matchText(d, m, own) {
+    const s = S(), me = youNo(d);
     if (m.result) return m.result.winner === null || m.result.winner === undefined ? s.result.zero : s.result.won(nameOf(d, m.result.winner));
-    if (m.live) return m.live.kind === "pvp" && m.live.waiting ? s.live.waiting(nameOf(d, m.live.by)) : s.live[m.live.kind] || s.live.game;
+    if (m.live && m.live.kind === "pvp" && m.live.waiting) {
+      // In the reader's own list the wording is theirs: who waits for them, or that they wait.
+      if (own && waitsFor(m, me)) return s.live.waitsForYou(nameOf(d, m.live.by));
+      if (own && m.live.by === me) return s.live.youWait;
+      return s.live.waiting(nameOf(d, m.live.by));
+    }
+    if (m.live) return s.live[m.live.kind] || s.live.game;
     return s.result.none;
   }
   function matchRow(d, m, withButton) {
@@ -253,10 +282,12 @@ export function createTournaments(ctx) {
       btn = "<button type=\"button\" class=\"btn-doodle tm-play\" data-tour-play=\"" + m.no + "\"" + (page.busy || closed ? " disabled" : "") + ">" +
         esc(page.busy === "play" + m.no ? s.opening : label) + "</button>";
     }
-    return "<li class=\"tour-match\" data-no=\"" + m.no + "\" data-result=\"" + (m.result ? "decided" : m.live ? "live" : "none") + "\">" +
+    const waits = withButton && waitsFor(m, me);
+    return "<li class=\"tour-match\" data-no=\"" + m.no + "\" data-result=\"" + (m.result ? "decided" : m.live ? "live" : "none") + "\"" + (waits ? " data-waits=\"you\"" : "") + ">" +
+      (waits ? "<span class=\"tm-wait\">⏳ " + esc(s.waitMark) + "</span>" : "") +
       "<span class=\"tm-pair\">" + tag(m.a, a) + " – " + tag(m.b, b) + "</span>" +
       (d.bestOf > 1 || m.result || (Array.isArray(m.wins) && m.wins.length) ? "<span class=\"tm-score\">" + esc(sc[0] + " : " + sc[1]) + "</span>" : "") +
-      "<span class=\"tm-state\">" + esc(matchText(d, m)) + "</span>" + btn + "</li>";
+      "<span class=\"tm-state\">" + esc(matchText(d, m, withButton)) + "</span>" + btn + "</li>";
   }
   function renderTour() {
     const s = S(), d = page.data, me = ctx.me();
@@ -312,9 +343,23 @@ export function createTournaments(ctx) {
     $("btn-tour-start").disabled = !!page.busy;
     $("btn-tour-start").textContent = page.busy === "start" ? s.starting : s.startBtn;
     // The reader's matches (#431–#433).
+    // #442: still to play first (those whose opponent waits for the reader at the top), then the decided ones.
     const own = contestant && d.state === "running" ? d.matches.filter((m) => m.a === no || m.b === no) : [];
+    const todo = own.filter((m) => !m.result), done = own.filter((m) => !!m.result);
+    todo.sort((x, y) => Number(waitsFor(y, no)) - Number(waitsFor(x, no)));
     $("tour-mine-matches").hidden = !own.length;
-    setHtml("tour-your", own.map((m) => matchRow(d, m, true)).join(""));
+    $("tour-your-todo-h").textContent = s.todoH(todo.length);
+    $("tour-your-none").hidden = !!todo.length || !own.length;
+    $("tour-your-none").textContent = s.nothingLeft;
+    $("tour-your").hidden = !todo.length;
+    setHtml("tour-your", todo.map((m) => matchRow(d, m, true)).join(""));
+    $("tour-your-done-h").hidden = $("tour-your-done").hidden = !done.length;
+    $("tour-your-done-h").textContent = s.doneH(done.length);
+    setHtml("tour-your-done", done.map((m) => matchRow(d, m, true)).join(""));
+    // A screen reader hears once that someone waits, not at every refresh.
+    const waiting = todo.filter((m) => waitsFor(m, no)).map((m) => nameOf(d, m.live.by));
+    const said = waiting.length ? s.waitsSaid(waiting) : "";
+    if (said !== page.waitSaid) { page.waitSaid = said; $("tour-wait-said").textContent = said; }
     // The table (#434): place, name, points, played, left.
     const table = Array.isArray(d.table) ? d.table : [];
     $("tour-table-part").hidden = !table.length;
@@ -332,8 +377,13 @@ export function createTournaments(ctx) {
         (tags.length ? " <span class=\"t-soft\">(" + esc(tags.join(", ")) + ")</span>" : "") + "</li>";
     }).join(""));
     // Every match, with its score and result.
+    // #442: while running, the unplayed pairs first with their number; an ended tournament keeps the pairing order.
     $("tour-matches-part").hidden = !d.matches.length;
-    setHtml("tour-matches", d.matches.map((m) => matchRow(d, m, false)).join(""));
+    const running = d.state === "running", left = running ? d.matches.filter((m) => !m.result) : [];
+    $("tour-matches-todo").hidden = !running;
+    $("tour-matches-todo").textContent = running ? s.unplayed(left.length) : "";
+    const ordered = running ? left.concat(d.matches.filter((m) => !!m.result)) : d.matches;
+    setHtml("tour-matches", ordered.map((m) => matchRow(d, m, false)).join(""));
   }
 
   async function act(kind, fn) {
