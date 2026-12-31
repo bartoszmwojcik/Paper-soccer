@@ -19,6 +19,13 @@ module PaperSoccer.Api
   , startGame
   , humanPass
   , resign
+    -- * Held passes: take back and confirm (#440)
+  , holdPass
+  , undoPass
+  , confirmPass
+  , heldPassActive
+  , parseHold
+  , parsePendingCount
     -- * Training games (E61)
   , takeback
   , takebackCount
@@ -79,9 +86,11 @@ import Data.Maybe (isJust)
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
 import PaperSoccer.Bitboard qualified as B
 import PaperSoccer.Board
 import PaperSoccer.Bot (Algorithm (..), CatalogueEntry (..), Level (..), SearchConfig (..), SearchEval (..), catalogue, chooseMove, defaultLevel, groupName, levels, newGameLevel)
+import PaperSoccer.Pending
 import PaperSoccer.Readable qualified as R
 import PaperSoccer.Series (seriesWinner, tally)
 
@@ -120,6 +129,9 @@ data GameRecord = GameRecord
   , grTraining :: Bool
   -- ^ a training game (E61): kept in memory only, never in the history,
   -- and open to 'takeback'
+  , grPending :: Pending
+  -- ^ the human's held passes of the move in progress, not yet confirmed
+  -- (#440): never in 'grPasses', so never in the history or a saved game
   }
   deriving (Show)
 
@@ -225,6 +237,16 @@ data ApiError
   -- ^ starting a tournament with fewer than 2 contestants (E64-S04)
   | MatchClosed
   -- ^ playing a decided match, or one of a tournament not running (E65)
+  | AwaitingConfirmation
+  -- ^ a pass while the held passes end the move (#440): confirm it or take
+  -- a pass back first
+  | MoveNotFinished
+  -- ^ confirming held passes that do not end the move yet (#440)
+  | NothingPending
+  -- ^ taking back or confirming with no held pass (#440)
+  | PendingChanged
+  -- ^ the request's @pending@ count is not the number of held passes: it was
+  -- sent for an older state (#440)
   deriving (Eq, Show)
 
 errorStatus :: ApiError -> Int
@@ -268,6 +290,10 @@ errorStatus e = case e of
   TooManyTournaments -> 409
   SignUpClosed -> 409
   TournamentFull -> 409
+  AwaitingConfirmation -> 409
+  MoveNotFinished -> 409
+  NothingPending -> 409
+  PendingChanged -> 409
   TooFewContestants -> 409
   MatchClosed -> 409
 
@@ -308,6 +334,7 @@ newRecord gid seed ng = record
         , grResigned = False
         , grSeries = Nothing
         , grTraining = ngTraining ng
+        , grPending = noPending
         }
 
 -- | Records one pass already accepted by the readable engine.
@@ -335,10 +362,13 @@ humanPass to g = fmap botTurn (humanPassOnly to g)
 
 -- | Only the human's pass, without the bot's answer.
 humanPassOnly :: Point -> GameRecord -> Either ApiError GameRecord
-humanPassOnly to g
-  | grResigned g = Left (Rejected GameOver)
+humanPassOnly to g0
+  | grResigned g0 = Left (Rejected GameOver)
+  | pendingEnds (grHuman g0) (grPending g0) = Left AwaitingConfirmation
   | otherwise = do
-      let pos = grPosition g
+      -- a pass without @hold@ confirms the passes held before it (#440)
+      let g = flushPending g0
+          pos = grPosition g
       d <- maybe (Left NotANeighbour) Right (directionTo (R.ball pos) to)
       pos' <- either (Left . Rejected) Right (R.passAs (grHuman g) d pos)
       pure (recordPass g d pos')
@@ -379,7 +409,77 @@ applyBotMove g mm = case mm of
 resign :: GameRecord -> Either ApiError GameRecord
 resign g
   | isOver g = Left (Rejected GameOver)
-  | otherwise = Right g {grResigned = True}
+  | otherwise = Right g {grResigned = True, grPending = noPending}
+
+-- Held passes (#440) ----------------------------------------------------------------
+
+-- | The human's pass at @now@, held (@"hold": true@): checked by the readable
+-- engine from the position after the passes already held, but not entering
+-- the game until 'confirmPass'. The bot does not answer it.
+holdPass :: UTCTime -> Point -> GameRecord -> Either ApiError GameRecord
+holdPass now to g
+  | isOver g = Left (Rejected GameOver)
+  | R.toMove (grPosition g) /= grHuman g = Left (Rejected NotYourTurn)
+  | otherwise = do
+      let from = R.ball (pendingPosition (grPosition g) (grPending g))
+      d <- maybe (Left NotANeighbour) Right (directionTo from to)
+      case holdStep now (grHuman g) (grPosition g) d (grPending g) of
+        Left Nothing -> Left AwaitingConfirmation
+        Left (Just e) -> Left (Rejected e)
+        Right p -> Right g {grPending = p}
+
+-- | Whether the human holds passes of the move in progress.
+heldPassActive :: GameRecord -> Bool
+heldPassActive g = pendingCount (grPending g) > 0
+
+-- | The client's idea of how many passes are held (@"pending": n@), when it
+-- sent one, must match (a double press or a repeated request never takes
+-- back or confirms twice).
+checkCount :: Maybe Int -> GameRecord -> Either ApiError ()
+checkCount expected g = case expected of
+  Just n | n /= pendingCount (grPending g) -> Left PendingChanged
+  _ -> Right ()
+
+-- | Takes back the newest held pass: @409 nothing-pending@ when none is held.
+undoPass :: Maybe Int -> GameRecord -> Either ApiError GameRecord
+undoPass expected g = do
+  checkCount expected g
+  maybe (Left NothingPending) (\p -> Right g {grPending = p}) (undoStep (grPending g))
+
+-- | Confirms the held move: its passes enter the game, and the bot may
+-- answer. @409 nothing-pending@ with nothing held, @409 move-not-finished@
+-- when the held passes do not end the move yet.
+confirmPass :: Maybe Int -> GameRecord -> Either ApiError GameRecord
+confirmPass expected g = do
+  checkCount expected g
+  if not (heldPassActive g)
+    then Left NothingPending
+    else
+      if not (pendingEnds (grHuman g) (grPending g))
+        then Left MoveNotFinished
+        else Right (flushPending g)
+
+-- | The held passes entered into the game as they were checked.
+flushPending :: GameRecord -> GameRecord
+flushPending g = (foldl enter g (reverse (pnSteps (grPending g)))) {grPending = noPending}
+  where
+    enter acc (d, pos') = recordPass acc d pos'
+
+-- | The optional @"hold": true@ of a pass body.
+parseHold :: Maybe Value -> Either ApiError Bool
+parseHold body = case body >>= field "hold" of
+  Nothing -> Right False
+  Just (Bool b) -> Right b
+  Just Null -> Right False
+  Just _ -> Left (BadRequest "hold must be true or false")
+
+-- | The optional @"pending": n@ of a take-back or confirm body.
+parsePendingCount :: Maybe Value -> Either ApiError (Maybe Int)
+parsePendingCount body = case body >>= field "pending" of
+  Nothing -> Right Nothing
+  Just Null -> Right Nothing
+  Just (Number n) | Just i <- toBoundedInteger n, i >= 0 -> Right (Just i)
+  Just _ -> Left (BadRequest "pending must be a whole number of held passes")
 
 -- Training games (E61) ------------------------------------------------------------
 
@@ -395,6 +495,8 @@ resign g
 takeback :: GameRecord -> Either ApiError GameRecord
 takeback g
   | not (grTraining g) = Left NotTraining
+  -- held passes go first: they are the human's unfinished move (#440)
+  | heldPassActive g = Right g {grPending = noPending}
   | n == 0 && not (grResigned g) = Left NothingToTakeBack
   | otherwise = replayGame g (reverse (drop n (grDirections g)))
   where
@@ -416,7 +518,7 @@ takebackCount g = case rest of
 replayGame :: GameRecord -> [Direction] -> Either ApiError GameRecord
 replayGame g = go fresh
   where
-    fresh = g {grPosition = R.newGame (R.size (grPosition g)), grPasses = [], grDirections = [], grMove = 0, grResigned = False}
+    fresh = g {grPosition = R.newGame (R.size (grPosition g)), grPasses = [], grDirections = [], grMove = 0, grResigned = False, grPending = noPending}
     go acc [] = Right acc
     go acc (d : ds) = case R.pass d (grPosition acc) of
       Right p' -> go (recordPass acc d p') ds
@@ -676,15 +778,20 @@ gameJson g botMove =
     , "turn" .= (if isOver g then Null else String (sideText (sideOf g (R.toMove pos))))
     , "inMove" .= (not (isOver g) && inMove)
     , "ball" .= pointJson (R.ball pos)
-    , "legal" .= (if humansTurn then map (pointJson . (`step` R.ball pos)) (R.legalPasses pos) else [])
+    , "legal" .= (if humansTurn && not ends then map (pointJson . (`step` R.ball held)) (R.legalPasses held) else [])
     , "passes" .= map passJson (reverse (grPasses g))
     , "botMove" .= map passJson botMove
     , "result" .= resultJson g
     , "training" .= grTraining g
+    , "pending" .= [passJson (PassRecord f t Human (grMove g) b) | (f, t, b) <- pendingSteps (grHuman g) pos (grPending g)]
+    , "awaitingConfirm" .= ends
+    , "pendingResult" .= heldResultJson (sideOf g) held
     ]
       <> seriesTag (grSeries g)
   where
     pos = grPosition g
+    held = pendingPosition pos (grPending g)
+    ends = pendingEnds (grHuman g) (grPending g)
     humansTurn = not (isOver g) && R.toMove pos == grHuman g
     inMove = case grPasses g of
       (p : _) -> prBounce p
@@ -693,6 +800,19 @@ gameJson g botMove =
 seatText :: Player -> Text
 seatText First = "first"
 seatText Second = "second"
+
+-- | How the game would end if the held move were confirmed (a goal, an own
+-- goal or a stuck ball, #440), or @null@: the page names an own goal before
+-- it is confirmed.
+heldResultJson :: (Player -> Side) -> R.Position -> Value
+heldResultJson side held = case R.ending held of
+  Nothing -> Null
+  Just e@(Goal p) -> result "goal" p e "R04"
+  Just e@(OwnGoal p) -> result "own-goal" p e "R04"
+  Just e@(Stuck p) -> result "stuck" p e "R07"
+  where
+    result :: Text -> Player -> Ending -> Text -> Value
+    result kind p e rule = object ["kind" .= kind, "by" .= sideText (side p), "winner" .= sideText (side (winner e)), "rule" .= rule]
 
 seatPassJson :: SeatPass -> Value
 seatPassJson p =
@@ -776,6 +896,10 @@ errorJson e = object ["error" .= object (["code" .= code, "message" .= message] 
       TournamentFull -> ("tournament-full", [], "this tournament has 16 contestants, the most it can have")
       TooFewContestants -> ("too-few-contestants", [], "a tournament needs at least 2 contestants to start")
       MatchClosed -> ("match-closed", [], "this match cannot be played: it is decided, or the tournament is not running")
+      AwaitingConfirmation -> ("move-not-confirmed", [], "the held passes end the move: confirm it or take a pass back first")
+      MoveNotFinished -> ("move-not-finished", [], "the held passes do not end the move yet")
+      NothingPending -> ("nothing-pending", [], "no pass is held")
+      PendingChanged -> ("pending-changed", [], "the held passes changed since this request was made")
       Rejected GameOver -> ("game-over", [], describe GameOver)
       Rejected NotYourTurn -> ("not-your-turn", [], describe NotYourTurn)
       Rejected r -> ("illegal-pass", ["reason" .= reasonText r], describe r)

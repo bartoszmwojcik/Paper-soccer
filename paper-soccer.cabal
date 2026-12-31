@@ -55,6 +55,7 @@ library
     PaperSoccer.Grading
     PaperSoccer.Creator
     PaperSoccer.History
+    PaperSoccer.Pending
     PaperSoccer.Api
     PaperSoccer.Pvp
     PaperSoccer.Totp

@@ -1,3 +1,4 @@
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The HTTP layer: the JSON API of @docs/api.md@ under @/api/v1@, and the
@@ -109,6 +110,7 @@ import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
 import PaperSoccer.League qualified as L
 import PaperSoccer.Ladder (catalogueLevel)
+import PaperSoccer.Pending (confirmDeadline, pendingEnds)
 import PaperSoccer.Pvp (PvpGame (..), Role (..), tokenMatches)
 import PaperSoccer.Pvp qualified as P
 import PaperSoccer.Readable qualified as R
@@ -564,30 +566,11 @@ api store m path req = case path of
         meta <- if ngTraining ng then newMarks store req else playerMarks store req
         (g, botMove) <- create store Nothing meta ng
         pure (201, gameJson (lvRecord g) botMove)
-  ["games", gid] | m == methodGet -> do
-    found <- peekGame store gid
-    pure (either fromError (\g -> (200, gameJson g [])) found)
-  ["games", gid, "passes"] | m == methodPost -> do
-    body <- readJson req
-    case body >>= parsePoint of
-      Left e -> do
-        exists <- peekGame store gid
-        pure (either fromError (const (fromError e)) exists)
-      Right to -> do
-        r <- withGame store gid $ \g -> case humanPassOnly to g of
-          Left e -> pure (Left e)
-          Right g1 -> do
-            (g2, b) <- botTurnWith (thinker store) g1
-            pure (Right (g2, (g2, b)))
-        pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
-  ["games", gid, "resign"] | m == methodPost -> do
-    r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
-    pure (either fromError (\g -> (200, gameJson g [])) r)
-  ["games", gid, "takeback"] | m == methodPost -> do
-    -- the body is ignored, as for resign (E61-S03)
-    _ <- consumeRequestBodyStrict req
-    r <- withGameNow store gid (pure . fmap (\g' -> (g', g')) . takeback)
-    pure (either fromError (\g -> (200, gameJson g [])) r)
+  "games" : gid : _ | m == methodGet || m == methodPost -> do
+    -- a tournament game first applies its time limits (T8, #440, #441)
+    expireTourGame store gid
+    r <- gameApi store m path req
+    tagGameClock store gid r
   "series" : _ -> seriesApi store m path req
   "matches" : _ | isCreator store -> matchApi store m path req
   "match-series" : _ | isCreator store -> matchSeriesApi store m path req
@@ -1365,6 +1348,130 @@ readJson req = do
 thinker :: Store -> Thinker
 thinker = stThink
 
+-- | The endpoints of one Game (@/api/v1/games/{id}…@).
+gameApi :: Store -> Method -> [Text] -> Request -> IO (Int, Value)
+gameApi store m path req = case path of
+  ["games", gid] | m == methodGet -> do
+    found <- peekGame store gid
+    pure (either fromError (\g -> (200, gameJson g [])) found)
+  ["games", gid, "passes"] | m == methodPost -> do
+    body <- readJson req
+    now <- historyClock (stHistory store)
+    case (,) <$> (body >>= parsePoint) <*> (body >>= parseHold) of
+      Left e -> do
+        exists <- peekGame store gid
+        pure (either fromError (const (fromError e)) exists)
+      Right (to, True) -> do
+        -- a held pass (#440): the bot waits for the confirmation
+        r <- withGame store gid (pure . fmap (\g' -> (g', g')) . holdPass now to)
+        pure (either fromError (\g -> (200, gameJson g [])) r)
+      Right (to, False) -> do
+        r <- withGame store gid $ \g -> case humanPassOnly to g of
+          Left e -> pure (Left e)
+          Right g1 -> do
+            (g2, b) <- botTurnWith (thinker store) g1
+            pure (Right (g2, (g2, b)))
+        pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
+  ["games", gid, "passes", "undo"] | m == methodPost -> do
+    body <- readJson req
+    case body >>= parsePendingCount of
+      Left e -> pure (fromError e)
+      Right n -> do
+        r <- withGame store gid (pure . fmap (\g' -> (g', g')) . undoPass n)
+        pure (either fromError (\g -> (200, gameJson g [])) r)
+  ["games", gid, "confirm"] | m == methodPost -> do
+    body <- readJson req
+    case body >>= parsePendingCount of
+      Left e -> pure (fromError e)
+      Right n -> do
+        r <- withGame store gid $ \g -> case confirmPass n g of
+          Left e -> pure (Left e)
+          Right g1 -> do
+            (g2, b) <- botTurnWith (thinker store) g1
+            pure (Right (g2, (g2, b)))
+        pure (either fromError (\(g, b) -> (200, gameJson g b)) r)
+  ["games", gid, "resign"] | m == methodPost -> do
+    r <- withGame store gid (pure . fmap (\g' -> (g', g')) . resign)
+    pure (either fromError (\g -> (200, gameJson g [])) r)
+  ["games", gid, "takeback"] | m == methodPost -> do
+    -- the body is ignored, as for resign (E61-S03)
+    _ <- consumeRequestBodyStrict req
+    r <- withGameNow store gid (pure . fmap (\g' -> (g', g')) . takeback)
+    pure (either fromError (\g -> (200, gameJson g [])) r)
+  _ -> pure (notFound "unknown API path")
+
+-- | When a person's turn in a tournament game against a bot ends (T8): the
+-- time limit counts from the start of the turn (the game's start, or the
+-- bot's last move), never from a held pass (#440).
+tourTurnDeadline :: Meta -> UTCTime
+tourTurnDeadline meta = addUTCTime P.turnSeconds (fromMaybe (mStartedAt meta) (mLastMoveAt meta))
+
+-- | Whether a game is a tournament game on the person's turn.
+tourTurn :: Live GameRecord -> Bool
+tourTurn (Live g meta) = isJust (mTournament meta) && not (isOver g) && R.toMove (grPosition g) == grHuman g
+
+-- | The time limits of a tournament game against a bot (T8, #440): a held
+-- finished move confirms itself one minute after it was finished (never
+-- after the turn's end), and the bot answers it; a turn that runs out
+-- otherwise loses the game, as a resignation. Anything else, and every game
+-- outside a tournament, is left as it is.
+expireTourGame :: Store -> Text -> IO ()
+expireTourGame store gid = do
+  found <- Map.lookup gid . games <$> readMVar (stVar store)
+  forM_ found (expireTourCell store)
+
+expireTourCell :: Store -> MVar (Live GameRecord) -> IO ()
+expireTourCell store cell = do
+  live <- readMVar cell
+  when (tourTurn live) $ do
+    now <- historyClock (stHistory store)
+    let Live _ meta = live
+        turnEnd = tourTurnDeadline meta
+    _ <- withCell store True cell $ \g ->
+      if
+        | not (tourTurn (Live g meta)) -> pure (Left Busy)
+        | pendingEnds (grHuman g) (grPending g), Just t <- confirmDeadline turnEnd (grPending g), now >= t -> case confirmPass Nothing g of
+            Left e -> pure (Left e)
+            Right g1 -> do
+              (g2, _) <- botTurnWith (thinker store) g1
+              pure (Right (g2, ()))
+        | now >= turnEnd -> pure (fmap (\g' -> (g', ())) (resign g))
+        | otherwise -> pure (Left Busy)
+    pure ()
+
+-- | Every tournament game against a bot: 'expireTourCell'. Runs with the
+-- tournaments' bot games, every 5 s.
+expireTourGames :: Store -> IO ()
+expireTourGames store = do
+  cells <- Map.elems . games <$> readMVar (stVar store)
+  forM_ cells (expireTourCell store)
+
+-- | The answer on a tournament game against a bot carries the server's
+-- @now@, the person's @turnDeadline@ and the held move's @confirmDeadline@
+-- (#441, #440; additive), so the page shows the same clock as in a game
+-- between two people. Other games are answered as they are.
+tagGameClock :: Store -> Text -> (Int, Value) -> IO (Int, Value)
+tagGameClock store gid r@(code, v) = case v of
+  Object o | code < 300 -> do
+    found <- Map.lookup gid . games <$> readMVar (stVar store)
+    case found of
+      Nothing -> pure r
+      Just cell -> do
+        live@(Live g meta) <- readMVar cell
+        if isNothing (mTournament meta)
+          then pure r
+          else do
+            now <- historyClock (stHistory store)
+            let on = tourTurn live
+                turnEnd = tourTurnDeadline meta
+                fields =
+                  [ ("now", String (formatTimeMs now))
+                  , ("turnDeadline", if on then String (formatTimeMs turnEnd) else Null)
+                  , ("confirmDeadline", maybe Null (String . formatTimeMs) (if on then confirmDeadline turnEnd (grPending g) else Nothing))
+                  ]
+            pure (code, Object (foldr (\(k, x) -> KeyMap.insert k x) o fields))
+  _ -> pure r
+
 -- | Adds a game; when the bot moves first, it thinks under the new game's
 -- own lock, after the store's lock is released. If its thinking fails, the
 -- game is dropped again, so no game is left waiting for a bot that never
@@ -1616,13 +1723,27 @@ pvpApiWith store m path req = case path of
     body <- readJson req
     r <- withPvp store True gid $ \now c -> case P.roleOf (seatToken req) (pcGame c) of
       Nothing -> pure (Left NotYourSeat)
-      you -> case body >>= parsePoint of
+      you -> case (,) <$> (body >>= parsePoint) <*> (body >>= parseHold) of
         Left e -> pure (Left e)
-        Right to -> case P.pvpPass now (seatToken req) to (pcGame c) of
+        Right (to, hold) -> case (if hold then P.pvpHold else P.pvpPass) now (seatToken req) to (pcGame c) of
           Left e -> pure (Left e)
-          Right g' -> do
-            let c' = c {pcGame = g', pcMeta = (pcMeta c) {mLastMoveAt = Just (truncateMs now)}}
-            pure (Right (c', P.pvpJson now you Nothing g'))
+          Right g' -> pure (Right (pvpMoved now c g', P.pvpJson now you Nothing g'))
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "passes", "undo"] | m == methodPost -> do
+    body <- readJson req
+    r <- withPvp store False gid $ \now c -> case body >>= parsePendingCount of
+      Left e -> pure (Left e)
+      Right n -> case P.pvpUndo (seatToken req) n (pcGame c) of
+        Left e -> pure (Left e)
+        Right g' -> pure (Right (c {pcGame = g'}, P.pvpJson now (P.roleOf (seatToken req) g') Nothing g'))
+    pure (either fromError (\v -> (200, v)) r)
+  [gid, "confirm"] | m == methodPost -> do
+    body <- readJson req
+    r <- withPvp store True gid $ \now c -> case body >>= parsePendingCount of
+      Left e -> pure (Left e)
+      Right n -> case P.pvpConfirm now (seatToken req) n (pcGame c) of
+        Left e -> pure (Left e)
+        Right g' -> pure (Right (pvpMoved now c g', P.pvpJson now (P.roleOf (seatToken req) g') Nothing g'))
     pure (either fromError (\v -> (200, v)) r)
   [gid, "rematch"] | m == methodPost -> do
     -- this seat's marks come from this request only (E54 H14, R-11)
@@ -1744,12 +1865,20 @@ withPvp store changes gid f = do
           when changes (remember store (pvpEntry c2))
           pure (c2, Right a)
 
--- | Ends the game if a limit has passed by @now@, recording the end.
+-- | The cell after a change of the game at @now@: a pass that entered the
+-- game marks the last move (a held one does not, #440).
+pvpMoved :: UTCTime -> PvpCell -> PvpGame -> PvpCell
+pvpMoved now c g'
+  | length (pgPasses g') /= length (pgPasses (pcGame c)) = c {pcGame = g', pcMeta = (pcMeta c) {mLastMoveAt = Just (truncateMs now)}}
+  | otherwise = c {pcGame = g'}
+
+-- | Ends the game if a limit has passed by @now@, recording the end; a held
+-- finished move that confirms itself (#440) is recorded too.
 expireCell :: Store -> UTCTime -> PvpCell -> IO PvpCell
 expireCell store now c = do
   let g' = P.expire now (pcGame c)
-      c' = c {pcGame = g'}
-  if pgEnd g' /= pgEnd (pcGame c)
+      c' = pvpMoved now c g'
+  if pgEnd g' /= pgEnd (pcGame c) || length (pgPasses g') /= length (pgPasses (pcGame c))
     then remember store (pvpEntry c') >> pure c'
     else -- a lapsed rematch proposal (R-6) changes nothing saved
       pure c'
@@ -1882,7 +2011,8 @@ refreshLeague store now l0 = L.settle now <$> foldM step l0 (zip [0 ..] (L.leMat
             Nothing -> pure (L.cutGame k l)
             Just cell -> do
               gr <- modifyMVar cell $ \lv@(Live gr meta) ->
-                if not (isOver gr) && R.toMove (grPosition gr) == grHuman gr && idle meta
+                -- a held finished move is confirmed by 'expireTourCell' instead (#440)
+                if not (isOver gr) && R.toMove (grPosition gr) == grHuman gr && idle meta && not (pendingEnds (grHuman gr) (grPending gr))
                   then case resign gr of
                     Right gr' -> do
                       let lv' = Live gr' meta
@@ -2088,6 +2218,7 @@ leagueLoop :: Store -> IO ()
 leagueLoop store = do
   _ <- forkIO . forever $ do
     threadDelay 5000000
+    void (X.try (expireTourGames store) :: IO (Either X.SomeException ()))
     void (X.try (leagueBotGames store) :: IO (Either X.SomeException ()))
   forever $ do
     threadDelay (pvpSweepSeconds * 1000000)
