@@ -1109,7 +1109,11 @@ rematchWireTests = withResource setup (const (pure ())) $ \getApp ->
         (c, h) <- call a methodPost "/api/v1/pvp" (Just (object ["nickname" .= ("Ala" :: Text)]))
         c @?= 201
         sort (map Key.toText (KeyMap.keys (asObject h)))
-          @?= sort ["id", "size", "state", "host", "guest", "you", "turn", "inMove", "ball", "legal", "passes", "result", "now", "code", "inviteExpiresAt", "turnDeadline", "rematch", "seatToken"]
+          @?= sort
+            ( ["id", "size", "state", "host", "guest", "you", "turn", "inMove", "ball", "legal", "passes", "result", "now", "code", "inviteExpiresAt", "turnDeadline", "rematch", "seatToken"]
+                -- the held passes (#440), additive too
+                <> ["pending", "awaitingConfirm", "pendingResult", "confirmDeadline"]
+            )
         field "rematch" h @?= Null
         (_, g) <- call a methodPost "/api/v1/games" Nothing
         assertBool "no rematch on a Game" (not (KeyMap.member "rematch" (asObject g)))
