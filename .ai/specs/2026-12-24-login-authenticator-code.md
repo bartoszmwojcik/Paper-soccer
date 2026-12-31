@@ -10,20 +10,20 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 - **Create an account (S01).** A player picks a username. The server makes a fresh secret and shows it as a QR code, as a setup key in text, and as an "add to the authenticator app" link for a player on the phone itself. The account exists only once the player types a correct current code from the app. There is no password and no email.
 - **Log in and stay logged in (S02).** The username and a 6-digit code log the player in on that device through a session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`). The login lasts until **30 days pass without a visit**; each visit starts the 30 days again (R21). Logging out ends that device's login only. A code is accepted once. Failed codes for a username lock further tries for a growing time, the same whether the username exists or not.
 - **Reset (S03).** The administrator, with the admin token, resets an account in the admin view. Every login of the account ends, the old secret is gone, and the admin gets a one-time **reset code** to give the player. With it the player sets up a new app entry for the same username.
-- **Off unless switched on.** Accounts exist only when the server is started with `--data-dir DIR` and the new `--accounts-key-file FILE`. Without the flag nothing changes. The public server stays without it until Q24 (privacy notice, account deletion) is answered. Play never needs an account.
+- **Off unless switched on.** Accounts exist only when the server is started with `--data-dir DIR` and the new `--accounts-key-file FILE`. Without the flag nothing changes. Q24 (privacy notice, account deletion) is answered: accounts may run on the public server (D61, 2026-12-30). Play never needs an account.
 - **HTTPS for tests on the home network (L20).** `deploy/prodesk1.sh --https` puts a Caddy reverse proxy with its own local certificate authority in front of the server on prodesk1. A phone installs that authority's certificate once. The server always sets `Secure`, so the home network tests the same cookie as production.
 
 ## 📝 Problem Statement
 
 - No player can see their past games: the history opens only with the admin token, and a browser id grants nothing (`docs/api.md`, Request headers, Admin view). The owner chose login for the history (D41) over a history tied to the browser (N14).
 - The owner set how login works (D45, D49, D50, D51, R21): a username and a code from an authenticator app, no password, no email, installed once, a month from the last visit, logging out ends one device. This spec delivers only the account and the login. The own history that uses them is its own epic.
-- For the first time the server would store data about people: accounts, each with a secret that lets anyone holding it make that account's codes. So the secret is stored encrypted, never logged and never sent after setup. Login on the public server waits for Q24.
+- For the first time the server would store data about people: accounts, each with a secret that lets anyone holding it make that account's codes. So the secret is stored encrypted, never logged and never sent after setup. Q24 is answered (D61).
 
 ## 📝 Decisions
 
 | # | Question | Decision | Source |
 |---|---|---|---|
-| L1 | How is login switched on? | By a new flag, `--accounts-key-file FILE`. The file holds 64 hex characters (32 bytes): the **accounts key**. With the flag the server needs `--data-dir DIR` and keeps the account store under `DIR/accounts/`. A missing, unreadable or short key file, or the flag without `--data-dir`, stops the server before it listens, as `--admin-token-file` does. The error never shows the key. Without the flag the account paths answer `404` and Config has `"accounts": false`. | Q24 blocks only the public server; the flag keeps it off there |
+| L1 | How is login switched on? | By a new flag, `--accounts-key-file FILE`. The file holds 64 hex characters (32 bytes): the **accounts key**. With the flag the server needs `--data-dir DIR` and keeps the account store under `DIR/accounts/`. A missing, unreadable or short key file, or the flag without `--data-dir`, stops the server before it listens, as `--admin-token-file` does. The error never shows the key. Without the flag the account paths answer `404` and Config has `"accounts": false`. | Q24 (answered: D61) |
 | L2 | Code algorithm | TOTP (RFC 6238): HMAC-SHA1, **6 digits, 30 s steps**. These are the defaults every authenticator app supports (Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, FreeOTP). A code is accepted for the current step and one step either side (clock skew of up to 30 s). | D45 |
 | L3 | The secret | **20 bytes** (160 bits, RFC 4226 §4) from the operating system's random source. It is shown to the player as RFC 4648 base32 without padding, in groups of 4. | D45 |
 | L4 | Cryptography | The `crypton` package (HMAC-SHA1, SHA-256, AES-256-GCM). It is the maintained fork of `cryptonite`, which `tls` and `warp-tls` use. No algorithm is written by hand. (The hand-written `PaperSoccer.Sha256` stays as it is, for the opening-book log line only.) | review heuristic "no hand-rolled crypto" |
@@ -132,7 +132,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 - At start the server loads every file. A file it cannot parse, or with an unknown `format`, is logged by name and skipped, and its username stays taken. A file whose secret does not open under the key (a wrong key file) is logged and skipped the same way, so a wrong key never overwrites an account.
 - **Account deletion (#408).** A logged-in player deletes the account on `#account` with a fresh code (`POST /api/v1/account/delete {"code"}`): the code is checked as at login (L6 refuses a code already used, a wrong code counts toward the lock of L7). The administrator deletes one with `POST /api/v1/admin/accounts/{username}/delete` and a confirmation in the admin view. Deletion first removes the account's marks from the saved and the live entries (and the person's nickname and browser id from the person-vs-person seats marked with it), then the account file, then the sessions; so a deletion stopped half-way is completed by repeating it. The username is free at once. An account file that could not be read at start (logged and skipped, its username taken) is never deleted by the server: the admin deletion answers `409 account-unreadable` and the file stays for the operator to look at.
 - **The privacy page (#408).** `web/privacy.html`, with no login, says what the site stores, why and for how long, and whom to ask. The operator's name and contact come from `--operator-file FILE` (JSON `{"name", "contact", "backupDays"?}`, shown as Config `operator`); with accounts on and no file the server warns at start and the page says no contact was given.
-- The answers to Q24 that this implements are proposed by the agent and wait for the owner's confirmation; login on the public server waits for that.
+- The answers to Q24 that this implements were proposed by the agent and confirmed by the owner on 2026-12-30 (D61).
 
 ## Client (`web/`)
 
@@ -177,7 +177,7 @@ Status: written autonomously by `om-auto-fix-issue` (2026-12-24). The owner chos
 - **Account names are public knowledge to anyone trying `setup`** (`username-taken`). This is inherent to choosing a name.
 - **A new dependency, `crypton`** (with `ram`). It is widely used (through `tls`), pinned by cabal bounds, and built from Hackage in CI and on prodesk1.
 - **Caddy on prodesk1 is a third-party binary.** It is pinned and checksum-verified (N1), runs as claude-admin without root, and serves the home network only.
-- **Q24 is not answered.** Login stays off on the public server (L1) until it is.
+- **Q24 is answered** (D61, 2026-12-30): login may run on the public server.
 
 ## 📝 Resolved assumptions (autonomous defaults)
 

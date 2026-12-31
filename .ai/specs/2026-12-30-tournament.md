@@ -6,8 +6,9 @@
 - **Status:** implemented on the same PR as this spec, at the owner's request ("Create one PR for
   them", #438). Written autonomously: every open point below marked **[default]** is the agent's
   proposal, kept until the owner overrides it.
-- **Not for the public server yet:** Q24 and Q36 still block accounts and tournaments there (DoR
-  addendum). Tournaments exist only when accounts are on (`--accounts-key-file`).
+- **On the public server:** allowed since 2026-12-30: Q24 is answered (D61) and Q36 is closed as
+  proposed (#437).
+  Tournaments exist only when accounts are on (`--accounts-key-file`).
 
 ## Summary
 
