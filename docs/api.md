@@ -20,7 +20,9 @@ The server is the only source of rules (ADR 0001 §6). The browser never decides
 | `GET /api/v1/config` | — | `200` [Config](#config) | — |
 | `POST /api/v1/games` | [NewGame](#newgame) | `201` [Game](#game) | `400` |
 | `GET /api/v1/games/{id}` | — | `200` [Game](#game) | `404` |
-| `POST /api/v1/games/{id}/passes` | `{"to": Point}` | `200` [Game](#game) | `400`, `404`, `409` |
+| `POST /api/v1/games/{id}/passes` | `{"to": Point}`, optional `"hold": true` ([Held passes](#held-passes)) | `200` [Game](#game) | `400`, `404`, `409` |
+| `POST /api/v1/games/{id}/passes/undo` | optional `{"pending": n}` | `200` [Game](#game), the newest held pass taken back ([Held passes](#held-passes)) | `400`, `404`, `409` (`nothing-pending`, `pending-changed`) |
+| `POST /api/v1/games/{id}/confirm` | optional `{"pending": n}` | `200` [Game](#game), the held move confirmed and the bot's answer in `botMove` | `400`, `404`, `409` (`nothing-pending`, `move-not-finished`, `pending-changed`) |
 | `POST /api/v1/games/{id}/resign` | — (empty or `{}`) | `200` [Game](#game) | `404`, `409` |
 | `POST /api/v1/games/{id}/takeback` | — (empty or `{}`) | `200` [Game](#game), the human to move again ([Takeback](#takeback)) | `404`, `409` (`not-training`, `nothing-to-take-back`, `busy`) |
 | `POST /api/v1/matches` | [NewMatch](#newmatch) | `201` [Match](#match) | `400`; `404` with creator mode off |
@@ -149,6 +151,22 @@ When the human's pass ends their move (the pass landed on a free point), the ser
 | `result` | `null` while the game is on, otherwise a [Result](#result) |
 | `series` | only on a game of a [Series](#series): `{"id": "…", "index": 1}`, the series and the game's index there (from 0). A single game has no such field |
 | `training` | `true` for a [training game](#training-games), `false` otherwise (E61-S02, additive, always present) |
+| `pending` | the human's [held passes](#held-passes) of the move in progress, oldest first, in the pass shape; `[]` when none is held (#440, additive, always present). They are not in `passes` |
+| `awaitingConfirm` | `true` when the held passes end the move (to the bot's turn, a goal, an own goal or a stuck ball): the move waits for `confirm` or a take-back, and `legal` is `[]` (#440, additive, always present) |
+| `pendingResult` | how the game would end if the held move were confirmed, a [Result](#result), or `null` (#440, additive, always present). `result` stays `null` until it is confirmed |
+| `now`, `turnDeadline`, `confirmDeadline` | only on a tournament game (#441, #440, additive): the server's time, when the person's turn ends (the [time limits](#time-limits): 10 minutes from the start of the turn, never from a held pass) and when a finished held move confirms itself. `turnDeadline` is `null` unless it is the person's turn, `confirmDeadline` unless a finished move is held |
+
+### Held passes
+
+A client may hold the passes of the player's move until the player confirms it (#440, spec `.ai/specs/2026-12-31-confirm-and-take-back-a-pass.md`): a slip of the finger is taken back, and the pass that ends the move is confirmed before the opponent moves. The browser always holds; a client that sends no `hold` plays exactly as before.
+
+- **Hold.** `POST …/passes` with `{"to": Point, "hold": true}` checks the pass with the server's engine as always, from the position after the passes already held, but does not enter it into the game: the answer lists it in `pending`, `ball` and `passes` stay the confirmed ones, and `legal` is from the held position. The bot does not answer. Once the held passes end the move, `awaitingConfirm` is `true` and another pass is `409 move-not-confirmed`.
+- **Take back.** `POST …/passes/undo` removes the newest held pass; repeated, it goes back to the start of the move. With nothing held it is `409 nothing-pending`.
+- **Confirm.** `POST …/confirm` enters the held move into the game, as if its passes had been sent without `hold`, and the bot answers in `botMove`. While the held passes do not end the move it is `409 move-not-finished`; with nothing held `409 nothing-pending`.
+- **Once only.** Both take a `pending` count, the number of held passes the client sees. When it differs from the server's, the request is `409 pending-changed` and changes nothing, so a double press or a repeated request never takes back or confirms twice.
+- **A pass without `hold`** while passes are held confirms them together with it.
+- Held passes are never saved: not in the history, an own history, the admin view or a saved game; a GET shows them, so a reload keeps them. Resigning drops them. In a [training game](#training-games) a [takeback](#takeback) removes the held passes first.
+- **Time limits.** A game against a bot outside a tournament has none: a finished move waits until it is confirmed. In a tournament game (and a [PvpGame](#pvpgame)) a finished held move confirms itself one minute after it was finished (`confirmDeadline`), or at the end of the turn if that comes first; an unfinished one loses on time as before. A held pass never gives more time for the turn.
 
 ### Training games
 
@@ -401,7 +419,11 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
   "code": null,
   "now": "2026-12-24T10:15:00.123Z",
   "inviteExpiresAt": null,
-  "turnDeadline": "2026-12-24T10:25:00.123Z"
+  "turnDeadline": "2026-12-24T10:25:00.123Z",
+  "pending": [],
+  "awaitingConfirm": false,
+  "pendingResult": null,
+  "confirmDeadline": null
 }
 ```
 
@@ -419,6 +441,8 @@ These exist with creator mode on or off. An unknown or malformed id is `404 not-
 | `code` | the [join code](#join-codes), 6 characters, while `waiting`; `null` otherwise (additive) |
 | `now`, `inviteExpiresAt`, `turnDeadline` | server times (UTC, ISO 8601 with milliseconds and `Z`). `inviteExpiresAt` is set only while `waiting`, and `turnDeadline` only while `on`; otherwise `null`. A client counts down from the server's `now`, not its own clock |
 | `seatToken` | only in the answers of create and join: the secret of the seat just taken. Absent from every other answer |
+| `pending`, `awaitingConfirm`, `pendingResult` | the [held passes](#held-passes) of the seat to move, as in a [Game](#game), in every answer, the other seat's and a viewer's too, so both players see every held pass and take-back as it happens (#440, additive, always present; `[]`, `false`, `null` unless `on`). A held goal does not end the game: `state` stays `on` and `result` `null` until it is confirmed |
+| `confirmDeadline` | when a finished held move confirms itself: one minute after it was finished, never after `turnDeadline`; otherwise `null` (#440, additive) |
 | `rematch` | the [rematch](#rematch) after the end (#395, additive): `null` before any proposal, on a game that is not over, and always in a viewer's answer (no seat token); otherwise an object, below |
 | `qr` | the QR code of the short invite link `linkBase + "#k/" + code` (E58, additive), in the shape of account setup's [`qr`](#accounts-and-login): one string per row, top row first, `1` dark, without the quiet zone (the client draws a 4-module margin). Present only when the game is `waiting`, the request carried the host's seat token (`you: "host"`, the `201` answer to create included, so a reload keeps it) and the game was created with a `linkBase`. Absent otherwise: never in a viewer's or the guest's answer, never in `GET /pvp/code/{code}`, and absent if the link does not fit a version 10 QR code (possible only for a `linkBase` with many non-ASCII characters) |
 
@@ -436,6 +460,7 @@ The result kinds of a PvpGame:
 - `join` takes the guest seat of a `waiting` game; the game turns `on` and the answer is the PvpGame seen by the guest, with the guest's `seatToken`. The host's next poll sees `on`, both nicknames and whose turn it is. A join on a game whose guest seat is taken, or that is over for another reason, is `409 game-taken`; on an expired invite `409 invite-expired`. None of these changes the game.
 - `passes`: a missing token, or one that is neither seat's, is `403 not-your-seat`. Before the guest joined it is `409 not-started`. The other seat's valid token, while it is not that seat's turn, is `409 not-your-turn`. An illegal pass is `409 illegal-pass` with a `reason`, and a pass after the end `409 game-over`, as for a Game. A malformed body is `400`. A rejected pass changes nothing. The answer is the game seen by the seat that passed.
 - `resign` with either seat's token ends the game while it is `on`, at any time, in the middle of a move too: the result is `resign`, `by` that seat. The errors are `403 not-your-seat`, `409 not-started` and `409 game-over`.
+- `passes` with `"hold": true`, `passes/undo` and `confirm` ([held passes](#held-passes), #440) take the seat's token like `passes`; the waiting seat is `409 not-your-turn` and changes nothing. A pass the waiting seat sends never confirms the other seat's held passes.
 
 #### Rematch
 
@@ -471,6 +496,7 @@ Approved by the owner on 2026-12-24 (Q23):
 
 - An invite nobody joins **expires 1 hour** after it was created: the game turns `expired`, with the result `invite-expired`.
 - The player to move must pass within **10 minutes** of the moment the turn passed to them: the other side's last pass, or the join for the first move. A bounce (R03) keeps the turn but restarts the clock. A player past the limit **loses by timeout**: the result is `timeout`, `by` the idle seat, `winner` the other.
+- With [held passes](#held-passes) (#440) the turn passes at the confirmation. A held bounce restarts the clock only when the move holds more passes than it ever held in this turn, so taking a pass back and making it again gives no extra time. A finished held move confirms itself at `confirmDeadline`: one minute after it was finished, or at `turnDeadline` if that comes first, so a finished move never loses on time. The sweep confirms it too when nobody asks.
 - The server enforces both itself: before any request on a PvP game is answered, it ends the game if a limit has passed. The same check runs over every live PvP game before each admin request and in a sweep every 30 s, so a game ends at its deadline, or at most 30 s after it, even when both players have left. The deadline itself counts as passed: an invite created at 10:00:00.000 is `waiting` at 10:59:59.999 and `expired` at 11:00:00.000.
 
 ## Request headers
@@ -719,13 +745,13 @@ With `play` and the bots, at most 16 contestants in all (`bots`). An account has
 | `matches` | `[]` while open; one per pair (R23). `wins` the winner `no` of each finished game, in order; `score` the games won by `a` and by `b`; `result` `null` until decided, then `{"winner": no}` or `{"winner": null}` (zero for both, R24). `live` the game on: `kind` `game` (a person against a bot), `pvp` or `match` (bot against bot), `by` the person who opened it (`null` for `match`), `waiting` whether a `pvp` game waits for the opponent |
 | `you` | `null` without a session or for an account that is neither the creator nor a contestant; otherwise `creator` and the contestant `no` (or `null`) |
 
-A **TournamentSummary** is `{"id", "title", "state", "createdAt", "startedAt", "endsAt", "endedAt", "contestants": n, "you": {…}, "place": n|null, "points": n|null}`, `place` and `points` the account's own row once running (`null` while open or when it does not play).
+A **TournamentSummary** is `{"id", "title", "state", "createdAt", "startedAt", "endsAt", "endedAt", "contestants": n, "you": {…}, "place": n|null, "points": n|null, "waiting": [name]}`, `place` and `points` the account's own row once running (`null` while open or when it does not play). `waiting` (#442, additive, always present) lists the contestant names of the opponents who opened a match with the session's own contestant and wait for it to join, in match order: only while running, never a username or a game id (T14), and `[]` otherwise. An opened match waits up to an hour even if its opener has left.
 
 ### Playing a match
 
 `POST …/matches/{no}/play` is sent by one of the match's two people (`403 not-your-match` otherwise), while the tournament is running, before `endsAt`, and while the match has no result (`409 match-closed`). It answers the game to play, a **TournamentGame**:
 
-- against a bot: `{"kind": "game", "id": "…"}` — an ordinary [Game](#game), played on `/games/{id}`; the bot's level and the tournament's size; in a series, the starting side alternates from the drawn first (R15). A game already on is answered again (from any device). The person has 10 minutes per turn ([time limits](#time-limits)); a game left longer is lost. No takeback.
+- against a bot: `{"kind": "game", "id": "…"}` — an ordinary [Game](#game), played on `/games/{id}`; the bot's level and the tournament's size; in a series, the starting side alternates from the drawn first (R15). A game already on is answered again (from any device). The person has 10 minutes per turn ([time limits](#time-limits)); a game left longer is lost. No takeback. Its Game answers carry `now`, `turnDeadline` and `confirmDeadline` (#441), and every request on it first applies the limits: a finished held move confirms itself (the bot answers), and a turn past its end is lost. The server also applies them every 5 s.
 - against a person: `{"kind": "pvp", "id": "…", "seatToken": "…"}` — a [PvpGame](#pvpgame) on `/pvp/{id}` with the given seat's token. The first of the two to play opens it and waits, as a host (up to an hour); the other's `play` joins it as the guest. Repeating `play` answers the same game and seat. The nicknames are the contestants' names. There is no join code: `/pvp/{id}/join` answers `403 not-your-seat` and `/pvp/{id}/rematch` `409 no-rematch`. An invite that expired leaves the match without a game, to be opened again.
 
 A finished game enters the table at the next read of the tournament (a `GET` or any `POST` on it), and at least every 30 seconds. In a series, `play` after a finished game starts the next one. The PvpGame object of a tournament game carries `"tournament": {"id": "…", "match": no}` (additive; absent otherwise).

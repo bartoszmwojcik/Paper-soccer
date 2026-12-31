@@ -430,6 +430,31 @@ botTests =
         advance s 601
         t1 <- rBody <$> get s [] (tourPath t)
         field "result" (matchAt t1 k) @?= object ["winner" .= (3 :: Int)]
+    , testCase "a bot game carries the turn clock; a held pass confirms itself after a minute (#440, #441)" $ do
+        s <- server "bot-held"
+        ([a, _, _], t) <- threePeople s 1 ["ab2"]
+        p <- play s a t (matchOf t 0 3)
+        let gp = "/api/v1/games/" <> str "id" (field "game" (rBody p))
+        g <- rBody <$> get s (as a) gp
+        str "turn" g @?= "human"
+        (str "turnDeadline" g /= "") @?= True
+        field "confirmDeadline" g @?= Null
+        let to = case list "legal" g of
+              (x : _) -> x
+              [] -> Null
+        h <- post s (as a) (gp <> "/passes") (object ["to" .= to, "hold" .= True])
+        rStatus h @?= 200
+        field "awaitingConfirm" (rBody h) @?= Bool True
+        (str "confirmDeadline" (rBody h) /= "") @?= True
+        advance s 30
+        early <- rBody <$> get s (as a) gp
+        length (list "pending" early) @?= 1
+        advance s 31
+        done <- rBody <$> get s (as a) gp
+        list "pending" done @?= []
+        field "awaitingConfirm" done @?= Bool False
+        (length (list "passes" done) >= 2) @?= True
+        str "turn" done @?= "human"
     , testCase "best of 3: the match goes on until a side has two wins (R14, R15)" $ do
         s <- server "bot-series"
         ([a, _, _], t) <- threePeople s 3 ["ab2"]
