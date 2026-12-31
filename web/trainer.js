@@ -65,13 +65,22 @@
  *                        failed). null when nothing is known
  *                        (position k has no Eval, no line, is over or single). When that move is the
  *                        played one, the state of position k + 1 (a review's proposal of the played move).
+ *   t.proposalCheck(k)   a review's proposal checked against its own result (#421): the proposal of
+ *                        t.suggested(k) (position k's deepest line) against the played move, by the
+ *                        mover's chance after each at one rung (the deepest at which both positions have
+ *                        an Eval: never two rungs mixed). null when there is no proposal; {state: "same"}
+ *                        when it is the played move; {state: "pending"} while no rung has both (the
+ *                        page marks the proposal provisional); else {state: "ok" | "worse", rung,
+ *                        proposal, played}: "worse" when the proposal is more than PROPOSAL_WORSE_BY (2
+ *                        points, showBetter's threshold) worse for the mover than the played move.
  *   t.progress()         {rung, done, total}: "Analiza 200k: 12 / 37" (rung is a budget); a rung
  *                        counts the moves due at it (an early move only at 20k)
  *   t.capped()           the device cap was hit
  *   t.deepening()        on a capped device: a selected move is still on its way past the cap
  * Also exported: DEFAULTS, rungLabel(budget), positionKey(size, passes), moveBoundaries(passes),
  * proven(eval) (a position proven won or lost for its side to move), defaultWorkerFactory(),
- * and the rules of a training game's last-move box: latestMoves(t), playerChance(st), showBetter(st).
+ * and the rules of a training game's last-move box: latestMoves(t), playerChance(st), showBetter(st);
+ * PROPOSAL_WORSE_BY and moverChanceAfter(eval, mover) (a review proposal's check, #421).
  * A proof found at any rung holds at every rung: the position takes it on all of them, and the
  * moves next to it graded without it are graded again (a move from a proven loss is "lost"). The UI's words, icons and aria labels are in strings.js › trainer.
  *
@@ -139,6 +148,17 @@ export function showBetter(st) {
     if (!winGivenUp && !(v.suggested - v.after > BETTER_BY + 1e-9)) return false;
   }
   return st.human ? v.top === false : BETTER_FOR_OTHER.includes(st.mark);
+}
+
+/** A review's proposal more than this much worse for the mover than the played move is not drawn
+ *  (#421: the threshold of showBetter, the other way round). */
+export const PROPOSAL_WORSE_BY = BETTER_BY;
+/** The mover's chance after a complete move, from the Eval of the position after it: the other
+ *  side moves next (as the verdict counts, docs/engine-protocol.md › Verdict), or the game is over. */
+export function moverChanceAfter(ev, mover) {
+  if (!ev || ev.ok === false) return null;
+  if (ev.ended) return ev.winner === mover ? 1 : 0;
+  return typeof ev.chance === "number" ? 1 - ev.chance : null;
 }
 
 export function defaultWorkerFactory() {
@@ -501,6 +521,21 @@ export function createTrainer(opts) {
     };
   }
 
+  /* A review's proposal against the played move (#421; API › t.proposalCheck). */
+  function proposalCheck(k) {
+    if (!moves[k]) return null;
+    const sh = shownSuggestion(k);
+    if (!sh || !sh.s) return null;
+    if (sh.s.same) return { state: "same", rung: sh.b };
+    const mover = cache.get(evalKey(k, sh.b)).toMove;
+    for (const b of [...C.rungs].reverse()) {
+      const s = moverChanceAfter(cache.get(sugKey(sh.s.pos, b)), mover), p = moverChanceAfter(cache.get(evalKey(k + 1, b)), mover);
+      if (s === null || p === null) continue;
+      return { state: p - s > PROPOSAL_WORSE_BY + 1e-9 ? "worse" : "ok", rung: b, proposal: s, played: p };
+    }
+    return { state: "pending", rung: null };
+  }
+
   /* A position with no Eval that will never get one (not pending): its first rung failed, or
    * every move next to it failed, so nothing asks for it (nextJob › forMove skips a failed move).
    * The live position of a training game is asked for on its own (nextJob), so only its own
@@ -553,6 +588,7 @@ export function createTrainer(opts) {
     move: moveState,
     position: positionState,
     suggested: suggestedState,
+    proposalCheck,
     progress,
     capped: () => capped,
     deepening: () => capped && status !== "unavailable" && [...deepened].some((k) => {

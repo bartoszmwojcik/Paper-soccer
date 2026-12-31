@@ -221,6 +221,45 @@ export async function run(log = () => {}) {
     expect(!("best" in T.playerChance(st({ after: 0.4 }))), "without `suggested` there is no `best` (the box shows the chance before)");
   }
 
+  // 8. #421: a review's proposal checked against the played move, by the mover's chance after each
+  // at one rung (the deepest both have), withdrawn ("worse") more than 2 points below it.
+  {
+    const ps = game([["human", 1]]), R = { rungs: [20000, 200000], earlyMoves: 0 };
+    const run1 = async (sugAt, playedAt) => {
+      const f = fakeFactory((msg) => (msg.op === "verdict" ? verdictOf(msg) : isSug(msg) ? sugAt(msg) : msg.passes.length === 1 ? playedAt(msg) : evalOf(msg)));
+      const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make, constants: R });
+      t.deepen(0);
+      await settle();
+      const c = t.proposalCheck(0);
+      t.close();
+      return c;
+    };
+    const lostFor = (msg) => evalOf(msg, { chance: 1, fact: "W", solved: true, endIn: 1, score: 999999 }); // the opponent to move wins: the mover lost
+    let c = await run1((m) => evalOf(m, { chance: 0.3 }), (m) => evalOf(m, { chance: 0.5 }));
+    expect(c && c.state === "ok" && c.rung === 200000 && Math.abs(c.proposal - 0.7) < 1e-9 && Math.abs(c.played - 0.5) < 1e-9, "a better proposal: \"ok\" at the deepest rung, the mover's chances 70% and 50%", c);
+    c = await run1(lostFor, (m) => evalOf(m, { chance: 0.56 }));
+    expect(c && c.state === "worse" && c.proposal === 0 && Math.abs(c.played - 0.44) < 1e-9, "a proposal proven lost (0%) against a played move at 44%: \"worse\"", c);
+    c = await run1((m) => (m.budget >= 200000 ? lostFor(m) : evalOf(m, { chance: 0.45 })), (m) => evalOf(m, { chance: 0.5 }));
+    expect(c && c.state === "worse" && c.rung === 200000, "a loss proven only at the deeper rung withdraws a proposal that was fine at 20k", c);
+    c = await run1((m) => evalOf(m, { chance: 0.52 }), (m) => evalOf(m, { chance: 0.5 }));
+    expect(c && c.state === "ok", "2 points worse is not more than 2: \"ok\"", c);
+    c = await run1((m) => evalOf(m, { chance: 0.53 }), (m) => evalOf(m, { chance: 0.5 }));
+    expect(c && c.state === "worse", "3 points worse: \"worse\"", c);
+    // the result after the proposal at 20k only, the played move's at both: compared at 20k, never 20k against 200k
+    c = await run1((m) => (m.budget >= 200000 ? null : evalOf(m, { chance: 0.3 })), (m) => evalOf(m, { chance: m.budget >= 200000 ? 0.9 : 0.5 }));
+    expect(c && c.state === "ok" && c.rung === 20000 && Math.abs(c.played - 0.5) < 1e-9, "the same rung only: 20k against 20k, though the played move has a 200k result", c);
+    c = await run1(() => null, (m) => evalOf(m));
+    expect(c && c.state === "pending" && c.rung === null, "no result after the proposal yet: \"pending\" (the page marks it provisional)", c);
+    // the engine's move is the played one
+    const f = fakeFactory((msg) => (msg.op === "verdict" ? verdictOf(msg) : evalOf(msg, msg.passes.length === 0 ? { line: [[{ x: 1, y: 0 }]] } : {})));
+    const t = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: f.make, constants: R });
+    await settle();
+    expect(t.proposalCheck(0)?.state === "same" && t.proposalCheck(3) === null, "the played move as the proposal: \"same\"; no move: null", t.proposalCheck(0));
+    t.close();
+    expect(T.moverChanceAfter({ ok: true, ended: true, winner: "second" }, "second") === 1 && T.moverChanceAfter({ ok: true, ended: false, chance: 0.25 }, "first") === 0.75 && T.moverChanceAfter(null, "first") === null,
+      "moverChanceAfter: a game over by its winner, else the other side's chance flipped");
+  }
+
   // 7. The Worker passes `best` to the reactor before the budget (JSON null for null).
   {
     let args = null;

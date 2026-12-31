@@ -3097,7 +3097,8 @@ const trainerState = () => {
       state: b("btn-proposal").dataset.state, title: b("btn-proposal").title } : null,
     prop: Number(document.querySelector("#board .trainer-proposal")?.dataset.passes || 0),
     propLabel: document.querySelector("#board .trainer-proposal")?.dataset.label || "",
-    note: vis(b("proposal-note")) ? { text: b("proposal-note").textContent, said: b("proposal-note").querySelector(".arrows")?.getAttribute("aria-label") || null, same: b("proposal-note").dataset.same } : null,
+    note: vis(b("proposal-note")) ? { text: b("proposal-note").textContent, said: b("proposal-note").querySelector(".arrows")?.getAttribute("aria-label") || null, same: b("proposal-note").dataset.same,
+      provisional: b("proposal-note").dataset.provisional, withdrawn: b("proposal-note").dataset.withdrawn } : null,
     pens: document.querySelectorAll("#board .pens path").length, current: document.querySelector("#moves [aria-current] .move-jump")?.dataset.move ?? null,
     fetched: performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => /trainer\.js$|\/engine\//.test(p))
   };
@@ -3614,6 +3615,23 @@ async function resultAnalysis(page, url) {
   expect(s.btnP.on === "true" && s.first && s.bar, "one press: the empty board and the analysis", s);
   const rm = await page.evaluate(() => !document.getElementById("btn-rematch").hidden);
   expect(rm, "the rematch is still offered during the analysis", rm);
+  // The other person's move (#420): the trainer's proposal for it, the bar still the host's chance.
+  const pEnds = boundaries(res.body.passes, false), kg = [...Array(pEnds.length - 1).keys()].find((k) => res.body.passes[pEnds[k]].by === "second");
+  expect(kg >= 0, "the guest made a complete move", { kg, by: res.body.passes.map((q) => q.by) });
+  await page.click("#moves .move-jump[data-move=\"" + kg + "\"]");
+  let pr = await page.waitFor("the guest's move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m && !document.getElementById("btn-proposal").disabled, String(kg)).then(() => page.evaluate(trainerState));
+  expect(pr.proposal && !pr.proposal.disabled && pr.proposal.title === "Najlepszy ruch trenera w miejscu ruchu rywala (zielony pisak)", "on the other person's move \"Propozycja trenera\" is available", pr.proposal);
+  await page.click("#btn-proposal");
+  pr = await page.waitFor("the guest's proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.getElementById("proposal-note").dataset.provisional === "false" &&
+    /^\d+%$/.test(document.getElementById("eval-pct").textContent) && document.getElementById("eval-rung").textContent !== "…").then(() => page.evaluate(trainerState));
+  expect(pr.pens === pEnds[kg] && pr.note.text.startsWith("Propozycja trenera: ") && !/Twój ruch/.test(pr.note.text) && pr.pct === stubChance(pEnds[kg] + 1, pr.rung, 0) + "%",
+    "the result screen of a person-vs-person game: the trainer's move for the other person in green, the bar the host's chance after it", { pens: pr.pens, cut: pEnds[kg], note: pr.note, pct: pr.pct, rung: pr.rung });
+  await page.click("[data-set-lang=en]");
+  pr = await page.waitFor("English", () => document.documentElement.lang === "en").then(() => page.evaluate(trainerState));
+  expect(pr.proposal.title === "The trainer's best move in place of the opponent's (green pen)" && pr.note && pr.note.text.startsWith("Trainer's move: ") && !/Your move/.test(pr.note.text),
+    "in English the opponent's wording", { title: pr.proposal.title, note: pr.note });
+  await page.click("[data-set-lang=pl]");
+  await page.click("#btn-proposal");
   await page.evaluate((i) => { localStorage.removeItem("paper-soccer.pvp." + i); return true; }, host.id);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#pvp/" + host.id);
   s = await page.waitFor("the viewer's result", () => document.getElementById("app").dataset.screen === "pvp-result").then(() => page.evaluate(anState));
@@ -3866,12 +3884,20 @@ async function adminTrainer(page, url, plainUrl, downUrl) {
   expect(s.badge === "good", "the last move's grade shows as a badge beside the ball", s.badge);
   expect(s.boardW === plainW, "the board keeps its size with the trainer on (#387)", { off: plainW, on: s.boardW });
   await page.shot("96-admin-trainer");
-  // The proposal: on the player's moves only, as the player sees it; the bar shows the position after it (#400).
+  // The proposal: on both sides' moves (#420), as the player sees it; the bar shows the position after it (#400).
   const own = (k) => g.passes[ends[k]].by === "human";
   const kp = [...Array(n).keys()].reverse().find((k) => k >= 10 && k < n - 1 && own(k)), kb = [...Array(n).keys()].reverse().find((k) => k >= 10 && !own(k));
   await page.click("#moves .move-jump[data-move=\"" + kb + "\"]");
+  await page.waitFor("the bot's proposal ready", () => !document.getElementById("btn-proposal").disabled);
   s = await page.evaluate(adminTrainerState);
-  expect(s.proposal && s.proposal.disabled && s.proposal.title === "Propozycja trenera: tylko dla ruchów gracza", "on the bot's move \"Propozycja trenera\" is disabled: the player's moves only", s.proposal);
+  expect(s.proposal && !s.proposal.disabled && s.proposal.title === "Najlepszy ruch trenera w miejscu zagranego (zielony pisak)", "on the bot's move \"Propozycja trenera\" is available too (#420), in the admin's wording", s.proposal);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the bot's proposal on the board", () => document.getElementById("btn-proposal").dataset.state === "shown" && document.querySelector("#board .trainer-proposal") && document.getElementById("proposal-note").dataset.provisional === "false" &&
+    /^\d+%$/.test(document.getElementById("eval-pct").textContent) && document.getElementById("eval-rung").textContent !== "…").then(() => page.evaluate(adminTrainerState));
+  const wantB = stubChance(ends[kb] + 1, s.rung, 1);
+  expect(s.prop === 1 && s.pens === ends[kb] && /^Propozycja trenera: ↓/.test(s.note || "") && !/Twój/.test(s.note || ""), "the bot's better move stands in green in place of its own", { prop: s.prop, pens: s.pens, cut: ends[kb], note: s.note });
+  expect(s.pct === wantB + "%" && s.who === "Szansa na wygraną: gracz", "the bar stays the player's chance (" + wantB + "%), after the bot's better move", { pct: s.pct, want: wantB, rung: s.rung });
+  await page.click("#btn-proposal");
   await page.click("#moves .move-jump[data-move=\"" + kp + "\"]");
   await page.waitFor("the proposal ready", () => !document.getElementById("btn-proposal").disabled);
   await page.click("#btn-proposal");
@@ -4064,7 +4090,7 @@ const proposalLook = () => {
 };
 
 async function proposalReview(page, url) {
-  console.log("the trainer's proposal in a review (E62-S01, #373): in place of an own move, green, pending then shown, deeper rungs, removed on a step, not on a bot's move");
+  console.log("the trainer's proposal in a review (E62-S01, #373, #420): in place of an own move, green, pending then shown, deeper rungs, removed on a step, and on a bot's move too");
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
   await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled);
   await page.evaluate(makeAccount, url, "propozycja");
@@ -4086,8 +4112,9 @@ async function proposalReview(page, url) {
   const pressed = await page.evaluate(pressProposalSoon);
   expect(pressed && pressed.pressed === "true" && pressed.state === "pending" && pressed.text === "Propozycja trenera: analiza w toku…",
     "asked for before the evaluation, the button says \"Propozycja trenera: analiza w toku…\"", pressed);
-  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1").then(() => page.evaluate(trainerState));
-  expect(s.proposal && s.proposal.text === "Propozycja trenera" && s.proposal.pressed === "true" && s.proposal.state === "shown",
+  // (#421: provisional until the result after it is known at the played move's rung; then checked)
+  s = await page.waitFor("the proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.getElementById("proposal-note").dataset.provisional === "false").then(() => page.evaluate(trainerState));
+  expect(s.proposal && s.proposal.text === "Propozycja trenera" && s.proposal.pressed === "true" && s.proposal.state === "shown" && s.note.withdrawn === "false",
     "the proposal appears once the evaluation arrives, without a further press", s.proposal);
   expect(s.pens === g.ends[k] && s.current === String(k), "the board shows the position before the move (its passes hidden), and the move list keeps the move selected", { pens: s.pens, before: g.ends[k], after: g.ends[k + 1], current: s.current });
   expect(s.prop === 1, "the trainer's best complete move is drawn in its place", { prop: s.prop });
@@ -4115,10 +4142,21 @@ async function proposalReview(page, url) {
   const buttons = await page.evaluate(() => [...document.querySelectorAll("#trainer-bar button")].map((b) => b.id));
   expect(log.filter((e) => /\/api\//.test(e.path || e.url || "")).length === 0 && buttons.join() === "btn-proposal",
     "showing and removing the proposal sends nothing to the server, and there is no \"play it\" button", { log, buttons });
-  // A bot's move: the button is unavailable.
+  // A bot's move (#420): the same button and green pen, the bot's best move in place of its own; the bar stays the player's.
   await page.click("#moves .move-jump[data-move=\"" + bot + "\"]");
-  s = await page.waitFor("the bot's move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(bot)).then(() => page.evaluate(trainerState));
-  expect(s.proposal && s.proposal.disabled && s.proposal.title === "Propozycja trenera: tylko dla Twoich ruchów" && s.prop === 0, "on a bot's move the button is unavailable and nothing is drawn", s.proposal);
+  s = await page.waitFor("the bot's move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m && !document.getElementById("btn-proposal").disabled, String(bot)).then(() => page.evaluate(trainerState));
+  expect(s.proposal && !s.proposal.disabled && s.proposal.title === "Najlepszy ruch trenera w miejscu ruchu rywala (zielony pisak)" && s.prop === 0,
+    "on a bot's move the button is available, its title says it stands in for the opponent's move", s.proposal);
+  await page.click("#btn-proposal");
+  s = await page.waitFor("the bot's proposal", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.getElementById("proposal-note").dataset.provisional === "false" &&
+    /^\d+%$/.test(document.getElementById("eval-pct").textContent) && document.getElementById("eval-rung").textContent !== "…").then(() => page.evaluate(trainerState));
+  const botWant = stubChance(g.ends[bot] + 1, s.rung, 0) + "%";
+  expect(s.prop === 1 && s.pens === g.ends[bot] && s.current === String(bot) && s.proposal.pressed === "true" && s.proposal.state === "shown" && s.note.text.startsWith("Propozycja trenera: ") && !/Twój ruch/.test(s.note.text),
+    "pressed on a bot's move: the position before it, the trainer's move for the bot in green, no \"Twój ruch…\" text", { prop: s.prop, pens: s.pens, cut: g.ends[bot], note: s.note });
+  expect(s.pct === botWant, "the bar still shows the player's chance, after the bot's better move (" + botWant + "), not the bot's", { pct: s.pct, want: botWant, rung: s.rung });
+  await page.click("#btn-proposal");
+  s = await page.evaluate(trainerState);
+  expect(s.prop === 0 && s.pens === g.ends[bot + 1], "pressed again on the bot's move, the played move is back", { prop: s.prop, pens: s.pens });
   // The player played the trainer's move: the screen says so.
   await page.click("#moves .move-jump[data-move=\"" + g.same + "\"]");
   await page.waitFor("the move", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(g.same));
@@ -4305,7 +4343,9 @@ async function betterGame(page, url) {
  * that answer's line[0] (as web/trainer.js builds it). cfg: holdSug (hold sug answers, or only
  * those with holdN passes), holdDown (hold sug answers whose last pass goes straight down),
  * downAt1M (a game position's 1M line starts straight down, so the deepest line differs from
- * the 20k one), equal (verdicts say suggested = after). window.__tap.log keeps every answer;
+ * the 20k one), equal (verdicts say suggested = after), holdAt (holdSug only from that budget up),
+ * loseSug {n, from} (#421: the position after the engine's move with n passes, from that budget up,
+ * is proven won for the other side: the mover's 0%). window.__tap.log keeps every answer;
  * window.__tap.release() lets the held ones through. */
 const TAP_ENGINE = (cfg) => `(() => {
   const W = window.Worker, E = window.__tap = { cfg: ${JSON.stringify(cfg)}, held: [], log: [], sugKeys: new Set() };
@@ -4326,6 +4366,7 @@ const TAP_ENGINE = (cfg) => `(() => {
         let r = d.result;
         if (m.op === "evaluate" && !j.sug && cfg.downAt1M && m.budget >= 1000000 && Array.isArray(r.line)) { const b = ballOf(m); r = { ...r, line: [[{ x: b.x, y: b.y + 1 }], ...r.line.slice(1)] }; }
         if (m.op === "verdict" && cfg.equal) r = { ...r, suggested: r.after };
+        if (m.op === "evaluate" && j.sug && cfg.loseSug && m.passes.length === cfg.loseSug.n && m.budget >= cfg.loseSug.from) r = { ...r, toMove: "second", chance: 1, fact: "W", solved: true, endIn: 1, score: 999999 };
         if (m.op === "evaluate" && Array.isArray(r.line) && Array.isArray(r.line[0])) E.sugKeys.add(pts(m.passes).concat(r.line[0].map((p) => p.x + "," + p.y)).join(" "));
         d = { ...d, result: r };
         E.log.push({ op: m.op, sug: j.sug, budget: m.budget, n: m.op === "evaluate" ? m.passes.length : m.passesBefore.length, to: m.op === "evaluate" ? pts(m.passes) : null, best: m.op === "verdict" ? m.best : undefined, result: r });
@@ -4333,7 +4374,7 @@ const TAP_ENGINE = (cfg) => `(() => {
       const go = () => f.onmessage && f.onmessage({ data: d });
       const last = j && j.m.op === "evaluate" && j.m.passes.length ? j.m.passes[j.m.passes.length - 1] : null;
       const down = !!last && last.to.x === last.from.x && last.to.y === last.from.y + 1, cfg = E.cfg;
-      if (j && j.sug && ((cfg.holdSug && (!cfg.holdN || j.m.passes.length === cfg.holdN)) || (cfg.holdDown && down))) E.held.push(go); else go();
+      if (j && j.sug && ((cfg.holdSug && (!cfg.holdN || j.m.passes.length === cfg.holdN) && (!cfg.holdAt || j.m.budget >= cfg.holdAt)) || (cfg.holdDown && down))) E.held.push(go); else go();
     };
     w.onerror = (ev) => f.onerror && f.onerror(ev);
     w.onmessageerror = (ev) => f.onmessageerror && f.onmessageerror(ev);
@@ -4451,7 +4492,13 @@ async function proposalBar(page, url) {
     expect(inProgress(b) && !b.proof, "with the proposed move's position not evaluated yet the bar is in progress (\"…\", no tint, \"analiza w toku\")", b);
     const seen = await page.evaluate(() => window.__bar);
     expect(seen.slice(1).every((x) => x.rung === "…" && x.depth === "0"), "pressing it goes straight to in progress: the position before the move is never shown as its result", seen);
+    // #421: until the result after it is known, the proposal is marked provisional.
+    let pn = await page.evaluate(trainerState);
+    expect(pn.note && pn.note.provisional === "true" && pn.note.text.endsWith("(wstępna: wynik po niej jeszcze nieznany)") && pn.prop === 1,
+      "with no result after the proposed move yet, the proposal is drawn and marked provisional (\"wstępna\")", pn.note);
     await page.evaluate(() => { window.__tap.cfg.holdSug = false; window.__tap.release(); return true; });
+    pn = await page.waitFor("the proposal checked", () => document.getElementById("proposal-note").dataset.provisional === "false").then(() => page.evaluate(trainerState));
+    expect(pn.note && !/wstępna/.test(pn.note.text) && pn.note.withdrawn === "false" && pn.prop === 1, "once the result after it is known, the mark goes", pn.note);
     b = await page.waitFor("the proposal's result at 1M", () => document.getElementById("eval-rung").textContent === "1M").then(() => page.evaluate(barNow));
     const sug = await page.evaluate((n) => window.__tap.log.filter((e) => e.sug && e.n === n), g.ends[k] + 1);
     const deep = sug.filter((e) => e.budget === 1000000);
@@ -4468,6 +4515,58 @@ async function proposalBar(page, url) {
     b = await page.waitFor("the proposal at 1M", () => document.querySelector("#board .trainer-proposal")?.dataset.label === "1M" && document.getElementById("eval-rung").textContent === "1M").then(() => page.evaluate(barNow));
     expect(b.pct === played.pct && b.rung === played.rung, "for the trainer's own move the bar shows the position after the played move", { b, played });
     await page.click("#btn-proposal");
+    await page.click("#rp-trainer");
+  } finally { await page.removeInit(init); }
+}
+
+/* #421: the proposal checked against its own result. A deeper rung proves the position after the
+ * proposed move lost for the mover (0%) while the played move keeps its chance: the proposal is
+ * withdrawn, the trainer says it found no better move, and the bar shows the position on the board. */
+async function proposalWithdrawn(page, url) {
+  console.log("the trainer's proposal checked against its own result (#421): provisional, then shown, then withdrawn when a deeper rung proves it lost against the played move");
+  let g, k = -1;
+  for (let tries = 0; tries < 6 && k < 0; tries++) {
+    g = await page.evaluate(proposalGame, url, 16);
+    const gj = await page.evaluate(getJson, url + "api/v1/games/" + g.id);
+    const ballAt = (j) => (g.ends[j] ? gj.passes[g.ends[j] - 1].to : gj.passes[0].from);
+    k = g.by.findIndex((b, j) => {
+      if (b !== "human" || j < 10 || j + 1 >= g.ends.length) return false;
+      const mv = gj.passes.slice(g.ends[j], g.ends[j + 1]), at = ballAt(j);
+      return !(mv.length === 1 && mv[0].to.x === at.x && mv[0].to.y === at.y - 1);
+    });
+  }
+  expect(k >= 10, "an own game with a later own move unlike the engine's", { k, by: g.by });
+  if (k < 0) return;
+  const n = g.ends[k] + 1;
+  const init = await page.addInit(TAP_ENGINE({ holdSug: true, holdN: n, holdAt: 1000000, loseSug: { n, from: 1000000 } }));
+  try {
+    await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#history/game/" + g.id);
+    await page.waitFor("the own entry", () => document.getElementById("app").dataset.screen === "own" && !document.getElementById("replay").hidden);
+    await page.click("#rp-trainer");
+    await page.waitFor("the pills", () => document.querySelectorAll("#moves .verdict").length > 0);
+    await new Promise((r) => setTimeout(r, 300));
+    await page.click("#moves .move-jump[data-move=\"" + k + "\"]");
+    await page.waitFor("move " + (k + 1) + " selected", (m) => document.querySelector("#moves [aria-current] .move-jump")?.dataset.move === m, String(k));
+    await page.click("#btn-proposal");
+    let s = await page.waitFor("the proposal checked", () => document.querySelector("#board .trainer-proposal")?.dataset.passes === "1" && document.getElementById("proposal-note").dataset.provisional === "false").then(() => page.evaluate(trainerState));
+    expect(s.proposal.state === "shown" && s.note.withdrawn === "false" && s.pens === g.ends[k] && !/wstępna/.test(s.note.text),
+      "better than the played move at the rungs known so far: the proposal is shown as usual", { proposal: s.proposal, note: s.note });
+    await page.waitFor("the 1M result after the proposal held", () => window.__tap.held.length > 0);
+    await page.evaluate(() => { window.__tap.cfg.holdSug = false; window.__tap.release(); return true; });
+    s = await page.waitFor("the proposal withdrawn", () => document.getElementById("btn-proposal").dataset.state === "withdrawn").then(() => settle()).then(() => page.evaluate(trainerState));
+    expect(s.prop === 0 && s.pens === g.ends[k] && s.proposal.pressed === "true" && s.note && s.note.withdrawn === "true" && s.note.text === "Trener nie znalazł lepszego ruchu niż Twój. · 1M",
+      "a loss proven only at 1M after the proposal (0% against the played move's chance): no green move, \"Trener nie znalazł lepszego ruchu niż Twój.\"", { prop: s.prop, pens: s.pens, note: s.note });
+    const before = await page.evaluate((m) => window.__tap.log.filter((e) => e.op === "evaluate" && !e.sug && e.n === m && e.budget === 1000000).map((e) => e.result.chance), g.ends[k]);
+    const b = await page.evaluate(barNow);
+    expect(before.length === 1 && b.pct === pctOf(before[0]) && b.rung === "1M" && s.proof === null,
+      "the bar matches the board: the position before the move (" + (before.length ? pctOf(before[0]) : "?") + "), not the withdrawn proposal's 0%", { b, before });
+    await page.click("[data-set-lang=en]");
+    s = await page.waitFor("English", () => document.documentElement.lang === "en").then(() => page.evaluate(trainerState));
+    expect(s.note && s.note.text === "The trainer found no better move than yours. · 1M", "in English", s.note);
+    await page.click("[data-set-lang=pl]");
+    await page.click("#btn-proposal");
+    s = await page.evaluate(trainerState);
+    expect(s.prop === 0 && s.pens === g.ends[k + 1] && !s.note, "pressed again, the played move is back", { pens: s.pens, note: s.note });
     await page.click("#rp-trainer");
   } finally { await page.removeInit(init); }
 }
@@ -5059,6 +5158,7 @@ try {
   await betterBar(page, coach.url);
   await betterEqual(page, coach.url);
   await proposalBar(page, coach.url);
+  await proposalWithdrawn(page, coach.url);
   // #414 last on this mock: it logs out (a guest's result screen).
   await resultAnalysis(page, coach.url);
   await saveAfter(page, coach.url);
