@@ -209,6 +209,17 @@ const target = (bestOf) => (bestOf + 1) / 2;
 function viewPasses(g, passes) {
   return passes.map((p) => ({ from: p.from, to: p.to, seat: seatOf(g, p.by), move: p.move, bounce: p.bounce }));
 }
+/* Held passes (#440): the passes of the move in progress the player has not confirmed
+ * yet. They are drawn after the game's own passes, dashed (Board: `provisional`). */
+const heldCount = (src) => (src && Array.isArray(src.pending) ? src.pending.length : 0);
+const heldView = (g) => viewPasses(g, g.pending || []).map((p) => Object.assign(p, { provisional: true }));
+const gameShown = (g) => viewPasses(g, g.passes).concat(heldView(g));
+const HELD_CODES = ["move-not-confirmed", "pending-changed", "nothing-pending", "move-not-finished"];
+/* A held-pass request refused because the held passes changed (a double press, another tab). */
+const heldFailure = (e) => (e instanceof api.ApiError && HELD_CODES.includes(e.code) ? "heldChanged" : null);
+const DOUBLE_TAP_MS = 500;         // a second tap on the ball sooner than this after the pass never confirms
+let heldAt = 0;                    // when this page's last held pass was answered
+let heldNotice = null;             // the other player's take-back, shown until their next change (#440)
 /* The ball of the shown position; before any pass it is where the first pass
  * started (the centre, R01), not where the game ended. */
 function shownBall() {
@@ -513,7 +524,7 @@ function scrollListTo(c) {
   else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + gap;
 }
 
-function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human"; }
+function humanCanPass() { return screen === "game" && !busy && !game.result && game.turn === "human" && !game.awaitingConfirm; }
 
 /* The board of a game against the bot: the live game, its result, or (#history,
  * E54) an own entry `g`, read-only (no target, no tap). */
@@ -705,6 +716,8 @@ function renderAll() {
     if (screen === "game") renderGame(); else renderResult();
   }
   renderTrainer();
+  renderHeld();
+  renderClock();
   document.body.dataset.busy = String(busy);
 }
 
@@ -1254,7 +1267,7 @@ async function takeback() {
     busy = false; ++epoch;
     game = g;
     closeReplay();
-    shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
+    shown = { passes: gameShown(g), turn: g.turn === "bot" ? "bot" : "human" };
     TV.takeback("g:" + g.id, g.passes, TrainerView.boardOver(g.result));
     if (screen !== "game") { history.replaceState(null, "", "#game/" + g.id); show("game"); } else renderAll();
   } catch (e) {
@@ -1284,7 +1297,8 @@ async function present(g, from, drawn, started) {
   game = g;
   TV.dropBetter(); // the game moved on (#385)
   const all = viewPasses(g, g.passes), botStart = all.length - g.botMove.length;
-  shown = { passes: all.slice(0, botStart), turn: g.botMove.length ? "bot" : "human" };
+  shown = { passes: all.slice(0, botStart).concat(heldView(g)), turn: g.botMove.length ? "bot" : "human" };
+  clockAsked = null;
   animateFrom = drawn || from >= botStart ? -1 : from;
   busy = g.botMove.length > 0;
   if (screen !== "game") show("game"); else renderAll();
@@ -1309,6 +1323,14 @@ async function present(g, from, drawn, started) {
     if (my !== epoch) return;
     go("result/" + g.id);
   } else renderAll();
+  focusHeldOrTarget(g);
+}
+
+/* After a held pass that ends the move, the keyboard goes to "Zatwierdź ruch" (Enter
+ * confirms); otherwise to the first target, as before. */
+function focusHeldOrTarget(src) {
+  const a = document.activeElement, onBoard = a && a.closest && a.closest("#board, #held-bar");
+  if (src && src.awaitingConfirm) { if (onBoard && !$("btn-confirm-move").hidden) $("btn-confirm-move").focus(); return; }
   focusFirstTarget();
 }
 
@@ -1402,15 +1424,16 @@ async function humanPass(p) {
     if (busy && my === epoch && screen === "game") { shown.turn = "bot"; renderAll(); }
   }, THINKING_AFTER_MS);
   try {
-    const g = await api.pass(game.id, p);
+    // Held (#440): the bot waits until the player confirms the move.
+    const g = await api.pass(game.id, p, true);
     clearTimeout(thinking);
-    busy = false;
+    busy = false; heldAt = Date.now();
     await present(g, from, true, started);
   } catch (e) {
     clearTimeout(thinking);
     busy = false;
-    warnKey = failure(e);
-    shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };
+    warnKey = heldFailure(e) || failure(e);
+    shown = { passes: gameShown(game), turn: game.turn === "bot" ? "bot" : "human" };
     renderAll();
     if (e instanceof api.ApiError && (e.code === "game-over" || e.code === "not-your-turn")) reload();
   }
@@ -1426,11 +1449,13 @@ async function missTap(p) {
     return;
   }
   const ball = shownBall();
-  if (p.x === ball.x && p.y === ball.y) return;
+  // A second tap on the ball confirms a finished held move (#440), never a fast double tap.
+  if (p.x === ball.x && p.y === ball.y) { if (game.awaitingConfirm && Date.now() - heldAt > DOUBLE_TAP_MS) confirmHeld(); return; }
+  if (game.awaitingConfirm) { warnKey = "heldWaiting"; renderGame(); return; }
   busy = true;
   const started = performance.now(), from = game.passes.length;
   try {
-    const g = await api.pass(game.id, p);
+    const g = await api.pass(game.id, p, true);
     busy = false;
     await present(g, from, false, started); // the server accepted it after all
   } catch (e) {
@@ -1438,6 +1463,66 @@ async function missTap(p) {
     warnKey = failure(e);
     renderAll();
   }
+}
+
+/* "Zatwierdź ruch" (#440): the held move enters the game and the bot answers. */
+async function confirmHeld() {
+  if (isPvpBoard()) return pvpConfirmNow();
+  if (screen !== "game" || !game || busy || !game.awaitingConfirm) return;
+  const started = performance.now(), from = game.passes.length, n = heldCount(game);
+  busy = true; warnKey = null; renderAll();
+  try {
+    const g = await api.confirmMove(game.id, n);
+    busy = false;
+    await present(g, from, true, started);
+  } catch (e) {
+    busy = false; warnKey = heldFailure(e) || failure(e); renderAll(); reload();
+  }
+}
+/* "Cofnij podanie" (#440): the newest held pass is taken back. */
+async function unpassHeld() {
+  if (isPvpBoard()) return pvpUnpassNow();
+  if (screen !== "game" || !game || busy || !heldCount(game)) return;
+  busy = true; warnKey = null; renderAll();
+  try {
+    const g = await api.unpass(game.id, heldCount(game));
+    busy = false; ++epoch; game = g;
+    shown = { passes: gameShown(g), turn: "human" };
+    renderAll();
+    const a = document.activeElement;
+    if (a && a.closest && a.closest("#held-bar") && !heldCount(g)) focusFirstTarget(); else if (!a || a === document.body || a.hidden) focusFirstTarget();
+  } catch (e) {
+    busy = false; warnKey = heldFailure(e) || failure(e); renderAll(); reload();
+  }
+}
+
+/* The bar under the board while held passes wait (#440): the player's own buttons, or
+ * what the other player is doing. It sits under the board, so it never moves it. */
+function renderHeld() {
+  const s = t().held, bar = $("held-bar");
+  const src = screen === "game" ? game : screen === "pvp-game" ? pvp : null;
+  const pvpOn = src && src === pvp, on = !!src && (pvpOn ? src.state === "on" : !src.result);
+  const mine = on && (pvpOn ? pvpMyTurn(src) : src.turn === "human");
+  const n = on ? heldCount(src) : 0;
+  const nick = pvpOn && src.turn ? pvpNick(src, src.turn) : "";
+  let note = "";
+  if (on && mine && n) {
+    const r = src.pendingResult, byMe = r && (r.by === "human" || (pvpOn && r.by === myPvpSeat(src)));
+    const end = !r ? "" : r.kind === "goal" ? (byMe ? s.goal : s.lose) : r.kind === "own-goal" ? (byMe ? s.ownGoal : s.win) : byMe ? s.stuckMe : s.stuckThem;
+    note = src.awaitingConfirm ? (end || s.waiting) + " " + s.tapBall : s.canUndo;
+  } else if (on && !mine && pvpOn) {
+    note = src.awaitingConfirm ? (src.pendingResult ? s.oppGoal(nick) : s.oppConfirming(nick)) : heldNotice === "undo" ? s.oppUndid(nick) : n ? s.oppHeld(nick) : "";
+  }
+  bar.hidden = !note;
+  const nt = $("held-note");
+  if (nt.textContent !== note) nt.textContent = note;
+  bar.dataset.kind = !note ? "" : mine ? (src.awaitingConfirm ? "confirm" : "held") : "other";
+  bar.dataset.end = mine && src.pendingResult ? src.pendingResult.kind : "";
+  const ok = $("btn-confirm-move"), back = $("btn-unpass");
+  ok.hidden = !(mine && n && src.awaitingConfirm);
+  back.hidden = !(mine && n);
+  ok.disabled = back.disabled = busy;
+  ok.textContent = s.confirm; back.textContent = s.unpass;
 }
 
 async function resign() {
@@ -1457,7 +1542,7 @@ async function reload() {
   if (!game) return;
   try {
     const g = await api.getGame(game.id);
-    game = g; shown = { passes: viewPasses(g, g.passes), turn: g.turn === "bot" ? "bot" : "human" };
+    game = g; shown = { passes: gameShown(g), turn: g.turn === "bot" ? "bot" : "human" };
     if (g.result) go("result/" + g.id); else renderAll();
   } catch { /* keep the warning */ }
 }
@@ -1476,6 +1561,9 @@ const myPvpSeat = (p) => (p.you === "host" && p.host ? p.host.seat : p.you === "
 const pvpNick = (p, seat) => (p.host && p.host.seat === seat ? p.host.nickname : p.guest && p.guest.seat === seat ? p.guest.nickname : "?");
 const pvpOther = (seat) => (seat === "first" ? "second" : "first");
 const pvpView = (p) => p.passes.map((x) => ({ from: x.from, to: x.to, seat: pvpSeatIdx(x.by), move: x.move, bounce: x.bounce }));
+/* The confirmed passes and the held ones of the side to move (#440), drawn dashed for both players. */
+const pvpShown = (p) => pvpView(p).concat((p.pending || []).map((x) => ({ from: x.from, to: x.to, seat: pvpSeatIdx(x.by), move: x.move, bounce: x.bounce, provisional: true })));
+const samePass = (a, b) => a.from.x === b.from.x && a.from.y === b.from.y && a.to.x === b.to.x && a.to.y === b.to.y && a.seat === b.seat;
 /* The board is turned for the second seat, as for a human who plays second against a bot. */
 const pvpFlip = (p) => myPvpSeat(p) === "second";
 const pvpMyTurn = (p) => p.state === "on" && !!p.turn && p.turn === myPvpSeat(p);
@@ -1568,7 +1656,7 @@ function renderPvpJoin() {
   if (joinWarn) $("join-warn-msg").textContent = s.warn[joinWarn] || s.warn.server;
 }
 
-function pvpCanPass() { return screen === "pvp-game" && !busy && !!pvp && pvpMyTurn(pvp); }
+function pvpCanPass() { return screen === "pvp-game" && !busy && !!pvp && pvpMyTurn(pvp) && !pvp.awaitingConfirm; }
 
 /* The board of a PvP game: the live game, its result, or (#history, E54 H16) an own
  * pvp entry `p` as pvpOfEntry gives it, read-only, turned to the reader's seat. */
@@ -1754,18 +1842,63 @@ function tickClocks() {
   const s = t(), now = serverNow();
   if (screen === "pvp-wait") {
     $("invite-left").textContent = pvp.state === "waiting" && pvp.inviteExpiresAt ? s.inviteLeft(fmtLeft(Date.parse(pvp.inviteExpiresAt) - now)) : "";
-  } else if (screen === "pvp-game") {
-    const el = $("pvp-clock");
-    if (pvp.state === "on" && pvp.turn && pvp.turnDeadline) {
-      const left = Date.parse(pvp.turnDeadline) - now, mine = myPvpSeat(pvp);
-      el.textContent = left <= 0 ? s.pvpTimeUp : pvp.turn === mine ? s.pvpTimeYou(fmtLeft(left)) : s.pvpTimeOther(pvpNick(pvp, pvp.turn), fmtLeft(left));
-      el.dataset.low = String(left < 60000);
-      // Past the deadline of this browser's own turn: ask once, so the timeout shows (T2).
-      if (left <= 0 && !polling && (!pollTimer || pollDue > Date.now() + POLL_MS)) schedulePoll();
-    } else el.textContent = "";
   }
 }
-setInterval(tickClocks, 1000);
+setInterval(() => { tickClocks(); renderClock(); }, 1000);
+
+/* ---- The turn clock (#441, #440) ----
+ * A small clock above the board, the same for both players: it appears once a turn has
+ * lasted 2 minutes (8:00 left) and stays until the turn ends; the minute to confirm a
+ * held move shows at once. Games with a limit only: person vs person, and a tournament
+ * game against a bot (its Game carries `now` and `turnDeadline`). The place is reserved
+ * from the start, so the board never moves. A screen reader hears it when it appears and
+ * at the last minute, not every second. */
+const CLOCK_SHOW_MS = 8 * 60000;
+let clockShownKey = null, clockSaidKey = null, clockAsked = null;
+function clockSource() {
+  if (screen === "pvp-game" && pvp) {
+    if (pvp.state !== "on" || !pvp.turn || !pvp.turnDeadline) return { limit: true };
+    const mine = myPvpSeat(pvp);
+    return {
+      limit: true, key: pvp.id + ":" + pvp.turn + ":" + pvp.passes.filter((x) => x.by !== pvp.turn).length,
+      you: pvp.turn === mine, nick: pvpNick(pvp, pvp.turn), deadline: pvp.turnDeadline, confirm: pvp.confirmDeadline || null,
+      // past a deadline: ask the server at once, so the timeout or the confirmation shows (T2)
+      ask: () => { if (!polling && (!pollTimer || pollDue > Date.now() + POLL_MS)) schedulePoll(); }
+    };
+  }
+  if (screen === "game" && game && typeof game.now === "string") {
+    if (game.result || game.turn !== "human" || !game.turnDeadline) return { limit: true };
+    if (game.now) { const n = Date.parse(game.now); if (!isNaN(n)) clockSkew = n - Date.now(); }
+    const key = game.id + ":human:" + game.passes.filter((x) => x.by === "bot").length;
+    return {
+      limit: true, key, you: true, nick: null, deadline: game.turnDeadline, confirm: game.confirmDeadline || null,
+      ask: () => { if (!busy && clockAsked !== key + (game.confirmDeadline ? ":c" : "")) { clockAsked = key + (game.confirmDeadline ? ":c" : ""); reload(); } }
+    };
+  }
+  return null;
+}
+function renderClock() {
+  const el = $("turn-clock"), said = $("turn-clock-said");
+  if (!el) return;
+  const s = t(), src = clockSource();
+  el.hidden = !src || !src.limit;
+  const off = () => { el.dataset.on = "false"; if (el.innerHTML) el.innerHTML = ""; el.removeAttribute("aria-label"); };
+  if (!src || !src.key) return off();
+  const now = serverNow(), left = Date.parse(src.deadline) - now, conf = src.confirm ? Date.parse(src.confirm) - now : null;
+  if (left <= CLOCK_SHOW_MS || conf !== null) clockShownKey = src.key;
+  if (clockShownKey !== src.key) return off();
+  const ms = Math.max(0, conf !== null ? conf : left), low = ms < 60000, time = fmtLeft(ms);
+  el.dataset.on = "true"; el.dataset.low = String(low); el.dataset.kind = conf !== null ? "confirm" : "turn";
+  el.dataset.who = src.you ? "you" : "other";
+  const who = conf !== null ? s.held.clockConfirm : src.you ? s.clockYou : src.nick;
+  const html = "<span class=\"tc-icon\" aria-hidden=\"true\">" + (low ? "⚠" : "⏱") + "</span><span class=\"tc-time\">" + esc(time) + "</span><span class=\"tc-who\">" + esc(who) + "</span>";
+  if (el.innerHTML !== html) el.innerHTML = html;
+  const label = conf !== null ? (src.you ? s.held.confirmLeft(time) : s.held.confirmLeftOther(src.nick, time)) : ms <= 0 ? s.pvpTimeUp : src.you ? s.pvpTimeYou(time) : s.pvpTimeOther(src.nick, time);
+  el.setAttribute("aria-label", label);
+  const stage = src.key + ":" + (conf !== null ? "c" : "t") + (low ? "!" : "");
+  if (stage !== clockSaidKey) { clockSaidKey = stage; said.textContent = label + (low && conf === null ? " " + s.clockLast : ""); }
+  if (ms <= 0) src.ask();
+}
 
 /* ---- Polling (P5, W4) ---- */
 function wantPoll() {
@@ -1847,7 +1980,14 @@ async function applyPvp(p, fresh) {
     renderRematch();
     return;
   }
-  const before = !same ? null : pvp.state === "waiting" ? 0 : isPvpBoard() && shown ? shown.passes.length : null;
+  // What is drawn already: the passes shown that still stand (a held pass taken back does not, #440).
+  const full = pvpShown(p);
+  let before = !same ? null : pvp.state === "waiting" ? 0 : null;
+  if (same && before === null && isPvpBoard() && shown) { before = 0; while (before < shown.passes.length && before < full.length && samePass(shown.passes[before], full[before])) before++; }
+  // The other player took a held pass back (#440): say so until their next change.
+  if (same && p.state === "on" && p.turn === pvp.turn && p.passes.length === pvp.passes.length && p.turn !== myPvpSeat(p)) {
+    if (heldCount(p) < heldCount(pvp)) heldNotice = "undo"; else if (heldCount(p) > heldCount(pvp)) heldNotice = null;
+  } else if (!same || p.passes.length !== pvp.passes.length) heldNotice = null;
   pvp = p; pvpId = p.id;
   if (p.state === "waiting" || p.state === "expired") {
     if (p.you === "host") { if (screen !== "pvp-wait") show("pvp-wait"); else renderAll(); return; }
@@ -1856,16 +1996,17 @@ async function applyPvp(p, fresh) {
     else { joinState = "msg"; pvpMsg = "expired"; }
     stopPoll(); show("pvp-join"); return;
   }
-  const all = pvpView(p), from = before === null ? all.length : Math.min(before, all.length);
+  const all = full, from = before === null ? all.length : Math.min(before, all.length);
+  const byAt = (i) => (i < p.passes.length ? p.passes[i].by : p.turn);
   const ep = epoch;
-  shown = { passes: all.slice(0, from), turn: from < all.length ? p.passes[from].by : p.turn };
+  shown = { passes: all.slice(0, from), turn: from < all.length ? byAt(from) : p.turn };
   if (before === null && p.state === "over") { showPvpResult(); return; }
   if (screen !== "pvp-game") show("pvp-game"); else renderAll();
   if (from < all.length) {
     busy = true; renderAll();
     for (let i = from; i < all.length; i++) {
       shown.passes = all.slice(0, i + 1);
-      shown.turn = p.passes[i].by;
+      shown.turn = byAt(i);
       animateFrom = i;
       renderAll();
       await sleep(motion("motion-pen-stagger") + 120);
@@ -1884,7 +2025,7 @@ async function applyPvp(p, fresh) {
   }
   if (pvpWarn === "theirTurn" && pvpMyTurn(p)) pvpWarn = null;
   renderAll();
-  focusFirstTarget();
+  focusHeldOrTarget(pvpMyTurn(p) ? p : null);
 }
 
 function pvpFailure(e) {
@@ -1915,15 +2056,16 @@ async function pvpPassTo(pt) {
 async function sendPvpPass(pt) {
   const my = epoch, id = pvp.id;
   try {
-    const p = await api.pvpPass(id, pt);
-    busy = false;
+    // Held (#440): the other player may move only after this player confirms the move.
+    const p = await api.pvpPass(id, pt, true);
+    busy = false; heldAt = Date.now();
     if (my !== epoch) return;
     await applyPvp(p);
   } catch (e) {
     busy = false;
     if (my !== epoch) return;
-    pvpWarn = pvpFailure(e);
-    shown = { passes: pvpView(pvp), turn: pvp.turn };
+    pvpWarn = heldFailure(e) || pvpFailure(e);
+    shown = { passes: pvpShown(pvp), turn: pvp.turn };
     renderAll();
     if (e instanceof api.ApiError && ["game-over", "not-your-turn", "not-started", "not-your-seat"].includes(e.code)) await reloadPvp();
   }
@@ -1937,10 +2079,31 @@ async function pvpMiss(pt) {
     return;
   }
   const ball = shownBall();
-  if (pt.x === ball.x && pt.y === ball.y) return;
+  if (pt.x === ball.x && pt.y === ball.y) { if (pvp.awaitingConfirm && Date.now() - heldAt > DOUBLE_TAP_MS) pvpConfirmNow(); return; }
+  if (pvp.awaitingConfirm) { pvpWarn = "heldWaiting"; renderPvpGame(); return; }
   busy = true;
   await sendPvpPass(pt);
 }
+
+/* "Zatwierdź ruch" and "Cofnij podanie" in a game between two people (#440). */
+async function pvpHeldStep(confirm) {
+  if (screen !== "pvp-game" || !pvp || busy || !pvpMyTurn(pvp) || !heldCount(pvp) || (confirm && !pvp.awaitingConfirm)) return;
+  busy = true; pvpWarn = null; renderAll();
+  const my = epoch, id = pvp.id, n = heldCount(pvp);
+  try {
+    const p = await (confirm ? api.pvpConfirm(id, n) : api.pvpUnpass(id, n));
+    busy = false;
+    if (my === epoch) await applyPvp(p);
+  } catch (e) {
+    busy = false;
+    if (my !== epoch) return;
+    pvpWarn = heldFailure(e) || pvpFailure(e); renderAll();
+    await reloadPvp();
+  }
+  schedulePoll();
+}
+const pvpConfirmNow = () => pvpHeldStep(true);
+const pvpUnpassNow = () => pvpHeldStep(false);
 
 async function pvpResignNow() {
   if (!pvp || busy || pvp.state !== "on" || !myPvpSeat(pvp)) return;
@@ -2796,7 +2959,7 @@ async function route() {
     if (!seriesOf(game)) series = null;
   }
   busy = false;
-  shown = { passes: viewPasses(game, game.passes), turn: game.turn === "bot" ? "bot" : "human" };
+  shown = { passes: gameShown(game), turn: game.turn === "bot" ? "bot" : "human" };
   resultWarn = null;
   if (game.result && want === "game") { history.replaceState(null, "", "#result/" + id); show("result"); return; }
   if (!game.result && want === "result") { history.replaceState(null, "", "#game/" + id); show("game"); return; }
@@ -2876,6 +3039,8 @@ document.addEventListener("click", (e) => {
   else if (b.id === "btn-start") startGame();
   else if (b.id === "btn-retry") loadConfig();
   else if (b.id === "btn-resign") resign();
+  else if (b.id === "btn-confirm-move") confirmHeld();
+  else if (b.id === "btn-unpass") unpassHeld();
   else if (b.id === "btn-again") startGame(true, !!(game && game.training)); // shown for a single game only: play another single game (a training one after training)
   else if (b.id === "btn-takeback" || b.id === "btn-takeback-r") takeback();
   else if (b.id === "rp-trainer" && screen === "own") toggleAnalysis();
@@ -2959,6 +3124,12 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.target.id === "nickname") createInvite(); else if (e.target.id === "join-code") joinByCode(); else joinNow();
     return;
+  }
+  // Backspace or Ctrl+Z takes back the newest held pass (#440); Enter on "Zatwierdź ruch" confirms.
+  if ((e.key === "Backspace" || ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z"))) && (screen === "game" || screen === "pvp-game") &&
+      !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) {
+    const src = screen === "game" ? game : pvp;
+    if (src && heldCount(src) && (screen === "game" || pvpMyTurn(pvp))) { e.preventDefault(); unpassHeld(); return; }
   }
   // Escape takes a training game's board back from the trainer's better move (#385).
   if (e.key === "Escape" && TV.betterActive() && !(e.target && e.target.closest && e.target.closest("dialog, input, select, textarea, [contenteditable]"))) { e.preventDefault(); TV.leaveBetter(); return; }

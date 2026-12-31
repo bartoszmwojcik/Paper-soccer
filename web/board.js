@@ -14,7 +14,8 @@
  * WIDTH: blue (first player) thick, red (second player) thin.
  *
  * A pass of a bot series' random opening (`opening`, E05 / D22) is drawn in
- * its seat's pen but dashed, so it never reads as a move the bot chose.
+ * its seat's pen but dashed, so it never reads as a move the bot chose. A held pass
+ * (`provisional`, #440: made but not confirmed yet) is dashed and lighter too.
  *
  * Training mode: proposal() draws the trainer's proposal (one complete move) in
  * the trainer's green pen, hollow (a paper core inside the green line), in a
@@ -123,6 +124,8 @@ function drawIn(svg, opts) {
     const A = px(p.from), B = px(p.to), pn = pen(p.seat);
     const attrs = { stroke: pn.color, "stroke-width": pn.width, "data-seat": p.seat };
     if (p.opening) Object.assign(attrs, { class: "opening", "stroke-dasharray": dashes(pn.width) });
+    // A held pass not confirmed yet (#440): dashed and lighter, for both players, never by colour alone.
+    if (p.provisional) Object.assign(attrs, { class: "provisional", "stroke-dasharray": dashes(pn.width), opacity: 0.6 });
     const e = path(W.line(A[0], A[1], B[0], B[1], { wobble, seed: 101 + i * 13 }), attrs, lines);
     // The pen animation runs on stroke-dasharray, so a dashed pass appears at once.
     if (animate && i >= opts.animateFrom && !p.opening) {

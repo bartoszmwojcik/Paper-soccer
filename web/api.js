@@ -88,7 +88,11 @@ export const getConfig = () => call("GET", "/config");
 /** newGame({size, level, first}) — every field optional (defaults from config). */
 export const newGame = (opts) => call("POST", "/games", opts || {}, startHeaders());
 export const getGame = (id) => call("GET", "/games/" + encodeURIComponent(id));
-export const pass = (id, to) => call("POST", "/games/" + encodeURIComponent(id) + "/passes", { to: { x: to.x, y: to.y } });
+export const pass = (id, to, hold) => call("POST", "/games/" + encodeURIComponent(id) + "/passes", hold ? { to: { x: to.x, y: to.y }, hold: true } : { to: { x: to.x, y: to.y } });
+/** Held passes (#440): take back the newest held pass, or confirm the finished move;
+ * `n` is how many passes this page sees held, so a repeated press changes nothing. */
+export const unpass = (id, n) => call("POST", "/games/" + encodeURIComponent(id) + "/passes/undo", { pending: n });
+export const confirmMove = (id, n) => call("POST", "/games/" + encodeURIComponent(id) + "/confirm", { pending: n });
 export const resign = (id) => call("POST", "/games/" + encodeURIComponent(id) + "/resign", {});
 /** A takeback in a training game (E61-S03): the Game with the human to move again;
  * 409 `not-training`, `nothing-to-take-back` or `busy`. */
@@ -173,7 +177,9 @@ export async function joinPvp(id, nickname) {
   if (g && g.seatToken) keepSeat(id, "guest", g.seatToken);
   return g;
 }
-export const pvpPass = (id, to) => call("POST", pvpPath(id) + "/passes", { to: { x: to.x, y: to.y } }, seatHeaders(id));
+export const pvpPass = (id, to, hold) => call("POST", pvpPath(id) + "/passes", hold ? { to: { x: to.x, y: to.y }, hold: true } : { to: { x: to.x, y: to.y } }, seatHeaders(id));
+export const pvpUnpass = (id, n) => call("POST", pvpPath(id) + "/passes/undo", { pending: n }, seatHeaders(id));
+export const pvpConfirm = (id, n) => call("POST", pvpPath(id) + "/confirm", { pending: n }, seatHeaders(id));
 export const pvpResign = (id) => call("POST", pvpPath(id) + "/resign", {}, seatHeaders(id));
 /* Rematch (#395): POST …/rematch proposes, or accepts the other player's proposal.
  * Once agreed, its answer (and only this seat's own answer) carries
