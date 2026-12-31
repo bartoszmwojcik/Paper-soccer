@@ -96,7 +96,10 @@ export function createTournaments({ now, sizes, levels, nickname, startBotGame, 
   function summary(t, user) {
     const v = view(t, user), row = v.you && v.you.no !== null && t.state !== "open" ? v.table.find((r) => r.no === v.you.no) : null;
     return { id: t.id, title: t.title, state: t.state, createdAt: v.createdAt, startedAt: v.startedAt, endsAt: v.endsAt, endedAt: v.endedAt,
-      contestants: t.contestants.length, you: v.you, place: row ? row.place : null, points: row ? row.points : null };
+      contestants: t.contestants.length, you: v.you, place: row ? row.place : null, points: row ? row.points : null,
+      // #442: the names of the opponents who opened a match with this user's contestant and wait
+      waiting: t.state === "running" && v.you && v.you.no !== null ? v.matches.filter((m) => !m.result && m.live && m.live.waiting && m.live.by !== v.you.no && (m.a === v.you.no || m.b === v.you.no))
+        .map((m) => v.contestants[m.live.by]).filter((c) => c && c.name).map((c) => c.name) : [] };
   }
   function addPerson(t, username, name) {
     if (t.contestants.some((c) => isPerson(c) && c.username === username)) return null;

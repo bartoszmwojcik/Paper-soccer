@@ -460,12 +460,23 @@ pvpTests =
         let g = field "game" (rBody p1)
         str "kind" g @?= "pvp"
         field "live" (matchAt (field "tournament" (rBody p1)) k) @?= object ["kind" .= ("pvp" :: Text), "by" .= (0 :: Int), "waiting" .= True]
+        -- #442: the opponent's own list says who waits for them; the opener's and a third person's do not
+        let aName = head [str "name" c | c <- list "contestants" (field "tournament" (rBody p1)), field "no" c == Number 0]
+            waitingOf r = [w | x <- list "tournaments" (rBody r), str "id" x == str "id" t, Array ws <- [field "waiting" x], String w <- toList ws]
+        forOpp <- get s (as o) "/api/v1/tournaments"
+        waitingOf forOpp @?= [aName]
+        forOpener <- get s (as a) "/api/v1/tournaments"
+        waitingOf forOpener @?= []
+        forThird <- get s (as e) "/api/v1/tournaments"
+        waitingOf forThird @?= []
         intruder <- play s e t k
         errCode intruder @?= "not-your-match"
         byLink <- post s [] ("/api/v1/pvp/" <> str "id" g <> "/join") (object ["nickname" .= ("X" :: Text)])
         rStatus byLink @?= 403
         p2 <- play s o t k
         let g2 = field "game" (rBody p2)
+        joined <- get s (as o) "/api/v1/tournaments"
+        [w | x <- list "tournaments" (rBody joined), Array ws <- [field "waiting" x], w <- toList ws] @?= []
         str "id" g2 @?= str "id" g
         p2again <- play s o t k
         str "seatToken" (field "game" (rBody p2again)) @?= str "seatToken" g2

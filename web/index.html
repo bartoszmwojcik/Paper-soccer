@@ -81,6 +81,7 @@
         <div id="tour-mine-box" hidden>
           <h3 class="t-small tour-sub" id="tour-mine-h" data-i18n="tour.mineH">Moje turnieje</h3>
           <ul class="tour-list" id="tour-mine" aria-labelledby="tour-mine-h"></ul>
+          <p class="visually-hidden" id="tour-front-said" aria-live="polite"></p>
         </div>
       </section>
       <ol class="rules" aria-label="Zasady" id="rules">
@@ -396,7 +397,13 @@
       <!-- The own matches (#431–#433): play, join, continue, the next game of a series. -->
       <section class="tour-part" id="tour-mine-matches" aria-labelledby="tour-your-h" hidden>
         <h3 class="t-heading" id="tour-your-h" data-i18n="tour.yourH">Twoje mecze</h3>
-        <ul class="tour-matches" id="tour-your"></ul>
+        <!-- #442: the matches still to play first (one whose opponent waits at the top), then the decided ones. -->
+        <h4 class="t-small tour-sub" id="tour-your-todo-h"></h4>
+        <p class="note" id="tour-your-none" hidden></p>
+        <ul class="tour-matches" id="tour-your" aria-labelledby="tour-your-todo-h"></ul>
+        <h4 class="t-small tour-sub" id="tour-your-done-h" hidden></h4>
+        <ul class="tour-matches" id="tour-your-done" aria-labelledby="tour-your-done-h" hidden></ul>
+        <p class="visually-hidden" id="tour-wait-said" aria-live="polite"></p>
       </section>
       <section class="tour-part" id="tour-table-part" aria-labelledby="tour-table-h" hidden>
         <h3 class="t-heading" id="tour-table-h" data-i18n="tour.tableH">Tabela</h3>
@@ -408,6 +415,8 @@
       </section>
       <section class="tour-part" id="tour-matches-part" aria-labelledby="tour-matches-h" hidden>
         <h3 class="t-heading" id="tour-matches-h" data-i18n="tour.matchesH">Mecze</h3>
+        <!-- #442: while running, the unplayed pairs first with their number, so the creator sees whom to nudge. -->
+        <p class="t-small tour-sub" id="tour-matches-todo" hidden></p>
         <ul class="tour-matches" id="tour-matches"></ul>
       </section>
       <p class="note net-note" id="tour-net" role="status" hidden></p>

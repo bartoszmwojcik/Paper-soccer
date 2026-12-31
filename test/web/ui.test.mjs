@@ -4729,7 +4729,7 @@ const tourState = () => {
     invite: vis(b("tour-invite")), link: b("tour-link").textContent, copyNote: vis(b("tour-copy-note")) ? b("tour-copy-note").textContent : null,
     signup: vis(b("tour-signup")), signupForm: vis(b("tour-signup-form")), signupLogin: vis(b("tour-signup-login")), joinName: b("tour-join-name").value,
     start: vis(b("tour-start")), table: vis(b("tour-table")) ? [...document.querySelectorAll("#tour-table tbody tr")].map((r) => [...r.cells].map((c) => c.textContent).join("|")) : [],
-    people: texts("#tour-people li"), your: [...document.querySelectorAll("#tour-your .tour-match")].filter(vis).map((li) => ({ no: Number(li.dataset.no), text: li.querySelector(".tm-pair").textContent, state: li.querySelector(".tm-state").textContent, btn: li.querySelector("button") ? li.querySelector("button").textContent : null })),
+    people: texts("#tour-people li"), your: [...document.querySelectorAll("#tour-your .tour-match, #tour-your-done .tour-match")].filter(vis).map((li) => ({ no: Number(li.dataset.no), text: li.querySelector(".tm-pair").textContent, state: li.querySelector(".tm-state").textContent, btn: li.querySelector("button") ? li.querySelector("button").textContent : null })),
     matches: vis(b("tour-matches")) ? texts("#tour-matches .tour-match") : [],
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
   };
@@ -5031,7 +5031,7 @@ async function tournamentPlayBot(page, url) {
   expect(s.back && !s.again && !s.change && !s.newGame && !s.next, "the result offers \"Wróć do turnieju\" instead of again, change and new game", s);
   await page.shot("99-tournament-result");
   await page.click("#btn-tour-back");
-  s = await page.waitFor("the tournament with the result", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no === String(no) && li.dataset.result === "decided"), tourId, m.no).then(() => page.evaluate(tourState));
+  s = await page.waitFor("the tournament with the result", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your-done .tour-match")].some((li) => li.dataset.no === String(no) && li.dataset.result === "decided"), tourId, m.no).then(() => page.evaluate(tourState));
   const row = s.your.find((x) => x.no === m.no);
   expect(row && row.btn === null && row.state === "wygrywa Bot, poziom 1" && s.table[0] === "1|Bot, poziom 1|2|2|1",
     "back on the tournament: the match is decided for the bot (no button) and the table counts it", s);
@@ -5044,9 +5044,28 @@ async function tournamentPlayPerson(page, url) {
   const opened = await post(url, "__mock/tournament/" + tourId + "/play", { account: "tobi", match: m.no });
   expect(opened.status === 200 && opened.body.game.kind === "pvp", "the other person opens the match (a pvp game)", opened.status);
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
-  let s = await page.waitFor("the waiting match", () => [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no && /czeka na rywala/.test(li.textContent))).then(() => page.evaluate(tourState));
+  let s = await page.waitFor("the waiting match", () => [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no && /czeka na Ciebie/.test(li.textContent))).then(() => page.evaluate(tourState));
   const row = s.your.find((x) => x.no === m.no);
-  expect(row && row.btn === "Dołącz do gry" && row.state === "Tobi czeka na rywala", "the match the other person opened reads \"Tobi czeka na rywala\" with \"Dołącz do gry\"", row);
+  // #442: worded to the reader (it was "Tobi czeka na rywala"), first in the list, marked not by colour alone.
+  expect(row && row.btn === "Dołącz do gry" && row.state === "Tobi czeka na Ciebie", "the match the other person opened reads \"Tobi czeka na Ciebie\" with \"Dołącz do gry\" (#442)", row);
+  const order = await page.evaluate(() => ({
+    first: document.querySelector("#tour-your .tour-match") && document.querySelector("#tour-your .tour-match").dataset.no,
+    mark: document.querySelector("#tour-your .tour-match[data-waits=\"you\"] .tm-wait") ? document.querySelector("#tour-your .tour-match[data-waits=\"you\"] .tm-wait").textContent : null,
+    todoH: document.getElementById("tour-your-todo-h").textContent, said: document.getElementById("tour-wait-said").textContent,
+    doneN: document.querySelectorAll("#tour-your-done .tour-match").length, todoN: document.querySelectorAll("#tour-your .tour-match").length,
+    unplayed: document.getElementById("tour-matches-todo").textContent,
+    allFirst: [...document.querySelectorAll("#tour-matches .tour-match")].map((li) => li.dataset.result)
+  }));
+  expect(order.first === String(m.no) && order.mark === "⏳ czeka" && order.todoH === "Do rozegrania: " + order.todoN && order.said === "Tobi czeka na Ciebie w turnieju.",
+    "the waiting match is first under \"Do rozegrania: N\", with a ⏳ sign, and a screen reader hears it once (#442)", order);
+  const firstDecided = order.allFirst.indexOf("decided");
+  expect(/^Jeszcze do rozegrania: \d+ mecz/.test(order.unplayed) && (firstDecided < 0 || order.allFirst.slice(firstDecided).every((r) => r === "decided")), "\"Mecze\" shows the unplayed pairs first with their number (#442)", order);
+  // #442: the start screen's "Moje turnieje" says who waits.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const front = await page.waitFor("the waiting sign on the start screen", () => { const li = document.querySelector("#tour-mine .tour-item[data-waits=\"you\"] .ti-wait"); return li && li.textContent; });
+  expect(front === "⏳ Tobi czeka na Ciebie", "\"Moje turnieje\" on the start screen says who waits (#442)", front);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  await page.waitFor("the waiting match again", () => !!document.querySelector("#tour-your [data-tour-play]"));
   await page.click("#tour-your [data-tour-play=\"" + m.no + "\"]");
   s = await page.waitFor("the PvP game", () => /^#pvp\//.test(location.hash) && document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false" &&
     { id: location.hash.slice(5), legend: document.getElementById("pvp-legend").textContent });
@@ -5059,13 +5078,18 @@ async function tournamentPlayPerson(page, url) {
     back: !!document.getElementById("btn-tour-back-p").offsetParent, rematch: !!document.getElementById("pvp-rematch").offsetParent, newGame: !!document.getElementById("btn-pvp-new").offsetParent });
   expect(s.back && !s.rematch && !s.newGame, "the PvP result has no rematch and no new game, only \"Wróć do turnieju\"", s);
   await page.click("#btn-tour-back-p");
-  s = await page.waitFor("the tournament", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no === String(no) && /wygrywa Tobi/.test(li.textContent)), tourId, m.no).then(() => page.evaluate(tourState));
+  s = await page.waitFor("the tournament", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your-done .tour-match")].some((li) => li.dataset.no === String(no) && /wygrywa Tobi/.test(li.textContent)), tourId, m.no).then(() => page.evaluate(tourState));
   expect(s.your.find((x) => x.no === m.no).btn === null, "the resigned match counts for Tobi", s.your);
   // Polling: the page reads the tournament again while it is shown and running.
   const seq = await page.evaluate(lastSeq, url);
   await pause(5600);
   const polls = (await page.evaluate(logSince, url, seq)).filter((l) => l.method === "GET" && l.path === "/api/v1/tournaments/" + tourId);
   expect(polls.length >= 1, "the page polls GET /tournaments/<id> about every 5 s while running", polls.length);
+  // #442 (negative): the match with Tobi is decided, so the start screen has no waiting sign for it.
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  await page.waitFor("My tournaments", () => !document.getElementById("tour-mine-box").hidden);
+  const signs = await page.evaluate(() => document.querySelectorAll("#tour-mine .ti-wait").length);
+  expect(signs === 0, "once the match is decided the waiting sign is gone from the start screen (#442)", signs);
 }
 
 async function tournamentPvpHost(page, url) {

@@ -459,6 +459,10 @@ html[data-theme="dark"] .ic-moon, html[data-theme="light"] .ic-sun { display: no
  * Its height is reserved from the start (only its content appears), so the board never moves;
  * it sticks to the top of the screen while the board scrolls on a phone, at the right edge,
  * over the board's margin rather than its points. */
+/* #442: a match or tournament where someone waits for the reader: a sign and bold words, not colour alone. */
+.tm-wait, .ti-wait { font-weight: 700; }
+.tour-match[data-waits="you"] { border-left: 4px solid var(--ink); padding-left: var(--space-2); }
+.tour-item .ti-wait { display: block; }
 .turn-clock { position: sticky; top: 0; z-index: 3; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2);
   min-height: 2rem; margin: 0 0 var(--space-1); pointer-events: none; font-variant-numeric: tabular-nums; }
 .turn-clock[hidden] { display: none; }
