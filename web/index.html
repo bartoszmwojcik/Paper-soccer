@@ -74,6 +74,15 @@
         </div>
         <div class="warn" id="join-code-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="join-code-warn-msg"></span></div>
       </div>
+      <!-- Tournaments (E64-S03, #428): logged in only. "Utwórz turniej" and the open or running tournaments of the session. -->
+      <section class="tour-front" id="tour-front" aria-labelledby="tour-front-h" hidden>
+        <h2 class="t-heading" id="tour-front-h" data-i18n="tour.frontH">Turnieje</h2>
+        <div class="actions"><a class="btn-doodle tour-create" id="btn-tour-create" href="#t/new" data-i18n="tour.create">Utwórz turniej</a><span class="note" data-i18n="tour.createHint"></span></div>
+        <div id="tour-mine-box" hidden>
+          <h3 class="t-small tour-sub" id="tour-mine-h" data-i18n="tour.mineH">Moje turnieje</h3>
+          <ul class="tour-list" id="tour-mine" aria-labelledby="tour-mine-h"></ul>
+        </div>
+      </section>
       <ol class="rules" aria-label="Zasady" id="rules">
         <li><span class="rule-n" aria-hidden="true">1</span><span data-i18n="rule1"></span></li>
         <li><span class="rule-n" aria-hidden="true">2</span><span data-i18n="rule2"></span></li>
@@ -190,6 +199,12 @@
           <p class="note" id="store-games-saved" aria-live="polite" hidden></p>
           <div class="warn" id="store-games-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="store-games-warn-msg"></span></div>
         </div>
+        <!-- Past tournaments (E66-S01, #435): the session's ended or cancelled tournaments, each opening #t/<id>. -->
+        <section class="account-part tour-past" id="tour-past" aria-labelledby="tour-past-h">
+          <h3 class="t-heading" id="tour-past-h" data-i18n="tour.pastH">Minione turnieje</h3>
+          <ul class="tour-list" id="tour-past-list" aria-labelledby="tour-past-h"></ul>
+          <p class="note" id="tour-past-empty" data-i18n="tour.pastEmpty" hidden></p>
+        </section>
         <div class="actions">
           <button type="button" class="btn-doodle" id="btn-account-out" data-i18n="accountLogout">Wyloguj</button>
           <button type="button" class="btn-doodle" id="btn-account-start" data-i18n="toStart">Na stronę startową</button>
@@ -288,6 +303,116 @@
       </div>
     </section>
 
+    <!-- ===== Screen: a new tournament, #t/new (E64-S01, #426). Logged out it only asks to log in. ===== -->
+    <section class="screen main start-form setup" id="tour-new" data-screen="tour-new" aria-labelledby="tour-new-h" hidden>
+      <p class="back"><a class="back-link" href="#start" data-i18n="back">← Wstecz</a></p>
+      <h2 class="t-title" id="tour-new-h" data-i18n="tour.newH">Nowy turniej</h2>
+      <div id="tour-new-login" hidden>
+        <p id="tour-new-login-text" data-i18n="tour.loginNeed"></p>
+        <div class="actions">
+          <button type="button" class="btn-sticky" id="btn-tour-new-login" data-i18n="tour.loginBtn">Zaloguj się</button>
+          <button type="button" class="btn-doodle" id="btn-tour-new-account" data-i18n="tour.accountBtn">Załóż konto</button>
+        </div>
+      </div>
+      <form id="tour-form" novalidate hidden>
+        <p class="t-soft" data-i18n="tour.newIntro"></p>
+        <div class="pickers">
+          <label class="picker"><span class="lbl" data-i18n="tour.titleLbl">Nazwa</span><input type="text" id="tour-title" maxlength="40" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <fieldset class="choices">
+          <legend data-i18n="tour.sizeLbl">Boisko</legend>
+          <div class="opts" id="tour-sizes"></div>
+        </fieldset>
+        <fieldset class="choices">
+          <legend data-i18n="tour.lengthLbl">Mecz</legend>
+          <div class="opts" id="tour-bestof"></div>
+        </fieldset>
+        <fieldset class="choices">
+          <legend data-i18n="tour.periodLbl">Czas od startu</legend>
+          <div class="opts" id="tour-presets"></div>
+          <div class="pickers tour-hours">
+            <label class="picker"><span class="lbl" data-i18n="tour.hoursLbl">Godziny</span><input type="number" id="tour-hours" min="1" max="720" step="1" inputmode="numeric"></label>
+          </div>
+        </fieldset>
+        <fieldset class="choices">
+          <legend data-i18n="tour.botsLbl">Boty</legend>
+          <ul class="tour-bots" id="tour-bots"></ul>
+          <div class="actions"><button type="button" class="btn-doodle" id="btn-tour-add-bot" data-i18n="tour.addBot">Dodaj bota</button></div>
+          <p class="note" data-i18n="tour.botsNote"></p>
+        </fieldset>
+        <fieldset class="choices">
+          <label class="check"><input type="checkbox" id="tour-play" checked> <span data-i18n="tour.playLbl">Gram też ja</span></label>
+          <div class="pickers" id="tour-name-box">
+            <label class="picker"><span class="lbl" data-i18n="tour.nameLbl">Twoje imię</span><input type="text" id="tour-name" maxlength="20" autocomplete="nickname" spellcheck="false" aria-describedby="tour-name-hint"></label>
+          </div>
+          <p class="note" id="tour-name-hint" data-i18n="tour.nameHint"></p>
+        </fieldset>
+        <div class="warn" id="tour-new-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="tour-new-warn-msg"></span></div>
+        <div class="actions"><button type="submit" class="btn-sticky" id="btn-tour-make" data-i18n="tour.createBtn">Utwórz turniej</button></div>
+      </form>
+    </section>
+
+    <!-- ===== Screen: a tournament, #t/<id> (E64-S02, E65, #427, #429–#434): its state, the table, the matches,
+         and by who reads it the sign-up, the start or the own matches' buttons. Polled every 5 s while open or running. ===== -->
+    <section class="screen main start-form tour-screen" id="tour" data-screen="tour" aria-labelledby="tour-h" hidden>
+      <p class="back"><a class="back-link" href="#start" data-i18n="back">← Wstecz</a></p>
+      <h2 class="t-title" id="tour-h"></h2>
+      <p id="tour-status" class="tour-status" role="status"></p>
+      <dl class="tour-facts" id="tour-facts"></dl>
+      <div class="warn" id="tour-warn" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#ic-warn"/></svg><span class="msg" id="tour-warn-msg"></span></div>
+      <!-- The invitation link: for its creator while the sign-up is open. -->
+      <section class="tour-part" id="tour-invite" aria-labelledby="tour-invite-h" hidden>
+        <h3 class="t-heading" id="tour-invite-h" data-i18n="tour.inviteH">Link zaproszenia</h3>
+        <p data-i18n="tour.inviteText"></p>
+        <p class="short-link"><code id="tour-link" class="link-text"></code></p>
+        <div class="actions"><button type="button" class="btn-doodle" id="btn-tour-copy" data-i18n="tour.copy">Kopiuj link</button></div>
+        <p class="note" id="tour-copy-note" aria-live="polite" hidden></p>
+      </section>
+      <!-- The sign-up (#429): a logged-in person who is not a contestant yet; logged out, the way to log in and back. -->
+      <section class="tour-part" id="tour-signup" aria-labelledby="tour-signup-h" hidden>
+        <h3 class="t-heading" id="tour-signup-h" data-i18n="tour.signUpH">Zapisz się</h3>
+        <div id="tour-signup-form">
+          <p data-i18n="tour.signUpText"></p>
+          <div class="pickers">
+            <label class="picker"><span class="lbl" data-i18n="tour.nameLbl">Twoje imię</span><input type="text" id="tour-join-name" maxlength="20" autocomplete="nickname" spellcheck="false" aria-describedby="tour-join-hint"></label>
+          </div>
+          <p class="note" id="tour-join-hint" data-i18n="tour.nameHint"></p>
+          <div class="actions"><button type="button" class="btn-sticky" id="btn-tour-join" data-i18n="tour.signUpBtn">Zapisz się</button></div>
+        </div>
+        <div id="tour-signup-login" hidden>
+          <p data-i18n="tour.signUpLogin"></p>
+          <div class="actions">
+            <button type="button" class="btn-sticky" id="btn-tour-login" data-i18n="tour.loginBtn">Zaloguj się</button>
+            <button type="button" class="btn-doodle" id="btn-tour-account" data-i18n="tour.accountBtn">Załóż konto</button>
+          </div>
+        </div>
+      </section>
+      <!-- The start (#430): only for the creator, while open. -->
+      <section class="tour-part" id="tour-start" aria-labelledby="tour-start-h" hidden>
+        <h3 class="t-heading" id="tour-start-h" data-i18n="tour.startH">Start</h3>
+        <p data-i18n="tour.startText"></p>
+        <div class="actions"><button type="button" class="btn-sticky" id="btn-tour-start" data-i18n="tour.startBtn">Rozpocznij turniej</button></div>
+      </section>
+      <!-- The own matches (#431–#433): play, join, continue, the next game of a series. -->
+      <section class="tour-part" id="tour-mine-matches" aria-labelledby="tour-your-h" hidden>
+        <h3 class="t-heading" id="tour-your-h" data-i18n="tour.yourH">Twoje mecze</h3>
+        <ul class="tour-matches" id="tour-your"></ul>
+      </section>
+      <section class="tour-part" id="tour-table-part" aria-labelledby="tour-table-h" hidden>
+        <h3 class="t-heading" id="tour-table-h" data-i18n="tour.tableH">Tabela</h3>
+        <div class="tour-table-wrap"><table class="tour-table" id="tour-table" aria-labelledby="tour-table-h"></table></div>
+      </section>
+      <section class="tour-part" id="tour-people-part" aria-labelledby="tour-people-h">
+        <h3 class="t-heading" id="tour-people-h" data-i18n="tour.contestantsH">Uczestnicy</h3>
+        <ol class="tour-people" id="tour-people"></ol>
+      </section>
+      <section class="tour-part" id="tour-matches-part" aria-labelledby="tour-matches-h" hidden>
+        <h3 class="t-heading" id="tour-matches-h" data-i18n="tour.matchesH">Mecze</h3>
+        <ul class="tour-matches" id="tour-matches"></ul>
+      </section>
+      <p class="note net-note" id="tour-net" role="status" hidden></p>
+    </section>
+
     <!-- ===== Screen: person vs person, waiting for the guest (E52 C4; E58: the code, the short link #k/<code>, its QR code, one share message) ===== -->
     <section class="screen main start-form invite-screen" id="pvp-wait" data-screen="pvp-wait" aria-labelledby="pvp-wait-h" hidden>
       <h2 class="t-title" id="pvp-wait-h"></h2>
@@ -311,6 +436,11 @@
         </div>
         <p class="turn" id="pvp-waiting"><span data-i18n="waitingOther">Czekam na drugiego gracza</span><span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></p>
         <p class="note" id="invite-left"></p>
+      </div>
+      <!-- A tournament game (E65): no code and no link; the opponent joins from the tournament page. -->
+      <div id="pvp-wait-tour" hidden>
+        <p data-i18n="tour.pvpWait"></p>
+        <div class="actions"><button type="button" class="btn-doodle" id="btn-tour-back-w" data-i18n="tour.back">Wróć do turnieju</button></div>
       </div>
       <div id="pvp-wait-expired" hidden>
         <p data-i18n="inviteExpiredHost"></p>
@@ -457,6 +587,8 @@
         <!-- #414: the analysis of the game just ended, for its two players (not for viewers). -->
         <button type="button" class="btn-doodle btn-analysis" id="btn-analysis-p" aria-pressed="false" hidden data-i18n="trainer.switch">Analiza gry</button>
         <button type="button" class="btn-sticky" id="btn-pvp-new" data-i18n="newGame">Nowa gra</button>
+        <!-- A tournament game (E65): no rematch and no new game, the way back instead. -->
+        <button type="button" class="btn-sticky" id="btn-tour-back-p" data-i18n="tour.back" hidden>Wróć do turnieju</button>
       </div>
     </section>
 
@@ -541,6 +673,8 @@
         <!-- In a series: the next game while it goes on, and a new game (back to the start screen). -->
         <button type="button" class="btn-sticky" id="btn-next-game" data-i18n="nextGame" hidden>Następna gra</button>
         <button type="button" class="btn-doodle" id="btn-new-game" data-i18n="newGame" hidden>Nowa gra</button>
+        <!-- A tournament game (E65): instead of "again", "change" and the series' buttons. -->
+        <button type="button" class="btn-sticky" id="btn-tour-back" data-i18n="tour.back" hidden>Wróć do turnieju</button>
       </div>
     </section>
   </div>

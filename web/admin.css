@@ -91,6 +91,8 @@
 .reset-code .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 2.2rem; letter-spacing: 0.12em; user-select: all; overflow-wrap: anywhere; }
 /* E54 (H9): the account an entry belongs to, under its kind in the list. */
 .entry-account, .entry-guest-account { display: block; font-size: 0.9em; color: var(--ink-soft); overflow-wrap: anywhere; }
+/* E66 (#436): a tournament game's badge. */
+.entry-tournament { display: inline-block; margin-top: var(--space-1); padding: 0 var(--space-2); font-size: 0.85em; border: 1.5px solid var(--ink-soft); border-radius: var(--radius-doodle); }
 
 /* #417: a deletion request past its 30 days waits for the administrator's decision */
 .delete-request[data-request="ready"] { font-weight: 700; color: var(--warn-ink); }

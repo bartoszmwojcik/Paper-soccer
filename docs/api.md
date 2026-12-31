@@ -649,6 +649,108 @@ Added by #415 (additive; addendum to the spec `.ai/specs/2026-12-25-own-game-his
 | `429` | `too-many-attempts` (with `retryAfter`) | the username is locked |
 | `500` | `server-error` | a deletion the disk refused: an entry could not be saved or the account file removed; the account stays (#408) |
 
+## Tournaments
+
+E64–E66, spec `.ai/specs/2026-12-30-tournament.md`. A tournament joins several contestants, people with an account and bots, who all play each other once within a period (R23). The paths exist only with accounts on (`Config.accounts`); otherwise they answer `404 not-found` like any unknown path. Every `POST` needs `Content-Type: application/json` (`400 bad-request`, reason `content-type`), as the account `POST`s do, and a valid session cookie (`401 unauthorized` without one). The answers never carry a cookie and are not a visit (the session's 30 days do not start again).
+
+There is no list of tournaments: a tournament is reached by its id (32 lowercase hex characters), which its invitation link carries (`#t/{id}`). Anyone with the id reads it; the names in it are the contestants' chosen names, never usernames.
+
+### Endpoints
+
+| Method and path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/v1/tournaments` | — | `200` `{"tournaments": [TournamentSummary]}`: the session's own (created or signed up), newest first | `401` |
+| `POST /api/v1/tournaments` | [NewTournament](#newtournament) | `201` [Tournament](#the-tournament-object), open for sign-up | `400`, `401`, `409` (`too-many-tournaments`) |
+| `GET /api/v1/tournaments/{id}` | — | `200` [Tournament](#the-tournament-object) | `404` |
+| `POST /api/v1/tournaments/{id}/join` | `{"name": "…"}` | `200` [Tournament](#the-tournament-object), the session signed up (once: a repeat changes nothing) | `400` (reason `nickname`), `401`, `404`, `409` (`sign-up-closed`, `tournament-full`) |
+| `POST /api/v1/tournaments/{id}/start` | `{}` | `200` [Tournament](#the-tournament-object), running: sign-up closed, every pair has a match | `401`, `403` (`not-creator`), `404`, `409` (`sign-up-closed`, `too-few-contestants`) |
+| `POST /api/v1/tournaments/{id}/matches/{no}/play` | `{}` | `200` `{"tournament": Tournament, "game": TournamentGame}` | `401`, `403` (`not-your-match`), `404`, `409` (`match-closed`) |
+
+### NewTournament
+
+```json
+{"title": "Zespół grudzień", "size": "10x8", "bestOf": 1, "hours": 168, "bots": ["ab2", "search-access"], "play": true, "name": "Ala"}
+```
+
+| Field | Rule (400 `bad-request` with the `reason` in brackets) |
+|---|---|
+| `title` | optional, at most 40 characters by the nickname rule (P6) without its length; empty or absent is no title (`title`) |
+| `size` | optional, as in [NewGame](#newgame) (`size`) |
+| `bestOf` | optional, `1` (default), `3` or `5` (R14) (`bestOf`) |
+| `hours` | required, the period from the start, 1 to 720 (`hours`) |
+| `bots` | optional, 0 to 8 public level ids (`Config.levels`), repeats allowed (`bots`) |
+| `play` | optional boolean, default `false`: whether the creator is a contestant (`play`) |
+| `name` | with `play`, the creator's name, a nickname by P6 (`nickname`) |
+
+With `play` and the bots, at most 16 contestants in all (`bots`). An account has at most 5 tournaments it created that have not ended: `409 too-many-tournaments`.
+
+### The Tournament object
+
+```json
+{
+  "id": "7c0e9d3a5b2d4c609f3c1a7e5b2d4c60", "title": "Zespół grudzień",
+  "state": "running", "now": "2026-12-30T12:00:00.000Z",
+  "createdAt": "2026-12-30T10:00:00.000Z", "startedAt": "2026-12-30T11:00:00.000Z",
+  "endsAt": "2027-01-06T11:00:00.000Z", "endedAt": null,
+  "hours": 168, "size": {"id": "10x8", "length": 10, "width": 8}, "bestOf": 1,
+  "contestants": [
+    {"no": 0, "kind": "person", "name": "Ala", "level": null, "deleted": false},
+    {"no": 1, "kind": "person", "name": null, "level": null, "deleted": true},
+    {"no": 2, "kind": "bot", "name": null, "level": "ab2", "deleted": false}
+  ],
+  "table": [{"no": 2, "place": 1, "points": 1, "played": 1, "left": 1}, {"no": 0, "place": 2, "points": 0, "played": 1, "left": 1}, {"no": 1, "place": 2, "points": 0, "played": 0, "left": 2}],
+  "matches": [
+    {"no": 0, "a": 0, "b": 1, "wins": [], "score": [0, 0], "result": null, "live": {"kind": "pvp", "by": 0, "waiting": true}},
+    {"no": 1, "a": 0, "b": 2, "wins": [2], "score": [0, 1], "result": {"winner": 2}, "live": null},
+    {"no": 2, "a": 1, "b": 2, "wins": [], "score": [0, 0], "result": null, "live": null}
+  ],
+  "you": {"creator": true, "no": 0}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `open` (sign-up), `running`, `ended`, or `cancelled` (its creator deleted their account before the start) |
+| `now` | the server's time of the answer |
+| `startedAt`, `endsAt` | `null` while open; `endsAt` is `startedAt` + `hours` |
+| `endedAt` | when the server ended it: the end time when every match was decided by then, later when a game on at the end finished later or the server was off; for `cancelled`, when it was cancelled; `null` before |
+| `contestants` | in sign-up order, `no` from 0: the creator first when they play, then the people, then the bots. `name` is the chosen name (`null` for a bot and a deleted account); `level` a bot's level id; `deleted` marks a deleted account (T13) |
+| `table` | `[]` while open; then every contestant, by `place` then `no`. A won match gives 1 point (R25); `played` counts the matches with a result, `left` the others; equal points share a place |
+| `matches` | `[]` while open; one per pair (R23). `wins` the winner `no` of each finished game, in order; `score` the games won by `a` and by `b`; `result` `null` until decided, then `{"winner": no}` or `{"winner": null}` (zero for both, R24). `live` the game on: `kind` `game` (a person against a bot), `pvp` or `match` (bot against bot), `by` the person who opened it (`null` for `match`), `waiting` whether a `pvp` game waits for the opponent |
+| `you` | `null` without a session or for an account that is neither the creator nor a contestant; otherwise `creator` and the contestant `no` (or `null`) |
+
+A **TournamentSummary** is `{"id", "title", "state", "createdAt", "startedAt", "endsAt", "endedAt", "contestants": n, "you": {…}, "place": n|null, "points": n|null}`, `place` and `points` the account's own row once running (`null` while open or when it does not play).
+
+### Playing a match
+
+`POST …/matches/{no}/play` is sent by one of the match's two people (`403 not-your-match` otherwise), while the tournament is running, before `endsAt`, and while the match has no result (`409 match-closed`). It answers the game to play, a **TournamentGame**:
+
+- against a bot: `{"kind": "game", "id": "…"}` — an ordinary [Game](#game), played on `/games/{id}`; the bot's level and the tournament's size; in a series, the starting side alternates from the drawn first (R15). A game already on is answered again (from any device). The person has 10 minutes per turn ([time limits](#time-limits)); a game left longer is lost. No takeback.
+- against a person: `{"kind": "pvp", "id": "…", "seatToken": "…"}` — a [PvpGame](#pvpgame) on `/pvp/{id}` with the given seat's token. The first of the two to play opens it and waits, as a host (up to an hour); the other's `play` joins it as the guest. Repeating `play` answers the same game and seat. The nicknames are the contestants' names. There is no join code: `/pvp/{id}/join` answers `403 not-your-seat` and `/pvp/{id}/rematch` `409 no-rematch`. An invite that expired leaves the match without a game, to be opened again.
+
+A finished game enters the table at the next read of the tournament (a `GET` or any `POST` on it), and at least every 30 seconds. In a series, `play` after a finished game starts the next one. The PvpGame object of a tournament game carries `"tournament": {"id": "…", "match": no}` (additive; absent otherwise).
+
+Bot-against-bot matches are played by the server itself, one game at a time, from the start; each game opens with the series' seeded random passes (R16).
+
+When `endsAt` passes, no game starts; a game already on finishes and counts. Then every match without a result is decided: the contestant ahead in games wins it, level is zero for both (R24, T10), and the state becomes `ended`. Deleting an account decides that contestant's matches the same way (T13).
+
+### New error codes
+
+| Status | `code` | When |
+|---|---|---|
+| `400` | `bad-request`, `reason: "title"`, `"size"`, `"bestOf"`, `"hours"`, `"bots"`, `"play"` or `"nickname"` | a NewTournament or join body outside the rules |
+| `403` | `not-creator` | `start` by anyone but the creator |
+| `403` | `not-your-match` | `play` by anyone but the match's people |
+| `409` | `too-many-tournaments` | the account has 5 tournaments it created that have not ended |
+| `409` | `sign-up-closed` | `join` or `start` on a tournament that is not open |
+| `409` | `tournament-full` | `join` on a tournament with 16 contestants |
+| `409` | `too-few-contestants` | `start` with fewer than 2 contestants |
+| `409` | `match-closed` | `play` on a match with a result, or a tournament not running or past `endsAt` |
+
+### Saved data
+
+`DATA_DIR/tournaments/{id}.json` holds one tournament (format 1); it is kept three years after the tournament ended (D36). History entries of tournament games (`game`, `pvp`, `match`) carry `"tournament": {"id", "match"}`, written only for them; the [EntryList](#entrylist) item has `tournament`: that object or `null` (additive).
+
 ## Admin view
 
 With `--admin-token-file FILE` (`README.md`) the server reads one token (at least 16 characters, surrounding whitespace trimmed). The admin endpoints answer only a request whose `X-Admin-Token` header is that token: otherwise `401` with code `unauthorized`, and no data. Without the flag every `/api/v1/admin/…` path answers `404 not-found`, like any unknown path. All admin endpoints are `GET`, except the account reset and the account deletion (`POST`, see [Accounts and login](#accounts-and-login)), and every response carries `Cache-Control: no-store`, as every API response does.

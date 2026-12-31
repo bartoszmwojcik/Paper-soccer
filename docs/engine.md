@@ -27,6 +27,7 @@ These are the implementer's readings and defaults, for the points the product br
 | `PaperSoccer.Sha256` | SHA-256 of a byte string, for the server's log line of the book file |
 | `PaperSoccer.Ladder` | strength measurement: the tactical suite, case mining, the round robin and Elo (E06); used by the tests and by `bot-tune` |
 | `PaperSoccer.Series` | series of games (E05): the series rule (R13–R15) and the seeded random opening of a bot series (R16) |
+| `PaperSoccer.League` | tournaments (E64–E66, spec `.ai/specs/2026-12-30-tournament.md`): the record, pairing (R23), series per match, the end of the period (R24), account deletion, the table (R25), the JSON and the saved file per tournament; the routes, games and bot worker are in `PaperSoccer.Server` |
 | `PaperSoccer.Api`, `PaperSoccer.Server` | the web API (`docs/api.md`) and the static file server |
 
 Both engines are pure (no IO). Only the empty-board geometry is shared (`Board.geometryReason`, `onSide`). Each engine tracks used segments, occupied points, turns and endings itself, and the agreement suite compares exactly these (R10).
