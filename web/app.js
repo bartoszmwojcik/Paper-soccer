@@ -157,6 +157,7 @@ let pvpWarn = null, pvpNet = false, nickWarn = null, copyNote = null, qrOpen = f
 let joinCode = "", codeWarn = null, codeBusy = false;  // the front page's code row, its message, a lookup running
 let joinState = "loading", joinFor = null, joinWarn = null, pvpMsg = null, joinNick = stored("nickname") || "";
 let clockSkew = 0;                 // the server's clock minus this browser's (T4)
+let gameNowSeen = null;            // the game answer's now the skew was last taken from (#441)
 const POLL_MS = 2000;
 const POLL_OWN_MS = 10000;         // on this browser's own turn: slowly, so an opponent's resignation still shows (J8)
 let pollTimer = null, polling = false;
@@ -1457,6 +1458,7 @@ async function missTap(p) {
   try {
     const g = await api.pass(game.id, p, true);
     busy = false;
+    heldAt = Date.now();
     await present(g, from, false, started); // the server accepted it after all
   } catch (e) {
     busy = false;
@@ -1868,7 +1870,8 @@ function clockSource() {
   }
   if (screen === "game" && game && typeof game.now === "string") {
     if (game.result || game.turn !== "human" || !game.turnDeadline) return { limit: true };
-    if (game.now) { const n = Date.parse(game.now); if (!isNaN(n)) clockSkew = n - Date.now(); }
+    // the skew is taken once per answer, not every tick, so the clock runs between answers
+    if (game.now !== gameNowSeen) { gameNowSeen = game.now; const n = Date.parse(game.now); if (!isNaN(n)) clockSkew = n - Date.now(); }
     const key = game.id + ":human:" + game.passes.filter((x) => x.by === "bot").length;
     return {
       limit: true, key, you: true, nick: null, deadline: game.turnDeadline, confirm: game.confirmDeadline || null,

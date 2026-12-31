@@ -110,7 +110,7 @@ import PaperSoccer.Creator (creatorThink, creatorWallMs)
 import PaperSoccer.History
 import PaperSoccer.League qualified as L
 import PaperSoccer.Ladder (catalogueLevel)
-import PaperSoccer.Pending (confirmDeadline, pendingEnds)
+import PaperSoccer.Pending (Pending (..), confirmDeadline, pendingEnds)
 import PaperSoccer.Pvp (PvpGame (..), Role (..), tokenMatches)
 import PaperSoccer.Pvp qualified as P
 import PaperSoccer.Readable qualified as R
@@ -1402,7 +1402,7 @@ gameApi store m path req = case path of
 
 -- | When a person's turn in a tournament game against a bot ends (T8): the
 -- time limit counts from the start of the turn (the game's start, or the
--- bot's last move), never from a held pass (#440).
+-- bot's last move, or a held bounce further than any before, #440).
 tourTurnDeadline :: Meta -> UTCTime
 tourTurnDeadline meta = addUTCTime P.turnSeconds (fromMaybe (mStartedAt meta) (mLastMoveAt meta))
 
@@ -1541,7 +1541,10 @@ updateCell store changes f (Live g meta) = do
   case r of
     Left e -> pure (Live g meta, Left e)
     Right (g', a) -> a `seq` g' `seq` do
-      meta' <- touched store (length (grPasses g)) (length (grPasses g')) meta
+      -- A held bounce further than any before restarts a tournament turn, as in
+      -- person vs person (P21, #440); take-back and redo never do.
+      let further = isJust (mTournament meta) && pnReach (grPending g') > pnReach (grPending g) && not (pendingEnds (grHuman g') (grPending g'))
+      meta' <- touched store (length (grPasses g)) (length (grPasses g') + fromEnum further) meta
       let live = Live g' meta'
       when (changes && not (grTraining g')) (remember store (gameEntry live))
       pure (live, Right a)

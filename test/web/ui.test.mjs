@@ -5024,6 +5024,10 @@ async function tournamentPlayBot(page, url) {
   await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#game/" + gid);
   c = await page.waitFor("the clock", () => document.getElementById("turn-clock").dataset.on === "true").then(() => page.evaluate(heldState));
   expect(/^⏱7:[0-5]\dty$/.test(c.clockText), "after 2 minutes the person's clock shows in a tournament game against a bot", c);
+  // the clock runs between the server's answers (the skew is taken once per answer, not every tick)
+  const first = c.clockText;
+  c = await page.waitFor("the clock ticking", (was) => { const t = document.getElementById("turn-clock").textContent.replace(/\s+/g, ""); return t !== was.replace(/\s+/g, "") && t; }, first).then(() => page.evaluate(heldState));
+  expect(/^⏱7:[0-5]\dty$/.test(c.clockText) && c.clockText !== first, "the tournament bot game's clock counts down between answers", { first, c });
   await page.click("#btn-resign");
   s = await page.waitFor("the result", () => document.getElementById("app").dataset.screen === "result" && {
     back: !!document.getElementById("btn-tour-back").offsetParent, again: !!document.getElementById("btn-again").offsetParent, change: !!document.getElementById("btn-change").offsetParent,
