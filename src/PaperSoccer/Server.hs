@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -67,7 +68,7 @@ module PaperSoccer.Server
   ) where
 
 import Control.Concurrent (forkIO, threadDelay)
-import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, putMVar, readMVar, tryTakeMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, putMVar, readMVar, tryReadMVar, tryTakeMVar)
 import Control.Monad (foldM, forM, forM_, forever, void, when)
 import Control.Exception qualified as X
 import Data.Aeson (Value (..), decode, encode, object, (.=))
@@ -1422,8 +1423,10 @@ expireTourGame store gid = do
 
 expireTourCell :: Store -> MVar (Live GameRecord) -> IO ()
 expireTourCell store cell = do
-  live <- readMVar cell
-  when (tourTurn live) $ do
+  -- a cell held by a pass or the bot's thinking is skipped, never waited for:
+  -- the request still answers 409 busy, and the 5 s loop moves on
+  held <- tryReadMVar cell
+  forM_ held $ \live -> when (tourTurn live) $ do
     now <- historyClock (stHistory store)
     let Live _ meta = live
         turnEnd = tourTurnDeadline meta
@@ -1456,8 +1459,9 @@ tagGameClock store gid r@(code, v) = case v of
     found <- Map.lookup gid . games <$> readMVar (stVar store)
     case found of
       Nothing -> pure r
-      Just cell -> do
-        live@(Live g meta) <- readMVar cell
+      Just cell -> tryReadMVar cell >>= \case
+       Nothing -> pure r -- busy: answered without the clock, the next answer has it
+       Just live@(Live g meta) ->
         if isNothing (mTournament meta)
           then pure r
           else do
