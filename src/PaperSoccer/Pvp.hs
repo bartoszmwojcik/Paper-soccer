@@ -301,9 +301,8 @@ actingSeat tok g = case roleOf tok g of
 pvpPass :: UTCTime -> Maybe ByteString -> Point -> PvpGame -> Either ApiError PvpGame
 pvpPass now tok to g0 = do
   seat <- actingSeat tok g0
-  if pendingEnds seat (pgPending g0) && R.toMove (pgPosition g0) == seat
-    then Left AwaitingConfirmation
-    else pure ()
+  if R.toMove (pgPosition g0) /= seat then Left (Rejected NotYourTurn) else pure ()
+  if pendingEnds seat (pgPending g0) then Left AwaitingConfirmation else pure ()
   -- a pass without @hold@ confirms the passes held before it (#440)
   let g = flushPvp now g0
       pos = pgPosition g

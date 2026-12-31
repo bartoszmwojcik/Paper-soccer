@@ -39,7 +39,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 tests :: TestTree
-tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, buildTests, operatorTests, trainingTests, rematchWireTests]
+tests = testGroup "web API" [baseTests, creatorOffTests, creatorTests, seriesTests, matchSeriesTests, engineTests, buildTests, operatorTests, trainingTests, heldTests, rematchWireTests]
 
 baseTests :: TestTree
 baseTests = withResource setup (const (pure ())) $ \getApp ->
@@ -953,6 +953,97 @@ playUntilBounce a g0 = go (80 :: Int) g0
           if field "inMove" next == Bool True && str "turn" next == "human"
             then pure (cur, next)
             else go (n - 1) next
+
+-- | Held passes: take back and confirm (#440).
+heldTests :: TestTree
+heldTests = withResource (setupNamed "paper-soccer-api-test-web-held") (const (pure ())) $ \getApp ->
+  testGroup
+    "held passes (#440)"
+    [ testCase "a held pass waits: no bot answer, not in passes, shown as pending with awaitingConfirm; a GET (a reload) shows it too" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        let t = point (firstOf (arr "legal" g))
+        (c, h) <- hold a g t
+        c @?= 200
+        arr "passes" h @?= []
+        arr "botMove" h @?= []
+        str "turn" h @?= "human"
+        map (\p -> (point (field "from" p), point (field "to" p), str "by" p, num "move" p, field "bounce" p)) (arr "pending" h)
+          @?= [(point (field "ball" g), t, "human", 0, Bool False)]
+        field "awaitingConfirm" h @?= Bool True
+        field "pendingResult" h @?= Null
+        arr "legal" h @?= []
+        (_, r) <- call a methodGet (gameUrl g) Nothing
+        arr "pending" r @?= arr "pending" h
+        field "awaitingConfirm" r @?= Bool True
+    , testCase "a finished held move takes no more passes (409 move-not-confirmed), held or not (negative)" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        let t = point (firstOf (arr "legal" g))
+        _ <- hold a g t
+        (c, e) <- hold a g (point (field "ball" g))
+        (c, errCode e) @?= (409, "move-not-confirmed")
+        (c2, e2) <- pass a g (point (field "ball" g))
+        (c2, errCode e2) @?= (409, "move-not-confirmed")
+    , testCase "take back: restores the ball and legal points; a stale count is 409 pending-changed, none held 409 nothing-pending (negative)" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        _ <- hold a g (point (firstOf (arr "legal" g)))
+        (c0, e0) <- call a methodPost (gameUrl g <> "/passes/undo") (Just (object ["pending" .= (0 :: Int)]))
+        (c0, errCode e0) @?= (409, "pending-changed")
+        (c1, u) <- call a methodPost (gameUrl g <> "/passes/undo") (Just (object ["pending" .= (1 :: Int)]))
+        c1 @?= 200
+        arr "pending" u @?= []
+        field "awaitingConfirm" u @?= Bool False
+        arr "legal" u @?= arr "legal" g
+        field "ball" u @?= field "ball" g
+        (c2, e2) <- call a methodPost (gameUrl g <> "/passes/undo") Nothing
+        (c2, errCode e2) @?= (409, "nothing-pending")
+        (c3, e3) <- call a methodPost (gameUrl g <> "/confirm") Nothing
+        (c3, errCode e3) @?= (409, "nothing-pending")
+    , testCase "confirm: the move enters the game and the bot answers; a repeated confirm changes nothing (409)" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        let t = point (firstOf (arr "legal" g))
+        _ <- hold a g t
+        (c, k) <- call a methodPost (gameUrl g <> "/confirm") (Just (object ["pending" .= (1 :: Int)]))
+        c @?= 200
+        arr "pending" k @?= []
+        point (field "to" (firstOf (arr "passes" k))) @?= t
+        assertBool "the bot answered" (not (null (arr "botMove" k)))
+        str "turn" k @?= "human"
+        (c2, e2) <- call a methodPost (gameUrl g <> "/confirm") (Just (object ["pending" .= (1 :: Int)]))
+        (c2, errCode e2) @?= (409, "pending-changed")
+        (_, r) <- call a methodGet (gameUrl g) Nothing
+        length (arr "passes" r) @?= length (arr "passes" k)
+    , testCase "a held pass that is not a neighbour, or illegal, is refused and nothing is held (negative)" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        (c, e) <- hold a g (0, 0)
+        (c, errCode e) @?= (409, "illegal-pass")
+        (_, r) <- call a methodGet (gameUrl g) Nothing
+        arr "pending" r @?= []
+        (c2, e2) <- call a methodPost (gameUrl g <> "/passes") (Just (object ["to" .= object ["x" .= (4 :: Int), "y" .= (3 :: Int)], "hold" .= ("yes" :: Text)]))
+        (c2, errCode e2) @?= (400, "bad-request")
+    , testCase "resigning drops the held passes; in a training game Cofnij takes the held passes back first" $ do
+        a <- getApp
+        g <- newGame a "8x8" "human"
+        _ <- hold a g (point (firstOf (arr "legal" g)))
+        (_, rz) <- call a methodPost (gameUrl g <> "/resign") Nothing
+        arr "pending" rz @?= []
+        arr "passes" rz @?= []
+        (_, t) <- call a methodPost "/api/v1/games" (Just (object ["size" .= ("8x8" :: Text), "first" .= ("human" :: Text), "level" .= ("ab2" :: Text), "training" .= True]))
+        _ <- hold a t (point (firstOf (arr "legal" t)))
+        (c, tb) <- call a methodPost (gameUrl t <> "/takeback") Nothing
+        c @?= 200
+        arr "pending" tb @?= []
+        arr "legal" tb @?= arr "legal" t
+    ]
+  where
+    hold :: Application -> Value -> (Int, Int) -> IO (Int, Value)
+    hold a g (x, y) = call a methodPost (gameUrl g <> "/passes") (Just (object ["to" .= object ["x" .= x, "y" .= y], "hold" .= True]))
+    errCode :: Value -> Text
+    errCode e = str "code" (obj "error" e)
 
 -- | A plain GET, the whole response.
 raw :: Application -> Text -> IO SResponse
