@@ -158,12 +158,15 @@ data Meta = Meta
   , mAccountAt :: Maybe UTCTime
   -- ^ when 'mAccount' was set after the start: a finished game saved to an
   -- account by its player (#415); 'Nothing' for a mark set at the start
+  , mTournament :: Maybe (Text, Int)
+  -- ^ the tournament and its match number of a tournament game (E66-S02,
+  -- spec @.ai/specs/2026-12-30-tournament.md@ T15); 'Nothing' otherwise
   }
   deriving (Eq, Show)
 
 -- | A new entry's marks, started now, in nobody's own history.
 newMeta :: UTCTime -> Bool -> Maybe Text -> Meta
-newMeta now admin browser = Meta (truncateMs now) Nothing admin browser Nothing Nothing
+newMeta now admin browser = Meta (truncateMs now) Nothing admin browser Nothing Nothing Nothing
 
 -- | When the entry's own seat was marked with its account: at the start, or
 -- when its player saved it later (#415, 'mAccountAt').
@@ -297,6 +300,10 @@ seatText :: Player -> Text
 seatText First = "first"
 seatText Second = "second"
 
+-- | The tournament tag of a tournament game (E66-S02).
+tournamentTagJson :: (Text, Int) -> Value
+tournamentTagJson (tid, n) = object ["id" .= tid, "match" .= n]
+
 seriesTagJson :: Maybe (Text, Int) -> Value
 seriesTagJson = maybe Null (\(sid, i) -> object ["id" .= sid, "index" .= i])
 
@@ -312,7 +319,11 @@ encodeEntry :: Entry -> Value
 encodeEntry e = object (common <> owner <> specific)
   where
     m = eMeta e
-    owner = maybe [] (\u -> ["account" .= u]) (mAccount m) <> maybe [] (\t -> ["accountAt" .= formatTimeMs t]) (mAccountAt m)
+    owner =
+      maybe [] (\u -> ["account" .= u]) (mAccount m)
+        <> maybe [] (\t -> ["accountAt" .= formatTimeMs t]) (mAccountAt m)
+        -- E66-S02: written only for a tournament game, so every other file keeps its bytes
+        <> maybe [] (\t -> ["tournament" .= tournamentTagJson t]) (mTournament m)
     common =
       [ "format" .= savedFormat
       , "kind" .= kindText (entryKind e)
@@ -389,7 +400,9 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
   account <- o .:? "account"
   -- optional since #415: when a finished game was saved to the account
   accountAt <- o .:? "accountAt" >>= traverse time
-  let meta = Meta started lastMove admin browser account accountAt
+  -- optional since E66: the tournament of a tournament game
+  tournament <- o .:? "tournament" >>= traverse tourTag
+  let meta = Meta started lastMove admin browser account accountAt tournament
   body <- case kind of
     KGame ->
       fmap BGame $
@@ -457,6 +470,8 @@ decodeEntry = parseEither $ withObject "entry" $ \o -> do
       "first" -> pure First
       "second" -> pure Second
       _ -> fail "a seat must be first or second"
+    tourTag :: Value -> Parser (Text, Int)
+    tourTag = withObject "tournament" (\t -> (,) <$> t .: "id" <*> t .: "match")
     tag :: Maybe Value -> Parser (Maybe (Text, Int))
     tag Nothing = pure Nothing
     tag (Just Null) = pure Nothing
@@ -900,7 +915,7 @@ expiredKeys now sums = concat [ks | ks <- Map.elems groups, expired now (maximum
   where
     groups = Map.fromListWith (<>) [(rootOf s, [summaryKey s]) | s <- Map.elems sums]
     activity k = maybe (mStartedAt (meta k)) id (mLastMoveAt (meta k))
-    meta k = maybe (Meta now Nothing False Nothing Nothing Nothing) (eMeta . suEntry) (Map.lookup k sums)
+    meta k = maybe (Meta now Nothing False Nothing Nothing Nothing Nothing) (eMeta . suEntry) (Map.lookup k sums)
     rootOf s = case parentKey s of
       Just p | Map.member p sums -> p
       _ -> summaryKey s
@@ -1113,6 +1128,8 @@ viewPairs view now sums s = case (eBody e, view) of
       , "games" .= gamesCount
       , "admin" .= mAdmin m
       , "players" .= players
+      , -- E66-S02 (additive): the tournament of a tournament game, or null
+        "tournament" .= fmap tournamentTagJson (mTournament m)
       ]
     players = case eBody e of
       BPvp d -> Just (pvpPlayers d)

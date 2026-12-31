@@ -4610,6 +4610,272 @@ async function trainingGame(page, url) {
 /* ---------- The installed version (#411; web/version.js) ---------- */
 /* The start screen's and the admin view's version line, read in the page: shown, text, link,
  * aria-label, the contrast of its ink on the sheet, whether it shares a line with the Admin link. */
+/* ---------- Tournaments (E64–E66, spec 2026-12-30-tournament, docs/api.md "Tournaments") ---------- */
+/* Its own mock (--accounts --admin-token): the accounts "tora" (creator) and "tobi" (a contestant). */
+const tourState = () => {
+  const b = (id) => document.getElementById(id), vis = (el) => !!el && !el.hidden && !!el.offsetParent;
+  const texts = (sel) => [...document.querySelectorAll(sel)].map((x) => x.textContent.trim());
+  return {
+    hash: location.hash, screen: b("app").dataset.screen, busy: document.body.dataset.busy,
+    h: b("tour-h").textContent, status: b("tour-status").textContent, warn: vis(b("tour-warn")) ? b("tour-warn-msg").textContent : null,
+    facts: [...document.querySelectorAll("#tour-facts dt")].map((d) => d.textContent + "=" + d.nextElementSibling.textContent),
+    invite: vis(b("tour-invite")), link: b("tour-link").textContent, copyNote: vis(b("tour-copy-note")) ? b("tour-copy-note").textContent : null,
+    signup: vis(b("tour-signup")), signupForm: vis(b("tour-signup-form")), signupLogin: vis(b("tour-signup-login")), joinName: b("tour-join-name").value,
+    start: vis(b("tour-start")), table: vis(b("tour-table")) ? [...document.querySelectorAll("#tour-table tbody tr")].map((r) => [...r.cells].map((c) => c.textContent).join("|")) : [],
+    people: texts("#tour-people li"), your: [...document.querySelectorAll("#tour-your .tour-match")].filter(vis).map((li) => ({ no: Number(li.dataset.no), text: li.querySelector(".tm-pair").textContent, state: li.querySelector(".tm-state").textContent, btn: li.querySelector("button") ? li.querySelector("button").textContent : null })),
+    matches: vis(b("tour-matches")) ? texts("#tour-matches .tour-match") : [],
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+  };
+};
+const tourGet = (u, id) => fetch(u + "api/v1/tournaments/" + id).then((r) => r.json());
+const tourIdOf = (hash) => (/^#t\/([0-9a-f]{32})$/.exec(hash) || [])[1] || null;
+let tourId = null, tourMatches = null;
+
+async function tournamentCreate(page, url) {
+  console.log("tournaments: create (#426) — logged out it asks to log in and comes back; the form; a refusal; the link (#427); My tournaments (#428)");
+  await page.goto(url + "favicon.svg");
+  expect((await page.evaluate(madeLoggedOut, url, "tora")).join() === "200,201", "the account tora exists, logged out");
+  const from = await page.evaluate(lastSeq, url);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  let f = await page.waitFor("the front page", () => !document.getElementById("card-bot").disabled && !document.getElementById("account-login").hidden);
+  expect(await page.evaluate(() => document.getElementById("tour-front").hidden), "logged out, the front page has no tournament part (#428)");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/new");
+  f = await page.waitFor("the create screen, logged out", () => document.getElementById("app").dataset.screen === "tour-new" && !document.getElementById("tour-new-login").hidden &&
+    { form: !document.getElementById("tour-form").hidden, text: document.getElementById("tour-new-login-text").textContent });
+  expect(!f.form && /Zaloguj się albo załóż konto/.test(f.text), "logged out, #t/new asks to log in or create an account, with no form (#426)", f);
+  await page.shot("95-tournament-new-logged-out");
+  await page.click("#btn-tour-new-login");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account" && location.hash === "#account");
+  await fill(page, "login-username", "tora");
+  await fill(page, "login-code", ACC_CODES[1]);
+  await page.click("#btn-login");
+  f = await page.waitFor("back on the create screen", () => location.hash === "#t/new" && !document.getElementById("tour-form").hidden && {
+    name: document.getElementById("tour-name").value, sizes: [...document.querySelectorAll("input[name=tour-size]")].map((i) => i.value + (i.checked ? "*" : "")),
+    bestOf: [...document.querySelectorAll("input[name=tour-bestof]")].map((i) => i.value + (i.checked ? "*" : "")),
+    presets: [...document.querySelectorAll("input[name=tour-preset]")].map((i) => i.closest("label").textContent + (i.checked ? "*" : "")), hours: document.getElementById("tour-hours").value,
+    play: document.getElementById("tour-play").checked, bots: document.querySelectorAll("#tour-bots select").length });
+  expect(f.name === "tora" && f.play, "after the login the page comes back to #t/new, \"Gram też ja\" ticked and the name prefilled with the username", f);
+  expect(f.sizes.join() === "10x8*,8x8" && f.bestOf.join() === "1*,3,5" && f.presets.join() === "1 dzień,3 dni,1 tydzień*,2 tygodnie" && f.hours === "168" && f.bots === 0,
+    "the form offers the pitches, single / best of 3 / best of 5, the periods (1 week by default) and no bot yet", f);
+  const posted = (await page.evaluate(logSince, url, from)).filter((l) => l.method === "POST" && l.path === "/api/v1/tournaments");
+  expect(posted.length === 0, "nothing was created while logged out", posted);
+  // Bots: add three, pick a level, remove one.
+  await page.click("#btn-tour-add-bot"); await page.click("#btn-tour-add-bot"); await page.click("#btn-tour-add-bot");
+  await page.evaluate(() => { const el = document.querySelector("#tour-bots select[data-bot=\"1\"]"); el.value = "ab4"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.click("#tour-bots [data-bot-remove=\"2\"]");
+  f = await page.evaluate(() => [...document.querySelectorAll("#tour-bots select")].map((s) => s.value + ":" + s.selectedOptions[0].textContent));
+  expect(f.join() === "ab2:Poziom 1,ab4:Poziom 2", "bots are added at a level from Config.levels, changed and removed", f);
+  await page.click("input[name=tour-size][value=\"8x8\"]");
+  // A refusal (400 hours): shown, nothing created.
+  await fill(page, "tour-hours", "0");
+  await page.click("#btn-tour-make");
+  f = await page.waitFor("the refusal", () => !document.getElementById("tour-new-warn").hidden && document.getElementById("tour-new-warn-msg").textContent);
+  expect(f === "Czas to od 1 do 720 godzin." && (await page.evaluate(() => location.hash)) === "#t/new", "a period outside 1–720 hours is refused with the rule (400 hours)", f);
+  await page.click("input[name=tour-preset][value=\"72\"]");
+  expect(await page.evaluate(() => document.getElementById("tour-hours").value) === "72", "a preset fills the hours (3 dni = 72)");
+  // Tags in the title are refused by the server (400 title).
+  await fill(page, "tour-title", "Grudzień <b>zespół</b>");
+  await page.click("#btn-tour-make");
+  f = await page.waitFor("the title refusal", () => document.getElementById("tour-new-warn-msg").textContent.startsWith("Nazwa") && document.getElementById("tour-new-warn-msg").textContent);
+  expect(/najwyżej 40 znaków/.test(f), "a title outside the rule is refused (400 title)", f);
+  await fill(page, "tour-title", "Grudzień zespół");
+  await page.click("#btn-tour-make");
+  f = await page.waitFor("the tournament page", () => /^#t\/[0-9a-f]{32}$/.test(location.hash) && document.getElementById("app").dataset.screen === "tour" && !document.getElementById("tour-invite").hidden).then(() => page.evaluate(tourState));
+  tourId = tourIdOf(f.hash);
+  const d = await tourGet(url, tourId);
+  expect(d.title === "Grudzień zespół" && d.size.id === "8x8" && d.bestOf === 1 && d.hours === 72 && d.contestants.map((c) => c.kind + ":" + (c.name || c.level)).join() === "person:tora,bot:ab2,bot:ab4",
+    "201: the tournament has the title, the pitch, single games, 72 hours, tora first and the two bots", d);
+  expect(f.link === url + "#t/" + tourId && f.h === "Grudzień zespół" && f.start && !f.signup, "the page shows the invitation link pageBase()#t/<id>, and the creator's start", f);
+  expect(f.people.join() === "tora (ty, zakłada),Bot, poziom 1,Bot, poziom 2" && f.facts.includes("Stan=zapisy") && f.facts.includes("Czas=3 dni"), "the contestants by name and bot level, and the facts", f);
+  await page.click("#btn-tour-copy");
+  f = await page.waitFor("the copy note", () => !document.getElementById("tour-copy-note").hidden && document.getElementById("tour-copy-note").textContent);
+  expect(f === "Skopiowano link." || /skopiuj go ręcznie/.test(f), "\"Kopiuj link\" copies the link (or selects it)", f);
+  await page.shot("96-tournament-created");
+  // My tournaments on the front page (#428)
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  f = await page.waitFor("My tournaments", () => !document.getElementById("tour-front").hidden && !document.getElementById("tour-mine-box").hidden &&
+    { items: [...document.querySelectorAll("#tour-mine .tour-item")].map((li) => li.querySelector(".ti-title").textContent + "|" + li.querySelector(".ti-meta").textContent), create: document.getElementById("btn-tour-create").textContent });
+  expect(f.create === "Utwórz turniej" && f.items.length === 1 && f.items[0] === "Grudzień zespół|zapisy · 3 uczestników", "logged in, the front page has \"Utwórz turniej\" and My tournaments with the open one (#428)", f);
+  await page.click("#tour-mine .tour-open");
+  await page.waitFor("the tournament again", (id) => location.hash === "#t/" + id && document.getElementById("tour-h").textContent === "Grudzień zespół", tourId);
+}
+
+async function tournamentSignUp(page, url) {
+  console.log("tournaments: the sign-up (#429) — logged out: log in and back; logged in: the name, then signed up; the creator sees it");
+  await page.evaluate(inPage, url, "POST", "api/v1/account/logout", {});
+  expect((await page.evaluate(madeLoggedOut, url, "tobi")).join() === "200,201", "the account tobi exists, logged out");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  let s = await page.waitFor("the tournament, logged out", () => document.getElementById("tour-h").textContent === "Grudzień zespół" && !document.getElementById("account-login").hidden).then(() => page.evaluate(tourState));
+  expect(s.signup && s.signupLogin && !s.signupForm && !s.invite && !s.start, "logged out, the page offers to log in or create an account to sign up, and no start", s);
+  await page.click("#btn-tour-login");
+  await page.waitFor("the account screen", () => document.getElementById("app").dataset.screen === "account");
+  await fill(page, "login-username", "tobi");
+  await fill(page, "login-code", ACC_CODES[1]);
+  await page.click("#btn-login");
+  s = await page.waitFor("back on the tournament", (id) => location.hash === "#t/" + id && !document.getElementById("tour-signup-form").hidden, tourId).then(() => page.evaluate(tourState));
+  expect(s.joinName === "tobi" && !s.start && !s.invite, "after the login the same #t/<id> shows the sign-up form, the name prefilled with the username", s);
+  await typeInto(page, "tour-join-name", "  ");
+  await page.click("#btn-tour-join");
+  s = await page.waitFor("the name warning", () => !document.getElementById("tour-warn").hidden && document.getElementById("tour-warn-msg").textContent);
+  expect(/^Imię: 1–20 znaków/.test(s), "an empty name is refused (400 nickname)", s);
+  await typeInto(page, "tour-join-name", "Tobi");
+  await page.click("#btn-tour-join");
+  s = await page.waitFor("signed up", () => document.getElementById("tour-signup").hidden && document.getElementById("tour-status").textContent).then(() => page.evaluate(tourState));
+  expect(/^Masz miejsce w tym turnieju/.test(s.status) && s.people.join() === "tora,Tobi (ty),Bot, poziom 1,Bot, poziom 2", "signed up: the page says so and Tobi joins the people before the bots", s);
+  await page.shot("97-tournament-signed-up");
+  // The creator, logged in again: the start (#430).
+  await page.evaluate(inPage, url, "POST", "api/v1/account/logout", {});
+  await page.evaluate(inPage, url, "POST", "api/v1/account/login", { username: "tora", code: ACC_CODES[2] });
+}
+
+async function tournamentStart(page, url) {
+  console.log("tournaments: the start (#430) — a refusal, then running: the table, the own matches, bot against bot decided");
+  // A refusal: a tournament with only its creator.
+  const lone = (await page.evaluate(inPage, url, "POST", "api/v1/tournaments", { hours: 1, play: true, name: "Tora" })).body;
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + lone.id);
+  await page.waitFor("the lone tournament", () => !document.getElementById("tour-start").hidden);
+  await page.click("#btn-tour-start");
+  let s = await page.waitFor("the refusal", () => !document.getElementById("tour-warn").hidden && document.getElementById("tour-warn-msg").textContent);
+  expect(s === "Do startu potrzeba co najmniej 2 uczestników.", "a start with one contestant is refused (409 too-few-contestants)", s);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  await page.waitFor("the tournament", () => !document.getElementById("tour-start").hidden && document.getElementById("tour-h").textContent === "Grudzień zespół");
+  await page.click("#btn-tour-start");
+  s = await page.waitFor("running", () => !document.getElementById("tour-table-part").hidden && !document.getElementById("tour-mine-matches").hidden).then(() => page.evaluate(tourState));
+  tourMatches = (await tourGet(url, tourId)).matches;
+  expect(s.facts.includes("Stan=trwa") && s.facts.some((x) => x.startsWith("Koniec=")) && s.facts.some((x) => /^Zostało=(7[01]|72) godz\./.test(x) || /^Zostało=2 dni/.test(x) || /^Zostało=3 dni/.test(x)) && !s.start && !s.invite,
+    "running: the state, the end and the time left; no start, no link", s.facts);
+  expect(s.your.length === 3 && s.your.every((m) => m.btn === "Zagraj" && m.state === "jeszcze bez wyniku"), "tora's three matches each have \"Zagraj\"", s.your);
+  expect(s.table.length === 4 && s.table[0] === "1|Bot, poziom 1|1|1|2" && s.table.some((r) => r === "2|tora (ty)|0|0|3"), "the table: place, name, points, played, left; the bots' match decided", s.table);
+  expect(s.matches.some((m) => /Bot, poziom 1 – Bot, poziom 2.*1 : 0.*wygrywa Bot, poziom 1/.test(m)), "the matches list the bots' match with its score and winner", s.matches);
+  await page.shot("98-tournament-running");
+  // My tournaments shows it running
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#start");
+  const mine = await page.waitFor("My tournaments", () => !document.getElementById("tour-mine-box").hidden && [...document.querySelectorAll("#tour-mine .ti-meta")].map((x) => x.textContent));
+  expect(mine.some((m) => /^trwa · 4 uczestników · do .* · miejsce 2, 0 pkt$/.test(m)) && mine.some((m) => /^zapisy · 1 uczestnik$/.test(m)), "My tournaments: the running one with its end and the place, and the open one", mine);
+}
+
+async function tournamentPlayBot(page, url) {
+  console.log("tournaments: play against a bot (#431) — the game screen, no takeback; the result's way back; the table");
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  await page.waitFor("the own matches", () => document.querySelectorAll("#tour-your .tm-play").length === 3);
+  const m = tourMatches.find((x) => x.a === 0 && x.b === 2);
+  await page.click("#tour-your [data-tour-play=\"" + m.no + "\"]");
+  let s = await page.waitFor("the game", () => /^#game\//.test(location.hash) && document.getElementById("app").dataset.screen === "game" && document.body.dataset.busy === "false" &&
+    { hash: location.hash, takeback: !!document.getElementById("btn-takeback").offsetParent, ctx: sessionStorage.getItem("paper-soccer.tournament-game." + location.hash.slice(6)) });
+  expect(JSON.parse(s.ctx || "{}").id === tourId && JSON.parse(s.ctx).match === m.no && !s.takeback, "\"Zagraj\" opens the bot game #game/<id> (no takeback), its tournament kept per game id", s);
+  await page.click("#btn-resign");
+  s = await page.waitFor("the result", () => document.getElementById("app").dataset.screen === "result" && {
+    back: !!document.getElementById("btn-tour-back").offsetParent, again: !!document.getElementById("btn-again").offsetParent, change: !!document.getElementById("btn-change").offsetParent,
+    newGame: !!document.getElementById("btn-new-game").offsetParent, next: !!document.getElementById("btn-next-game").offsetParent });
+  expect(s.back && !s.again && !s.change && !s.newGame && !s.next, "the result offers \"Wróć do turnieju\" instead of again, change and new game", s);
+  await page.shot("99-tournament-result");
+  await page.click("#btn-tour-back");
+  s = await page.waitFor("the tournament with the result", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no === String(no) && li.dataset.result === "decided"), tourId, m.no).then(() => page.evaluate(tourState));
+  const row = s.your.find((x) => x.no === m.no);
+  expect(row && row.btn === null && row.state === "wygrywa Bot, poziom 1" && s.table[0] === "1|Bot, poziom 1|2|2|1",
+    "back on the tournament: the match is decided for the bot (no button) and the table counts it", s);
+}
+
+async function tournamentPlayPerson(page, url) {
+  console.log("tournaments: person against person (#432, #433) — the other opens it, \"Dołącz do gry\", the PvP game; no rematch; the way back");
+  const m = tourMatches.find((x) => x.a === 0 && x.b === 1);
+  // tobi opens the match from the other browser and waits.
+  const opened = await post(url, "__mock/tournament/" + tourId + "/play", { account: "tobi", match: m.no });
+  expect(opened.status === 200 && opened.body.game.kind === "pvp", "the other person opens the match (a pvp game)", opened.status);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  let s = await page.waitFor("the waiting match", () => [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no && /czeka na rywala/.test(li.textContent))).then(() => page.evaluate(tourState));
+  const row = s.your.find((x) => x.no === m.no);
+  expect(row && row.btn === "Dołącz do gry" && row.state === "Tobi czeka na rywala", "the match the other person opened reads \"Tobi czeka na rywala\" with \"Dołącz do gry\"", row);
+  await page.click("#tour-your [data-tour-play=\"" + m.no + "\"]");
+  s = await page.waitFor("the PvP game", () => /^#pvp\//.test(location.hash) && document.getElementById("app").dataset.screen === "pvp-game" && document.body.dataset.busy === "false" &&
+    { id: location.hash.slice(5), legend: document.getElementById("pvp-legend").textContent });
+  const seat = await seatOf(page, s.id);
+  const g = await pvpGet(url, s.id, seat && seat.token);
+  expect(seat && seat.role === "guest" && g.you === "guest" && g.tournament && g.tournament.id === tourId && g.tournament.match === m.no && /tora \(ty\)/.test(s.legend) && /Tobi/.test(s.legend),
+    "\"Dołącz do gry\" stores the guest seat and opens #pvp/<id>; the PvpGame carries its tournament", { seat, you: g.you, tournament: g.tournament, legend: s.legend });
+  await page.click("#btn-pvp-resign");
+  s = await page.waitFor("the PvP result", () => document.getElementById("app").dataset.screen === "pvp-result" && {
+    back: !!document.getElementById("btn-tour-back-p").offsetParent, rematch: !!document.getElementById("pvp-rematch").offsetParent, newGame: !!document.getElementById("btn-pvp-new").offsetParent });
+  expect(s.back && !s.rematch && !s.newGame, "the PvP result has no rematch and no new game, only \"Wróć do turnieju\"", s);
+  await page.click("#btn-tour-back-p");
+  s = await page.waitFor("the tournament", (id, no) => location.hash === "#t/" + id && [...document.querySelectorAll("#tour-your .tour-match")].some((li) => li.dataset.no === String(no) && /wygrywa Tobi/.test(li.textContent)), tourId, m.no).then(() => page.evaluate(tourState));
+  expect(s.your.find((x) => x.no === m.no).btn === null, "the resigned match counts for Tobi", s.your);
+  // Polling: the page reads the tournament again while it is shown and running.
+  const seq = await page.evaluate(lastSeq, url);
+  await pause(5600);
+  const polls = (await page.evaluate(logSince, url, seq)).filter((l) => l.method === "GET" && l.path === "/api/v1/tournaments/" + tourId);
+  expect(polls.length >= 1, "the page polls GET /tournaments/<id> about every 5 s while running", polls.length);
+}
+
+async function tournamentPvpHost(page, url) {
+  console.log("tournaments: opening a person-vs-person match waits without a code (#432)");
+  // A fresh tournament of tora and tobi alone.
+  const t = (await page.evaluate(inPage, url, "POST", "api/v1/tournaments", { title: "Duet", hours: 24, play: true, name: "Tora" })).body;
+  await post(url, "__mock/tournament/" + t.id + "/join", { account: "tobi", name: "Tobi" });
+  await page.evaluate(inPage, url, "POST", "api/v1/tournaments/" + t.id + "/start", {});
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + t.id);
+  await page.waitFor("the match", () => document.querySelectorAll("#tour-your .tm-play").length === 1);
+  await page.click("#tour-your .tm-play");
+  let s = await page.waitFor("the waiting screen", () => document.getElementById("app").dataset.screen === "pvp-wait" && {
+    grid: !!document.querySelector("#pvp-wait-open .invite-grid").offsetParent, tour: !!document.getElementById("pvp-wait-tour").offsetParent, text: document.getElementById("pvp-wait-tour").textContent, id: location.hash.slice(5) });
+  const seat = await seatOf(page, s.id);
+  expect(!s.grid && s.tour && /ze strony turnieju/.test(s.text) && seat && seat.role === "host", "the opener waits as the host: no code, no link, the opponent joins from the tournament page", s);
+  await page.shot("99a-tournament-pvp-wait");
+  await post(url, "__mock/tournament/" + t.id + "/play", { account: "tobi", match: 0 });
+  const on = await page.waitFor("the game after the other joined", () => document.getElementById("app").dataset.screen === "pvp-game" && document.getElementById("pvp-legend").textContent);
+  expect(/Tora \(ty\)/.test(on) && /Tobi/.test(on), "the other person's \"Dołącz do gry\" starts the game on the opener's screen (polling)", on);
+}
+
+async function tournamentPast(page, url) {
+  console.log("tournaments: the end — the final table, Past tournaments on the account screen (#435); a deleted account (#434)");
+  const ended = await post(url, "__mock/tournament/" + tourId + "/end", {});
+  expect(ended.body.state === "ended", "the end time passes and the tournament ends", ended.body.state);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#account");
+  let s = await page.waitFor("Past tournaments", () => !document.getElementById("tour-past").hidden && document.querySelectorAll("#tour-past-list .tour-item").length > 0 &&
+    [...document.querySelectorAll("#tour-past-list .tour-item")].map((li) => li.querySelector(".ti-title").textContent + "|" + li.querySelector(".ti-meta").textContent));
+  expect(s.length === 1 && /^Grudzień zespół\|zakończony · 4 uczestników · zakończony .* · miejsce \d, \d pkt$/.test(s[0]), "the account screen lists the ended tournament under \"Minione turnieje\" with the place (#435)", s);
+  await page.shot("99b-tournament-past");
+  await page.click("#tour-past-list .tour-open");
+  s = await page.waitFor("the ended tournament", (id) => location.hash === "#t/" + id && document.getElementById("tour-status").textContent === "Turniej się zakończył. Tabela jest ostateczna.", tourId).then(() => page.evaluate(tourState));
+  expect(s.table.length === 4 && s.your.length === 0 && s.facts.includes("Stan=zakończony"), "the ended tournament shows its final table, and no buttons", s);
+  // Deleting tobi's account: the results stay as "usunięte konto" (#434, T13).
+  await fetch(url + "api/v1/admin/accounts/tobi/delete", { method: "POST", headers: { "X-Admin-Token": ADMIN_TOKEN, "content-type": "application/json" }, body: "{}" });
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/" + tourId);
+  s = await page.waitFor("the deleted contestant", () => [...document.querySelectorAll("#tour-people li")].some((li) => li.textContent === "usunięte konto")).then(() => page.evaluate(tourState));
+  expect(!s.people.includes("Tobi") && s.matches.some((x) => /wygrywa usunięte konto/.test(x)), "a deleted account shows as \"usunięte konto\", its results kept", s);
+  // Phone width: no horizontal scroll.
+  await page.viewport(360, 780, true);
+  try {
+    s = await page.evaluate(tourState);
+    expect(s.overflow <= 0, "at 360 px the tournament page has no horizontal scroll", s.overflow);
+    await page.shot("99c-tournament-phone");
+  } finally { await page.viewport(1280, 900, false); }
+  // English
+  await page.goto(url + "?lang=en&still=1&load=" + (++loads) + "#t/" + tourId);
+  s = await page.waitFor("the English page", () => document.getElementById("tour-status").textContent === "The tournament has ended. The table is final.").then(() => page.evaluate(tourState));
+  expect(s.people.includes("deleted account") && s.facts.includes("State=ended"), "in English: \"deleted account\" and the state", s);
+  await page.goto(url + "?lang=pl&still=1&load=" + (++loads) + "#t/00000000000000000000000000000000");
+  s = await page.waitFor("an unknown tournament", () => document.getElementById("tour-h").textContent === "Nie ma takiego turnieju");
+  expect(s, "an unknown id says there is no such tournament");
+}
+
+async function adminTournament(page, url) {
+  console.log("admin view: a tournament game's badge (#436)");
+  await page.goto(url + "admin.html?lang=pl&still=1&load=" + (++loads) + "#list");
+  await page.waitFor("the list", () => document.querySelectorAll("#entries tr.entry").length > 0 && document.body.dataset.busy === "false");
+  await setSelect(page, "filter-kind", "pvp");
+  const tags = await page.waitFor("pvp rows", () => document.body.dataset.busy === "false" && [...document.querySelectorAll("#entries tr.entry")].every((r) => r.dataset.kind === "pvp") &&
+    [...document.querySelectorAll("#entries .entry-tournament")].map((x) => x.closest("tr").dataset.id + "=" + x.textContent));
+  const api = await page.evaluate(adminGet, url, "entries?kind=pvp", ADMIN_TOKEN);
+  const marked = api.entries.filter((e) => e.tournament);
+  expect(tags.length === 1 && marked.length === 1 && tags[0] === marked[0].id + "=turniej", "a tournament game carries the badge \"turniej\" in the list; the others render as before", tags);
+  await page.click("#entries tr[data-id=\"" + marked[0].id + "\"] .open-entry");
+  const f = await page.waitFor("the review", () => !document.getElementById("view-review").hidden &&
+    [...document.querySelectorAll("#review-facts dt")].map((d) => d.textContent + "=" + d.nextElementSibling.textContent).find((x) => x.startsWith("Turniej=")));
+  expect(f === "Turniej=" + marked[0].tournament.id + " · #" + marked[0].tournament.match, "the review names the tournament and the match", f);
+  await setSelect(page, "filter-kind", "");
+}
+
 const versionState = () => {
   const el = document.getElementById("version-line"), a = document.getElementById("version-line-text");
   const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
@@ -4713,8 +4979,9 @@ if (!bin) {
 
 let page;
 try {
-  const [plain, creator, acct, coach, noEngine] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
-    startMock(["--accounts", "--admin-token", ADMIN_TOKEN, "--operator", "Test Operator|privacy@example.org|14"]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"])]);
+  const [plain, creator, acct, coach, noEngine, tour] = await Promise.all([startMock(["--admin-token", ADMIN_TOKEN]), startMock(["--creator", "--seed", "1"]),
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN, "--operator", "Test Operator|privacy@example.org|14"]), startMock(["--accounts", "--stub-engine", "--seed", "5"]), startMock(["--accounts", "--engine-down", "--seed", "6"]),
+    startMock(["--accounts", "--admin-token", ADMIN_TOKEN, "--seed", "7"])]);
   const chrome = launchChrome(bin);
   await chrome.send("Browser.getVersion");
   page = await openPage(chrome);
@@ -4745,6 +5012,7 @@ try {
   await adminReview(page, plain.url);
   await adminStats(page, plain.url);
   await adminPvp(page, plain.url);
+  await adminTournament(page, plain.url);
   await adminLogout(page, plain.url);
   await adminRefused(page, plain.url);
   await versionLine(page, plain.url);
@@ -4770,6 +5038,13 @@ try {
   await deleteRequestForm(page, acct.url, plain.url);
   await deleteRequestAdmin(page, acct.url);
   await deleteRequestNotice(page, acct.url);
+  await tournamentCreate(page, tour.url);
+  await tournamentSignUp(page, tour.url);
+  await tournamentStart(page, tour.url);
+  await tournamentPlayBot(page, tour.url);
+  await tournamentPlayPerson(page, tour.url);
+  await tournamentPvpHost(page, tour.url);
+  await tournamentPast(page, tour.url);
   // Training mode last: its accounts' session cookies (same host, other ports) replace the one above.
   await trainingGame(page, coach.url);
   await trainerReview(page, coach.url);

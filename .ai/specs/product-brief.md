@@ -52,7 +52,7 @@ This changes two earlier choices. D17 used "tournament" for a series between two
 
 **Cost and risk:**
 - The largest part is a tournament that outlives a server restart: contestants, results and the table must be saved, while today's live games are not (D21, D37). A game cut off by a restart would be played again (proposal).
-- Accounts must be on. They are on at the public server since release 0.4.0 (#408), and the owner has confirmed what is kept and deleted (D61), so tournaments can run there once the privacy page names their data (#437).
+- Accounts must be on. They are on at the public server since release 0.4.0 (#408), and the owner has confirmed what is kept and deleted (D61), so tournaments can run there; the privacy page names their data since #439 (#437).
 - Every contestant sets up an authenticator app before their first game. The agent advised against requiring an account for this reason; the owner chose it so that nobody loses their tournament (A16).
 - Everyone against everyone grows fast: 8 contestants make 28 matches. Both people must be online together, there is no email to remind them (N13), and whether anyone but the owner has played another person here is unknown (A15).
 

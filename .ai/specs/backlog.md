@@ -7,6 +7,7 @@ Last filed: 2026-12-30
 Not recorded locally; the tracker is the authority (E01–E05, #4–#19). Reserved epic ids: E01–E05.
 
 Filed 2026-12-30, the tournament (D56–D60). Earlier epics from this source are on the tracker only.
+All of it (#423–#437) shipped in #439, merged 2026-12-31. Follow-up: #442.
 
 Owner's answers at filing (2026-12-30):
 - No discovery epic: the talk, the tournament by hand and the account check the agent proposed first were not filed. A15 and A16 stay untested.

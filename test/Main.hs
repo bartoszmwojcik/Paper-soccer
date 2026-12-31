@@ -25,6 +25,7 @@ import GradingSpec qualified
 import MoveFeaturesSpec qualified
 import TournamentSpec qualified
 import TournamentEloSpec qualified
+import LeagueSpec qualified
 import FromPositionsSpec qualified
 import OpeningMatchSpec qualified
 import BookSpec qualified
@@ -70,6 +71,7 @@ main =
       , MoveFeaturesSpec.testsQ
       , TournamentSpec.tests
       , TournamentEloSpec.tests
+      , LeagueSpec.tests
       , FromPositionsSpec.tests
       , OpeningMatchSpec.tests
       , BookSpec.tests

@@ -242,3 +242,33 @@ export const deleteNoticeSeen = () => call("POST", "/account/delete-notice-seen"
 export const adminRejectDelete = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/reject-delete", {}, adminHeaders());
 /** adminDeleteAccount(username) → {username, deleted: true} (#408); `409 account-unreadable` for a file the server could not read. */
 export const adminDeleteAccount = (username) => call("POST", "/admin/accounts/" + encodeURIComponent(username) + "/delete", {}, adminHeaders());
+
+/* Tournaments (E64–E66, docs/api.md "Tournaments"): only with accounts on. Every POST
+ * sends a JSON body (Content-Type: application/json) and travels with the session
+ * cookie, as the account POSTs do; none of them is a visit. */
+const tourPath = (id) => "/tournaments/" + encodeURIComponent(id);
+/** tournaments() → {tournaments: [TournamentSummary]}: the session's own, newest first; 401 without a login. */
+export const tournaments = () => call("GET", "/tournaments");
+/** newTournament({title, size, bestOf, hours, bots, play, name}) → Tournament (201); 400, 401, 409 `too-many-tournaments`. */
+export const newTournament = (opts) => call("POST", "/tournaments", opts);
+/** getTournament(id) → Tournament; 404 for an unknown id. */
+export const getTournament = (id) => call("GET", tourPath(id));
+/** joinTournament(id, name) → Tournament; 400 `nickname`, 401, 404, 409 `sign-up-closed` or `tournament-full`. */
+export const joinTournament = (id, name) => call("POST", tourPath(id) + "/join", { name });
+/** startTournament(id) → Tournament, running; 403 `not-creator`, 409 `sign-up-closed` or `too-few-contestants`. */
+export const startTournament = (id) => call("POST", tourPath(id) + "/start", {});
+/** playMatch(id, no) → {tournament, game}: the game of the match to play, {kind: "game", id} against a bot or
+ * {kind: "pvp", id, seatToken} against a person. A pvp seat is stored like one taken by create or join: the
+ * host's when the session opened the game (`live.by` is its contestant number), else the guest's.
+ * 403 `not-your-match`, 409 `match-closed`. */
+export async function playMatch(id, no) {
+  const r = await call("POST", tourPath(id) + "/matches/" + encodeURIComponent(no) + "/play", {});
+  const g = r && r.game, tr = r && r.tournament;
+  if (g && g.kind === "pvp" && g.id && g.seatToken) {
+    const m = tr && Array.isArray(tr.matches) ? tr.matches.find((x) => x.no === Number(no)) : null;
+    const meNo = tr && tr.you ? tr.you.no : null;
+    const host = !m || !m.live || m.live.by === null || m.live.by === undefined || m.live.by === meNo;
+    keepSeat(g.id, host ? "host" : "guest", g.seatToken);
+  }
+  return r;
+}

@@ -42,7 +42,7 @@ import Data.Version (showVersion)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort, setTimeout)
 import PaperSoccer.Account (AccountsConfig (..), openAccounts, trustProxies)
 import PaperSoccer.History (openHistory, prepareDataDir, retentionLoop)
-import PaperSoccer.Server (Build (..), StoreConfig (..), app, bookThinker, findBuild, findEngine, loadAccountsKey, loadAdminToken, loadOperator, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withBuild, withEngine, withOperator)
+import PaperSoccer.Server (Build (..), StoreConfig (..), app, bookThinker, startTournaments, findBuild, findEngine, loadAccountsKey, loadAdminToken, loadOperator, newStoreFrom, pvpSweepLoop, serverThinker, startBook, withAccounts, withBuild, withEngine, withOperator)
 import PaperSoccer.Totp (randomBytes)
 import Paths_paper_soccer (version)
 import System.Environment (getArgs, lookupEnv)
@@ -124,7 +124,8 @@ main = do
       engine <- findEngine (optWeb o)
       -- the installed version (#411): DIR/build.json, written when packing or deploying
       build <- findBuild (optWeb o) >>= either (\e -> hPutStrLn stderr ("paper-soccer-server: warning: " <> e) >> pure Nothing) pure
-      let store = withBuild build (maybe id withOperator operator (withEngine engine (maybe store0 (`withAccounts` store0) accounts)))
+      -- E64-E66: the tournaments of the data directory (T12), with their worker and sweep (T9)
+      store <- startTournaments (optDataDir o) (withBuild build (maybe id withOperator operator (withEngine engine (maybe store0 (`withAccounts` store0) accounts))))
       -- PvP games past their time limits end within 30 s (E52, P23)
       _ <- forkIO (pvpSweepLoop store)
       hPutStrLn stderr $
