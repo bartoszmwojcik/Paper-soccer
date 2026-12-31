@@ -238,8 +238,10 @@ export function createTrainerView(host) {
     // review's proposal): the bar shows the position after it (#400), until then in progress (#391).
     // The live proposal of a training game keeps the position on the board.
     // A review's proposal on a position proven lost draws no move: the bar stays on the board.
+    // So does one the trainer withdrew: clearly worse than the played move at the same rung (#421).
     const lostAt = (i) => { const q = tr.t && tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
-    const green = ba ? ba : pa && pa.mode === "review" && !lostAt(pa.i) ? { k: pa.i, budget: null } : null;
+    const chk = pa && pa.mode === "review" && tr.t && !isDown ? tr.t.proposalCheck(pa.i) : null;
+    const green = ba ? ba : pa && pa.mode === "review" && !lostAt(pa.i) && !(chk && chk.state === "worse") ? { k: pa.i, budget: null } : null;
     const pos = tr.t && !isDown ? (green ? tr.t.suggested(green.k, green.budget) : tr.t.position(a.i)) : null;
     const ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
     const bar = $("eval");
@@ -280,7 +282,7 @@ export function createTrainerView(host) {
     }
     bar.setAttribute("aria-label", st.winChance);
     Board.badge(board, pa || ba ? null : moveBadge(a));
-    renderProposal(pa);
+    renderProposal(pa, chk);
     renderBetter(ba);
     renderLast(ba);
   }
@@ -288,8 +290,12 @@ export function createTrainerView(host) {
   /* ---------- The trainer's proposal (E62, E63; spec 2026-12-26-training-mode › Addendum) ----------
    * "Propozycja trenera" draws the trainer's best complete move — the first move of the line of
    * a position the trainer evaluates anyway — in the trainer's green pen (hollow, --pen-trainer).
-   * In a review it stands in place of one of the player's own moves: the board shows the position
-   * before that move, until the player steps to another move. In a training game it is for the
+   * In a review it stands in place of a played move of either side (#420: the player's own, or the
+   * opponent's, a bot or a person): the board shows the position before that move, until the player
+   * steps to another move; the bar stays the player's chance. There it is checked against its own
+   * result (#421, trainer.js › proposalCheck): provisional until the position after it and the one
+   * after the played move have a result at the same rung, and withdrawn ("no better move than the
+   * played one") when it is more than 2 points worse for the mover there. In a training game it is for the
    * next move only, at the player's turn, until their first pass ("Cofnij", then ask, for a move
    * already played). It only advises: it never draws, plays or sends a pass, and nothing counts
    * or limits it (R22, N16). */
@@ -297,7 +303,8 @@ export function createTrainerView(host) {
   let propCut = -1;                     // the board's cut (cutWanted): a review's proposal or a training game's better move, or -1
 
   /* Where a proposal could stand now, or null: {mode, i: the position (complete moves before it),
-   * cut: its pass count, own: the move there is the player's, ends, played: a review's played move}. */
+   * cut: its pass count, own: the move there is the player's (else the opponent's: only the texts
+   * differ), ends, played: a review's played move}. */
   function proposalSpot() {
     if (!tr.t || !trainerMod || down()) return null;
     const ends = trainerMod.moveBoundaries(tr.passes, tr.over), rp = host.rp();
@@ -322,7 +329,7 @@ export function createTrainerView(host) {
   function proposalActive() {
     if (!prop.on || !tr.key || prop.key !== tr.key) return null;
     const sp = proposalSpot();
-    if (!sp || !sp.own || sp.mode !== prop.mode || sp.i !== prop.i || sp.cut !== prop.n) return null;
+    if (!sp || sp.mode !== prop.mode || sp.i !== prop.i || sp.cut !== prop.n) return null;
     if (sp.mode === "review" && host.rp().cursor !== prop.cursor) return null;
     return sp;
   }
@@ -349,39 +356,55 @@ export function createTrainerView(host) {
     if (proposalActive()) { prop.on = false; host.render(); return; }
     better.on = false; // the proposal stands on the live board
     const sp = proposalSpot();
-    if (!sp || !sp.own) return;
+    if (!sp) return;
     host.stopReplay();
     const rp = host.rp();
     Object.assign(prop, { on: true, key: tr.key, mode: sp.mode, i: sp.i, cursor: rp ? rp.cursor : -1, n: sp.cut });
     host.render();
   }
 
-  /* The button, the green move on the board and its text equivalent. */
-  function renderProposal(pa) {
+  /* The button, the green move on the board and its text equivalent; `chk` a review's check (#421). */
+  function renderProposal(pa, chk) {
     const st = t().trainer, btn = $("btn-proposal"), note = $("proposal-note"), board = $("board");
     const where = (tr.mode === "review" && host.reviewing()) || (tr.mode === "game" && host.playing());
     btn.hidden = !where;
-    const off = () => { note.hidden = true; note.innerHTML = ""; delete note.dataset.same; Board.proposal(board, null); };
+    const off = () => { note.hidden = true; note.innerHTML = ""; delete note.dataset.same; delete note.dataset.provisional; delete note.dataset.withdrawn; Board.proposal(board, null); };
     if (!where) return off();
     const sp = pa || proposalSpot();
     const pos = pa ? tr.t.position(pa.i) : null, ev = pos && pos.eval && pos.eval.ok !== false ? pos.eval : null;
-    // A position proven lost has no move worth proposing: every move loses.
+    // A position proven lost for the side to move (either side's, #420) has no move worth proposing: every move loses.
     const lostAt = (i) => { const q = tr.t.position(i), e = q && q.eval; return !!e && e.ok !== false && !e.ended && e.fact === "L"; };
-    const lost = !!sp && sp.own && lostAt(sp.i);
-    const mv = ev && !ev.ended && !lost && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
-    btn.disabled = !pa && !(sp && sp.own && !lost);
+    const own = !sp || sp.own, lost = !!sp && lostAt(sp.i);
+    // #421: a proposal clearly worse for the mover than the played move, at the same rung, is withdrawn.
+    const worse = !!pa && !!chk && chk.state === "worse";
+    const mv = ev && !ev.ended && !lost && !worse && Array.isArray(ev.line) && Array.isArray(ev.line[0]) && ev.line[0].length ? ev.line[0] : null;
+    btn.disabled = !pa && !(sp && !lost);
     btn.setAttribute("aria-pressed", String(!!pa));
-    btn.dataset.state = !pa ? "off" : ev ? "shown" : "pending";
+    btn.dataset.state = !pa ? "off" : !ev ? "pending" : worse ? "withdrawn" : "shown";
     btn.textContent = pa && !ev ? st.proposalPending : st.proposal;
-    btn.title = sp && !sp.own ? st.proposalOwnOnly : lost ? st.proposalLost : st.proposalTitle;
+    btn.title = lost ? (own ? st.proposalLost : st.proposalLostOpp) : own ? st.proposalTitle : st.proposalTitleOpp;
     if (!pa || !ev) return off();
-    if (!mv) { Board.proposal(board, null); note.textContent = lost ? st.proposalLost : st.proposalNone; note.hidden = false; return; }
+    delete note.dataset.provisional;
+    note.dataset.withdrawn = String(worse);
+    if (!mv) {
+      Board.proposal(board, null);
+      delete note.dataset.same;
+      const rl = worse ? st.rung[trainerMod.rungLabel(chk.rung)] || trainerMod.rungLabel(chk.rung) : "";
+      note.textContent = lost ? (own ? st.proposalLost : st.proposalLostOpp) : worse ? (own ? st.proposalNoBetter : st.proposalNoBetterOpp) + " · " + rl : st.proposalNone;
+      note.hidden = false;
+      return;
+    }
     const start = ballAt(pa.i, pa.ends), label = st.rung[pos.label] || pos.label || "", a = arrowsOf(start, mv, host.flip());
     Board.proposal(board, { start, pts: mv, label });
     const same = !!pa.played && pa.played.length === mv.length && pa.played.every((p, j) => p.x === mv[j].x && p.y === mv[j].y);
+    // #421: until the result after it is known at the rung of the played move's, it is provisional.
+    const provisional = pa.mode === "review" && !same && !!chk && chk.state === "pending";
     note.dataset.same = String(same);
+    note.dataset.provisional = String(provisional);
     note.innerHTML = "<span class=\"pn-head\">" + esc(st.proposalSay) + "</span><span class=\"arrows\" aria-label=\"" + esc(a.said) + "\">" + esc(a.arrows) + "</span>" +
-      (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") + (same ? " <span class=\"pn-same\">" + esc(st.proposalSame) + "</span>" : "");
+      (label ? " <span class=\"pn-rung\">· " + esc(label) + "</span>" : "") +
+      (provisional ? " <span class=\"pn-prov\">(" + esc(st.proposalProvisional) + ")</span>" : "") +
+      (same ? " <span class=\"pn-same\">" + esc(own ? st.proposalSame : st.proposalSameOpp) + "</span>" : "");
     note.hidden = false;
   }
 

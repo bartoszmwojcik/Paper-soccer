@@ -460,9 +460,11 @@ export const STR = {
       trainer: {
         winChance: (who) => "Szansa na wygraną: " + who,
         bar: (who, pct, depth) => "Szansa na wygraną (" + who + "): " + pct + "%" + (depth ? ", " + depth : ""),
+        // The proposal on either side's move (#420), checked against the played one (#421): one wording for both sides.
         proposalSame: "Ten ruch był ruchem trenera.",
-        proposalOwnOnly: "Propozycja trenera: tylko dla ruchów gracza",
         proposalTitle: "Najlepszy ruch trenera w miejscu zagranego (zielony pisak)",
+        proposalLost: "Pozycja strony na ruchu jest przegrana: trener nie ma tu propozycji.",
+        proposalNoBetter: "Trener nie znalazł lepszego ruchu niż zagrany.",
         proofTitle: "Wynik udowodniony przez silnik; liczą się ruchy strony z paska"
       },
       facts: { kind: "Rodzaj", id: "Id", started: "Start", lastMove: "Ostatni ruch", size: "Boisko", level: "Poziom", bots: "Boty",
@@ -519,8 +521,15 @@ export const STR = {
       nothingBack: "Nie ma ruchu do cofnięcia.", busyBack: "Serwer jeszcze odpowiada na podanie — spróbuj za chwilę.",
       proposal: "Propozycja trenera", proposalPending: "Propozycja trenera: analiza w toku…", proposalSay: "Propozycja trenera: ",
       proposalSame: "Twój ruch był ruchem trenera.", proposalNone: "Trener nie ma tu propozycji.",
-      proposalLost: "Pozycja jest przegrana: trener nie ma tu propozycji.",
-      proposalOwnOnly: "Propozycja trenera: tylko dla Twoich ruchów", proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)",
+      proposalLost: "Twoja pozycja jest przegrana: trener nie ma tu propozycji.",
+      proposalTitle: "Najlepszy ruch trenera w miejscu Twojego (zielony pisak)",
+      // On the opponent's move, a bot's or a person's (#420).
+      proposalSameOpp: "Ruch rywala był ruchem trenera.",
+      proposalLostOpp: "Pozycja rywala jest przegrana: trener nie ma dla niego propozycji.",
+      proposalTitleOpp: "Najlepszy ruch trenera w miejscu ruchu rywala (zielony pisak)",
+      // Checked against the played move (#421): withdrawn when clearly worse, provisional until its result is known.
+      proposalNoBetter: "Trener nie znalazł lepszego ruchu niż Twój.", proposalNoBetterOpp: "Trener nie znalazł lepszego ruchu niż ruch rywala.",
+      proposalProvisional: "wstępna: wynik po niej jeszcze nieznany",
       // A proven position (#380): N counts the player's own moves until the game ends.
       proofWin: (n) => (n === 1 ? "Wygrana w 1 ruchu" : "Wygrana w " + n + " ruchach"),
       proofLoss: (n) => (n === 1 ? "Przegrana w 1 ruchu" : "Przegrana w " + n + " ruchach"),
@@ -969,9 +978,11 @@ export const STR = {
       trainer: {
         winChance: (who) => "Win chance: " + who,
         bar: (who, pct, depth) => "Win chance (" + who + "): " + pct + "%" + (depth ? ", " + depth : ""),
+        // The proposal on either side's move (#420), checked against the played one (#421): one wording for both sides.
         proposalSame: "This move was the trainer's move.",
-        proposalOwnOnly: "Trainer's move: for the player's moves only",
         proposalTitle: "The trainer's best move in place of the played one (green pen)",
+        proposalLost: "The side to move has lost: the trainer has no move to propose.",
+        proposalNoBetter: "The trainer found no better move than the played one.",
         proofTitle: "Result proven by the engine; the moves of the side on the bar are counted"
       },
       facts: { kind: "Kind", id: "Id", started: "Started", lastMove: "Last move", size: "Pitch", level: "Level", bots: "Bots",
@@ -1026,8 +1037,15 @@ export const STR = {
       nothingBack: "There is no move to take back.", busyBack: "The server is still answering a pass — try again in a moment.",
       proposal: "Trainer's move", proposalPending: "Trainer's move: analysing…", proposalSay: "Trainer's move: ",
       proposalSame: "Your move was the trainer's move.", proposalNone: "The trainer has no move to propose here.",
-      proposalLost: "The position is lost: the trainer has no move to propose.",
-      proposalOwnOnly: "Trainer's move: for your own moves only", proposalTitle: "The trainer's best move in place of yours (green pen)",
+      proposalLost: "Your position is lost: the trainer has no move to propose.",
+      proposalTitle: "The trainer's best move in place of yours (green pen)",
+      // On the opponent's move, a bot's or a person's (#420).
+      proposalSameOpp: "The opponent's move was the trainer's move.",
+      proposalLostOpp: "The opponent's position is lost: the trainer has no move to propose for them.",
+      proposalTitleOpp: "The trainer's best move in place of the opponent's (green pen)",
+      // Checked against the played move (#421): withdrawn when clearly worse, provisional until its result is known.
+      proposalNoBetter: "The trainer found no better move than yours.", proposalNoBetterOpp: "The trainer found no better move than the opponent's.",
+      proposalProvisional: "provisional: its result is not known yet",
       proofWin: (n) => (n === 1 ? "Win in 1 move" : "Win in " + n + " moves"),
       proofLoss: (n) => (n === 1 ? "Lost in 1 move" : "Lost in " + n + " moves"),
       proofWinNow: "Won: every opponent move loses", proofLossNow: "Lost on the opponent's move",

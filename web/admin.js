@@ -27,9 +27,9 @@
  * The trainer in the review (#407, web/trainer-view.js, shared with the player's review): the
  * "Trener" switch in the replay options, off by default and only with the browser engine
  * (Config `engine`) and WebAssembly. On, the browser grades the complete moves, and the bar
- * follows the player of a game against a bot (as that player sees it, the proposal on their
- * moves only), or the side that started a person-vs-person game or a bot match (named by
- * nickname or bot id, the proposal on both sides' moves). Another game, another entry, the
+ * follows the player of a game against a bot (as that player sees it), or the side that started
+ * a person-vs-person game or a bot match (named by nickname or bot id); the proposal works on
+ * both sides' moves in every kind of entry (#420). Another game, another entry, the
  * list or logging out stops the analysis; finished rungs are kept while the page is open.
  * Nothing of it is sent to the server.
  *
@@ -521,8 +521,8 @@ function trainerWant() {
   return {
     key: "a:" + review.kind + "/" + review.id + "/" + review.index, mode: "review", size: TrainerView.sizeName(item.size),
     passes: item.passes || [], over: TrainerView.boardOver(item.result),
-    // A game against a bot: as its player sees it, the proposal on the player's moves only.
-    // Person vs person and bot matches: the first seat's chance, the proposal on both sides' moves.
+    // A game against a bot: as its player sees it (the player's chance); the proposal on both sides'
+    // moves, the player's and the bot's (#420). Person vs person and bot matches: the first seat's chance.
     seat: bot ? humanSeat(item) : 0, isHuman: bot ? (p) => p.by === "human" : () => true
   };
 }
@@ -535,7 +535,10 @@ function trainerStrings() {
   if (tvWords.lang === ui.lang && tvWords.who === who) return tvWords.s;
   const s = t(), a = A().trainer;
   const tr = Object.assign({}, s.trainer, { winChance: a.winChance(who), bar: (p, d) => a.bar(who, p, d),
-    proposalSame: a.proposalSame, proposalOwnOnly: a.proposalOwnOnly, proposalTitle: a.proposalTitle, proofTitle: a.proofTitle });
+    // One wording for both sides' moves (#420, #421): the administrator is neither side.
+    proposalSame: a.proposalSame, proposalSameOpp: a.proposalSame, proposalTitle: a.proposalTitle, proposalTitleOpp: a.proposalTitle,
+    proposalLost: a.proposalLost, proposalLostOpp: a.proposalLost, proposalNoBetter: a.proposalNoBetter, proposalNoBetterOpp: a.proposalNoBetter,
+    proofTitle: a.proofTitle });
   tvWords = { lang: ui.lang, who, s: Object.assign({}, s, { trainer: tr }) };
   return tvWords.s;
 }

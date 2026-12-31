@@ -87,8 +87,8 @@ Added by issue #400 (2026-12-28). The system SHALL grade a move by the mover's w
 - THEN the move is graded best, whatever the chance before the move was
 
 #### Scenario: The proposal's result on the bar
-- WHEN the player asks for "Propozycja trenera" on one of their moves
-- THEN the bar shows the player's win chance after the proposed move; stepping away brings back the bar of the position on the board
+- WHEN the player asks for "Propozycja trenera" on a move of either side (#420)
+- THEN the bar shows the player's win chance after the proposed move (the player's, also on the opponent's move); stepping away brings back the bar of the position on the board
 
 ### Requirement: Engine availability
 The system SHALL show the trainer only when `Config.engine` is true and the browser has WebAssembly. If the engine then fails to start, it SHALL say "Analiza niedostępna" in place of the grades, and the replay keeps working.
@@ -101,23 +101,34 @@ The system SHALL show the trainer only when `Config.engine` is true and the brow
 - WHEN the player turns the trainer on and the engine cannot start
 - THEN the move list shows "Analiza niedostępna" and replay works as before
 
-### Requirement: The trainer's proposal in place of an own move
-Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27). The system SHALL let a player reviewing their own game with the trainer on ask for the trainer's best complete move in place of one of their own moves. The board then shows the position before that move, without the move, with the proposal drawn in the trainer's green pen, until the player steps to another position or presses the button again. The proposal SHALL never draw, play or send a pass.
+### Requirement: The trainer's proposal in place of a played move
+Added by the training-mode spec's Addendum (E62-S01 #373, 2026-12-27); widened to the opponent's moves by #420 (2026-12-31, the owner's answer to Q31). The system SHALL let a player analysing a finished game with the trainer on (the review of an own game, the result screen's "Analiza gry", #414, for guests too) ask for the trainer's best complete move in place of any complete move, their own or the opponent's, a bot's or a person's, whichever side the player had. The board then shows the position before that move, without the move, with the proposal drawn in the trainer's green pen, until the player steps to another position or presses the button again. The bar keeps showing the player's own win chance. The texts say whose move it is: "Twój ruch był ruchem trenera." on an own move, "Ruch rywala był ruchem trenera." on the opponent's, in English too. The button stays disabled on the empty board, on an unfinished last move, and where the side to move is proven lost. The proposal SHALL never draw, play or send a pass. A training game in progress is unchanged: its proposal is for the player's next move only.
 
 #### Scenario: Asking on an own move
 - WHEN the player selects one of their own moves and presses "Propozycja trenera"
 - THEN the board shows the position before that move, the played move is hidden, the trainer's best move is drawn hollow in green with its rung label, and the move list keeps the move selected
 
-#### Scenario: A bot's move
-- WHEN the selected move is the bot's
-- THEN the button is disabled and nothing is drawn
+#### Scenario: A bot's move, or the other person's
+- WHEN the selected move is the bot's, or the other person's in a person-vs-person game, and the player presses "Propozycja trenera"
+- THEN the board shows the position before that move, the trainer's best move for that opponent is drawn in the same green pen, no "Twój ruch…" text is shown, and the bar shows the player's win chance after the opponent's better move
+
+### Requirement: The proposal is checked against its own result
+Added by issue #421 (2026-12-31). In the analysis of a finished game the system SHALL compare the proposal with the played move by the mover's win chance in the positions after each, only at one rung at which both have a result (never two rungs mixed: the deepest such rung). A proposal more than 2 points worse for the mover than the played move there (the threshold of "Lepszy był", #400) SHALL NOT be drawn: the board shows the position before the move with no green move, the bar shows that position, and the text says that the trainer found no better move than the played one ("Trener nie znalazł lepszego ruchu niż Twój." / "… niż ruch rywala."), with the rung. A proposal equal or better is shown as before. Until the position after the proposal has a result at a rung the played move's position also has, the proposal SHALL be marked provisional ("wstępna: wynik po niej jeszcze nieznany"). A deeper result, or a proof found later, re-runs the check: a proposal on screen can be withdrawn. Only the proposal changes: the grades are computed as before (#400 already grades by the better of the two moves, so a withdrawn proposal and the grade agree). Re-searching without a move proven to lose (the issue's part 2) is not part of this requirement.
+
+#### Scenario: A proposal that turns out to lose
+- WHEN the player asks for "Propozycja trenera" on a move rated 44% for the mover, and a deeper rung proves the position after the proposal lost (0%)
+- THEN the green move is removed, the text says "Trener nie znalazł lepszego ruchu niż Twój. · 1M", and the bar shows the position on the board, not 0%
+
+#### Scenario: A provisional proposal
+- WHEN the proposal is drawn before the position after it has a result
+- THEN the text line marks it "(wstępna: wynik po niej jeszcze nieznany)" until the result arrives and the check is made
 
 ### Requirement: The trainer in the admin view's review
 Added by issue #407 (2026-12-28). The system SHALL offer the same trainer switch in the admin view's review (`admin.html#entry/<kind>/<id>`), for every kind of entry and each game of a series, under the same engine conditions, off by default. With it on, the review SHALL show what the player's review shows (grades with their depth, the badge beside the ball, the bar, the progress, the proven result, "Propozycja trenera"), and the bar SHALL always name whose chance it shows, on screen and for a screen reader, since the administrator is not one of the players. The analysis runs only in the administrator's browser: nothing is sent to the server or saved.
 
 #### Scenario: A game against a bot
 - WHEN the administrator turns the trainer on for a game against a bot (single or in a series)
-- THEN the bar shows the player's chance as that player sees it, named "gracz", and "Propozycja trenera" is offered on the player's moves only
+- THEN the bar shows the player's chance as that player sees it, named "gracz", and "Propozycja trenera" is offered on both sides' moves, the player's and the bot's (#420), with the same check (#421)
 
 #### Scenario: Person vs person, or a bot match
 - WHEN the entry is a person-vs-person game or a bot match (its random opening moves included)
@@ -139,4 +150,4 @@ Added by issue #407 (2026-12-28). The system SHALL offer the same trainer switch
 - **Tests:** `node web/check.mjs` › trainer (the queue with a fake Worker); `test/web/ui.test.mjs` › training mode (the switch absent without the engine or WebAssembly and nothing fetched, the review against `test/web/stub-engine.mjs`, an engine that does not start).
 - **Screenshots:** `.ai/specs/assets/training-mode/impl-01-review.png` (the real wasm engine: move 4 deepened to 1M, proofs labelled `✓ dowód`, the line from the position on the board), `impl-04-review-stub-engine.png` (the UI test's stub engine).
 - **The admin view's review (#407):** the same chip "Analiza gry" in the replay options of `admin.html#entry/<kind>/<id>`. The trainer's screen parts are one shared module, `web/trainer-view.js` (`createTrainerView(host)`: opening and closing, the pills, the badge, the bar, the progress, the proof, the proposal, the training game's better move), driven by `web/app.js` and by `web/admin.js`, each telling it where its board stands. The admin's bar is named under the board ("Szansa na wygraną: Ola") and in the meter's `aria-label`; its texts speak of the player, not of "you" (`strings.js` › `admin.trainer`). The admin's move list scrolls on its own beside the board, like the player's (#369). UI test `adminTrainer`. Screenshots: `.ai/qa/issue-407/`.
-- **The trainer's proposal (E62-S01):** the chip "Propozycja trenera" in the trainer bar; `web/app.js` › The trainer's proposal, `web/board.js` › `proposal()`, tokens `--pen-trainer`, `--stroke-pen-trainer`, `--stroke-pen-trainer-core`; UI test `proposalReview`. Screenshot: `.ai/specs/assets/training-mode/impl-05-proposal-review.png`.
+- **The trainer's proposal (E62-S01):** the chip "Propozycja trenera" in the trainer bar; `web/app.js` › The trainer's proposal, `web/board.js` › `proposal()`, tokens `--pen-trainer`, `--stroke-pen-trainer`, `--stroke-pen-trainer-core`; UI tests `proposalReview` (an own and a bot's move, #420), `resultAnalysis` (the other person's move on the result screen, #420), `proposalBar` (provisional, #421) and `proposalWithdrawn` (#421); `adminTrainer`; the check itself in `test/web/trainer-suggested.test.mjs` (`proposalCheck`). Screenshot: `.ai/specs/assets/training-mode/impl-05-proposal-review.png`.
