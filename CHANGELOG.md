@@ -18,6 +18,7 @@ section of the tagged version as the GitHub Release notes.
 - 💾 **Keep a game you just analysed** (#415): a guest analysing the game just ended is told it is not saved, and can log in or create an account in a dialog over the analysis; the game (for a series, the series with its finished games; against a friend, only your own seat) then goes into "My games", and the analysis stays open where it was. A reload while switching to the authenticator app keeps the offer. A training game gets only the notice. API, additive: `POST /api/v1/account/games` and the codes `game-not-over`, `not-your-game`, `seat-taken`, `training-not-saved`.
 
 ### Changed
+- 🐢 The trainer calls a device slow, and stops its analysis at 200k ("Wolne urządzenie"), only when a 20k evaluation takes over 2 s, no longer 1.5 s (#447).
 - 🐛 The trainer's proposal is checked against its own result: more than 2 points worse for the mover than the played move (same depth) is withdrawn with "Trener nie znalazł lepszego ruchu…"; provisional until its result is known (#421).
 - ↩️ In a training game "Cofnij" is now "Cofnij ruch" (Take back move), apart from "Cofnij podanie" (#440); the sentence "na ten ruch zostało…" above a game between two people is replaced by the turn clock (#441).
 - 🔎 In the review of an own game and in the admin view's review, "Trainer" is now **"Game analysis"** ("Analiza gry"), and turning it on rewinds the game at once to the empty board and stops auto-play, so the analysis is followed from the first move; turning it off keeps the position (#413).

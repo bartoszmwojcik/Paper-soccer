@@ -356,9 +356,9 @@ async function trainerChecks(bad) {
     t.close();
   }
 
-  // 5. Device cap: a 20k rung slower than 1.5 s stops the ladder at 200k.
+  // 5. Device cap: a 20k rung slower than 2 s stops the ladder at 200k.
   {
-    const f = fakeFactory((msg) => ({ ...answer()(msg), ms: msg.budget === 20000 && msg.op === "evaluate" ? 1600 : 10 }));
+    const f = fakeFactory((msg) => ({ ...answer()(msg), ms: msg.budget === 20000 && msg.op === "evaluate" ? 2100 : 10 }));
     const events = [];
     const t = T.createTrainer({ size: "10x8", passes: game([["human", 1], ["bot", 1]]), workerFactory: f.make, constants: { earlyMoves: 0 } });
     t.subscribe((e) => events.push(e.type));
@@ -374,11 +374,14 @@ async function trainerChecks(bad) {
     await settle();
     expect(!w.capped(), "a slow first job (the warm-up) capped the device");
     w.close();
-    const g = fakeFactory((msg) => ({ ...answer()(msg), ms: 1400 }));
-    const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make });
-    await settle();
-    expect(!u.capped() && Math.max(...g.sent.map((m) => m.budget)) === 1000000, "1.4 s at 20k capped the device");
-    u.close();
+    // 1.9 s and exactly 2 s at 20k are not slow: the ladder goes on to 1M
+    for (const ms of [1900, 2000]) {
+      const g = fakeFactory((msg) => ({ ...answer()(msg), ms }));
+      const u = T.createTrainer({ size: "10x8", passes: game([["human", 1]]), workerFactory: g.make });
+      await settle();
+      expect(!u.capped() && Math.max(...g.sent.map((m) => m.budget)) === 1000000, ms / 1000 + " s at 20k capped the device");
+      u.close();
+    }
   }
 
   // 6. A crash while a job is in flight: that move is unavailable, the next job still runs.
@@ -487,7 +490,7 @@ async function trainerChecks(bad) {
     expect([0, 1, 2, 3].every((k) => t.move(k).budget === 1000000), "every reviewed move at 1M");
     t.close();
     // a slow device stops at 200k; a selected move, and only it, goes past the cap
-    const h = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+    const h = fakeFactory((msg) => ({ ...answer()(msg), ms: 2100 }));
     const v = T.createTrainer({ size: "10x8", passes: ps, mode: "review", workerFactory: h.make, constants: { earlyMoves: 0 } });
     await settle();
     const n = h.sent.length;
@@ -586,7 +589,7 @@ async function trainerChecks(bad) {
     }
     // the live position on a slow device stops at the cap
     {
-      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 2100 }));
       const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 2)), workerFactory: f.make });
       await settle();
       expect(t.capped() && deepest(f.sent, "evaluate", 2) === 200000 && deepest(f.sent, "evaluate", 1) === 20000, "a slow device's live position: " + [1, 2].map((i) => deepest(f.sent, "evaluate", i)));
@@ -615,7 +618,7 @@ async function trainerChecks(bad) {
     }
     // a capped review: looking at an early move stops at the cap, selecting it goes to 1M
     {
-      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 1600 }));
+      const f = fakeFactory((msg) => ({ ...answer()(msg), ms: 2100 }));
       const t = T.createTrainer({ size: "10x8", passes: game(spec.slice(0, 4)), mode: "review", workerFactory: f.make });
       await settle();
       t.look(1);

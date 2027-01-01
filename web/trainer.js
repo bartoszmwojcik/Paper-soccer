@@ -95,7 +95,7 @@
 export const DEFAULTS = Object.freeze({
   rungs: [20000, 200000, 1000000],
   slowRung: 20000,     // the rung whose time decides the device cap
-  slowMs: 1500,        // slower than this (not counting a Worker's first job): the device is slow
+  slowMs: 2000,        // slower than this (not counting a Worker's first job): the device is slow
   capRung: 200000,     // a slow device stops here, except for a move the player selects
   earlyMoves: 10,      // moves k < earlyMoves show only exact verdicts
 });
